@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { readFile, readdir, stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { brotliCompressSync, constants as zlibConstants, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 
@@ -59,11 +59,10 @@ function ifNoneMatchMatches(header, etag) {
 // representation data changes, so the gzipped variant cannot share
 // the identity ETag. Mint `"<inner>-gz"` for the gzip variant
 // (weakness, if any, is preserved); identity keeps the base tag.
-function variantEtag(etag, encoding) {
-  if (!etag || !encoding) return etag;
-  const suffix = encoding === "br" ? "-br" : "-gz";
+function variantEtag(etag, gzipped) {
+  if (!etag || !gzipped) return etag;
   const match = etag.match(/^(W\/)?"(.*)"$/);
-  return match ? `${match[1] ?? ""}"${match[2]}${suffix}"` : etag;
+  return match ? `${match[1] ?? ""}"${match[2]}-gz"` : etag;
 }
 // Council Loop 28 (E7 P2): merge Vary values instead of replacing
 // them — the proxy's own `Accept-Encoding` used to clobber the
@@ -194,42 +193,25 @@ const proxyApiCacheControl = (request, target) =>
 function encodeProxyPath(path) {
   return path.split("/").map((segment) => encodeURIComponent(segment)).join("/");
 }
-// Council Loop 45 (E8 P3): brotli at origin for the static path.
-// Measured q5 vs gzip: suite.js 219,879 vs 252,199 (-12.8%),
-// store-language 104,108 vs 115,090, home 8,886 vs 9,442,
-// suite.css 55,007 vs 58,312; one-shot CPU <= gzip (79 vs 97 ms
-// suite) and bodies are cached per file/version below, so the
-// win is wire-only. Negotiation honours q-values (Loop 26):
-// explicit br;q=0 / gzip;q=0 refusals win over `*`, `*`
-// covers unlisted codings, ties prefer br. Loop 46 (E8 P3-1):
-// API + sitemap join brotli too — measured on live payloads
-// (products p1 68,296: br-q5 11,553 vs gzip 12,353; departments
-// 53,043: 10,437 vs 10,759; sitemap 171,626: 18,022 vs 18,733;
-// min CPU same order, and both paths cache/precompute the
-// compressed body, so compression is once per distinct payload,
-// never per request). A br-only client previously got identity
-// on both. Loop 47 (E8 P3-1): the unknown-path HTML 404 joins
-// too (sendNotFound); robots stays identity (130 B).
-function acceptsEncoding(request) {
+// Council Loop 26 (E8 P3): proper Accept-Encoding parsing — an
+// explicit `gzip;q=0` refusal must win over `*`, and a bare
+// substring match would also fire on e.g. `xgzip`.
+function acceptsGzip(request) {
   const header = request.headers["accept-encoding"];
-  if (!header) return null;
-  const q = { br: null, gzip: null, "*": null };
+  if (!header) return false;
+  let star = false;
   for (const part of header.split(",")) {
     const [token, ...params] = part.split(";");
     const name = token.trim().toLowerCase();
-    if (!(name in q)) continue;
-    let value = 1;
+    let q = 1;
     for (const param of params) {
-      const [key, raw] = param.split("=");
-      if (key.trim().toLowerCase() === "q") value = Number(raw);
+      const [key, value] = param.split("=");
+      if (key.trim().toLowerCase() === "q") q = Number(value);
     }
-    q[name] = value;
+    if (name === "gzip") return q > 0;
+    if (name === "*") star = q > 0;
   }
-  const brQ = q.br ?? q["*"] ?? 0;
-  const gzQ = q.gzip ?? q["*"] ?? 0;
-  if (brQ > 0 && brQ >= gzQ) return "br";
-  if (gzQ > 0) return "gzip";
-  return null;
+  return star;
 }
 // Council Loop 26 (E8 P3): gzipSync ran per request with no cache —
 // suite.js/store-language.js/seller.js/market.css each blocked the
@@ -243,7 +225,7 @@ const GZIP_CACHE_MAX_BYTES = 32 * 1024 * 1024;
 // LRU-bounded gzip cache factory (entries + total gzipped bytes).
 // Static files and API payloads get separate caches so API churn
 // (many query variants) cannot evict the shell assets, and vice versa.
-function makeGzipCache(maxEntries, maxBytes, compress = gzipSync) {
+function makeGzipCache(maxEntries, maxBytes) {
   const cache = new Map();
   let cacheBytes = 0;
   return async function cachedGzip(key, loadBody) {
@@ -254,7 +236,7 @@ function makeGzipCache(maxEntries, maxBytes, compress = gzipSync) {
       cache.set(key, hit);
       return hit;
     }
-    const gzipped = compress(await loadBody());
+    const gzipped = gzipSync(await loadBody());
     if (gzipped.length <= maxBytes) {
       cache.set(key, gzipped);
       cacheBytes += gzipped.length;
@@ -279,26 +261,6 @@ const API_GZIP_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 const cachedApiGzip = makeGzipCache(
   API_GZIP_CACHE_MAX_ENTRIES,
   API_GZIP_CACHE_MAX_BYTES,
-);
-// Loop 46: brotli q5 twin for API payloads, separate cache so
-// br/gzip variants never share an entry (see acceptsEncoding).
-const cachedApiBrotli = makeGzipCache(
-  API_GZIP_CACHE_MAX_ENTRIES,
-  API_GZIP_CACHE_MAX_BYTES,
-  (body) =>
-    brotliCompressSync(body, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
-    }),
-);
-// Loop 45: brotli q5 bodies for static files, separate cache so
-// br/gzip variants never share an entry (see acceptsEncoding).
-const cachedBrotli = makeGzipCache(
-  GZIP_CACHE_MAX_ENTRIES,
-  16 * 1024 * 1024,
-  (body) =>
-    brotliCompressSync(body, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
-    }),
 );
 // HTML/XML/TXT change most often and are tiny; revalidate every load.
 // JS/CSS are the app itself — a stale copy strands the whole site on a
@@ -362,30 +324,6 @@ async function assetVersion() {
     /* Keep the last known version; unversioned assets still serve. */
   }
   return assetVersionCache.version;
-}
-// Council Loop 49 (E7 P3-1): Last-Modified for rewritten /
-// meta-injected HTML. The shell mtime alone cannot date a PDP
-// head (price/stock/name change without the shell changing),
-// which is why IMS used to be ignored for meta-injected pages
-// and GET / always re-downloaded in full. Track, per URL+host,
-// when the current body hash was first seen: unchanged body
-// keeps a stable Last-Modified (IMS -> 304), any byte change
-// (product data, lang, host origin, asset version) moves it to
-// now, so an IMS 304 can never bless a stale head. A restart
-// forgets the map and answers one full 200 — the safe direction.
-// Bounded, oldest-first eviction; the host segment is only a
-// cache key, never reflected.
-const htmlModifiedCache = new Map();
-function htmlLastModifiedMs(key, bodyHash, shellMtimeMs) {
-  const entry = htmlModifiedCache.get(key);
-  if (entry && entry.bodyHash === bodyHash) return entry.sinceMs;
-  const sinceMs = Math.max(Date.now(), shellMtimeMs);
-  if (htmlModifiedCache.has(key)) htmlModifiedCache.delete(key);
-  while (htmlModifiedCache.size >= 4096) {
-    htmlModifiedCache.delete(htmlModifiedCache.keys().next().value);
-  }
-  htmlModifiedCache.set(key, { bodyHash, sinceMs });
-  return sinceMs;
 }
 function versionAssetRefs(html, version) {
   // src=/href= attributes plus inline module specifiers
@@ -492,24 +430,6 @@ function sendBufferWithRange(
 ) {
   const range = rangeForRequest(request, body.length, etag, lastModifiedMs);
   const out = { ...headers, "Accept-Ranges": "bytes" };
-  // Council Loop 49 (E7 P3-1): honor If-Modified-Since when no
-  // If-None-Match is present (RFC 9110 §13.1.3) — robots.txt sent
-  // Last-Modified but always answered IMS with a full 200. INM
-  // keeps precedence and is checked first when an ETag exists.
-  if (request.method === "GET" || request.method === "HEAD") {
-    const noneMatch = request.headers["if-none-match"];
-    const sinceMs = Date.parse(request.headers["if-modified-since"] ?? "");
-    if (
-      ifNoneMatchMatches(noneMatch, etag) ||
-      (!noneMatch &&
-        Number.isFinite(lastModifiedMs) &&
-        Number.isFinite(sinceMs) &&
-        Math.floor(lastModifiedMs / 1000) <= Math.floor(sinceMs / 1000))
-    ) {
-      response.writeHead(304, out).end();
-      return;
-    }
-  }
   if (range?.unsatisfiable) {
     const text = "Range not satisfiable";
     response.writeHead(416, {
@@ -538,13 +458,6 @@ function sendBufferWithRange(
   else response.end(body);
 }
 const baseHeaders = {
-  // Council Loop 49 (E7 P3-5): HSTS on every FE response (all
-  // writeHead paths spread baseHeaders, proxied API/uploads
-  // included). Browsers ignore it over plain http / localhost,
-  // so local dev is unaffected; behind the Cloudflare tunnel it
-  // pins https for a year. No preload: that is a one-way
-  // commitment for the whole domain, not this server's call.
-  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "X-Content-Type-Options": "nosniff",
   // 2026-11-29 audit: no framing — the shop must not be iframed by
   // another site (clickjacking). SAMEORIGIN: no same-origin framing is
@@ -881,17 +794,7 @@ async function proxyUpload(request, response, path) {
       upstreamNoStoreCacheControl(upstream) ??
       (request.headers.authorization
         ? "no-store"
-        : // Loop 45 (E8 P3): /uploads/<uuid>.<ext> is
-          // content-addressed (backend mints a fresh uuid per
-          // upload, bytes at that URL never change), so it gets
-          // the versioned-asset policy instead of hourly
-          // revalidation. Non-uuid names keep the hour.
-          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[A-Za-z0-9]+$/i.test(
-              name,
-            ) &&
-            (upstream.status === 200 || upstream.status === 304)
-          ? "public, max-age=31536000, immutable"
-          : "public, max-age=3600, must-revalidate"),
+        : "public, max-age=3600, must-revalidate"),
   };
   // Loop 28: don't invent Content-Type/Content-Length on a 304.
   const uploadContentType = upstream.headers.get("content-type");
@@ -1434,7 +1337,7 @@ async function proxyApiBuffered(
   }
   // Council Loop 26 (E8 P3): API JSON was never compressed
   // (products?per_page=100 68,296 B identity vs 12,222 B gzip).
-  // Compress (br/gzip, Loop 46) bodies over the static floor
+  // Gzip compressible bodies over the same floor as static files
   // when the client accepts it. The decompressed bytes are the
   // backend payload verbatim — error envelopes unchanged; small
   // envelopes stay identity under the floor. Never gzip a body
@@ -1447,9 +1350,7 @@ async function proxyApiBuffered(
     upstream.status !== 204 &&
     upstream.status !== 304 &&
     (!upstreamEncoding || upstreamEncoding === "identity");
-  // Loop 46 (E8 P3-1): br preferred on ties, q-refusals honoured
-  // (acceptsEncoding, same negotiation as static). Null = identity.
-  const encoding = gzipEligible ? acceptsEncoding(request) : null;
+  const willGzip = gzipEligible && acceptsGzip(request);
   // Loop 28 (E7 P2): merge, never replace, Vary — backend
   // `Origin, Access-Control-Request-Method, …` plus this proxy's
   // Accept-Encoding whenever the representation can differ by it
@@ -1505,7 +1406,7 @@ async function proxyApiBuffered(
     !upstreamNoStoreCacheControl(upstream)
       ? `"${createHash("sha256").update(payload).digest("hex")}"`
       : null;
-  const responseEtag = variantEtag(upstreamEtag ?? mintedEtag, encoding);
+  const responseEtag = variantEtag(upstreamEtag ?? mintedEtag, willGzip);
   if (responseEtag) headers.etag = responseEtag;
   // Council Loop 1 (F17 / E15 P3): the backend emits RateLimit-* on
   // counted read GETs and Retry-After on 429s — forward them so live
@@ -1556,12 +1457,12 @@ async function proxyApiBuffered(
   ) {
     delete headers["Content-Length"];
     delete headers["Content-Type"];
-    if (encoding) headers["Content-Encoding"] = encoding;
+    if (willGzip) headers["Content-Encoding"] = "gzip";
     response.writeHead(304, headers).end();
     return;
   }
   let responseBody = payload;
-  if (encoding) {
+  if (willGzip) {
     // Council Loop 27 (E8 P3): cache the gzipped API body (see
     // cachedApiGzip). Key = target URL + SHA-256 of the exact
     // payload + upstream ETag when present, so a hit is only ever
@@ -1576,21 +1477,14 @@ async function proxyApiBuffered(
     ) {
       const bodyHash = createHash("sha256").update(payload).digest("hex");
       const upstreamEtag = upstream.headers.get("etag") ?? "-";
-      responseBody = await (encoding === "br"
-        ? cachedApiBrotli
-        : cachedApiGzip)(
+      responseBody = await cachedApiGzip(
         `api|${target}|${bodyHash}|${upstreamEtag}`,
         async () => payload,
       );
     } else {
-      responseBody =
-        encoding === "br"
-          ? brotliCompressSync(payload, {
-              params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
-            })
-          : gzipSync(payload);
+      responseBody = gzipSync(payload);
     }
-    headers["Content-Encoding"] = encoding;
+    headers["Content-Encoding"] = "gzip";
     headers["Content-Length"] = responseBody.length;
   }
   response.writeHead(upstream.status, headers);
@@ -2639,309 +2533,74 @@ function subIsKnown(departments, catalog, deptSlug, subRaw) {
   }
   return sawAny ? false : null;
 }
-// Council Loop 44 (E5 P2-6/7): ONE canonical store form
-// everywhere the server emits — `view=store&id=<backend id>`
-// (the form internal links and the rendered syncStoreMeta
-// already use). Slug form, case variants and both-params
-// forms all canonicalise (static head, hreflang, Store LD,
-// sitemap) to that id form; the sitemap builder below emits
-// id form too (was slug). Demo/test stores (token match on
-// id/slug/name, case-insensitive — `id=DEMO-STORE` included)
-// and stores not proven stocked (product total 0 or unknown)
-// are noindex with no Store LD; a stocked non-demo/test
-// store stays indexable.
-function isDemoOrTestStore(...values) {
-  return values.some(
-    (value) =>
-      typeof value === "string" &&
-      /(?:^|[-_\s])(?:demo|test)(?:$|[-_\s])/i.test(value),
-  );
-}
 // Council Loop 31 (E5-31-2): product/store existence is verified
 // against the backend before the static shell's fail-closed
 // noindex is lifted. Short timeout, small TTL cache (valid 5
-// min, bogus 1 min, backend error 15 s).
-// Council Loop 46 (E5 P3-2): a backend 429/5xx/timeout used to
-// fail closed to 200 + noindex + parent canonical — a crawler
-// burst tripping the rate limit received deindex signals for
-// sitemap PDPs (125/725 in the census). A transient lookup
-// failure is NOT proof the entity is gone, so it must never
-// mint that verdict: serve the last proven-valid head stale
-// (up to 1 h past its 5 min TTL, rechecking the backend every
-// 15 s meanwhile), and with no stale verdict answer 503 +
-// Retry-After (injectCommerceMeta / handler below) so crawlers
-// retry and keep the index entry. Only a backend 404 (or a
-// malformed id) is "bogus" and keeps the noindex treatment.
-// Parse a backend Retry-After (delta-seconds or HTTP-date) into
-// a sane clamp; absent/unparseable falls back at the caller.
-function retryAfterSeconds(header) {
-  if (!header) return null;
-  const seconds = Number(header);
-  const value = Number.isFinite(seconds)
-    ? seconds
-    : (Date.parse(header) - Date.now()) / 1000;
-  if (!Number.isFinite(value)) return null;
-  return Math.min(3600, Math.max(1, Math.ceil(value)));
-}
+// min, bogus 1 min, backend error 15 s); any error/timeout is
+// fail-closed noindex for that param view, never indexable.
 const entityCache = new Map();
-const entityInflight = new Map();
-// Council Loop 49 (E5 P3-1): the PDP census 503s were NOT a
-// timeout — reproduced exactly: 600x200 then 125x503 at conc4.
-// The backend read limiter allows 600 GETs/min/IP on the
-// /products/:id endpoint template, and every SSR lookup leaves
-// from 127.0.0.1, so all crawlers/visitors share ONE bucket:
-// a 725-PDP census in ~24 s exhausts it, the backend 429s, and
-// with no stale verdict the PDP honestly 503s. Fixes, layered:
-// (1) pace SSR entity fetches to one start per 110 ms
-//     (~545/min, under the 600 cap with headroom for direct
-//     same-bucket API traffic) — a cold census queues ~0.5 s
-//     per PDP at conc4 instead of 503ing; queue wait is capped
-//     at 8 s, beyond which the honest 503+Retry-After stands;
-// (2) in-flight dedupe, so EN+BN / repeat hits share one fetch;
-// (3) cache cap 500 -> 4096 with oldest-first eviction — the
-//     old clear()-all at 500 wiped every stale verdict mid-
-//     census (725 products), so later failures had no fallback;
-// (4) stale-while-revalidate: an expired-but-proven verdict is
-//     served immediately while one background refresh runs, so
-//     repeat crawls never wait on (or 503 from) the backend
-//     inside the 1 h stale window;
-// (5) timeout 800 ms -> 2.5 s with one paced retry on
-//     network/timeout/5xx (never on 429/404).
-const ENTITY_CACHE_MAX = 4096;
-const ENTITY_FETCH_SPACING_MS = 110;
-const ENTITY_QUEUE_MAX_WAIT_MS = 8000;
-let entityNextSlotAt = 0;
-function entityCacheSet(key, entry) {
-  if (entityCache.has(key)) entityCache.delete(key);
-  while (entityCache.size >= ENTITY_CACHE_MAX) {
-    entityCache.delete(entityCache.keys().next().value);
-  }
-  entityCache.set(key, entry);
-}
-async function entityFetchSlot() {
-  const now = Date.now();
-  const slot = Math.max(now, entityNextSlotAt);
-  if (slot - now > ENTITY_QUEUE_MAX_WAIT_MS) return false;
-  entityNextSlotAt = slot + ENTITY_FETCH_SPACING_MS;
-  if (slot > now) {
-    await new Promise((resolvePromise) =>
-      setTimeout(resolvePromise, slot - now),
-    );
-  }
-  return true;
-}
-async function fetchEntityVerdict(kind, id) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (!(await entityFetchSlot())) {
-      return { state: "error", name: null, retryAfterSec: 30, queueFull: true };
-    }
-    let verdict;
-    let retryable = false;
-    try {
-      const response = await fetch(
-        `${backendUrl}/api/v1/${kind === "product" ? "products" : "stores"}/${encodeURIComponent(id)}`,
-        {
-          signal: AbortSignal.timeout(2500),
-          headers: { Accept: "application/json" },
-        },
-      );
-      if (response.status === 200) {
-        const body = await response.json().catch(() => null);
-        const name = body?.data?.name;
-        verdict =
-          typeof name === "string" && name.trim()
-            ? {
-                state: "valid",
-                name: name.trim(),
-                // Loop 35 (E5 P2): product fields for the Product
-                // JSON-LD / og:type / og:image head injection.
-                // Raw backend values; validated at injection time.
-                product:
-                  kind === "product"
-                    ? {
-                        price: body.data.price,
-                        stock: body.data.stock,
-                        image:
-                          body.data.image_path ??
-                          body.data.images?.[0]?.url ??
-                          null,
-                        brand: body.data.brand ?? null,
-                        // Loop 39: category slug for the PDP
-                        // breadcrumb (Home > category > product).
-                        category: body.data.category ?? null,
-                        description: body.data.description ?? null,
-                        // Loop 44 round 2 (FE-4 handoff): seller
-                        // identity for the Offer's `seller` node.
-                        // Detail payload carries store {id,name,
-                        // slug}; store_id/store_name are the flat
-                        // fallbacks. Raw values; validated at
-                        // injection (id charset + non-empty name).
-                        sellerId:
-                          body.data.store?.id ?? body.data.store_id ?? null,
-                        sellerName:
-                          body.data.store?.name ??
-                          body.data.store_name ??
-                          null,
-                      }
-                    : null,
-                // Loop 44 (E5 P2-6/7): canonical backend id/slug
-                // + proven product total for the store verdict
-                // (detail payload: products.total; list rows use
-                // product_count). Unknown total stays null and
-                // the caller treats unproven-stocked as noindex.
-                store:
-                  kind === "store"
-                    ? {
-                        id:
-                          typeof body.data.id === "string"
-                            ? body.data.id
-                            : null,
-                        slug:
-                          typeof body.data.slug === "string"
-                            ? body.data.slug
-                            : null,
-                        productCount: Number.isFinite(
-                          Number(
-                            body.data.products?.total ??
-                              body.data.product_count,
-                          ),
-                        )
-                          ? Number(
-                              body.data.products?.total ??
-                                body.data.product_count,
-                            )
-                          : null,
-                      }
-                    : null,
-              }
-            : { state: "error", name: null, retryAfterSec: 30 };
-        retryable = verdict.state === "error";
-      } else if (response.status === 404) {
-        verdict = { state: "bogus", name: null };
-      } else {
-        // 429 / 5xx / anything else non-definitive: transient.
-        verdict = {
-          state: "error",
-          name: null,
-          retryAfterSec:
-            retryAfterSeconds(response.headers.get("retry-after")) ??
-            (response.status === 429 ? 60 : 30),
-        };
-        retryable = response.status >= 500;
-      }
-    } catch {
-      verdict = { state: "error", name: null, retryAfterSec: 30 };
-      retryable = true;
-    }
-    if (!retryable || attempt === 1) return verdict;
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
-  }
-}
-function refreshEntity(key, kind, id) {
-  const inflight = entityInflight.get(key);
-  if (inflight) return inflight;
-  const promise = (async () => {
-    const cached = entityCache.get(key);
-    const verdict = await fetchEntityVerdict(kind, id);
-    const now = Date.now();
-    // Loop 46: stale-valid fallback (see header comment). The
-    // stale window is anchored at the last PROVEN-valid fetch and
-    // is never extended by errors, so a long outage eventually
-    // degrades to 503, not to an immortal head. A 404 clears it.
-    let staleVerdict = null;
-    let staleExpires = 0;
-    if (verdict.state === "valid") {
-      staleVerdict = verdict;
-      staleExpires = now + 300_000 + 3_600_000;
-    } else if (verdict.state === "error" && cached?.staleVerdict) {
-      staleVerdict = cached.staleVerdict;
-      staleExpires = cached.staleExpires;
-      if (staleExpires > now) {
-        // Serve the proven head; recheck in 15 s (error TTL).
-        entityCacheSet(key, {
-          verdict: staleVerdict,
-          expires: now + 15_000,
-          staleVerdict,
-          staleExpires,
-        });
-        return staleVerdict;
-      }
-    }
-    if (verdict.queueFull) {
-      // Pacing queue saturated and no stale verdict: answer the
-      // honest 503 without caching it, so a retry once the queue
-      // drains (<=8 s) is not blocked by a 15 s error entry.
-      return verdict;
-    }
-    entityCacheSet(key, {
-      verdict,
-      expires:
-        now +
-        (verdict.state === "valid"
-          ? 300_000
-          : verdict.state === "bogus"
-            ? 60_000
-            : 15_000),
-      staleVerdict,
-      staleExpires,
-    });
-    return verdict;
-  })();
-  entityInflight.set(key, promise);
-  promise.then(
-    () => entityInflight.delete(key),
-    () => entityInflight.delete(key),
-  );
-  return promise;
-}
-// Loop 51 (E5 P3-1): product ids are UUIDs and the backend
-// lookup is case-insensitive, so an uppercase/mixed-case PDP
-// URL served a second indexable self-canonical duplicate
-// (canonical + hreflang + LD offer url all preserved the case).
-// The canonical product form is the lowercase UUID (the form
-// the sitemap/internal links emit); only UUID-shaped ids are
-// case-folded, so a future case-sensitive non-UUID id is
-// untouched. Canonical/hreflang/LD/sku + the rendered syncMeta
-// patch below all go through this.
-function lowercaseUuid(value) {
-  return typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
-    ? value.toLowerCase()
-    : value;
-}
-// Live-query condition naming THIS product: case-insensitive
-// for UUID ids (any case variant is the same PDP), exact
-// otherwise.
-function productIdCond(id) {
-  const canon = lowercaseUuid(id);
-  const isUuid =
-    typeof id === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-  return isUuid
-    ? `(view === "product" && (q.get("id") || "").toLowerCase() === ${jsStringLiteral(canon)})`
-    : `(view === "product" && q.get("id") === ${jsStringLiteral(id)})`;
-}
 async function verifyEntity(kind, id) {
   if (!id || id.length > 128 || /[\s/\\?#]/.test(id)) {
     return { state: "bogus", name: null };
   }
-  // Loop 51: fetch + cache a product UUID in its canonical
-  // lowercase form, so case variants share one verdict.
-  if (kind === "product") id = lowercaseUuid(id);
-  // Loop 44: backend store lookup is case-insensitive, so
-  // case variants share one verdict (and one canonical id).
-  const key = `${kind}:${kind === "store" ? id.toLowerCase() : id}`;
+  const key = `${kind}:${id}`;
   const cached = entityCache.get(key);
   if (cached && cached.expires > Date.now()) return cached.verdict;
-  // Loop 49 SWR: expired but proven-valid inside the stale
-  // window — serve it now, refresh once in the background
-  // (deduped). The refresh re-anchors or clears the stale
-  // verdict exactly as the foreground path always did.
-  if (cached?.staleVerdict && cached.staleExpires > Date.now()) {
-    refreshEntity(key, kind, id).catch(() => {});
-    return cached.staleVerdict;
+  let verdict;
+  try {
+    const response = await fetch(
+      `${backendUrl}/api/v1/${kind === "product" ? "products" : "stores"}/${encodeURIComponent(id)}`,
+      { signal: AbortSignal.timeout(800), headers: { Accept: "application/json" } },
+    );
+    if (response.status === 200) {
+      const body = await response.json().catch(() => null);
+      const name = body?.data?.name;
+      verdict =
+        typeof name === "string" && name.trim()
+          ? {
+              state: "valid",
+              name: name.trim(),
+              // Loop 35 (E5 P2): product fields for the Product
+              // JSON-LD / og:type / og:image head injection.
+              // Raw backend values; validated at injection time.
+              product:
+                kind === "product"
+                  ? {
+                      price: body.data.price,
+                      stock: body.data.stock,
+                      image:
+                        body.data.image_path ??
+                        body.data.images?.[0]?.url ??
+                        null,
+                      brand: body.data.brand ?? null,
+                      // Loop 39: category slug for the PDP
+                      // breadcrumb (Home > category > product).
+                      category: body.data.category ?? null,
+                      description: body.data.description ?? null,
+                    }
+                  : null,
+            }
+          : { state: "error", name: null };
+    } else if (response.status === 404) {
+      verdict = { state: "bogus", name: null };
+    } else {
+      verdict = { state: "error", name: null };
+    }
+  } catch {
+    verdict = { state: "error", name: null };
   }
-  return refreshEntity(key, kind, id);
+  if (entityCache.size >= 500) entityCache.clear();
+  entityCache.set(key, {
+    verdict,
+    expires:
+      Date.now() +
+      (verdict.state === "valid"
+        ? 300_000
+        : verdict.state === "bogus"
+          ? 60_000
+          : 15_000),
+  });
+  return verdict;
 }
 // Council Loop 35 (E5 P1): only 25 of the taxonomy departments
 // have a /w/wholesale-<slug>.html shell; the other 10 stocked
@@ -3040,7 +2699,7 @@ async function injectCommerceMeta(html, request, url) {
     entity = {
       ...verdict,
       parent: "/commerce.html?view=categories",
-      jsCond: productIdCond(id),
+      jsCond: `(view === "product" && q.get("id") === ${jsStringLiteral(id)})`,
     };
   } else if (
     view === "store" &&
@@ -3050,28 +2709,8 @@ async function injectCommerceMeta(html, request, url) {
     const verdict = await verifyEntity("store", id);
     entity = {
       ...verdict,
-      // Loop 43 (E5 P2): a bogus store canonicalised to the bare
-      // view=store URL, which itself renders "Supplier not
-      // found" — a not-found canonicalising to a not-found.
-      // The supplier directory is the real parent listing.
-      parent: "/commerce.html?view=suppliers",
-      // Loop 44: case-insensitive match — id=DEMO-STORE /
-      // TEST-MART-BD must hit the same verdict as lowercase.
-      jsCond: `(view === "store" && (q.get("id") || q.get("slug") || "").toLowerCase() === ${jsStringLiteral(id.toLowerCase())})`,
-    };
-  } else if (view === "store") {
-    // Loop 43 (E5 P2): bare view=store (no id/slug) shipped
-    // indexable + self-canonical + in the sitemap while
-    // rendering "Supplier not found". It is a not-found, like
-    // bare view=product below: noindex, canonical to the
-    // supplier directory, and pruned from the sitemap in
-    // buildSitemap. A real store (id/slug verified above)
-    // stays indexable with its own name title/description.
-    entity = {
-      state: "bogus",
-      name: null,
-      parent: "/commerce.html?view=suppliers",
-      jsCond: `(view === "store" && !q.get("id") && !q.get("slug"))`,
+      parent: "/commerce.html?view=store",
+      jsCond: `(view === "store" && (q.get("id") || q.get("slug")) === ${jsStringLiteral(id)})`,
     };
   } else if (view === "product") {
     entity = {
@@ -3132,61 +2771,20 @@ async function injectCommerceMeta(html, request, url) {
   }
   const entityBad = entity !== null && entity.state !== "valid";
   const notFound = !META_KNOWN_VIEWS.has(view) || entityBad;
-  // Council Loop 46 (E5 P3-2): transient backend failure on a
-  // product/store lookup (429/5xx/timeout, no stale verdict —
-  // see verifyEntity) must not serve 200 + noindex + parent
-  // canonical: that is a deindex signal for a URL that may be
-  // perfectly live. Signal unavailability instead — the handler
-  // answers 503 + Retry-After + no-store with this same shell
-  // body, so a human still gets the SPA (its API calls may well
-  // succeed on retry) while crawlers back off and keep the
-  // index entry. Bogus (404/malformed) keeps the noindex path.
-  if (entity?.state === "error") {
-    return {
-      unavailable: true,
-      retryAfterSec: entity.retryAfterSec ?? 30,
-      html,
-    };
-  }
   // Loop 34: not-applicable / coupon-off help articles (valid
   // article, deliberately deindexed — see the set above).
   const articleNoindex =
     view === "help" &&
     entity?.state === "valid" &&
     META_NOINDEX_HELP_ARTICLES.has(url.searchParams.get("article"));
-  // Loop 44 (E5 P2-6/7, supersedes Loop 35 demo-only rule):
-  // canonical store id is the BACKEND id (lowercase form the
-  // API returns), whatever form/case the request used. A
-  // valid store is noindex + self-canonical (id form) + no
-  // Store LD + out of the sitemap when it is demo/test
-  // (case-insensitive token on id/slug/name) OR not proven
-  // stocked (product total 0/unknown — the empty-department
-  // rule). Stocked real stores stay indexable. Page usable.
-  const storeRequested =
-    view === "store"
-      ? url.searchParams.get("id") || url.searchParams.get("slug")
-      : null;
-  const storeCanonId =
-    view === "store" && entity?.state === "valid"
-      ? /^[\w-]+$/.test(entity.store?.id ?? "")
-        ? entity.store.id
-        : (storeRequested ?? "").toLowerCase()
-      : null;
-  const storeNoindex =
+  // Loop 35 (E5 P2): the demo store is not a real storefront —
+  // noindex + self-canonical (and out of the sitemap, see
+  // sendSitemap) until real stores exist. Page stays usable.
+  const demoStore =
     view === "store" &&
     entity?.state === "valid" &&
-    (isDemoOrTestStore(entity.store?.id, entity.store?.slug, entity.name) ||
-      !(entity.store?.productCount > 0));
-  // Live-query match for rendered pins: this store under any
-  // of its forms/cases (requested, canonical id, slug).
-  const storeMatchValues = [
-    ...new Set(
-      [storeRequested, storeCanonId, entity?.store?.slug]
-        .filter(Boolean)
-        .map((value) => value.toLowerCase()),
-    ),
-  ];
-  const storeMatchCond = `(view === "store" && ${jsonForInlineScript(storeMatchValues)}.indexOf((q.get("id") || q.get("slug") || "").toLowerCase()) !== -1)`;
+    (url.searchParams.get("id") || url.searchParams.get("slug")) ===
+      "demo-store";
   // Council Loop 37 (S2, E5 P3): filter/pagination params on
   // commerce views (view=categories&q=x, view=wholesale&min=5,
   // view=help&article=track&q=x, view=superdeals&page=2, …)
@@ -3208,7 +2806,7 @@ async function injectCommerceMeta(html, request, url) {
     gated ||
     deptEmpty ||
     articleNoindex ||
-    storeNoindex ||
+    demoStore ||
     filterNoindex;
   // Council Loop 32 (E5-32-1): params are view-scoped in the
   // canonical keep-list. `id` used to be kept for EVERY view, so
@@ -3220,11 +2818,7 @@ async function injectCommerceMeta(html, request, url) {
   // Wholesale dept views normalise to view=wholesale-cat&dept=
   // (the form in-page links use) from either view/param alias.
   const keep = [];
-  if (storeCanonId) {
-    // Loop 44: slug/case/both-params forms canonicalise to
-    // the one id form (see isDemoOrTestStore note above).
-    keep.push("view=store", `id=${encodeURIComponent(storeCanonId)}`);
-  } else if (deptInfo && view !== "department") {
+  if (deptInfo && view !== "department") {
     keep.push("view=wholesale-cat", `dept=${encodeURIComponent(deptInfo.slug)}`);
   } else {
     for (const key of ["view", "id", "article", "slug"]) {
@@ -3240,12 +2834,7 @@ async function injectCommerceMeta(html, request, url) {
       if (key === "slug" && (view !== "store" || url.searchParams.get("id"))) {
         continue;
       }
-      const rawValue = url.searchParams.get(key);
-      // Loop 51: canonical PDP id is the lowercase UUID.
-      const value =
-        key === "id" && view === "product"
-          ? lowercaseUuid(rawValue)
-          : rawValue;
+      const value = url.searchParams.get(key);
       if (value) keep.push(`${key}=${encodeURIComponent(value)}`);
     }
   }
@@ -3305,7 +2894,7 @@ async function injectCommerceMeta(html, request, url) {
     : noindex &&
         !deptEmpty &&
         !articleNoindex &&
-        !storeNoindex &&
+        !demoStore &&
         !filterOnlyNoindex
       ? `${origin}/`
       : origin + (bn ? withLang("bn") : base);
@@ -3355,17 +2944,6 @@ async function injectCommerceMeta(html, request, url) {
         ? `${name} পাইকারি Nook Market-এ — বাংলাদেশের জন্য ভলিউম দাম ও সরবরাহকারীদের তালিকা। দাম টাকায় (BDT) দেখানো হয়।`
         : `${name} wholesale on Nook Market — volume pricing and supplier listings for Bangladesh. Prices are shown in taka (BDT).`;
     }
-  } else if (view === "store" && entityBad) {
-    // Loop 43 (E5 P2): bare/bogus store gets an honest
-    // not-found title/description (mirroring the rendered
-    // "Supplier not found"), not the generic "Stores" landing
-    // identity a crawler would index it under.
-    title = bn
-      ? "দোকান পাওয়া যায়নি · নুক মার্কেট"
-      : "Store not found · Nook Market";
-    desc = bn
-      ? "এই দোকানটি Nook Market-এ পাওয়া যায়নি। সরবরাহকারীদের তালিকা দেখুন।"
-      : "This store could not be found on Nook Market. Browse the supplier directory instead.";
   } else {
     const titlePair = META_TITLE[view];
     const viewTitle = titlePair ? titlePair[bn ? 1 : 0] : null;
@@ -3440,15 +3018,6 @@ async function injectCommerceMeta(html, request, url) {
       () =>
         'var base = "/commerce.html" + (keep.length ? "?" + keep.join("&") : "");' +
         '\n            if ((view === "wholesale-cat" || view === "wholesale-category") && (q.get("dept") || q.get("category"))) base = "/commerce.html?view=wholesale-cat&dept=" + encodeURIComponent(q.get("dept") || q.get("category"));' +
-        // Loop 44 rendered half: store canonical is the id
-        // form, lowercased — slug/case variants must not
-        // re-mint their own canonical pre-paint. (The valid-
-        // store pin below further pins the exact backend id.)
-        '\n            if (view === "store" && (q.get("id") || q.get("slug"))) base = "/commerce.html?view=store&id=" + encodeURIComponent((q.get("id") || q.get("slug")).toLowerCase());' +
-        // Loop 51 rendered half: uppercase/mixed-case PDP UUID
-        // must not re-mint its own canonical/hreflang pre-paint
-        // (static head above canonicalises to lowercase).
-        '\n            if (view === "product" && q.get("id") && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.get("id"))) base = "/commerce.html?view=product&id=" + encodeURIComponent(q.get("id").toLowerCase());' +
         // Loop 32 round2: superdeals canonical/hreflang = deals.
         '\n            if (view === "superdeals") base = "/?department=deals";' +
         // Loop 34 rendered half: department/wholesale-cat
@@ -3498,68 +3067,13 @@ async function injectCommerceMeta(html, request, url) {
       "var metaDesc = {",
       () =>
         "var metaDesc = {" +
-        ["", "global", "suppliers", "samples", "trade", "store", "rfq", "compare", "seller-register", "superdeals"]
+        ["", "global", "suppliers", "samples", "trade", "store", "rfq", "compare"]
           .map(
             (key) =>
               `\n            ${jsonForInlineScript(key)}: ${jsonForInlineScript(META_DESC[key])},`,
           )
           .join(""),
     );
-  {
-    // Loop 45 (E5 P3-5 rendered half): syncMeta's metaDesc has
-    // no product/help-article/department entry, so rendered
-    // PDP/help-article/dept descriptions reverted to the
-    // generic (or help-landing) blurb over the distinct static
-    // desc. Pin the exact EN/BN pair into syncMeta's desc
-    // selection, guarded by the live query naming THIS entity
-    // (SPA nav away restores normal verdicts). Seller-register/
-    // superdeals are covered by the metaDesc splice above.
-    let descPair = null;
-    let descCond = null;
-    if (view === "product" && entity?.state === "valid" && entity.name) {
-      const short =
-        entity.name.length > 110
-          ? `${entity.name.slice(0, 107)}…`
-          : entity.name;
-      descPair = [
-        `${short} — buy on Nook Market, a marketplace for Bangladesh. Prices are shown in taka (BDT).`,
-        `${short} — Nook Market-এ কিনুন, বাংলাদেশের একটি মার্কেটপ্লেস। দাম টাকায় (BDT) দেখানো হয়।`,
-      ];
-      descCond = productIdCond(url.searchParams.get("id"));
-    } else if (view === "help" && entity?.state === "valid") {
-      const { articles } = await loadMetaData();
-      const known = articles.get(url.searchParams.get("article"));
-      if (known) {
-        descPair = [
-          `${known.en} — Nook Market Help Center.`,
-          `${known.bn} — Nook Market সহায়তা কেন্দ্র।`,
-        ];
-        descCond = `(view === "help" && q.get("article") === ${jsStringLiteral(url.searchParams.get("article"))})`;
-      }
-    } else if (deptInfo) {
-      descPair =
-        view === "department"
-          ? [
-              `Shop ${deptInfo.en} on Nook Market — a marketplace for Bangladesh. Prices are shown in taka (BDT).`,
-              `Nook Market-এ ${deptInfo.bn} কিনুন — বাংলাদেশের একটি মার্কেটপ্লেস। দাম টাকায় (BDT) দেখানো হয়।`,
-            ]
-          : [
-              `${deptInfo.en} wholesale on Nook Market — volume pricing and supplier listings for Bangladesh. Prices are shown in taka (BDT).`,
-              `${deptInfo.bn} পাইকারি Nook Market-এ — বাংলাদেশের জন্য ভলিউম দাম ও সরবরাহকারীদের তালিকা। দাম টাকায় (BDT) দেখানো হয়।`,
-            ];
-      descCond =
-        view === "department"
-          ? `(view === "department" && q.get("id") === ${jsStringLiteral(deptInfo.slug)})`
-          : `((view === "wholesale-cat" || view === "wholesale-category") && (q.get("dept") || q.get("category")) === ${jsStringLiteral(deptInfo.slug)})`;
-    }
-    if (descPair && descCond) {
-      out = out.replace(
-        "var desc = pair ? pair[bn ? 1 : 0]",
-        () =>
-          `var desc = ${descCond} ? ${jsonForInlineScript(descPair)}[bn ? 1 : 0] : pair ? pair[bn ? 1 : 0]`,
-      );
-    }
-  }
   {
     // Loop 32 round2 rendered half: syncMeta would lift the
     // empty-department noindex pre-paint. Pin noindex for THIS
@@ -3576,9 +3090,10 @@ async function injectCommerceMeta(html, request, url) {
     const conds = [
       `(!notFound && gatedViews.indexOf(view) === -1 && ${jsonForInlineScript(FILTER_NOINDEX_PARAMS)}.some(function (k) { return (q.get(k) || "").trim() !== ""; }))`,
     ];
-    if (storeNoindex) {
-      // Loop 44: demo/test/empty store, any form/case.
-      conds.push(storeMatchCond);
+    if (demoStore) {
+      conds.push(
+        `(view === "store" && (q.get("id") || q.get("slug")) === "demo-store")`,
+      );
     } else if (articleNoindex) {
       conds.push(
         `(view === "help" && q.get("article") === ${jsStringLiteral(url.searchParams.get("article"))})`,
@@ -3690,7 +3205,7 @@ async function injectCommerceMeta(html, request, url) {
         () =>
           `    <link rel="preload" as="image" fetchpriority="high" href="${escapeAttr(imageUrl)}" />\n  </head>`,
       );
-      const cond = productIdCond(url.searchParams.get("id"));
+      const cond = `(view === "product" && q.get("id") === ${jsStringLiteral(url.searchParams.get("id"))})`;
       out = out
         .replace(
           'set(\'meta[property="og:image"]\', "content", siteOrigin + "/icons/og-image.png");',
@@ -3716,33 +3231,13 @@ async function injectCommerceMeta(html, request, url) {
       typeof product.description === "string"
         ? stripCatalogueProvenance(product.description).slice(0, 500)
         : "";
-    // Loop 44 round 2 (FE-4 handoff): Offer seller from the
-    // API's store fields — Organization with the store's real
-    // name and the canonical id-form store URL (Loop 44 store
-    // canonical decision; never slug/case form, origin is the
-    // allowlisted siteOrigin). Demo-store products keep an
-    // accurate seller here even though the store page itself
-    // stays noindex — the seller identity is true either way.
-    // Fail closed: malformed id or empty name omits the node.
-    const sellerName =
-      typeof product.sellerName === "string"
-        ? product.sellerName.trim().slice(0, 110)
-        : "";
-    const offerSeller =
-      sellerName && /^[\w-]+$/.test(product.sellerId ?? "")
-        ? {
-            "@type": "Organization",
-            name: sellerName,
-            url: `${origin}/commerce.html?view=store&id=${encodeURIComponent(lowercaseUuid(product.sellerId))}`,
-          }
-        : null;
     const ld = jsonForInlineScript({
       "@context": "https://schema.org",
       "@type": "Product",
       name: entity.name,
       ...(imageUrl ? { image: [imageUrl] } : {}),
       ...(ldDescription ? { description: ldDescription } : {}),
-      sku: lowercaseUuid(url.searchParams.get("id")),
+      sku: url.searchParams.get("id"),
       ...(typeof product.brand === "string" && product.brand.trim()
         ? { brand: { "@type": "Brand", name: product.brand.trim() } }
         : {}),
@@ -3757,7 +3252,6 @@ async function injectCommerceMeta(html, request, url) {
                 Number(product.stock) > 0
                   ? "https://schema.org/InStock"
                   : "https://schema.org/OutOfStock",
-              ...(offerSeller ? { seller: offerSeller } : {}),
             },
           }
         : {}),
@@ -3767,115 +3261,21 @@ async function injectCommerceMeta(html, request, url) {
       () => `    <script type="application/ld+json">${ld}</script>\n  </head>`,
     );
   }
-  if (view === "store" && entity?.state === "valid" && storeCanonId) {
-    // Loop 43/44 rendered pin vs storefront.js syncStoreMeta:
-    // it overwrote title with generic "Store · Nook Market",
-    // rewrote slug-form canonical/hreflang to its own form,
-    // and removed robots for demo/empty stores. Pin the
-    // verified identity rendered-side for EVERY valid store:
-    // name title/desc (demo included — no more generic
-    // "Store"), canonical+og:url = the one id form (BN keeps
-    // &lang=bn), hreflang = static form when indexable,
-    // robots noindex + no hreflang for demo/test/empty (or
-    // filter) stores, generic h1 replaced by the store name.
-    // Guarded by the live query naming THIS store in any
-    // form/case (SPA nav away restores normal behaviour) and
-    // state-checked so observers cannot loop. Store LD only
-    // when indexable — name/url/description are the verified
-    // backend name + canonical, nothing invented.
-    const short =
-      entity.name.length > 110
-        ? `${entity.name.slice(0, 107)}…`
-        : entity.name;
-    // Loop 44 round 2: FE-2 r2 renders the demo store's BN
-    // name as ডেমো স্টোর (suite.js syncStoreSeo demoName)
-    // with its own title/h1 observers. Pinning the EN
-    // "Demo Store" title/h1 in BN ping-ponged the two
-    // observer sets forever (renderer main thread blocked,
-    // verified Playwright: stripping this pin unblocked it).
-    // Pin the same BN display name the page renders; static
-    // head/meta stay "Demo Store" (curl form). Flip cap
-    // below is the belt: if any client code ever fights the
-    // pin again, it stops rewriting title/h1 after 20 flips
-    // instead of looping.
-    const shortBn = entity.name === "Demo Store" ? "ডেমো স্টোর" : short;
-    const pinNoindex = storeNoindex || filterNoindex;
-    const script =
-      `<script>(function(){try{var flips=0;var apply=function(){` +
-      `var q=new URLSearchParams(location.search);` +
-      `if(q.get("view")!=="store"||${jsonForInlineScript(storeMatchValues)}.indexOf((q.get("id")||q.get("slug")||"").toLowerCase())===-1)return;` +
-      `var bn=(document.documentElement.lang||"").indexOf("bn")===0;` +
-      `var base=${jsStringLiteral(`${origin}/commerce.html?view=store&id=${encodeURIComponent(storeCanonId)}`)};` +
-      `var canon=base+(bn?"&lang=bn":"");` +
-      `var title=(bn?${jsStringLiteral(shortBn)}:${jsStringLiteral(short)})+(bn?" · নুক মার্কেট":" · Nook Market");` +
-      `if(document.title!==title&&flips<20){flips++;document.title=title;}` +
-      `var desc=bn?${jsStringLiteral(`${shortBn} — Nook Market-এর একটি দোকান, বাংলাদেশের একটি মার্কেটপ্লেস।`)}:${jsStringLiteral(`${short} — a store on Nook Market, a marketplace for Bangladesh.`)};` +
-      `var set=function(sel,val){var m=document.querySelector(sel);if(m&&m.getAttribute("content")!==val)m.setAttribute("content",val);};` +
-      `set('meta[name="description"]',desc);set('meta[property="og:description"]',desc);if(flips<20)set('meta[property="og:title"]',title);set('meta[property="og:url"]',canon);` +
-      `var c=document.querySelector('link[rel="canonical"]');` +
-      `if(!c){c=document.createElement("link");c.setAttribute("rel","canonical");document.head.appendChild(c);}` +
-      `if(c.getAttribute("href")!==canon)c.setAttribute("href",canon);` +
-      (pinNoindex
-        ? `var r=document.querySelector('meta[name="robots"]');` +
-          `if(!r){r=document.createElement("meta");r.setAttribute("name","robots");document.head.appendChild(r);}` +
-          `if(r.getAttribute("content")!=="noindex, follow")r.setAttribute("content","noindex, follow");` +
-          `document.querySelectorAll('link[rel="alternate"][hreflang]').forEach(function(l){l.remove();});` +
-          `document.querySelectorAll('script[type="application/ld+json"]').forEach(function(l){if(l.dataset.nookStoreLd||/"@type"\s*:\s*"Store"/.test(l.textContent))l.remove();});`
-        : `var r=document.querySelector('meta[name="robots"]');if(r)r.remove();` +
-          `var alt={"en":base+"&lang=en","bn":base+"&lang=bn","x-default":base};` +
-          `Object.keys(alt).forEach(function(lang){var l=document.querySelector('link[rel="alternate"][hreflang="'+lang+'"]');` +
-          `if(!l){l=document.createElement("link");l.setAttribute("rel","alternate");l.setAttribute("hreflang",lang);document.head.appendChild(l);}` +
-          `if(l.getAttribute("href")!==alt[lang])l.setAttribute("href",alt[lang]);});`) +
-      `var h=document.querySelector("h1");` +
-      `if(h&&flips<20&&["Store","Stores","দোকান"].indexOf(h.textContent.trim())!==-1){flips++;h.textContent=bn?${jsStringLiteral(shortBn)}:${jsStringLiteral(entity.name)};}` +
-      `};apply();document.addEventListener("DOMContentLoaded",function(){apply();` +
-      `if(window.MutationObserver&&document.body)new MutationObserver(apply).observe(document.body,{childList:true,subtree:true});});` +
-      `if(window.MutationObserver){new MutationObserver(apply).observe(document.head,{childList:true});` +
-      `var t=document.querySelector("title");if(t)new MutationObserver(apply).observe(t,{childList:true});}` +
-      `}catch(e){}})();</script>`;
-    out = out.replace("</head>", () => `    ${script}\n  </head>`);
-    if (!noindex) {
-      out = injectLd(out, [
-        {
-          "@context": "https://schema.org",
-          "@type": "Store",
-          name: entity.name,
-          url: canonical,
-          description: desc,
-        },
-      ]);
-    }
-  }
-  if (view === "store" && entityBad) {
-    // Loop 44 rendered half: bare/bogus store static head is
-    // honest (noindex, suppliers canonical, "Store not
-    // found") but syncStoreMeta reverted rendered canonical
-    // to bare view=store + generic desc. Pin the static
-    // verdict rendered-side, guarded by the live query still
-    // being bare / naming this bogus store (any case).
-    const bogusMatch = storeRequested
-      ? `${jsonForInlineScript([storeRequested.toLowerCase()])}.indexOf((q.get("id")||q.get("slug")||"").toLowerCase())!==-1`
-      : `!q.get("id")&&!q.get("slug")`;
+  if (demoStore) {
+    // Rendered half vs storefront.js syncStoreMeta: it treats
+    // demo-store as a valid store and removes the robots meta +
+    // re-adds hreflang on title/lang changes. Re-assert noindex
+    // (state-checked, so the observer cannot loop) while the
+    // live URL is still the demo store.
     const script =
       `<script>(function(){try{var apply=function(){` +
       `var q=new URLSearchParams(location.search);` +
-      `if(q.get("view")!=="store"||!(${bogusMatch}))return;` +
-      `var bn=(document.documentElement.lang||"").indexOf("bn")===0;` +
-      `var canon=${jsStringLiteral(`${origin}/commerce.html?view=suppliers`)}+(bn?"&lang=bn":"");` +
-      `var title=bn?"দোকান পাওয়া যায়নি · নুক মার্কেট":"Store not found · Nook Market";` +
-      `if(document.title!==title)document.title=title;` +
-      `var desc=bn?"এই দোকানটি Nook Market-এ পাওয়া যায়নি। সরবরাহকারীদের তালিকা দেখুন।":"This store could not be found on Nook Market. Browse the supplier directory instead.";` +
-      `var set=function(sel,val){var m=document.querySelector(sel);if(m&&m.getAttribute("content")!==val)m.setAttribute("content",val);};` +
-      `set('meta[name="description"]',desc);set('meta[property="og:description"]',desc);set('meta[property="og:title"]',title);set('meta[property="og:url"]',canon);` +
-      `var c=document.querySelector('link[rel="canonical"]');` +
-      `if(!c){c=document.createElement("link");c.setAttribute("rel","canonical");document.head.appendChild(c);}` +
-      `if(c.getAttribute("href")!==canon)c.setAttribute("href",canon);` +
+      `if(q.get("view")!=="store"||(q.get("id")||q.get("slug"))!=="demo-store")return;` +
       `var r=document.querySelector('meta[name="robots"]');` +
       `if(!r){r=document.createElement("meta");r.setAttribute("name","robots");document.head.appendChild(r);}` +
       `if(r.getAttribute("content")!=="noindex, follow")r.setAttribute("content","noindex, follow");` +
-      `document.querySelectorAll('link[rel="alternate"][hreflang]').forEach(function(l){l.remove();});` +
-      `document.querySelectorAll('script[type="application/ld+json"]').forEach(function(l){if(l.dataset.nookStoreLd||/"@type"\s*:\s*"Store"/.test(l.textContent))l.remove();});` +
-      `};apply();document.addEventListener("DOMContentLoaded",apply);` +
+      `document.querySelectorAll('link[rel="alternate"][hreflang]').forEach(function(l){l.remove();});};` +
+      `apply();document.addEventListener("DOMContentLoaded",apply);` +
       `if(window.MutationObserver){new MutationObserver(apply).observe(document.head,{childList:true});` +
       `var t=document.querySelector("title");if(t)new MutationObserver(apply).observe(t,{childList:true});}` +
       `}catch(e){}})();</script>`;
@@ -3901,35 +3301,6 @@ async function injectCommerceMeta(html, request, url) {
     };
     let crumbs = null;
     let faq = null;
-    let service = null;
-    // Loop 44 round 2 (FE-4 handoff): seller landing Service
-    // LD — truthful from the visible landing only (seller.js:
-    // "Welcome to Nook Seller Center", sign in / open a store,
-    // choose a store type, start selling in 6 steps). Name =
-    // the view's rendered title string, description = the
-    // same META_DESC the static head ships, provider = the
-    // shell Organization node, areaServed = Bangladesh (the
-    // description's buyers). No FAQPage (landing has no
-    // visible FAQ), no fee/price node, no breadcrumb (none
-    // rendered). Indexable seller view only (this whole block
-    // is !noindex); seller-register (the form) gets none.
-    if (view === "seller") {
-      service = {
-        "@context": "https://schema.org",
-        "@type": "Service",
-        name: titleName("seller"),
-        description: desc,
-        url: canonical,
-        inLanguage: bn ? "bn" : "en",
-        provider: {
-          "@type": "Organization",
-          "@id": `${origin}/#organization`,
-          name: "Nook Market",
-          url: `${origin}/`,
-        },
-        areaServed: { "@type": "Country", name: "Bangladesh" },
-      };
-    }
     if (view === "help" && entity?.state === "valid") {
       const article = meta.articles.get(url.searchParams.get("article"));
       if (article?.group) {
@@ -4018,7 +3389,7 @@ async function injectCommerceMeta(html, request, url) {
         faq = faqLd(meta.returnsFaq.map((entry) => [entry.q[bn ? 1 : 0], entry.a[bn ? 1 : 0]]));
       }
     }
-    out = injectLd(out, [breadcrumbLd(crumbs), faq, service]);
+    out = injectLd(out, [breadcrumbLd(crumbs), faq]);
   }
   return out;
 }
@@ -4206,33 +3577,6 @@ async function injectHomeMeta(html, request, url) {
       "নুক মার্কেটের ক্যাটালগ ও প্রতিদিনের অফার দেখুন।",
     );
   }
-  // Loop 45 (E5 P3-3): home EN shipped its description as a
-  // multi-line <meta> tag (valid, but single-line census/
-  // scrapers counted it missing — the only such sitemap loc).
-  // Normalise to one line server-side, preserving the exact
-  // content; if the tag ever goes missing entirely, mint it
-  // from og:description so static EN always carries one.
-  // Dept/BN paths already rewrite it single-line above.
-  {
-    const descTag = out.match(/<meta[^>]*name="description"[^>]*>/);
-    const descContent = descTag?.[0].match(/content="([^"]*)"/)?.[1];
-    if (descTag && descContent !== undefined) {
-      // Raw content reused verbatim (already attribute-escaped
-      // in the shell) — no &#39; churn vs og:description.
-      out = out.replace(
-        descTag[0],
-        () => `<meta name="description" content="${descContent}" />`,
-      );
-    } else if (!descTag) {
-      const ogDesc = out
-        .match(/<meta[^>]*property="og:description"[^>]*>/)?.[0]
-        ?.match(/content="([^"]*)"/)?.[1];
-      const tag = `<meta name="description" content="${ogDesc ?? "Browse Nook Market's catalogue and daily deals."}" />`;
-      out = /<meta[^>]*property="og:title"[^>]*>/.test(out)
-        ? out.replace(/(<meta[^>]*property="og:title"[^>]*>)/, (m) => `${tag}\n    ${m}`)
-        : out.replace("</head>", () => `    ${tag}\n  </head>`);
-    }
-  }
   if (patched && !dept) {
     // Search query views canonicalise home, as the static
     // canonical="/" already declared. Loop 30 round2, mirroring
@@ -4345,20 +3689,37 @@ async function injectShellMeta(html, servedPath, request, url) {
   const origin = siteOrigin(request);
   const langParam = url.searchParams.get("lang");
   const bn = langParam === "bn";
-  // Council Loop 34 (E5 P2) dropped the legal bn alternate +
-  // ?lang=bn canonical while the 5 legal bodies were English.
-  // Loop 45 (E5 P3-4): bodies now render BN (privacy/terms/
-  // seller-terms/shipping/accessibility carry 1.7k-7.3k BN
-  // chars incl. section text; BN screenshot-verified), so
-  // legal shells get the same verdict as /w/: BN self-
-  // canonical + en/bn/x-default alternates, static and
-  // rendered (the shell head script already mints exactly
-  // that — the Loop 34 strip pin is gone).
+  // Council Loop 34 (E5 P2): the 5 legal bodies are English
+  // even at ?lang=bn (only title/meta/UI chrome localise), so
+  // a bn hreflang alternate + ?lang=bn canonical promise a
+  // Bangla legal page that does not exist. Legal pages now
+  // canonicalise to the bare EN URL in both languages and
+  // advertise en + x-default only; the BN title/description
+  // and BN UI stay (they are real). /w/ wholesale shells are
+  // genuinely bilingual and keep bn canonical + alternate.
+  // Restore the bn alternate when the legal bodies are
+  // actually translated.
   const isLegal = META_SHELL_PAGES.has(servedPath);
   let out = html.replace(
     'var canonLang = langParam === "en" || langParam === "bn" ? langParam : (isBn ? "bn" : null);',
     'var canonLang = langParam === "bn" || (langParam !== "en" && isBn) ? "bn" : null;',
   );
+  if (isLegal) {
+    // Rendered half: the head script would re-mint a
+    // ?lang=bn canonical (explicit or stored BN) and
+    // absolutize the bn alternate back in. Pin the canonical
+    // to the bare EN path and drop the bn alternate there too.
+    out = out
+      .replace(
+        /var canon = "\/[\w-]+\.html\?lang=" \+ canonLang;/,
+        () => `var canon = ${jsStringLiteral(servedPath)};`,
+      )
+      .replace(
+        "document.querySelectorAll('link[rel=\"canonical\"], link[rel=\"alternate\"][hreflang]').forEach(function (l) {",
+        () =>
+          "document.querySelectorAll('link[rel=\"canonical\"], link[rel=\"alternate\"][hreflang]').forEach(function (l) {\n          if (l.getAttribute(\"hreflang\") === \"bn\") { l.remove(); return; }",
+      );
+  }
   if (bn) {
     let bnTitle = null;
     let bnDesc = null;
@@ -4425,15 +3786,21 @@ async function injectShellMeta(html, servedPath, request, url) {
   }
   out = setCanonicalAndAlternates(
     out,
-    // Loop 45: legal + /w/ alike — BN self-canonical.
-    origin + servedPath + (bn ? "?lang=bn" : ""),
+    // Loop 34: legal canonical is the bare EN URL even for
+    // ?lang=bn (English body); /w/ keeps its BN canonical.
+    origin + servedPath + (bn && !isLegal ? "?lang=bn" : ""),
     shellEmpty || filterNoindex
       ? null
-      : {
-          en: `${origin}${servedPath}?lang=en`,
-          bn: `${origin}${servedPath}?lang=bn`,
-          "x-default": origin + servedPath,
-        },
+      : isLegal
+        ? {
+            en: `${origin}${servedPath}?lang=en`,
+            "x-default": origin + servedPath,
+          }
+        : {
+            en: `${origin}${servedPath}?lang=en`,
+            bn: `${origin}${servedPath}?lang=bn`,
+            "x-default": origin + servedPath,
+          },
   );
   if (shellEmpty || filterNoindex) out = setRobotsNoindex(out);
   out = injectSharedMeta(out, origin, bn);
@@ -4443,15 +3810,15 @@ async function injectShellMeta(html, servedPath, request, url) {
   // (wholesaleCategoryPage). No schema on noindex shells.
   if (!shellEmpty && !filterNoindex) {
     const langPath = (path) =>
-      origin + path + (bn ? (path.includes("?") ? "&" : "?") + "lang=bn" : "");
+      origin + path + (bn && !isLegal ? (path.includes("?") ? "&" : "?") + "lang=bn" : "");
     let crumbs = null;
     if (isLegal) {
       const title = out.match(/<title>([^<]*)<\/title>/)?.[1] ?? "";
       const name = title.replace(/\s*[—·-]\s*(?:Nook Market|নুক মার্কেট)$/, "").trim();
       if (name) {
         crumbs = [
-          [bn ? "হোম" : "Home", langPath("/")],
-          [name, origin + servedPath + (bn ? "?lang=bn" : "")],
+          [bn ? "হোম" : "Home", origin + "/"],
+          [name, origin + servedPath],
         ];
       }
     } else if (wholesaleSlug) {
@@ -4521,10 +3888,8 @@ function injectNotFoundMeta(html, url) {
   }
   return out;
 }
-// Returns the rewritten HTML, null when this page gets no
-// injection, or {unavailable, retryAfterSec, html} when a
-// product/store lookup failed transiently (Loop 46 — handler
-// answers 503 + Retry-After, never 200 + noindex).
+// Returns the rewritten HTML, or null when this page gets no
+// injection.
 async function injectPageMeta(html, servedPath, request, url) {
   if (servedPath === "/" || servedPath === "/index.html") {
     return injectHomeMeta(html, request, url);
@@ -4610,22 +3975,16 @@ async function loadSitemapCatalogUncached() {
               ? row.created_at.slice(0, 10)
               : null,
         })),
-      // Loop 44: sitemap emits the one canonical id form,
-      // and only stocked non-demo/test stores (same verdict
-      // as the meta layer — empty/demo/test are noindex).
       stores: stores
         .filter(
           (row) =>
-            row?.id &&
-            /^[\w-]+$/.test(String(row.id)) &&
-            !isDemoOrTestStore(
-              String(row.id),
-              typeof row.slug === "string" ? row.slug : null,
-              typeof row.name === "string" ? row.name : null,
-            ) &&
+            row?.slug &&
+            /^[\w-]+$/.test(String(row.slug)) &&
+            // Loop 35 (E5 P2): demo store never in the sitemap.
+            String(row.slug) !== "demo-store" &&
             (Number(row.product_count) || 0) > 0,
         )
-        .map((row) => String(row.id)),
+        .map((row) => String(row.slug)),
     };
     sitemapCatalogCache = { expires: Date.now() + 300_000, data };
     return data;
@@ -4695,11 +4054,7 @@ async function buildSitemap(origin, info) {
         // its template loc stays, guarded by stocked() above.
         // The demo store is noindex — never advertised, even
         // if the template lists it.
-        // Loop 44: prune EVERY template store loc (bare,
-        // slug-form, demo/test, any case) — stocked real
-        // stores re-join below as view=store&id=… extras,
-        // the one canonical form. Template not edited here.
-        if (/[?&]view=store(?:&|&amp;|$)/.test(loc)) return "";
+        if (/[?&](?:slug|id)=demo-store(?:&|&amp;|$)/.test(loc)) return "";
         // Loop 34: noindex help articles leave the sitemap
         // even if a template edit ever lists one.
         const article = loc.match(/[?&]article=([\w-]+)/)?.[1];
@@ -4776,8 +4131,8 @@ async function buildSitemap(origin, info) {
       );
     }
     // Loop 34 (E5 P2): the catalogue itself — every product
-    // (canonical view=product&id=) and every stocked real
-    // store (canonical view=store&id=, Loop 44), cached above.
+    // (canonical view=product&id=) and every stocked store
+    // (canonical view=store&slug=), backend-cached above.
     const sitemapCatalog = await loadSitemapCatalog();
     if (sitemapCatalog) {
       for (const product of sitemapCatalog.products) {
@@ -4788,9 +4143,9 @@ async function buildSitemap(origin, info) {
           product.lastmod ?? lastmod,
         );
       }
-      for (const storeId of sitemapCatalog.stores) {
+      for (const slug of sitemapCatalog.stores) {
         extra(
-          `/commerce.html?view=store&id=${encodeURIComponent(storeId)}`,
+          `/commerce.html?view=store&slug=${encodeURIComponent(slug)}`,
           "weekly",
           "0.6",
         );
@@ -4803,15 +4158,13 @@ async function buildSitemap(origin, info) {
 }
 function sendSitemapEntry(request, response, entry) {
   // Range slices the identity body (same verdict as the static
-  // path); compression applies to full-body responses only.
-  // Loop 46 (E8 P3-1): br/gzip via acceptsEncoding; both bodies
-  // are precomputed once per sitemap build (sendSitemap).
+  // path); gzip applies to full-body responses only.
   const rangePresent = Boolean(request.headers.range);
-  const encoding =
-    !rangePresent && entry.body.length >= GZIP_MIN_BYTES
-      ? acceptsEncoding(request)
-      : null;
-  const etag = variantEtag(entry.etag, encoding);
+  const gzipped =
+    !rangePresent &&
+    entry.body.length >= GZIP_MIN_BYTES &&
+    acceptsGzip(request);
+  const etag = variantEtag(entry.etag, gzipped);
   const headers = {
     ...baseHeaders,
     "Content-Type": "application/xml; charset=utf-8",
@@ -4825,7 +4178,7 @@ function sendSitemapEntry(request, response, entry) {
   const notModified = () => {
     response.writeHead(304, {
       ...headers,
-      ...(encoding ? { "Content-Encoding": encoding } : {}),
+      ...(gzipped ? { "Content-Encoding": "gzip" } : {}),
     });
     response.end();
   };
@@ -4845,16 +4198,15 @@ function sendSitemapEntry(request, response, entry) {
       return;
     }
   }
-  if (encoding) {
-    const compressed = encoding === "br" ? entry.br : entry.gz;
+  if (gzipped) {
     response.writeHead(200, {
       ...headers,
-      "Content-Encoding": encoding,
+      "Content-Encoding": "gzip",
       "Accept-Ranges": "bytes",
-      "Content-Length": compressed.length,
+      "Content-Length": entry.gz.length,
     });
     if (request.method === "HEAD") response.end();
-    else response.end(compressed);
+    else response.end(entry.gz);
     return;
   }
   sendBufferWithRange(
@@ -4892,10 +4244,6 @@ async function sendSitemap(request, response) {
               const built = {
                 body,
                 gz: gzipSync(body),
-                // Loop 46: brotli twin, once per 60 s build.
-                br: brotliCompressSync(body, {
-                  params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 },
-                }),
                 etag,
                 lastModifiedMs: prior ? prior.lastModifiedMs : Date.now(),
                 expires: Date.now() + 60_000,
@@ -4936,24 +4284,8 @@ async function sendRobots(request, response) {
     const withApiDisallow = /^Disallow:\s*\/api\//m.test(raw)
       ? raw
       : raw.replace(/^Allow:\s*\/\s*$/m, "Allow: /\nDisallow: /api/");
-    // Loop 43 (E5 P3): admin/affiliate shells carry noindex
-    // meta, but robots.txt still let crawlers fetch them.
-    // Defence-in-depth Disallow, injected server-side (the
-    // template is not edited here) and idempotent if the
-    // template gains the lines itself. The public affiliate
-    // programme page (/commerce.html?view=affiliate) is a
-    // different URL and stays crawlable.
-    let withShellDisallow = withApiDisallow;
-    for (const shell of ["/admin.html", "/affiliate.html"]) {
-      if (!new RegExp(`^Disallow:\\s*${shell.replace(".", "\\.")}\\s*$`, "m").test(withShellDisallow)) {
-        withShellDisallow = withShellDisallow.replace(
-          /^Allow:\s*\/\s*$/m,
-          `Allow: /\nDisallow: ${shell}`,
-        );
-      }
-    }
     const body = Buffer.from(
-      withShellDisallow.replaceAll("http://localhost:3000", origin),
+      withApiDisallow.replaceAll("http://localhost:3000", origin),
     );
     sendBufferWithRange(
       request,
@@ -5095,51 +4427,25 @@ async function sendNotFound(request, response, url = null, path = null) {
     // entirely (7,042 B identity). It is text/html well over
     // the floor — compress like any other HTML, cached by body
     // hash (EN/BN + asset-version variants cannot collide),
-    // Vary: Accept-Encoding on every variant. Loop 47 (E8
-    // P3-1): brotli joins via the same acceptsEncoding
-    // negotiation as static/API/sitemap — a br-only client got
-    // identity 10,301 B here while direct /404.html served br
-    // 3,320 B for the same shell. The body hash is also the
-    // strong ETag (variant-suffixed -br/-gz, Loop 28), so the
-    // `no-cache` 404 can revalidate to a bodyless 304 instead
-    // of re-downloading; EN/BN/version bytes hash apart, and a
-    // cross-variant validator never 304s.
-    const bodyHash = createHash("sha256").update(body).digest("hex");
+    // Vary: Accept-Encoding on both variants.
     const gzipEligible = body.length > GZIP_MIN_BYTES;
-    const encoding = gzipEligible ? acceptsEncoding(request) : null;
-    const etag = variantEtag(`"${bodyHash}"`, encoding);
-    const headers = {
+    const wantGzip = gzipEligible && acceptsGzip(request);
+    const outBody = wantGzip
+      ? await cachedGzip(
+          `404|${createHash("sha256").update(body).digest("hex")}`,
+          async () => body,
+        )
+      : body;
+    response.writeHead(404, {
       ...baseHeaders,
       "Content-Type": "text/html; charset=utf-8",
       // Loop 30: the 404 shell is a real page (inline scripts,
       // same-origin assets) — it gets the HTML policy, not sandbox.
       "Content-Security-Policy": HTML_CSP,
-      "Cache-Control": "no-cache",
-      ETag: etag,
-      ...(gzipEligible ? { Vary: "Accept-Encoding" } : {}),
-      ...(encoding ? { "Content-Encoding": encoding } : {}),
-    };
-    // Conditional GET/HEAD only: a matching validator means the
-    // client's stored 404 is still this exact variant. Other
-    // methods keep the full 404 (no 412 minting on an error
-    // page), and Range stays ignored as before.
-    if (
-      (method === "GET" || method === "HEAD") &&
-      ifNoneMatchMatches(request.headers["if-none-match"], etag)
-    ) {
-      response.writeHead(304, headers);
-      response.end();
-      return;
-    }
-    const outBody = encoding
-      ? await (encoding === "br" ? cachedBrotli : cachedGzip)(
-          `404|${bodyHash}`,
-          async () => body,
-        )
-      : body;
-    response.writeHead(404, {
-      ...headers,
       "Content-Length": outBody.length,
+      "Cache-Control": "no-cache",
+      ...(gzipEligible ? { Vary: "Accept-Encoding" } : {}),
+      ...(wantGzip ? { "Content-Encoding": "gzip" } : {}),
     });
     if (method === "HEAD") response.end();
     else response.end(outBody);
@@ -5447,27 +4753,6 @@ createServer(async (request, response) => {
       // ETag/gzip-key/Vary handling below accounts for.
       const injected = await injectPageMeta(rewritten, servedPath, request, url);
       metaInjected = injected !== null;
-      if (injected?.unavailable) {
-        // Loop 46 (E5 P3-2): 503, not 200+noindex (see
-        // injectCommerceMeta). No ETag/Last-Modified/conditional
-        // handling on this path — a 304 or a cached copy of a
-        // transient failure would outlive it; no-store keeps
-        // shared caches (Cloudflare) from storing it either.
-        // Identity body: error path only, shell is ~15 KB.
-        const body = Buffer.from(injected.html);
-        response.writeHead(503, {
-          ...baseHeaders,
-          "Content-Type": type,
-          "Content-Security-Policy": staticCsp(servedPath, type),
-          "Cache-Control": "no-store",
-          "Retry-After": String(injected.retryAfterSec),
-          Vary: "Host",
-          "Content-Length": body.length,
-        });
-        if (request.method === "HEAD") response.end();
-        else response.end(body);
-        return;
-      }
       htmlBody = Buffer.from(injected ?? rewritten);
     }
     // Loop 30: hash the exact rewritten HTML bytes. Length+mtime
@@ -5489,19 +4774,9 @@ createServer(async (request, response) => {
     // and moves Last-Modified with it, so an IMS 304 can never
     // strand pre-bump asset URLs. (assetVersion() above refreshed
     // assetVersionCache.mtimeMs from sw.js; -1 if unreadable.)
-    const shellMtimeMs = htmlBody
+    const effectiveMtimeMs = htmlBody
       ? Math.max(info.mtimeMs, assetVersionCache.mtimeMs)
       : info.mtimeMs;
-    // Loop 49: for HTML the Last-Modified dates the exact body
-    // bytes (see htmlLastModifiedMs), not just the shell, so
-    // meta-injected pages can honor IMS safely below.
-    const effectiveMtimeMs = htmlBody
-      ? htmlLastModifiedMs(
-          `${String(request.headers.host ?? "").toLowerCase().slice(0, 128)}|${servedPath}${url.search}`,
-          htmlHash,
-          shellMtimeMs,
-        )
-      : shellMtimeMs;
     const lastModified = new Date(effectiveMtimeMs).toUTCString();
     const mediaType = type.split(";")[0];
     const bodySize = htmlBody ? htmlBody.length : info.size;
@@ -5528,44 +4803,25 @@ createServer(async (request, response) => {
       etag,
       effectiveMtimeMs,
     );
-    // Loop 45 (E8 P3): brotli for static text (see
-    // acceptsEncoding); range stays identity as before.
-    const encoding =
-      gzipEligible && !range ? acceptsEncoding(request) : null;
-    // Loop 45 (E8 P2): immutable ONLY when the version segment
-    // is the CURRENT assetVersion(). Any nook-v<N> still serves
-    // current bytes (old cached pages keep working), but a
-    // future/past segment must not be stored immutable — pre-
-    // requesting next deploy's predictable URLs would poison
-    // browser/CF cache with today's bytes under tomorrow's
-    // URLs. Non-current segments get no-cache (revalidate;
-    // ETag still 304s while bytes are unchanged).
-    const versionSegment = path.match(
-      /^\/market-assets\/(nook-v\d+)\//,
-    )?.[1];
-    const isCurrentVersion =
-      versionSegment !== undefined &&
-      versionSegment === (await assetVersion());
+    const wantGzip = gzipEligible && acceptsGzip(request) && !range;
     const headers = {
       ...baseHeaders,
       "Content-Type": type,
       // Loop 30: static CSP (see HTML_CSP/STATIC_CSP above).
       "Content-Security-Policy": staticCsp(servedPath, type),
       "Accept-Ranges": "bytes",
-      // Loop 28 (E8 P3): current-version asset URLs immutable.
+      // Loop 28 (E8 P3): versioned asset URLs are immutable.
       // Loop 41 round 2: the apple-touch alias also makes
       // servedPath !== path, but it is NOT content-versioned —
       // exclude it from the immutable policy above.
-      "Cache-Control": versionSegment
-        ? isCurrentVersion
-          ? "public, max-age=31536000, immutable"
-          : "no-cache"
-        : cacheControl(type, false),
+      "Cache-Control": cacheControl(
+        type,
+        servedPath !== path && path !== "/apple-touch-icon.png",
+      ),
       // Loop 28 (E7 P3): strong ETag per variant — gzip gets
-      // `"<inner>-gz"`, brotli `"<inner>-br"` (Loop 45),
-      // identity keeps the base tag, so a strong validator
-      // never names two different byte streams.
-      ETag: variantEtag(etag, encoding),
+      // `"<inner>-gz"`, identity keeps the base tag, so a strong
+      // validator never names two different byte streams.
+      ETag: variantEtag(etag, wantGzip),
       "Last-Modified": lastModified,
     };
     // Vary whenever the response can differ by Accept-Encoding
@@ -5586,7 +4842,7 @@ createServer(async (request, response) => {
     // `W/"…"` used to fall through to a full 200.
     const noneMatch = request.headers["if-none-match"];
     if (ifNoneMatchMatches(noneMatch, headers.ETag)) {
-      if (encoding) headers["Content-Encoding"] = encoding;
+      if (wantGzip) headers["Content-Encoding"] = "gzip";
       response.writeHead(304, headers).end();
       return;
     }
@@ -5594,16 +4850,19 @@ createServer(async (request, response) => {
     const sinceMs = since ? Date.parse(since) : NaN;
     if (
       // If-None-Match takes precedence: IMS is ignored when INM
-      // is present (RFC 9110 §13.1.3); an unparseable date never
-      // 304s. Loop 49: meta-injected HTML is included — its
-      // Last-Modified now dates the exact body bytes per
-      // URL+host (htmlLastModifiedMs), so a fresh-enough IMS
-      // proves the client's copy is this view's current bytes.
+      // is present (RFC 9110 §13.1.3). HTML is included now that
+      // its Last-Modified covers the asset version (see
+      // effectiveMtimeMs above); an unparseable date never 304s.
+      // Loop 30: meta-injected HTML is excluded — its body varies
+      // by query/Host at the same mtime, so a date alone cannot
+      // prove the client's copy is this view's; the hash ETag
+      // above still revalidates it exactly.
+      !metaInjected &&
       !noneMatch &&
       Number.isFinite(sinceMs) &&
       sinceMs >= Math.floor(effectiveMtimeMs / 1000) * 1000
     ) {
-      if (encoding) headers["Content-Encoding"] = encoding;
+      if (wantGzip) headers["Content-Encoding"] = "gzip";
       response.writeHead(304, headers).end();
       return;
     }
@@ -5648,17 +4907,17 @@ createServer(async (request, response) => {
     // Loop 30: the hash, not just length, so same-length meta
     // variants can never share a gzipped body) — see cachedGzip.
     // On a hit neither readFile nor gzipSync runs.
-    const compressedBody = () =>
-      (encoding === "br" ? cachedBrotli : cachedGzip)(
+    const gzippedBody = () =>
+      cachedGzip(
         `${file}|${info.mtimeMs}|${info.size}|${htmlBody ? `${version}|${htmlHash}` : ""}`,
         async () => htmlBody ?? (await readFile(file)),
       );
     if (request.method === "HEAD") {
-      if (encoding) {
+      if (wantGzip) {
         // HEAD must report the size GET would return, so compress
         // the body even though it is discarded.
-        const body = await compressedBody();
-        headers["Content-Encoding"] = encoding;
+        const body = await gzippedBody();
+        headers["Content-Encoding"] = "gzip";
         headers["Content-Length"] = body.length;
       } else {
         headers["Content-Length"] = bodySize;
@@ -5666,9 +4925,9 @@ createServer(async (request, response) => {
       response.writeHead(200, headers).end();
       return;
     }
-    if (encoding) {
-      const body = await compressedBody();
-      headers["Content-Encoding"] = encoding;
+    if (wantGzip) {
+      const body = await gzippedBody();
+      headers["Content-Encoding"] = "gzip";
       headers["Content-Length"] = body.length;
       response.writeHead(200, headers).end(body);
       return;

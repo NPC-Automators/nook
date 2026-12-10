@@ -74,16 +74,6 @@
   min-height: 44px;
 }
 .market-logo span { color: #F45116; }
-/* Council Loop 24 FE-1 (P3, home @768 CLS 0.00014 BN / 0.000158 EN):
-   the search form's left edge moved 122→116px (width +6) when
-   Bricolage swapped in — "nook." measures 104.2px in the Jakarta
-   fallback vs 98.5px in Bricolage at 36px, so the auto logo track
-   shrank ~6px and the 1fr search track grew into it. Reserve the
-   settled Bricolage width from first paint (content 83.69px @36px =
-   2.325em, plus the fixed 14px inline padding; scales with the
-   29px/24px logo sizes) so the swap changes glyphs, not geometry.
-   Header only — the footer logo keeps its natural width. */
-.market-header-main .market-logo { width: calc(2.325em + 14px); }
 .market-header-action {
   position: relative;
   display: flex;
@@ -441,12 +431,6 @@ dialog.market-drawer[open] {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  /* Loop 39 FE-1 (E1 P3-2): "Shop all" measured 67x20 — a 44px
-     target now; the head row grows inside the scrolling flyout,
-     nothing outside the menu moves. */
-  min-height: 44px;
-  padding: 0 6px;
-  margin: -6px -6px -6px 0;
   color: var(--ax-red);
   font-size: 13px;
   font-weight: 750;
@@ -1003,9 +987,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 }
 
 /* ---- Phase 3B: header search/image/suggest, account menu, store page ---- */
-/* Loop 31 FE-1: camera button column 38px -> 44px (tap floor; the
-   input track absorbs the 6px, header height/geometry unchanged). */
-.market-search { grid-template-columns: auto minmax(0, 1fr) 44px 47px; position: relative; }
+.market-search { grid-template-columns: auto minmax(0, 1fr) 38px 47px; position: relative; }
 /* NOTE: background/color live on .market-search .search-image below —
    the bare .search-image selector loses to .market-search button (0,1,1),
    which painted the camera button black like the submit button. */
@@ -1285,9 +1267,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   justify-content: space-between;
   margin-bottom: 10px;
 }
-/* Loop 42 FE-1r2: panel title is a <p>, not <h2> (header precedes the
-   page h1); weight pinned to the old h2 UA bold so nothing moves. */
-.search-image-panel-title { font-size: 15px; font-weight: 700; margin: 0; }
+.search-image-panel-head h2 { font-size: 15px; margin: 0; }
 .search-image-panel-head button {
   border: 0;
   background: none;
@@ -1331,13 +1311,9 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 /* D1-03: brand cloud clipped mid-row at the panel bottom — cap it
    with its own thin scroll instead of overflowing the menu. */
 .mega-brands { border-top: 1px solid #EAEAEA; padding: 12px 16px; max-height: 176px; overflow-y: auto; scrollbar-width: thin; }
-/* Loop 42 FE-1r2: brand-cloud title is a <p>, not <h4> (menu sits after
-   the footer h2s in DOM order — h4 was a level skip). Same styles. */
-.mega-brands-title { font-size: 13px; font-weight: 800; margin: 0 0 8px; color: #19191F; }
-.mega-brand-list { display: flex; flex-wrap: wrap; gap: 0 8px; }
-/* Loop 39 FE-1 (E1 P3-2): brand text links measured h=24 — 44px
-   targets now; the cloud already caps + scrolls internally. */
-.mega-brand-list a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; color: #66666F; padding: 2px 4px; }
+.mega-brands h4 { font-size: 13px; font-weight: 800; margin: 0 0 8px; color: #19191F; }
+.mega-brand-list { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.mega-brand-list a { font-size: 13px; color: #66666F; padding: 2px 0; }
 .mega-brand-list a:hover { color: var(--ax-red); }
 .choice-badge {
   background: #FFE3D4;
@@ -2437,9 +2413,7 @@ html[lang="bn"] .rail-reopen::after {
    data later renders shorter. Values are the measured settled heights
    at the verification widths (1280 + 390, EN + BN); mid-widths are
    approximate and may leave a small residual jump there. */
-/* Loop 37 FE-1 r2: 142 -> 157.5px = settled desktop header after the
-   utility strip grew 36 -> 44px (44px targets at every width). */
-body:has(#sale-hero) #suite-header:empty { min-height: 157.5px; }
+body:has(#sale-hero) #suite-header:empty { min-height: 142px; }
 .hero-coupon-tiles:empty { min-height: 133px; }
 /* F100-L11 W2 (verify round 1): the bundle rail takes a grid cell while
    it is still empty, so the 2-column .todays-deals grid wraps the
@@ -2485,56 +2459,15 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
    mid-widths are approximate (same trade-off as the rail
    reservations above). The rules self-remove the moment JS fills
    the containers, so there is no permanent void. */
-/* Loop 37 FE-1 r2: 246 -> 256px, the deals skeleton/real card grew
-   10px with the real 44px card-cart (market.css). <=900px reserve
-   below is unchanged (cart was already 44px there). */
-#deals-row:empty { min-height: 276px; } /* Loop 38 FE-1: +20, 44px coins-note slot (market.css) */
+#deals-row:empty { min-height: 246px; }
 #category-cards:empty { min-height: 170px; }
 @media (max-width: 900px) {
   #deals-row:empty { min-height: 631px; }
   #category-cards:empty { min-height: 352px; }
 }
 @media (max-width: 480px) {
-  /* Council Loop 22 FIX-FE1 (E7 P2, home@360 CLS 0.078 at ~8.2s):
-     the :empty reserves above (752/716px) matched neither the
-     skeleton stage (deals-row 899px, category-cards 716px,
-     product-grid 705.5px @360) nor the settled heights (929 / 620 /
-     1550.5 EN, 1556.5 BN), and the home product-grid had no reserve
-     at all — so a catalogue landing after the shopper had scrolled
-     to shop-by-category/catalogue shifted both sections (delayed-API
-     repro @360: CLS 0.0399 EN / 0.0401 BN, source SECTION#catalogue;
-     normal sequential loads settle in <0.75s, CLS 0). Reserve the
-     SETTLED heights as a min-height floor (not just :empty, so the
-     skeleton stage is covered too), scoped to the home view
-     (browse/filter/coupons add .search-view and hide deals/category;
-     their grid must not inherit the home floor). Card image height
-     scales with viewport width in the 2-col grid, hence the vw
-     terms — measured exact at 320/360/390/430/480 EN+BN:
-     deals-row = 150vw+389 (929 @360, 974 @390), product-grid =
-     250vw+656.5 (BN-exact 1556.5 @360 / 1631.5 @390; EN sits 6px
-     under the floor), category-cards = 620 constant (4x146+gaps).
-     Trade-off, same as the rails above: a genuinely empty/short
-     home catalogue would show blank reserved space instead of
-     collapsing; with live data (6 deals, 4 category cards, 10 grid
-     cards) that state does not occur. */
-  /* Loop 39 FE-1: Loop 38's 44px coins-note slot grew every card
-     row ~19px but these floors were not refit — settled grid @390
-     is 1725.5 vs the 1631.5 floor, deals-row 1034 vs 974. Invisible
-     at the top of a fresh load (below fold), but exact scroll
-     restoration (Loop 39) lands the shopper deep in the grid while
-     it is still skeleton-stage, and the skeleton->real growth then
-     counted CLS 0.0316 BN390. Refit measured EN+BN identical at
-     320/360/390/430/480: grid = 250vw+750.5, deals-row =
-     150vw+449. */
-  body:not(.search-view) #deals-row { min-height: calc(150vw + 449px); }
-  body:not(.search-view) #category-cards { min-height: 620px; }
-  body:not(.search-view) #product-grid { min-height: calc(250vw + 750.5px); }
-  /* The category skeleton tiles themselves are 170px (market.css),
-     taller than the 146px real cards in the single-column layout —
-     4x170+gaps = 716px, so the floor alone could not hold the
-     section: skeleton->real still shrank it 96px (delayed repro
-     CLS 0.058). Match the tile to the real card at this width. */
-  .skeleton-cat-tile { height: 146px; }
+  #deals-row:empty { min-height: 752px; }
+  #category-cards:empty { min-height: 716px; }
 }
 @media (max-width: 1010px) {
   /* Today's-deals rails stack to one column here (market.css). */
@@ -2553,10 +2486,8 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
      Scoped body:has(#sale-hero) = index.html home only; commerce.html
      carries its own inline #suite-header reserve and has no #sale-hero,
      so commerce/suite pages are untouched. Desktop base reserve
-     was 142px vs settled 149.5px ≥901 (CLS 0 measured there, the
-     header fills before the hero shift registers); Loop 37 FE-1 r2
-     raised it to the new settled 157.5px with the 44px utility
-     strip. */
+     (142px vs settled 149.5px ≥901) is unchanged — CLS 0 measured
+     there, the header fills before the hero shift registers. */
   body:has(#sale-hero) #suite-header:empty { min-height: 161.5px; }
 }
 @media (max-width: 850px) {
@@ -2740,14 +2671,8 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  /* Council Loop 37 FE-1 round 2 (desktop taps): items are real 44px
-     targets at every width now (were 28px above 900px), so the strip
-     is 44px tall with no vertical padding (was 36px = 28 + 4x2).
-     Desktop settled header 149.5 -> 157.5px; the empty-header
-     reserve above follows. <=900px keeps its 48px strip (44 + 2x2,
-     D1-16 block below). */
-  min-height: 44px;
-  padding: 0 clamp(12px, 1.2vw, 24px);
+  min-height: 36px;
+  padding: 4px clamp(12px, 1.2vw, 24px);
   background: var(--red-soft);
   font-size: 12px;
   overflow-x: auto;
@@ -2760,10 +2685,8 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 .utility-right a {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 4px;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 28px;
   padding: 2px 8px;
   border: 0;
   background: none;
@@ -2984,13 +2907,6 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 .facet-check input[type="radio"],
 .facet-radio input[type="radio"] { width: 24px; height: 24px; min-width: 24px; flex: none; }
 .facet-shell .facet-check { min-height: 24px; }
-/* Loop 27 FE-1 (E7 tap44): commerce search facet rows were 32px
-   (suite.css .search-facets :is(...) min-height:32px, loaded after
-   market.css). This file loads after suite.css; label-qualified
-   selectors win on specificity. Brand reserve re-measured in
-   market.css for the taller rows. */
-.search-facets label.facet-radio,
-.search-facets label.facet-check { min-height: 44px; }
 /* E7-P3-5 — breadcrumb "Home" link 23.1px wide @390, 0.9px under the
    floor (suite.css already gives it min-height:24px). */
 .crumb a { min-width: 24px; justify-content: center; }
@@ -3113,379 +3029,3 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 @media (max-width: 650px) {
   .account-menu { max-height: min(calc(100dvh - 76px), 560px); overflow-y: auto; }
 }
-
-/* Council Loop 37 FE-1 round 2 (wholesale-tech title taps @1280):
-   rich-card product-title links measured 216x34px (x8) on
-   /w/wholesale-tech.html — generated by suite.js (.rich-copy > a >
-   h3, h3 min-height 34px in suite.css), not by FE-1 JS and not
-   static in the w/ shell. suite.css already fixes this at <=768px
-   with a footprint-preserving trick (44px box, -5px block margins,
-   5px block padding); extend the same geometry to desktop here —
-   storefront.css loads after suite.css on the w/ shells and has no
-   competing desktop rule on commerce pages. Layout footprint stays
-   34px, so card heights, skeleton reserves and CLS are unchanged;
-   the extra 5px top/bottom sits over the 3px grid gap + padding. */
-@media (min-width: 769px) {
-  .rich-copy > a {
-    box-sizing: border-box;
-    display: block;
-    min-height: 44px;
-    margin-block: -5px;
-    padding-block: 5px;
-    position: relative;
-    z-index: 1;
-  }
-}
-
-/* Loop 39 FE-1 (E1 P3-2): wholesale-category "Shop By Brand" tab
-   measured h=38 at EN1280 (BN390 already 44 via the touch-width
-   section-tabs rule). The tab markup is suite.js and its base CSS
-   suite.css, but storefront.css loads after suite.css on commerce
-   and w/ shells, so the 44px floor lives here — scoped to the
-   wholesale tabs only, PDP/account tabs untouched. */
-.wholesale-tabs button,
-.wholesale-tabs a {
-  min-height: 44px;
-}
-
-/* ==================================================================
-   Council Loop 40 FE-1 (E1 P2-1/P2-2/P3-2/P3-3). Appended last;
-   this file loads after suite.css on commerce + w/ shells.
-   ================================================================== */
-/* E1 P3-2: language choice buttons measured h41 (padding 10px +
-   14px text). 44px floor, panel geometry otherwise unchanged. */
-.language-panel .language-choices button { min-height: 44px; }
-
-/* E1 P3-3: desktop search-suggest options h36 (BN390 already 44 via
-   the touch-width block). Same floor at every width. */
-.search-suggest button { min-height: 44px; }
-
-/* E1 P3-3: categories page at desktop — subcategory chips h32
-   (suite.css .directory-grid .department-card div a min-height:32px,
-   101 links EN1280) and department-card header links h24 (28 links;
-   the ≤768px suite.css rule already gives 44 there). The header nav
-   row itself already measures 44-46px at 1280, so no nav change.
-   Same selectors as suite.css; this file loads later. */
-.directory-grid .department-card div a { min-height: 44px; }
-.directory-grid .department-card h2 a { min-height: 44px; min-width: 44px; }
-
-/* E1 P2-1: MOQ label appended to wholesale-cat rich cards by the
-   storefront.js bulk sweep — same words as wholesale-home
-   mini-cards, quieter than the price. */
-.rich-price .wholesale-moq { font-size: 12px; font-weight: 700; color: var(--muted, #66666F); white-space: nowrap; }
-
-/* E1 P2-2: empty department landings (pets/books/gift/hair) CLS
-   0.031-0.190 — first paint shows every subcategory tile (catalogue
-   unsettled) + the empty card, then the settled repaint drops the
-   zero-product tiles and the footer jumps up (pets main 743->433px
-   EN1280, footer 857->546). Reserve a main min-height at/above the
-   tallest intermediate paint (pets, 16 visible tiles: 2 rows @8col
-   =743px main, 3 rows @6col ~877px, 4 rows @4col ~925px) whenever
-   the landing banner + empty state are present, so the footer
-   starts at its final position and never moves. Non-empty
-   landings (grid, no .empty-suite) are untouched; the void sits
-   below the empty card on a dead-end page, footer below the fold. */
-#suite-main:has(> .landing-banner):has(> .empty-suite) { min-height: 760px; }
-@media (max-width: 1150px) {
-  #suite-main:has(> .landing-banner):has(> .empty-suite) { min-height: 890px; }
-}
-@media (max-width: 760px) {
-  #suite-main:has(> .landing-banner):has(> .empty-suite) { min-height: 940px; }
-}
-
-/* ==================================================================
-   Council Loop 42 FE-1 (E1 P3-3/P3-6). Appended last; this file
-   loads after suite.css on commerce + w/ shells.
-   ================================================================== */
-/* E1 P3-3: suppliers CLS 0.0199@1280 EN+BN — the pending skeleton
-   grid (3 product-shaped cards, square media ≈454px tall) was
-   ~190px taller than the loaded 1-supplier grid (265px), so the
-   footer jumped from below the fold (y≈987) into the viewport
-   (y≈788) when the catalogue landed. Size the skeleton media so
-   the pending grid matches the loaded supplier-card height
-   (265px = 201 media + 12+12+16 lines + 3×8 gaps); footer then
-   starts at its final position. ≤650px the grid is 2-col and the
-   loaded card is ~301–337px, so media 240px (grid ≈320px). */
-.supplier-grid[aria-busy="true"] .skeleton-media {
-  aspect-ratio: auto;
-  height: 201px;
-}
-@media (max-width: 650px) {
-  .supplier-grid[aria-busy="true"] .skeleton-media { height: 240px; }
-}
-
-/* E1 P3-6: wholesale/global first paint was seconds of near-blank
-   main — the generic boot skeleton (commerce.html static shell /
-   suite.js pageSkeleton generic branch: 4 thin lines, 114px in a
-   400px main) read as an empty page until the catalogue landed.
-   Give that generic variant (direct span children only; PDP/search
-   skeletons carry div children and are untouched) a page shape:
-   title, banner block, then a card-grid block via ::after, tall
-   enough to fill the first viewport. The footer is display:none
-   while the skeleton shows, and wholesale/global content lands
-   taller than this, so nothing visible shifts (CLS 0). */
-#suite-main > .skeleton-page:not(:has(> div)) {
-  min-height: calc(100dvh - 220px);
-  align-content: start;
-  gap: 16px;
-}
-#suite-main > .skeleton-page:not(:has(> div)) > .skeleton-line:nth-child(2) {
-  height: 132px;
-  border-radius: 14px;
-}
-#suite-main > .skeleton-page:not(:has(> div)) > .skeleton-line:nth-child(3) {
-  height: 20px;
-  width: min(340px, 70%);
-}
-#suite-main > .skeleton-page:not(:has(> div)) > .skeleton-line:nth-child(4) {
-  display: none;
-}
-#suite-main > .skeleton-page:not(:has(> div))::after {
-  content: "";
-  height: 460px;
-  border-radius: 14px;
-  background:
-    repeating-linear-gradient(90deg, transparent 0, transparent calc(25% - 12px), var(--surface, #fff) calc(25% - 12px), var(--surface, #fff) 25%),
-    linear-gradient(90deg, #F8F8F9 25%, #EAEAEA 50%, #F8F8F9 75%);
-  background-size: 100% 100%, 200% 100%;
-  animation: skeleton-shimmer 1.4s infinite linear;
-}
-@media (max-width: 650px) {
-  #suite-main > .skeleton-page:not(:has(> div))::after {
-    height: 520px;
-    background:
-      repeating-linear-gradient(90deg, transparent 0, transparent calc(50% - 8px), var(--surface, #fff) calc(50% - 8px), var(--surface, #fff) 50%),
-      linear-gradient(90deg, #F8F8F9 25%, #EAEAEA 50%, #F8F8F9 75%);
-    background-size: 100% 100%, 200% 100%;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #suite-main > .skeleton-page:not(:has(> div))::after { animation: none; }
-}
-
-/* ==================================================================
-   Council Loop 43 FE-1 (E6 P2-1 + E1 P3-3/P3-6). Appended last;
-   this file loads after suite.css on home + commerce + w/ shells.
-   ================================================================== */
-/* E6 P2-1: home BN/EN 320 overflow 23, search clipped, input w24.
-   Root cause: suite.css L42 zoom block (@media max-width:320px)
-   forces .market-header-main to display:flex !important, which
-   breaks the home two-row grid — the search form (flex:1 1 100%)
-   shrank into row 1 beside the logo (x191 w120, input track 0px
-   + 24px padding) and the submit button landed at x343. Restore
-   the home grid at <=340px (360/390 untouched, byte-identical):
-   row 1 logo + account + cart (wishlist already hidden <=360),
-   row 2 full-width search (select 60 + input ~151 + camera 44 +
-   submit 47 at 320). Higher specificity + !important beats the
-   suite.css flex rule; commerce header keeps its <=320 flex
-   reflow (E6 measured those surfaces clean). */
-@media (max-width: 340px) {
-  body .market-header-main.home-header-main {
-    display: grid !important;
-    grid-template-columns: auto 1fr auto auto;
-    gap: 4px;
-    padding: 4px 6px 6px;
-  }
-  .home-header-main .market-logo { grid-column: 1; grid-row: 1; font-size: 24px; }
-  .home-header-main .market-language-wrap { grid-column: 2; grid-row: 1; }
-  .home-header-main .market-account-wrap { grid-column: 3; grid-row: 1; }
-  .home-header-main .market-wishlist { display: none; }
-  .home-header-main .market-cart { grid-column: 4; grid-row: 1; }
-  .home-header-main .market-search {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    height: 46px;
-    grid-template-columns: auto minmax(0, 1fr) 44px 47px;
-  }
-  .home-header-main .market-search select { width: 60px; }
-  .home-header-main .market-search input { min-width: 0; width: auto; }
-  /* Utility bar at 320: six 44px-min items overflowed the strip
-     (Sell/বিক্রি clipped, strip scrolls). Tighten spacing and drop
-     the Help link (footer + account menu keep Help) so every
-     remaining item fits without swiping, EN + BN. Tap height
-     stays 44px; text items keep >=44px width via min-width. */
-  .utility-bar { padding: 2px 4px; gap: 2px; overflow-x: visible; }
-  .utility-left, .utility-right { gap: 0; }
-  .utility-item, .utility-right a { padding: 2px 3px; }
-  .utility-right a[href*="view=help"] { display: none; }
-  .utility-bar .utility-caret { display: none; }
-}
-/* E1 P3-3: recent-searches clear row inside the suggest listbox —
-   quiet destructive action, same 44px floor as every option. */
-.search-suggest button.suggest-clear { color: var(--ax-red, #F45116); font-weight: 700; }
-/* E1 P3-6: sample-center disclosure inserted by the storefront.js
-   sweep above the sample grid — same note language as the RFQ
-   form's local-only disclosure. */
-.fe1-sample-disclosure {
-  margin: 0 0 14px;
-  padding: 10px 14px;
-  border: 1px solid var(--line, #EAEAEA);
-  border-radius: 12px;
-  background: var(--red-soft, #FFF1E8);
-  color: var(--ink, #19191F);
-  font-size: 14px;
-  line-height: 1.45;
-}
-/* Loop 43 FE-1 r2 (FE-3 handoff): store-card Ad label position.
-   suite.css .ad-label sits top-left, where store cards already stack
-   the -% offer / Choice badges; market.css home position is
-   right/top:42px (below the save button). Store cards carry the
-   brand badge top-right, so the label takes the same right column
-   below it — absolute inside the fixed-aspect photo, no card-height
-   or CLS impact. */
-.store-ad-label {
-  position: absolute;
-  left: auto;
-  right: 5px;
-  top: 42px;
-  background: #F8F8F9;
-  color: var(--muted, #66666F);
-  border: 1px solid var(--line, #EAEAEA);
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 700;
-  pointer-events: none;
-}
-
-/* Loop 44 FE-1 (E1 P2-1): wholesale 320 overflow 24 EN+BN. Culprits:
-   .biz-services dropdown (absolute, min-width 260 at x143 -> right
-   403) and .biz-hero thumbs row (4x72+3x8=312 nowrap inside a 256px
-   content box -> right 344). suite.css owns both; storefront.css
-   loads after it on commerce.html. */
-.biz-hero > div { max-width: 100%; min-width: 0; }
-.biz-hero > div:last-child { flex-wrap: wrap; }
-@media (max-width: 480px) {
-  .biz-bar { position: relative; }
-  .biz-services { position: static; }
-  .biz-services ul {
-    left: auto; right: 0;
-    min-width: min(260px, calc(100vw - 32px));
-    max-width: calc(100vw - 32px);
-  }
-}
-/* Loop 44 FE-1 (E1 P3-7): per-item recent-search delete beside the
-   option row; 44px target, term button keeps the roving highlight. */
-.suggest-recent-row { display: flex; align-items: stretch; }
-.suggest-recent-row > [data-suggest-recent] { flex: 1; min-width: 0; }
-.search-suggest button.suggest-recent-delete {
-  flex: none; width: 44px; min-height: 44px; justify-content: center;
-  color: var(--muted, #66666F); font-size: 18px; line-height: 1;
-}
-.search-suggest button.suggest-recent-delete:hover { color: var(--ax-red, #F45116); }
-/* Loop 44 FE-1 (E1 P3-6): under-MOQ stock honesty note (wholesale
-   mini-cards via sweep, bulk cards/quick-view via market.js). */
-.moq-stock-note { display: block; color: var(--ax-red, #F45116); font-weight: 700; font-size: 12px; line-height: 1.35; }
-.coins-note .moq-stock-note { display: inline; }
-/* Loop 45 FE-1 (E1 P3-1): a 300-char unbroken recent term made the
-   .search-recents chip 588px wide — page overflow 210@390 / 280@320
-   EN+BN. Chips ellipsize inside their row instead (full term stays
-   in the href / accessible name). Same guard for filter chips and
-   the suggest recents row, the other long-user-text chips. */
-.search-chips { min-width: 0; }
-.search-chips a, .filter-chip {
-  max-width: 100%; min-width: 0; box-sizing: border-box;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.suggest-recent-row > [data-suggest-recent] span {
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-/* Ellipsis needs a block container: suite.css makes these chips
-   inline-flex, where the anonymous text item just clips. Inline-block
-   + line-height keeps the exact 44px tap height. */
-.search-recents .search-chips a { display: inline-block; line-height: 28px; }
-.filter-chip { display: inline-block; line-height: 32px; }
-
-/* ==== Audit D (U02/U03/F05) — appended, palette unchanged ==== */
-/* U02: All Categories pill content-width on commerce too (was fixed
-   251px vs home auto), same search cap + cart glyph size both
-   headers, active nav slot marked in place. */
-.market-nav .all-categories-btn { width: auto; padding: 0 14px; }
-.market-header-main .market-search { max-width: 720px; }
-.market-header-main .market-cart .glyph { width: 24px; height: 24px; }
-.market-nav :is(a, button)[aria-current="page"] {
-  color: var(--red-text, #C2410C);
-  font-weight: 800;
-  box-shadow: inset 0 -2px 0 #F45116;
-  border-radius: 6px 6px 0 0;
-}
-/* F05: filename-limit note sits above the drop zone, readable
-   before any upload; keep it clear of the drop border. */
-.search-image-panel .search-image-limit { margin: 0 0 8px; line-height: 1.45; }
-/* U03: mobile nav overflow affordance — right-edge fade + › cue
-   only while the rail can still scroll (JS toggles the classes);
-   All Categories stays the accessible category picker at rail
-   start. Cue is decorative; the rail itself is keyboard/scroll
-   reachable and every item is a real link/button. */
-.nav-overflow-cue { display: none; }
-@media (max-width: 760px) {
-  .market-header.nav-scrollable:not(.nav-at-end) .market-nav {
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
-    mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent);
-  }
-  .market-header.nav-scrollable:not(.nav-at-end) .nav-overflow-cue {
-    display: grid;
-    place-items: center;
-    position: absolute;
-    right: 2px;
-    bottom: 8px;
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: #F45116;
-    color: #fff;
-    font-size: 18px;
-    font-weight: 800;
-    line-height: 1;
-    pointer-events: none;
-    box-shadow: 0 2px 8px rgb(25 25 31 / 0.25);
-  }
-  /* Room so the last item can scroll clear of the cue/fade. */
-  .market-nav { padding-right: 40px; scrollbar-width: none; }
-  .market-nav::-webkit-scrollbar { display: none; }
-}
-/* Nav row collapses on scroll — cue must collapse with it. */
-body:not(.nav-at-top) .nav-overflow-cue { display: none !important; }
-
-/* Loop 50 FE-1 (E6 P3-1): categories dept cards — header swapped to
-   .dept-card-head div by the storefront.js sweep (30 banner
-   landmarks -> 1); keep the suite.css header geometry, and give
-   the wholesale link a 44px tap target (was 49.5x32 BN390, 66x32
-   EN). Higher specificity than .department-card div a, which the
-   head div now matches. */
-.department-card .dept-card-head {
-  display: block;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 8px;
-  margin-bottom: 8px;
-}
-.directory-grid .department-card .dept-card-head .dept-wholesale-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 6px 8px;
-  box-sizing: border-box;
-  font-size: 13px;
-  font-weight: 800;
-  color: inherit;
-}
-
-/* Loop 52 FE-1 (E1 P3-5 / E6 P3-2): saved-RFQ edit/delete controls
-   + associated form errors (suite.js renders the list/form). */
-.fe1-rfq-actions { display: flex; flex: 1 1 100%; gap: 8px; flex-wrap: wrap; margin-top: 6px; box-sizing: border-box; }
-.fe1-rfq-actions button {
-  min-height: 44px; padding: 10px 14px; border: 1px solid #EAEAEA;
-  border-radius: 999px; background: #fff; font: inherit; font-size: 13px;
-  font-weight: 700; cursor: pointer;
-}
-.fe1-rfq-actions button[data-fe1-rfq-delete] { color: #B3261E; }
-.fe1-field-error { display: block; color: #B3261E; font-size: 13px; margin-top: 4px; }
-.fe1-field-error[hidden] { display: none; }
-.fe1-form-alert {
-  border: 1px solid #F3C2BE; border-radius: 8px; background: #FDF0EF;
-  color: #7A1F1A; padding: 10px 14px; margin: 0 0 12px; font-size: 14px;
-}
-.fe1-form-alert[hidden] { display: none; }
-form[data-form="quote"] [aria-invalid="true"] { border-color: #B3261E; outline-color: #B3261E; }
-.list-line[data-fe1-rfq-actions] { flex-wrap: wrap; }

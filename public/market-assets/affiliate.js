@@ -96,32 +96,6 @@ const SECTIONS = [
   { name: "account", icon: "user", label: () => t("Account", "অ্যাকাউন্ট"), title: () => t("Account", "অ্যাকাউন্ট"), desc: () => t("Profile, KYC, notifications and support.", "প্রোফাইল, KYC, বিজ্ঞপ্তি ও সহায়তা।"), module: "affiliate-account.js" },
 ];
 const sectionOf = (name) => SECTIONS.find((s) => s.name === name) || SECTIONS[0];
-/* L53 P3-21: ?section=bogus53 silently rendered dashboard/gate with
-   the bogus URL left in place. Canonicalize unknown section -> 
-   dashboard (dropping its sub) and unknown account sub -> profile,
-   via replaceState so Back is not polluted. Runs before gates too,
-   so guest/apply URLs are honest as well. Other params preserved. */
-const ACCOUNT_SUBS = ["profile", "kyc", "notifications", "support"];
-function canonicalizeRoute() {
-  const params = new URLSearchParams(location.search);
-  const rawSection = params.get("section");
-  let changed = false;
-  if (rawSection && !SECTIONS.some((s) => s.name === rawSection)) {
-    params.set("section", "dashboard");
-    params.delete("sub");
-    changed = true;
-  } else if (rawSection === "account") {
-    const sub = params.get("sub");
-    if (sub && !ACCOUNT_SUBS.includes(sub)) { params.set("sub", "profile"); changed = true; }
-  } else if (params.has("sub") && rawSection !== "account") {
-    /* sub is only meaningful for account; a stray sub on another
-       section describes nothing on screen. */
-    params.delete("sub");
-    changed = true;
-  }
-  if (changed) history.replaceState(null, "", `${location.pathname}?${params}`);
-  return params;
-}
 const registry = new Map();
 const loadedModules = new Set();
 let state = { user: null, me: null, route: "dashboard", params: new URLSearchParams(), renderSeq: 0 };
@@ -150,13 +124,10 @@ function ctx() {
 }
 
 /* ---------------- shell paint ---------------- */
-/* L50 P3-22: skip link (gate + shell) and localized document title. */
-const skipLink = () => `<a class="skip" href="#af-content">${t("Skip to content", "কন্টেন্টে যান")}</a>`;
-const syncGateTitle = () => { document.title = t("Affiliate Center — Nook", "অ্যাফিলিয়েট সেন্টার — Nook"); };
 function shellHTML() {
   const name = state.user?.name || state.me?.name || t("Affiliate Partner", "অ্যাফিলিয়েট পার্টনার");
   const initial = esc((name.trim()[0] || "N").toUpperCase());
-  return `${skipLink()}
+  return `
   <div class="af-shell">
     <div class="af-scrim" id="af-scrim"></div>
     <aside class="af-side" id="af-side" aria-label="${t("Affiliate Center navigation", "অ্যাফিলিয়েট সেন্টার নেভিগেশন")}">
@@ -195,7 +166,7 @@ function shellHTML() {
           </div>
         </div>
       </header>
-      <main class="af-content" id="af-content" tabindex="-1"></main>
+      <main class="af-content" id="af-content"></main>
     </div>
   </div>`;
 }
@@ -264,37 +235,25 @@ const CHANNELS = ["Influencer", "Chat groups", "Content / blog sites", "Coupon s
 const CHANNEL_BN = { "Influencer": "ইনফ্লুয়েন্সার", "Chat groups": "চ্যাট গ্রুপ", "Content / blog sites": "কনটেন্ট / ব্লগ সাইট", "Coupon sites": "কুপন সাইট", "Price comparison sites": "দাম তুলনার সাইট", "Cashback sites": "ক্যাশব্যাক সাইট", "Networks and agencies": "নেটওয়ার্ক ও এজেন্সি", "Deal sites": "ডিল সাইট" };
 
 function gateHTML(inner) {
-  /* U06: gate = same identity as shell (nook. + Affiliate Center),
-     one visible h1 in main; drop affiliate.html's sr-only static h1
-     so it does not duplicate the visible one.
-     L52 P3-23: brand row moved out of the card into gateBannerHTML()
-     (top-level <header> = banner landmark; inside <main> it was 0).
-     The apply gate renders inside the shell, whose af-top header is
-     already the banner, so it needs no banner of its own. */
-  document.getElementById("af-static-h1")?.remove();
   return `<div class="af-gate"><div class="af-card">${inner}</div></div>`;
-}
-function gateBannerHTML() {
-  return `<header class="af-top af-gate-top"><a class="af-gate-logo" href="/" aria-label="${t("Nook home", "Nook হোম")}">nook<span class="af-dot">.</span></a><span class="af-gate-top-label">${t("Affiliate Center", "অ্যাফিলিয়েট সেন্টার")}</span></header>`;
 }
 function signedOutHTML() {
   const back = encodeURIComponent(location.pathname + location.search);
   return gateHTML(`
-    <h1 style="font-size:22px;margin:0 0 6px">${t("Sign in to open the Affiliate Center", "অ্যাফিলিয়েট সেন্টার খুলতে সাইন ইন করুন")}</h1>
-    <p>${t("Sign in with your Nook account to see your affiliate clicks, orders and earnings.", "আপনার অ্যাফিলিয়েট ক্লিক, অর্ডার ও আয় দেখতে Nook অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
-    <p><a class="af-btn" href="/commerce.html?view=account&next=${back}">${t("Sign in to Affiliate Center", "অ্যাফিলিয়েট সেন্টারে সাইন ইন করুন")}${icon("arrow")}</a>
+    <h2>${t("Sign in to open the Affiliate Center", "অ্যাফিলিয়েট সেন্টার খুলতে সাইন ইন করুন")}</h2>
+    <p>${t("The Affiliate Center shows your own clicks, orders and earnings, so it needs your Nook account. Sign in, then come back to this page.", "অ্যাফিলিয়েট সেন্টারে আপনার নিজের ক্লিক, অর্ডার ও আয় দেখা যায়, তাই আপনার Nook অ্যাকাউন্ট দরকার। সাইন ইন করে আবার এই পাতায় ফিরুন।")}</p>
+    <p><a class="af-btn" href="/commerce.html?view=account&next=${back}">${t("Sign in", "সাইন ইন")}${icon("arrow")}</a>
     <a class="af-btn af-btn-quiet" href="/commerce.html?view=affiliate">${t("About the programme", "প্রোগ্রাম সম্পর্কে")}</a></p>`);
 }
 function applyHTML() {
   return gateHTML(`
-    <h2 style="font-size:22px;margin:0 0 6px">${t("Join the Nook Affiliate Programme", "Nook অ্যাফিলিয়েট প্রোগ্রামে যোগ দিন")}</h2>
+    <h2>${t("Join the Nook Affiliate Programme", "Nook অ্যাফিলিয়েট প্রোগ্রামে যোগ দিন")}</h2>
     <p>${t("Nook's product-affiliate programme is an invite-only pilot. Register your interest below — approval is manual, and commission rates are set per campaign, so no rate is promised here.", "Nook-এর পণ্য-অ্যাফিলিয়েট প্রোগ্রাম শুধু আমন্ত্রিতদের জন্য পরীক্ষামূলক। নিচে আগ্রহ নিবন্ধন করুন — অনুমোদন ম্যানুয়াল, এবং কমিশনের হার ক্যাম্পেইন অনুযায়ী ঠিক হয়, তাই এখানে কোনো হারের প্রতিশ্রুতি দেওয়া হয় না।")}</p>
     <form class="af-form" id="af-apply" novalidate>
       <label class="af-field">${t("Your name", "আপনার নাম")}<input class="af-input" name="name" required maxlength="200" autocomplete="name" value="${esc(state.user?.name || "")}"></label>
       <label class="af-field">${t("Contact email", "যোগাযোগের ইমেইল")}<input class="af-input" name="email" type="email" required maxlength="200" autocomplete="email" value="${esc(state.user?.email || "")}"></label>
       <label class="af-field">${t("Primary channel", "প্রধান চ্যানেল")}
         <select class="af-select" name="channel" required>
-          <option value="" selected>${t("Choose your primary channel", "আপনার প্রধান চ্যানেল বেছে নিন")}</option>
           ${CHANNELS.map((c) => `<option value="${esc(c)}">${esc(t(c, CHANNEL_BN[c] || c))}</option>`).join("")}
         </select></label>
       <label class="af-field">${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}
@@ -302,26 +261,6 @@ function applyHTML() {
       <p class="af-form-error" id="af-apply-error" role="alert" hidden></p>
       <button class="af-btn" type="submit">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button>
     </form>`);
-}
-/* L49 P3-18: apply-submit errors are localized copy, never the raw
-   server text (EN validation strings leaked into the BN form, and a
-   5xx body like "internal error" was shown verbatim). Known BE
-   validation messages (slice_b4.rs affiliate_signup) map to EN+BN;
-   429 gets its own line; everything else (5xx/network/unknown) is
-   one generic localized fallback. */
-function applyErrorMessage(ex) {
-  const msg = String(ex?.message || "").trim().toLowerCase();
-  if (msg === "name is required (max 200 chars)")
-    return t("Enter your name (max 200 characters).", "আপনার নাম লিখুন (সর্বোচ্চ ২০০ অক্ষর)।");
-  if (msg === "email must be a valid email address")
-    return t("Enter a valid contact email.", "সঠিক যোগাযোগের ইমেইল লিখুন।");
-  if (msg === "channel must be one of the listed affiliate channels")
-    return t("Choose your primary channel.", "আপনার প্রধান চ্যানেল বেছে নিন।");
-  if (msg === "note must be at most 500 chars")
-    return t("Your note must be at most 500 characters.", "আপনার নোট সর্বোচ্চ ৫০০ অক্ষর হতে পারে।");
-  if (ex?.status === 429)
-    return t("Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।");
-  return t("Could not register right now. Please try again.", "এখন নিবন্ধন করা যায়নি। আবার চেষ্টা করুন।");
 }
 function bindApply() {
   const form = document.getElementById("af-apply");
@@ -339,8 +278,6 @@ function bindApply() {
     if (!name) return fail(t("Enter your name.", "আপনার নাম লিখুন।"));
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail(t("Enter a valid contact email.", "সঠিক যোগাযোগের ইমেইল লিখুন।"));
     if (!CHANNELS.includes(channel)) return fail(t("Choose your primary channel.", "আপনার প্রধান চ্যানেল বেছে নিন।"));
-    if (form.dataset.submitting) return;
-    form.dataset.submitting = "1";
     err.hidden = true; btn.disabled = true;
     try {
       const res = await api("/api/v1/affiliate/signup", { method: "POST", body: { name, email, channel, ...(note ? { note: note.slice(0, 500) } : {}) } });
@@ -348,51 +285,29 @@ function bindApply() {
       toast(t("Interest registered — approval is manual.", "আগ্রহ নিবন্ধিত হয়েছে — অনুমোদন ম্যানুয়াল।"));
       boot(false);
     } catch (ex) {
-      delete form.dataset.submitting;
       btn.disabled = false;
-      fail(applyErrorMessage(ex));
+      fail(ex?.message || t("Could not register right now. Please try again.", "এখন নিবন্ধন করা যায়নি। আবার চেষ্টা করুন।"));
     }
   });
-}
-/* L49 P3-19: status words are localized labels, never the raw BE
-   status interpolated into a sentence ("pending" leaked into BN). */
-function statusLabel(status) {
-  const map = {
-    pending: t("pending", "অপেক্ষমাণ"),
-    approved: t("approved", "অনুমোদিত"),
-    active: t("active", "সক্রিয়"),
-    rejected: t("rejected", "প্রত্যাখ্যাত"),
-    suspended: t("suspended", "স্থগিত"),
-    inactive: t("inactive", "নিষ্ক্রিয়"),
-    paused: t("paused", "বিরত"),
-    processing: t("processing", "প্রক্রিয়াধীন"),
-    paid: t("paid", "পরিশোধিত"),
-    completed: t("completed", "সম্পন্ন"),
-    reversed: t("reversed", "ফেরত নেওয়া"),
-    cancelled: t("cancelled", "বাতিল"),
-    canceled: t("cancelled", "বাতিল"),
-    failed: t("failed", "ব্যর্থ"),
-  };
-  return map[String(status || "").toLowerCase()] || t("in review", "পর্যালোচনাধীন");
 }
 function pendingBanner() {
   const status = String(state.me?.status || "").toLowerCase();
   if (status === "approved" || status === "active") return "";
   const label = status === "rejected"
     ? t("Your affiliate application was not approved. Contact support if you think this is a mistake.", "আপনার অ্যাফিলিয়েট আবেদন অনুমোদিত হয়নি। ভুল মনে হলে সহায়তায় যোগাযোগ করুন।")
-    : t(`Your affiliate signup is <strong>${esc(statusLabel(status || "pending"))}</strong> — approval is manual. Your code is <strong>${esc(state.me?.code || "")}</strong>. Clicks on your links are tracked now; commission starts once approval and a campaign rate are in place.`,
-        `আপনার অ্যাফিলিয়েট নিবন্ধন <strong>${esc(statusLabel(status || "pending"))}</strong> অবস্থায় আছে — অনুমোদন ম্যানুয়াল। আপনার কোড <strong>${esc(state.me?.code || "")}</strong>। আপনার লিংকের ক্লিক এখনই ট্র্যাক হয়; অনুমোদন ও ক্যাম্পেইনের হার ঠিক হলে কমিশন শুরু হবে।`);
+    : t(`Your affiliate signup is <strong>${esc(state.me?.status || "pending")}</strong> — approval is manual. Your code is <strong>${esc(state.me?.code || "")}</strong>. Clicks on your links are tracked now; commission starts once approval and a campaign rate are in place.`,
+        `আপনার অ্যাফিলিয়েট নিবন্ধন <strong>${esc(state.me?.status || "pending")}</strong> অবস্থায় আছে — অনুমোদন ম্যানুয়াল। আপনার কোড <strong>${esc(state.me?.code || "")}</strong>। আপনার লিংকের ক্লিক এখনই ট্র্যাক হয়; অনুমোদন ও ক্যাম্পেইনের হার ঠিক হলে কমিশন শুরু হবে।`);
   return `<div class="af-banner" role="status">${icon("alert")}<p>${label}</p></div>`;
 }
 
 /* ---------------- route render ---------------- */
 async function renderRoute() {
-  const params = canonicalizeRoute();
+  const params = new URLSearchParams(location.search);
   const section = sectionOf(params.get("section") || "dashboard");
   state.route = section.name;
   state.params = params;
   const seq = ++state.renderSeq;
-  document.title = `${section.title()} — ${t("Nook Affiliate Center", "Nook অ্যাফিলিয়েট সেন্টার")}`;
+  document.title = `${section.title()} — Nook Affiliate Center`;
   document.querySelectorAll("[data-nav]").forEach((a) =>
     a.dataset.nav === section.name && !a.dataset.sub ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 
@@ -426,7 +341,7 @@ async function renderRoute() {
     if (seq !== state.renderSeq) return;
     container.innerHTML = `<div class="af-card"><div class="af-empty">${icon("alert")}
       <strong>${t("Could not load this section", "এই বিভাগ লোড করা যায়নি")}</strong>
-      <p>${esc(t("Please try again.", "আবার চেষ্টা করুন।"))}</p>
+      <p>${esc(ex?.message || t("Please try again.", "আবার চেষ্টা করুন।"))}</p>
       <button class="af-btn" id="af-retry">${t("Try again", "আবার চেষ্টা করুন")}</button></div></div>`;
     document.getElementById("af-retry")?.addEventListener("click", renderRoute);
   }
@@ -514,7 +429,7 @@ async function renderDashboard(container, c) {
   } catch (ex) {
     container.innerHTML = `<div class="af-card"><div class="af-empty">${icon("alert")}
       <strong>${t("Dashboard data could not be loaded", "ড্যাশবোর্ডের তথ্য লোড করা যায়নি")}</strong>
-      <p>${esc(t("The Nook server could not be reached. No figures are shown instead of real ones.", "Nook সার্ভারে পৌঁছানো যায়নি। আসল সংখ্যার বদলে কোনো সংখ্যা দেখানো হচ্ছে না।"))}</p>
+      <p>${esc(ex?.message || t("The Nook server could not be reached. No figures are shown instead of real ones.", "Nook সার্ভারে পৌঁছানো যায়নি। আসল সংখ্যার বদলে কোনো সংখ্যা দেখানো হচ্ছে না।"))}</p>
       <button class="af-btn" id="af-dash-retry">${t("Try again", "আবার চেষ্টা করুন")}</button></div></div>${helpStrip()}`;
     document.getElementById("af-dash-retry").addEventListener("click", () => renderDashboard(container, c));
     bindHelpStrip();
@@ -633,119 +548,35 @@ function bindHelpStrip() {
 registry.set("dashboard", renderDashboard);
 
 /* ---------------- boot ---------------- */
-let bootSeq = 0;
-/* Which gate is on screen ("guest" | "trouble" | "apply" | null =
-   signed-up shell). The storage listener below uses it so an
-   other-tab login only repaints a pure guest gate (nothing typed to
-   lose), while an account switch always re-boots. */
-let gateKind = null;
-
-function paintGuest() {
-  gateKind = "guest";
-  state.user = null; state.me = null;
-  const root = document.getElementById("af-root");
-  syncGateTitle();
-  if (root) root.innerHTML = `${skipLink()}<div class="af-shell" style="grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)">${gateBannerHTML()}<main class="af-content" id="af-content" tabindex="-1">${signedOutHTML()}</main></div>`;
-}
-
-/* L48 P3-4/P3-5: honest trouble gate, same treatment as admin (L47)
-   and account — friendly localized copy, never the raw backend
-   message (a 5xx/network body is not user copy, and in BN it leaked
-   verbatim English under a Bangla heading). Token is kept: a
-   transient failure proves nothing about the session. */
-function paintTrouble(kind, status) {
-  gateKind = "trouble";
-  state.user = null; state.me = null;
-  const heading = kind === "affiliate"
-    ? t("Couldn't load the Affiliate Center", "অ্যাফিলিয়েট সেন্টার লোড করা যায়নি")
-    : t("Couldn't load your account", "আপনার অ্যাকাউন্ট লোড করা যায়নি");
-  const body = status === 429
-    ? t("Too many tries — please wait a moment and try again.", "অনেকবার চেষ্টা করা হয়েছে — কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।")
-    : kind === "affiliate"
-      ? t("We could not check your affiliate signup, so nothing was changed. Check your connection and try again.", "আপনার অ্যাফিলিয়েট নিবন্ধন যাচাই করা যায়নি, তাই কিছুই বদলায়নি। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।")
-      : t("Check your connection and try again.", "আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।");
-  const root = document.getElementById("af-root");
-  if (!root) return;
-  syncGateTitle();
-  root.innerHTML = `${skipLink()}<div class="af-shell" style="grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)">${gateBannerHTML()}<main class="af-content" id="af-content" tabindex="-1">${gateHTML(`
-    <h1 style="font-size:22px;margin:0 0 6px">${heading}</h1>
-    <p>${body}</p>
-    <p><button type="button" class="af-btn" id="af-trouble-retry">${t("Try again", "আবার চেষ্টা করুন")}</button></p>`)}</main></div>`;
-  document.getElementById("af-trouble-retry")?.addEventListener("click", (e) => {
-    e.currentTarget.disabled = true;
-    /* Account kind: api.js reuses a transient /auth/me failure for
-       30s in-tab, so re-booting would replay it — clean reload, as
-       admin's trouble gate does. Affiliate kind: /affiliate/me is
-       not cached, so a plain re-boot recovers without a reload. */
-    if (kind === "account") location.reload();
-    else boot(true);
-  });
-}
-
-/* Multi-tab session sync. L47 E3: token cleared / storage cleared in
-   another tab -> drop identity and paint the signed-out gate here
-   without reload, so no name/email or prefilled apply form lingers.
-   L48 P3-7/8: a token appearing while this tab sits on the guest
-   gate (other-tab login) re-boots into the account; token ->
-   different-token (other-tab account switch, incl. refresh rotation)
-   always re-boots, so a stale prefill/identity never submits as the
-   new account. boot() bumps bootSeq, invalidating in-flight paints. */
-window.addEventListener("storage", (event) => {
-  if (event.key === null || (event.key === "nook-token" && event.oldValue && !event.newValue)) {
-    bootSeq += 1; /* invalidate any in-flight boot paint */
-    state.renderSeq += 1; /* and any in-flight section paint */
-    paintGuest();
-    return;
-  }
-  if (event.key !== "nook-token" || !event.newValue) return;
-  if (event.oldValue && event.oldValue !== event.newValue) { boot(true); return; }
-  if (!event.oldValue && gateKind === "guest") boot(true);
-});
-
 async function boot(fetchIdentity = true) {
-  canonicalizeRoute(); /* L53 P3-21: honest URL even on guest/apply gates */
-  const seq = ++bootSeq;
   const root = document.getElementById("af-root");
-  document.getElementById("af-static-h1")?.remove(); /* U06: shell/gate h1 is the one h1 */
   document.documentElement.lang = storeLanguage();
   if (fetchIdentity) {
-    if (!isLoggedIn()) { paintGuest(); return; }
-    try {
-      const user = await api("/api/v1/auth/me");
-      if (seq !== bootSeq) return;
-      state.user = user;
-    } catch (ex) {
-      if (seq !== bootSeq) return;
-      if (ex?.status === 401) { paintGuest(); return; }
-      paintTrouble("account", ex?.status);
+    if (!isLoggedIn()) {
+      state.user = null; state.me = null;
+      root.innerHTML = `<div class="af-shell" style="grid-template-columns:1fr"><main class="af-content">${signedOutHTML()}</main></div>`;
       return;
     }
     try {
-      const me = await api("/api/v1/affiliate/me");
-      if (seq !== bootSeq) return;
-      state.me = me;
+      state.user = await api("/api/v1/auth/me");
     } catch (ex) {
-      if (seq !== bootSeq) return;
-      /* L48 P3-5: only a definitive not-signed-up answer (404, or
-         the real backend's 200 already_signed_up:false above) may
-         show the apply form. Any other failure (5xx/network/429…)
-         is unknown enrolment — a signed-up affiliate must not be
-         told to register interest again — so trouble + retry. */
-      if (ex?.status !== 404) { paintTrouble("affiliate", ex?.status); return; }
-      state.me = null;
+      if (ex?.status === 401) { state.user = null; root.innerHTML = `<div class="af-shell" style="grid-template-columns:1fr"><main class="af-content">${signedOutHTML()}</main></div>`; return; }
+      root.innerHTML = gateHTML(`<h2>${t("Could not load your account", "আপনার অ্যাকাউন্ট লোড করা যায়নি")}</h2>
+        <p>${esc(ex?.message || t("Please try again.", "আবার চেষ্টা করুন।"))}</p>
+        <button class="af-btn" onclick="location.reload()">${t("Try again", "আবার চেষ্টা করুন")}</button>`);
+      return;
     }
+    try { state.me = await api("/api/v1/affiliate/me"); }
+    catch { state.me = null; }
   }
   root.innerHTML = shellHTML();
   bindShell();
   if (!state.me?.already_signed_up) {
-    gateKind = "apply";
-    syncGateTitle();
     document.querySelectorAll("[data-nav]").forEach((a) => a.removeAttribute("aria-current"));
     document.getElementById("af-content").innerHTML = applyHTML();
     bindApply();
     return;
   }
-  gateKind = null;
   renderRoute();
 }
 boot();

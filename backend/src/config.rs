@@ -63,8 +63,15 @@ pub const JWT_MIN_SECRET_LEN: usize = 32;
 /// any cross-origin call from the real site was refused; the site
 /// itself is same-origin via the frontend proxy, which masked it.
 /// `NOOK_ALLOWED_ORIGINS`, when set, replaces this list entirely.
-pub const DEFAULT_CORS_ORIGINS: &[&str] =
-    &["https://nook.npcautomators.com", "http://localhost:3000"];
+/// Loop 49 (E7 P3): `http://127.0.0.1:3000` joins `localhost:3000`
+/// — opening the dev frontend by its loopback IP is the same
+/// machine, but a different Origin, so any direct-:3001 call from
+/// it was silently CORS-blocked while the localhost spelling worked.
+pub const DEFAULT_CORS_ORIGINS: &[&str] = &[
+    "https://nook.npcautomators.com",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+];
 
 /// Preflight cache lifetime (`Access-Control-Max-Age`, Loop 30
 /// P2): without it browsers re-preflight every non-simple request.
@@ -550,9 +557,11 @@ mod tests {
     #[test]
     fn cors_origins_default_and_parsing() {
         // Loop 30 (P2): default allowlist is production + localhost.
+        // Loop 49: + the 127.0.0.1 spelling of the dev frontend.
         let defaults = vec![
             "https://nook.npcautomators.com".to_string(),
             "http://localhost:3000".to_string(),
+            "http://127.0.0.1:3000".to_string(),
         ];
         assert_eq!(parse_cors_origins(None), defaults);
         assert_eq!(parse_cors_origins(Some("")), defaults);
@@ -609,7 +618,11 @@ mod tests {
                 .body(Body::empty())
                 .unwrap()
         };
-        for origin in ["https://nook.npcautomators.com", "http://localhost:3000"] {
+        for origin in [
+            "https://nook.npcautomators.com",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        ] {
             let res = app.clone().oneshot(preflight(origin)).await.unwrap();
             assert_eq!(res.status(), StatusCode::OK, "{origin}");
             assert_eq!(

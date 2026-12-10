@@ -43,21 +43,12 @@ import {
 } from "./suite-data.js";
 import {
   searchState,
-  invalidFilterParams,
-  sellerParamValue,
-  storeForSellerParam,
-  invalidFilterNoticeHTML,
-  invalidModifierNoticeHTML,
   urlState,
   stateParams,
   searchFilters,
-  filterChips,
   applyFilters,
   findResults,
   findResultsRemote,
-  fetchProductsPageRepeated,
-  API_ONLY_DEPARTMENTS,
-  hasVisibleBrand,
   refreshBrands,
   refreshDepartments,
   pageLinks,
@@ -67,8 +58,6 @@ import {
   stockFor,
   available,
   resolveSubName,
-  didYouMean,
-  typoPartialReserve,
   categoryGroups,
   groupDepartments,
   PRICE_PRESETS,
@@ -98,17 +87,6 @@ const categories = {
   "home-living": ["Home & Living", "house"],
   "beauty-health": ["Beauty & Health", "sparkle"],
 };
-/* Loop 38 FE-1 (F1-6): the tech department's taxonomy name is
-   "Electronics" and departmentLabel() maps its index to
-   ইলেকট্রনিকস — byte-identical to the electronics group, so BN
-   shoppers saw two different departments with one name. Taxonomy /
-   store-language are not FE-1 files; this surface helper gives tech
-   its distinct identity (Tech / টেক) everywhere market.js renders a
-   department name. Other departments keep departmentLabel(). */
-const deptDisplayLabel = (id, english) =>
-  id === "tech"
-    ? t("Tech", "টেক")
-    : departmentLabel(english, departments.findIndex(([key]) => key === id));
 /* Coupon system OFF (user decision 2026-12-03): NOOKBF500 / NOOKBF370
    are left to expire (2026-12-04 07:59) with no extension and no
    replacement — so the hero no longer advertises any coupon codes.
@@ -129,9 +107,7 @@ const topDiscount = () =>
    arrows. Rotation pauses on hover. */
 let heroSlideIdx = 0;
 let heroSlides = [];
-let heroRotationPaused = false; // hover
-let heroUserPaused = false; // Audit U04: explicit Pause button
-let heroFocusWithin = false; // Audit U04: keyboard focus inside hero
+let heroRotationPaused = false;
 let heroHoverBound = false;
 let heroDotsBound = false;
 let heroRotationTimer = null;
@@ -430,23 +406,17 @@ function renderCouponCenterView(show) {
   const storeDepts = [...new Set(store.flatMap((coupon) => couponDeptsOf(coupon)))];
   if (couponCenterDept !== "all" && !storeDepts.includes(couponCenterDept)) couponCenterDept = "all";
   const shownStore = couponCenterDept === "all" ? store : store.filter((coupon) => couponDeptsOf(coupon).includes(couponCenterDept));
-  /* Loop 51 FE-1 round 2 (R item 6 residue): the head h2 is promoted
-     to h1 and the coupon sections' h3s to h2 (api.js bridge), so the
-     guest/empty state — no sections at all — jumped h1 -> footer h3.
-     The empty state now carries its own sr-only h2 section heading
-     (a real h2, not h3: the bridge only rewrites section > h3 and
-     would drop the sr-only class). No visual change. */
   el.innerHTML = `
     <header class="coupon-center-head">
       <h2>${local("Coupon Center")}</h2>
       <p>${local("Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.")}</p>
       <p><a href="/commerce.html?view=account&amp;tab=coupons">${local("Coupons in your wallet")} ›</a></p>
     </header>
-    ${!coupons.length ? `<section aria-labelledby="cc-available"><h2 id="cc-available" class="sr-only">${t("Available coupons", "উপলব্ধ কুপন")}</h2><p class="empty">${local("No coupons right now — check back when stores add new codes.")}${loggedIn ? "" : " " + local("Sign in to see the coupons saved to your account.")}</p></section>` : `
+    ${!coupons.length ? `<p class="empty">${local("No coupons right now — check back when stores add new codes.")}${loggedIn ? "" : " " + local("Sign in to see the coupons saved to your account.")}</p>` : `
     ${platform.length ? `<section aria-labelledby="cc-platform"><h3 id="cc-platform">${local("Platform coupons")}</h3><div class="coupon-tiles">${platform.map(couponTileHTML).join("")}</div></section>` : ""}
     ${select.length ? `<section aria-labelledby="cc-select"><h3 id="cc-select">${local("Select coupons")}</h3><div class="coupon-tiles">${select.map(couponTileHTML).join("")}</div></section>` : ""}
     <section aria-labelledby="cc-store"><h3 id="cc-store">${local("Store coupons")}</h3>
-      ${!store.length ? `<p class="empty">${local("No store coupons right now.")}</p>` : `<div class="coupon-pills" role="group" aria-label="${local("Store coupon departments")}">${["all", ...storeDepts].map((key) => `<button type="button" class="coupon-pill" data-coupon-dept="${esc(key)}" aria-pressed="${couponCenterDept === key}">${key === "all" ? local("All") : esc(deptDisplayLabel(key, departmentMap[key]?.name ?? key))}</button>`).join("")}</div>
+      ${!store.length ? `<p class="empty">${local("No store coupons right now.")}</p>` : `<div class="coupon-pills" role="group" aria-label="${local("Store coupon departments")}">${["all", ...storeDepts].map((key) => `<button type="button" class="coupon-pill" data-coupon-dept="${esc(key)}" aria-pressed="${couponCenterDept === key}">${key === "all" ? local("All") : esc(departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key)))}</button>`).join("")}</div>
       ${shownStore.length ? `<div class="coupon-tiles">${shownStore.map(couponTileHTML).join("")}</div>` : `<p class="empty">${local("We couldn't find any coupon codes for this department yet.")}</p>`}`}
     </section>`}`;
 }
@@ -510,18 +480,10 @@ const visual = (name) =>
    when one exists; a photo-less product gets the Loop 21 visual
    no-image tile (noImageTile, storefront.js) instead of the bare
    "Image unavailable" text span — no failed request either way. */
-/* Loop 29 FE-1 (E8 P3-3): card/category/line images carried alt="" and
-   no width/height. Alt is the product name (the wrapping button/link
-   aria-label still names the control); every photo() surface
-   reserves its box in CSS (aspect-ratio / fixed height), so the
-   attributes are pure insurance — no geometry change, CLS 0.
-   Loop 39 FE-1 (F1-5): declared 384x512 (the catalogue's modal
-   natural size, portrait 3:4) instead of the old square 600x600
-   claim; boxes stay square/contain, declared aspect now honest. */
 const photo = (item, extra = "") =>
   !item || !image(item)
     ? noImageTile()
-    : productImage(item, item.name ?? "", 'loading="lazy" decoding="async" width="384" height="512"');
+    : productImage(item, "", 'loading="lazy"');
 /* Stars that match the numeric rating (cards used to show a fixed ★★★★). */
 const stars = (rating) => {
   const filled = Math.max(0, Math.min(5, Math.round(rating)));
@@ -554,11 +516,6 @@ function panelTitle() {
 }
 const compact = matchMedia("(max-width: 760px)");
 let state = searchState(new URLSearchParams(location.search));
-/* Loop 49 FE-1 (E1 P3-1): an attr-only URL (?attr_Color=Black) is a
-   results view like brand/price/rating-alone — every isBrowse copy
-   below must include it, or it silently renders the home feed. */
-const hasAttrFilter = (st = state) =>
-  Object.values(st.attrs ?? {}).some((values) => values.length);
 /* SFE1 (Council Loop 2): /?view=seller-register is a commerce view —
    seller.js renders the register flow in commerce.html. On this page
    it silently rendered the homepage, so a shopper following the link
@@ -593,20 +550,9 @@ const COMMERCE_VIEWS = new Set([
   const rootView = new URLSearchParams(location.search).get("view");
   if (rootView === "deals") {
     location.replace("/?department=deals#catalogue");
-  } else if (rootView === "stores") {
-    /* Loop 51 FE-1 (E1 P3-5): ?view=stores silently rendered home;
-       the store directory is view=suppliers — go there, keep params. */
-    const params = new URLSearchParams(location.search);
-    params.set("view", "suppliers");
-    location.replace("/commerce.html?" + params);
   } else if (rootView && COMMERCE_VIEWS.has(rootView)) {
     location.replace("/commerce.html" + location.search);
   }
-  /* Loop 51 FE-1 (E6 P3-2): coupons landed with #catalogue (commerce
-     redirect + old links), hijacking the Tab starting point to the
-     footer. Strip the hash before paint so Tab starts at skip link. */
-  if (rootView === "coupons" && location.hash === "#catalogue")
-    history.replaceState(null, "", location.pathname + location.search);
 }
 /* SFE1 (Council Loop 2, zero-result CLS): the catalogue title is set
    in render() only after the first fetch — a long query title wraps
@@ -656,24 +602,6 @@ function syncDocumentTitle(homeVisible) {
     ? t("Nook Market — Daily deals and everyday finds", `${local("Big Sale — daily deals")} · ${brand}`)
     : `${pageTitleText()} · ${brand}`;
 }
-/* Loop 31 FE-1 (E8 P3-1, duplicate image fetches): render() runs at
-   least twice per cold load (first paint, then the post-hydration
-   heal render in initCatalog) and every pass rebuilt the hero /
-   deals row / category tiles / deals view / grid with innerHTML —
-   even when the markup was byte-identical. Re-inserting an <img>
-   whose load failed or is still in flight (the remote HF catalogue
-   images) starts a second fetch of the same URL (E8: 4 HF images
-   fetched 2x on home-390). Guard every image-bearing container:
-   identical markup is never re-inserted, so each unique image is
-   fetched once. Changed markup (rotation, filter, language) still
-   replaces exactly as before. */
-const lastHTML = new WeakMap();
-function setHTMLIfChanged(el, html) {
-  if (!el || lastHTML.get(el) === html) return false;
-  lastHTML.set(el, html);
-  el.innerHTML = html;
-  return true;
-}
 /* Council Loop 6 (SFE1, E7-P1): zero-result load CLS 0.45 @390
    (0.23 @1280) — the fallback rail un-hid #deals ABOVE #catalogue
    late (~4–6 s, after the fetch), shoving the whole catalogue down.
@@ -697,205 +625,23 @@ function placeDealsSection(asFallback) {
     dealsSectionHome.parent.insertBefore(section, dealsSectionHome.next);
   }
 }
-/* Loop 49 FE-1 (E1 P3-4): filter-only results (rating/choice/sale/
-   price/freeship/stock/attr, no query/department/brand) headed
-   "More to love" — the home rail name — with only the chip explaining
-   the filter. The heading now names the active filter(s) EN+BN. */
-function filterTitleText(st) {
-  const parts = [];
-  /* Loop 50 FE-1 (E1 P3-2): bulk-only (?mode=bulk) and seller-only
-     (?seller=demo-store) were the two filter-only states Loop 49
-     missed — both still headed "More to love" EN+BN. Name them like
-     the other filters; seller mirrors the chip's naming (resolved
-     store name through local(), generic "Store" pre-hydration,
-     raw value only once proven invalid). */
-  if (st.seller) {
-    const seller = storeForSellerParam(String(st.seller).toLowerCase());
-    const provenInvalid = !seller && stores.length > 0 && isCatalogLoaded();
-    const shownSeller = String(st.seller).length > 16 ? String(st.seller).slice(0, 16) + "…" : String(st.seller);
-    parts.push(
-      seller
-        ? local(seller.name)
-        : provenInvalid
-          ? t(`seller: ${shownSeller}`, `বিক্রেতা: ${bnDigits(shownSeller)}`)
-          : local("Store"),
-    );
-  }
-  if (st.bulk) parts.push(local("Wholesale results"));
-  if (st.choice) parts.push(local("Nook Choice"));
-  if (st.deal) parts.push(local("On sale"));
-  if (st.rating) {
-    const invalidRating = (st.invalid ?? []).find((i) => i.key === "rating");
-    parts.push(
-      invalidRating
-        ? t(`${invalidRating.value}★ & up`, `${bnDigits(invalidRating.value)}★ ও উপরে`)
-        : st.rating === 5
-          ? "★★★★★"
-          : t(`${"★".repeat(st.rating)} & up`, `${"★".repeat(st.rating)} ও উপরে`),
-    );
-  }
-  if (st.freeship) parts.push(local("Free shipping"));
-  if (st.stock) parts.push(local("In stock"));
-  if (st.min !== "" || st.max !== "") {
-    const fmt = (v) => Number(v).toLocaleString("en-US");
-    parts.push(
-      st.min !== "" && st.max !== ""
-        ? t(`৳${fmt(st.min)} – ৳${fmt(st.max)}`, `৳${displayNumber(Number(st.min))} – ৳${displayNumber(Number(st.max))}`)
-        : st.min !== ""
-          ? t(`Over ৳${fmt(st.min)}`, `৳${displayNumber(Number(st.min))}-এর বেশি`)
-          : t(`Under ৳${fmt(st.max)}`, `৳${displayNumber(Number(st.max))}-এর নিচে`),
-    );
-  }
-  for (const [key, values] of Object.entries(st.attrs ?? {}))
-    for (const value of values)
-      parts.push(`${local(key)}: ${t(value, bnDigits(value))}`);
-  return parts.join(" · ");
-}
 function catalogueTitleText(st) {
   const { query, category, sub } = st;
-  /* Loop 34 FE-1: ?department=zzz titled the 0-result view "More
-     to love" (category falls back to "all") — the empty-state
-     notice named the bad department under a home-feed heading. */
-  if ((st.invalid ?? []).some((i) => i.key === "department"))
-    return t("No products", "কোনো পণ্য নেই");
-  /* Loop 37 FE-1 (E1 P3-5): a 500-char query echoed in full made
-     the H1 a single unbroken token clipped mid-glyph at the
-     viewport edge (and a ~140-char <title>). The heading/title
-     echo caps at 48 chars + ellipsis — the full query stays in
-     state and in the search input — and market.css wraps the
-     headline anywhere so even a 48-char token cannot clip. */
-  const shownQuery = query.length > 48 ? query.slice(0, 48).trimEnd() + "…" : query;
   return query
-    ? t(`Results for “${shownQuery}”`, `“${shownQuery}” এর ফলাফল`)
+    ? t(`Results for “${query}”`, `“${query}” এর ফলাফল`)
     : category === "deals"
       ? local("Recommended")
-      : sub
-        ? local(sub)
-        : st.brand
-          ? st.brand
-          : category === "all"
-            ? /* Loop 49 FE-1: name the active filter (see above);
-                 Loop 33 FE-1: spaces-only q is a browse view over
-                 the whole catalogue, not the curated home feed. */
-              filterTitleText(st) ||
-              ((st.invalid ?? []).some((i) => i.key === "q")
-                ? local("All products")
-                : local("More to love"))
+      : category === "all"
+        ? local("More to love")
         : /* Loop 15 FE-1: BN h1/title showed the raw English sub
              ("Dress Shoes"); sub names are in the dictionary. */
-          (sub ? local(sub) : "") ||
-          /* Loop 33 FE-1: alias groups (electronics/fashion/…) are
-             not rows in `departments`, so departmentLabel's index
-             lookup fell back to English in BN — visible once a
-             padded ?department= electronics link resolved client-
-             side instead of via the server title. Group names have
-             dictionary entries; use them. */
-          (["electronics", "fashion", "home-living", "beauty-health"].includes(category)
-            ? local(categories[category][0])
-            : deptDisplayLabel(
-                category,
-                categories[category]?.[0] ??
-                  departmentMap[category]?.name ??
-                  API_ONLY_DEPARTMENTS[category] ??
-                  category,
-              ));
+          (sub ? local(sub) : "") || departmentLabel(categories[category]?.[0] ?? departmentMap[category].name, departments.findIndex(([id]) => id === category));
 }
 /* PK-C (S-02): the Choice toggle used to live only in the module
    variable choiceOnly, never in the URL. state.choice is the single
    source of truth now — the toggle writes it and commitResults()
    round-trips it; choiceOnly is kept in sync for the pre-filter
    option findResultsRemote() already merges from state. */
-/* Loop 43 FE-1 (E1 P3-4): thin departments (6 with 1 item, 5 more
-   with <=4, tech 8) got a bare H1 + filter grid with no depth.
-   Department landings now carry an honest selection-size note +
-   related-department chips. Painted at boot (total unknown yet:
-   neutral wording, same reserved height via market.css) and
-   re-synced in render() with the exact total, so the block never
-   inserts late above the grid. Related = same nav group siblings,
-   else a small curated fallback; every chip is a real department
-   landing. Search/sub/brand views and group/all/deals hide it. */
-const DEPT_RELATED_FALLBACK = {
-  automotive: ["tech", "accessories", "sports", "home"],
-  appliances: ["home", "tech", "beauty", "grocery"],
-  grocery: ["home", "beauty", "baby", "appliances"],
-  baby: ["girls", "boys", "toys", "home"],
-  office: ["tech", "accessories", "home", "business"],
-  luggage: ["accessories", "women", "men", "sports"],
-  accessories: ["women", "men", "footwear", "beauty"],
-  sports: ["footwear", "men", "women", "toys"],
-  toys: ["girls", "boys", "baby", "sports"],
-};
-function syncDeptDepth(st, total = null) {
-  const box = get("dept-depth");
-  if (!box) return;
-  const category = st.category;
-  const isDept =
-    (departmentMap[category] || API_ONLY_DEPARTMENTS[category]) &&
-    !categoryGroups[category] &&
-    !st.query && !st.sub && !st.brand &&
-    !(st.invalid ?? []).some((i) => i.key === "department");
-  if (!isDept) { box.hidden = true; box.innerHTML = ""; return; }
-  const group = Object.values(categoryGroups).find((ids) => ids.includes(category));
-  const related = (group
-    ? group.filter((id) => id !== category)
-    : DEPT_RELATED_FALLBACK[category] ?? ["women", "men", "home", "beauty"]
-  ).filter((id) => departmentMap[id] && id !== category).slice(0, 4);
-  /* Loop 44 FE-1 (E1 P3-4): tech (8) promised "more choice" via
-     Phones 1 / Computers 4 / Gaming 0. Once counts are known, drop
-     plain "Related departments:" unless every target is bigger —
-     never promise more than exists. */
-  /* Chip set stays identical boot->settled (filtering it shrank the
-     chip rows and reintroduced 320 CLS 0.09-0.11, measured); only the
-     wording is judged: "more choice" only when EVERY target really
-     has more products than this department. */
-  let moreChoice = false;
-  if (total !== null && products.length && related.length) {
-    const counts = new Map();
-    for (const item of products) counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
-    moreChoice = related.every((id) => (counts.get(id) ?? 0) > total);
-  }
-  const note =
-    total === null
-      ? t(
-          "Browse this department, or explore related departments below.",
-          "এই বিভাগটি দেখুন, অথবা নিচের সম্পর্কিত বিভাগগুলো দেখুন।",
-        )
-      : total === 0
-        ? moreChoice
-          ? t(
-              "No products here yet — this department is still growing. Related departments with more choice:",
-              "এখানে এখনো কোনো পণ্য নেই — এই বিভাগটি এখনো বাড়ছে। আরও পছন্দের সম্পর্কিত বিভাগ:",
-            )
-          : t(
-              "No products here yet — this department is still growing. Related departments:",
-              "এখানে এখনো কোনো পণ্য নেই — এই বিভাগটি এখনো বাড়ছে। সম্পর্কিত বিভাগ:",
-            )
-        : total <= 8
-          ? moreChoice
-            ? t(
-                `Only ${total} product${total === 1 ? "" : "s"} here right now — this department is still growing. Related departments with more choice:`,
-                `এখন এখানে মাত্র ${displayNumber(total)}টি পণ্য — এই বিভাগটি এখনো বাড়ছে। আরও পছন্দের সম্পর্কিত বিভাগ:`,
-              )
-            : t(
-                `Only ${total} product${total === 1 ? "" : "s"} here right now — this department is still growing. Related departments:`,
-                `এখন এখানে মাত্র ${displayNumber(total)}টি পণ্য — এই বিভাগটি এখনো বাড়ছে। সম্পর্কিত বিভাগ:`,
-              )
-          : t(
-              `${total} products here. Related departments:`,
-              `এখানে ${displayNumber(total)}টি পণ্য। সম্পর্কিত বিভাগ:`,
-            );
-  const html =
-    `<p>${esc(note)}</p>` +
-    (related.length
-      ? `<nav class="dept-depth-links" aria-label="${esc(t("Related departments", "সম্পর্কিত বিভাগ"))}">` +
-        related.map((id) =>
-          `<a href="/?department=${id}#catalogue">${esc(deptDisplayLabel(id, departmentMap[id].name))}</a>`,
-        ).join("") +
-        `</nav>`
-      : "");
-  if (box.innerHTML !== html) box.innerHTML = html;
-  box.hidden = false;
-}
 choiceOnly = state.choice;
 const header = get("suite-header");
 const searchOptions = new Set([...Object.keys(departmentMap), "deals"]);
@@ -922,113 +668,10 @@ get("product-grid").setAttribute("aria-busy", "true");
    hides them. render() un-hides them only once the catalogue is loaded
    and they are genuinely empty; while loading they stay visible as
    skeletons. */
-/* Loop 27 FE-1: keep in sync with render()'s isBrowse — sub/invalid
-   params are browse views at boot too, or the home hero paints first
-   and collapses late (measured CLS 0.64 @1280 / 0.75 @390). */
-const bootIsBrowse = Boolean(state.query || state.category !== "all" || state.sub || state.invalid?.length || state.order !== "featured" ||
+const bootIsBrowse = Boolean(state.query || state.category !== "all" || state.order !== "featured" ||
   state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
-  state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
-  hasAttrFilter());
+  state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
 const bootIsCouponsView = new URLSearchParams(location.search).get("view") === "coupons";
-/* Loop 31 FE-1: localize <title> at boot, not after the first
-   catalogue fetch — BN home/search/deals showed the English static
-   title until render() landed (index.html's head script covers the
-   pre-module paint for BN home; this sets the exact browse title). */
-syncDocumentTitle(!bootIsBrowse && !bootIsCouponsView);
-/* Loop 28 FE-1 (E1 P3-1): invalid sort/min/max/deals notice banner.
-   Painted at module scope (pre-paint, validity is deterministic)
-   and re-synced every render, so it never inserts late above the
-   grid. Hidden + empty when nothing is invalid. */
-function syncInvalidModifierNotice() {
-  const banner = get("invalid-param-notice");
-  if (banner) {
-    const html = invalidModifierNoticeHTML(
-      state,
-      /* Loop 37 FE-1: a huge page rides #page-notice with the
-         over-range notice, not this banner. */
-      (key, reason) => !(key === "page" && (reason === "over-range" || reason === "huge")),
-    );
-    banner.innerHTML = html;
-    /* Loop 46 FE-1: typo-partial verdict is post-fetch; reserve the
-       banner's height from the boot paint for likely candidates so
-       filling it does not shove the facet rail + grid down. The
-       reserve class also keeps the filled box at the reserved
-       height (market.css), and an empty reserve stays invisible. */
-    const reserve =
-      Boolean(state._typoPartial) ||
-      (!state._typoChecked && typoPartialReserve(state.query));
-    banner.classList.toggle("typo-reserve", reserve);
-    banner.hidden = !html && !reserve;
-  }
-  /* Loop 34 FE-1: over-range page notice rides #page-notice inside
-     the results column (see index.html) — proven only post-fetch,
-     so it must not insert above the facet rail late. On any
-     page>1 view the box is reserved from boot (CSS min-height)
-     and filled with the page position, so swapping in the
-     over-range text post-fetch moves nothing (CLS 0); a valid
-     page keeps the honest "Page X of Y" instead of collapsing
-     the reserve. */
-  const pageNotice = get("page-notice");
-  if (pageNotice) {
-    const html = invalidModifierNoticeHTML(
-      state,
-      (key, reason) => key === "page" && (reason === "over-range" || reason === "huge"),
-    );
-    if (html) {
-      pageNotice.innerHTML = html;
-      pageNotice.hidden = false;
-    } else if (state.page > 1) {
-      pageNotice.textContent = lastKnownPages > 1
-        ? t(`Page ${state.page} of ${lastKnownPages}`, `পৃষ্ঠা ${bnDigits(state.page)} / ${bnDigits(lastKnownPages)}`)
-        : t(`Page ${state.page}`, `পৃষ্ঠা ${bnDigits(state.page)}`);
-      pageNotice.hidden = false;
-    } else {
-      pageNotice.innerHTML = "";
-      pageNotice.hidden = true;
-    }
-  }
-}
-let lastKnownPages = 1;
-/* Loop 38 FE-1: last settled catalogue total, so renderDealsView
-   can cap/label its rail when the deals search matched nothing. */
-let lastCatalogueTotal = null;
-syncInvalidModifierNotice();
-/* Loop 28 FE-1 round 3 (R FAIL 3): active-filter chips live at the
-   top of the facet form (searchFilters), and at <=760px that form
-   sits inside the collapsed #facet-shell <details> — so on phones
-   the chips (department=zzz, price, rating, …) were in the DOM but
-   never rendered, while the empty-state notice above the grid was.
-   A second copy of the same filterChips() row sits above
-   .catalogue-body (#filter-chips-row in index.html); market.css
-   shows it only at <=760px and hides the in-facet copy there, so
-   1280 rendering is byte-identical and phones get exactly one
-   visible row. Painted here at module scope (pre-paint, chip state
-   is deterministic from the URL) and re-synced every render, like
-   the invalid-modifier notice, so it never inserts late above the
-   grid (CLS). One exception: a ?seller= deep link validates against
-   the store list, which is empty until hydration — reserve the
-   one-line row height while that verdict is pending so the seller
-   chip landing post-hydration does not shove the grid down. */
-function syncFilterChipsRow() {
-  const row = get("filter-chips-row");
-  if (!row) return;
-  const params = new URLSearchParams(location.search);
-  const html = params.get("view") === "coupons"
-    ? ""
-    : filterChips(state, (next) => urlState(next));
-  /* Loop 29 FE-1: state.seller now carries the stated seller from boot
-     (discovery.js), so the chip row paints filtered-from-start at its
-     exact one-line height; this reserve only covers a param the state
-     somehow dropped, and .chips-pending min-height is the exact
-     44px chip + 12px margin row. */
-  const sellerPending = Boolean(sellerParamValue(params)) && !state.seller && !catalogHydrated;
-  if (row.innerHTML !== html) row.innerHTML = html;
-  row.classList.toggle("chips-pending", sellerPending);
-  row.hidden = !html && !sellerPending;
-}
-syncFilterChipsRow();
-/* Loop 43 FE-1 (E1 P3-4): dept-depth pre-paint (see syncDeptDepth). */
-syncDeptDepth(state);
 if (!bootIsBrowse && !bootIsCouponsView) {
   get("deals-row").innerHTML = skeletonGridHTML(6);
   get("category-cards").innerHTML = Array.from(
@@ -1125,40 +768,10 @@ function translateHomeStatic() {
   const setText = (sel, value) => { const el = document.querySelector(sel); if (el) el.textContent = value; };
   const email = get("newsletter-email");
   if (email) email.placeholder = local("Your email address");
-  /* Audit U07/F14: these lines have no dictionary key, so they are set
-     here with t() (EN+BN) instead of data-i18n. renderHeroProducts()
-     replaces the hero lines with the featured product's real
-     name/price once the catalogue lands. */
-  setText("#sale-hero-sub", t(
-    "Today’s discounted picks from the live catalogue.",
-    "লাইভ ক্যাটালগ থেকে আজকের ছাড়ের পণ্য।",
-  ));
-  setText("#sale-hero-cta-label", t("See today’s deals", "আজকের ডিল দেখুন"));
-  setText("#newsletter-availability", t(
-    "Newsletter isn’t live yet — subscribing is unavailable and no email is sent.",
-    "নিউজলেটার এখনো চালু হয়নি — সাবস্ক্রাইব করা যাচ্ছে না এবং কোনো ইমেইল পাঠানো হয় না।",
-  ));
-  const newsletterSubmit = get("newsletter-submit");
-  if (newsletterSubmit) newsletterSubmit.setAttribute("aria-label", t(
-    "Subscribe — unavailable, newsletter isn’t live yet",
-    "সাবস্ক্রাইব — এখন পাওয়া যাচ্ছে না, নিউজলেটার চালু হয়নি",
-  ));
-  syncHeroPauseButton();
   setText("#more-load", local("Load more"));
   setText("#more-loading", local("Loading more…"));
 }
 translateHomeStatic();
-/* Loop 38 FE-1 r2: free-shipping threshold is >=, so EN copy now reads
-   "On orders of ৳1,500 or more" (was "over"). That key has no
-   store-language.js entry yet (not an FE-1 file), so applyStaticLabels
-   would fall back to English in BN mode. Re-apply the subline with t()
-   after every applyStaticLabels() call; BN text is byte-identical to
-   the old key's translation. Drop this once the dictionary gains the
-   "On orders of ৳1,500 or more" key. */
-function applyFreeshipSubline() {
-  const el = document.querySelector('.freeship-copy span[data-i18n="On orders of ৳1,500 or more"]');
-  if (el) el.textContent = t("On orders of ৳1,500 or more", "১,৫০০ টাকা বা তার বেশি অর্ডারে");
-}
 /* Council Loop 1 (S-FE-6, F15): BN static chrome flashed English for
    18–22s because applyStaticLabels() only ran at the end of render(),
    after the awaited catalogue hydration. Translate the static HTML
@@ -1166,19 +779,6 @@ function applyFreeshipSubline() {
    with the module, so this is synchronous and costs nothing. render()
    still re-runs it after each render for dynamically-added [data-i18n]. */
 applyStaticLabels(document);
-applyFreeshipSubline();
-/* Loop 51 FE-1 (E6 P3-3/P3-5): seo-toggle aria-expanded w/o controls;
-   three identical "View all →" links (deals/categories/best) get
-   section-specific accessible names. Static index.html markup. */
-get("seo-toggle")?.setAttribute("aria-controls", "footer-seo");
-for (const link of document.querySelectorAll("a.view-all")) {
-  const href = link.getAttribute("href") || "";
-  link.setAttribute("aria-label", href.includes("department=deals")
-    ? t("View all deals", "সব অফার দেখুন")
-    : href.includes("view=categories")
-      ? t("View all categories", "সব বিভাগ দেখুন")
-      : t("View all best sellers", "সব সেরা বিক্রিত পণ্য দেখুন"));
-}
 /* Loop 11 round 2 (R4 authed home CLS 0.00745): settle the welcome
    card NOW, at module scope — loggedIn is known synchronously from
    the stored token, but renderWelcomeCard() only ran via
@@ -1215,7 +815,7 @@ get("filters").innerHTML = [
 ]
   .map(
     (key) =>
-      `<button class="filter" type="button" data-category="${key}">${key === "all" ? local("All") : key === "deals" ? local("On sale") : deptDisplayLabel(key, categories[key][0])}</button>`,
+      `<button class="filter" type="button" data-category="${key}">${key === "all" ? local("All") : key === "deals" ? local("On sale") : departmentLabel(categories[key][0], departments.findIndex(([id]) => id === key))}</button>`,
   )
   .join("") +
   `<button class="filter filter-choice" type="button" id="choice-filter" aria-pressed="false">${local("Nook Choice")}</button>`;
@@ -1236,114 +836,11 @@ const hasLocalImage = (item) => {
    both hero surfaces until its photo is replaced; the product itself
    stays listed and buyable. */
 const HERO_EXCLUDED_IDS = new Set(["c3c39a2d-4e6f-4239-b253-416952cfb1dd"]);
-/* Loop 31 FE-1 round 2 (R dup-extra 1, all cells): the duplicated
-   /uploads/ image was the hero ROTATION landing on a Today's Deals
-   product (slide 2 = deals-row card 2, "Fabindia Boys Printed White
-   Kurta") — a second <img> of an already-shown src, counted as a
-   second request even when served from cache. The grid never held
-   that product (verified DOM probe: hero-row + deals-row only).
-   Root fix: no home surface repeats a product/image another home
-   surface already shows. The deals pool is computed in ONE place
-   (todayDealsPool) so hero, grid and category thumbs all exclude
-   exactly the row renderTodayDeals paints; hero additionally
-   excludes the grid + thumbs already in the DOM, thumbs exclude
-   every hero slide (not just the visible one), and the grid
-   excludes deals + hero slides with a same-sub replacement. */
-function todayDealsPool() {
-  return [...products]
-    .filter((item) => item.discount > 0 && stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id))
-    .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
-    .slice(0, 6);
-}
-function domShownHomeIds() {
-  const ids = new Set(
-    [...document.querySelectorAll("#product-grid [data-product]")].map((el) => el.dataset.product),
-  );
-  document.querySelectorAll(".category-thumb[href]").forEach((a) => {
-    const id = new URLSearchParams((a.getAttribute("href") || "").split("?")[1] || "").get("id");
-    if (id) ids.add(id);
-  });
-  return ids;
-}
 function heroProductPool() {
-  const shownIds = domShownHomeIds();
-  const shownSrcs = new Set();
-  for (const item of todayDealsPool()) { shownIds.add(item.id); shownSrcs.add(image(item)); }
-  for (const id of shownIds) { const item = byIdOf(id); if (item) shownSrcs.add(image(item)); }
-  const pickedSrcs = new Set();
   return [...catalog]
-    .filter((item) => stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id)
-      && !shownIds.has(item.id) && !shownSrcs.has(image(item)))
+    .filter((item) => stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id))
     .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
-    .filter((item) => {
-      const src = image(item);
-      if (pickedSrcs.has(src)) return false;
-      pickedSrcs.add(src);
-      return true;
-    })
     .slice(0, 3);
-}
-/* Loop 31 FE-1 round 2: one persistent <img> node per hero slide.
-   Rotation used to innerHTML a fresh <img> per slide, so revisiting
-   a slide (every 18s cycle, or a dot click) issued a second request
-   for an already-shown src. Re-inserting the same loaded node
-   fetches nothing. Keyed by id+src so a changed product photo
-   still gets a fresh node. */
-const heroImgCache = new Map();
-let heroImgKey = null;
-/* Audit U07: hero copy names the actual featured product with its
-   real price/discount from catalogue data — no generic promise, no
-   invented figure. A slide with no discount shows price only; with
-   no slide at all the CTA falls back to today's deals. */
-function renderHeroOfferCopy(item) {
-  const priceEl = get("hero-offer-price");
-  const nameEl = get("hero-offer-name");
-  const cta = get("sale-hero-cta");
-  const ctaLabel = get("sale-hero-cta-label");
-  if (!priceEl || !nameEl || !cta || !ctaLabel) return;
-  if (!item) {
-    priceEl.textContent = "";
-    nameEl.textContent = "";
-    cta.href = "/?department=deals#catalogue";
-    ctaLabel.textContent = t("See today’s deals", "আজকের ডিল দেখুন");
-    return;
-  }
-  const parts = [];
-  if (item.discount > 0) parts.push(`−${displayNumber(item.discount)}%`);
-  parts.push(price(item.price));
-  if (item.discount > 0 && item.original > item.price) {
-    parts.push(t(`was ${price(item.original)}`, `আগে ছিল ${price(item.original)}`));
-  }
-  /* Loop 47 FE-1 (E6 P2-1): each price part is its own nowrap span
-     and the " · " separators are plain text, so the line wraps
-     BETWEEN parts on phones instead of one nowrap span forcing the
-     grid column wider than its track (clamped price line + hero
-     reflow CLS). Parts are numbers/prices only — no catalogue text. */
-  priceEl.replaceChildren(
-    ...parts.flatMap((part, i) => {
-      const span = document.createElement("span");
-      span.className = "hero-offer-part";
-      span.textContent = part;
-      return i ? [document.createTextNode(" · "), span] : [span];
-    }),
-  );
-  nameEl.textContent = `— ${item.name}`;
-  cta.href = `/commerce.html?view=product&id=${item.id}`;
-  ctaLabel.textContent = t("View this deal", "এই ডিলটি দেখুন");
-}
-/* Audit U04: pause/play button state + EN/BN label. Hidden when there
-   is nothing to rotate (fewer than 2 slides). */
-function syncHeroPauseButton() {
-  const btn = get("hero-pause");
-  if (!btn) return;
-  btn.hidden = heroSlides.length < 2;
-  btn.setAttribute("aria-pressed", String(heroUserPaused));
-  btn.setAttribute("aria-label", heroUserPaused
-    ? t("Play sale banner rotation", "ছাড়ের ব্যানার আবার চালান")
-    : t("Pause sale banner rotation", "ছাড়ের ব্যানার থামান"));
-  btn.textContent = heroUserPaused
-    ? `▶ ${t("Play", "চালান")}`
-    : `❚❚ ${t("Pause", "থামান")}`;
 }
 function renderHeroProducts() {
   heroSlides = heroProductPool();
@@ -1355,44 +852,15 @@ function renderHeroProducts() {
     /* No local-image product yet (catalogue still hydrating, or an
        empty DB): leave the frame empty — the peach panel + headline
        still render, and the second render fills it in. */
-    frame.replaceChildren();
-    heroImgKey = null;
+    frame.innerHTML = "";
     frame.removeAttribute("href");
-    renderHeroOfferCopy(null);
     return;
   }
   frame.href = `/commerce.html?view=product&id=${item.id}`;
-  renderHeroOfferCopy(item);
   frame.setAttribute("aria-label", t(`Top deal: ${item.name}`, `সেরা ডিল: ${item.name}`));
-  /* Loop 29 FE-1 (E8 P3-3): the hero photo is the LCP candidate and
-     carried no fetchpriority; CSS width/height 100% (max-height
-     262px) reserves its panel box, so priority is the only change —
-     no geometry move. Loop 39 FE-1: declared dims 384x512, the
-     modal natural portrait size (see photo()). */
-  const heroVisible = !get("hero-row")?.hidden && !get("hero-row")?.classList.contains("title-only");
-  const key = `${item.id}|${image(item)}`;
-  let img = heroImgCache.get(key);
-  if (!img) {
-    const tpl = document.createElement("template");
-    tpl.innerHTML = productImage(item, item.name, `${heroVisible ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async" width="384" height="512"`);
-    img = tpl.content.querySelector("img");
-    if (img) heroImgCache.set(key, img);
-  }
-  if (!img) {
-    /* No-image tile fallback (pool requires a local image, so this
-       is only a guard): keep the old markup path. */
-    setHTMLIfChanged(frame, productImage(item, item.name, 'loading="lazy" decoding="async" width="384" height="512"'));
-    heroImgKey = null;
-    return;
-  }
-  img.alt = item.name;
-  if (heroImgKey !== key || frame.firstElementChild !== img) {
-    frame.replaceChildren(img);
-    heroImgKey = key;
-  }
+  frame.innerHTML = productImage(item, item.name);
 }
 function ensureHeroControls() {
-  syncHeroPauseButton();
   const dots = get("hero-dots");
   if (!dots) return;
   if (!heroDotsBound) {
@@ -1427,24 +895,6 @@ function bindHeroHover() {
     heroRotationPaused = false;
     startHeroRotation();
   });
-  /* Audit U04: rotation also stops while keyboard focus is anywhere
-     inside the hero (CTA, photo link, dots, pause button), and the
-     focused element is never moved or replaced. */
-  hero.addEventListener("focusin", () => {
-    heroFocusWithin = true;
-    stopHeroRotation();
-  });
-  hero.addEventListener("focusout", (event) => {
-    if (hero.contains(event.relatedTarget)) return;
-    heroFocusWithin = false;
-    startHeroRotation();
-  });
-  get("hero-pause")?.addEventListener("click", () => {
-    heroUserPaused = !heroUserPaused;
-    syncHeroPauseButton();
-    if (heroUserPaused) stopHeroRotation();
-    else startHeroRotation();
-  });
 }
 function showHeroSlide(index) {
   const count = heroSlides.length;
@@ -1455,11 +905,6 @@ function showHeroSlide(index) {
   restartHeroRotation();
 }
 function renderHero() {
-  /* Re-apply t() static lines (hero sub, newsletter availability,
-     pause label) so a language switch without reload stays EN/BN
-     correct; renderHeroProducts then overwrites the CTA label with
-     the featured product's. */
-  translateHomeStatic();
   renderHeroProducts();
   ensureHeroControls();
   bindHeroHover();
@@ -1479,7 +924,7 @@ function restartHeroRotation() {
   startHeroRotation();
 }
 function startHeroRotation() {
-  if (heroRotationTimer || reducedMotion.matches || heroRotationPaused || heroUserPaused || heroFocusWithin) return;
+  if (heroRotationTimer || reducedMotion.matches || heroRotationPaused) return;
   heroRotationTimer = setInterval(() => {
     if (!document.hidden) rotateHero(1);
   }, 6000);
@@ -1539,52 +984,26 @@ function bindHomeChrome() {
       const strong = dlg.querySelector(".commitment-body strong");
       if (strong) strong.textContent = local("Free shipping");
       const grey = dlg.querySelector(".commitment-grey");
-      if (grey) grey.textContent = local("Free shipping on orders of ৳1,500 or more");
+      if (grey) grey.textContent = local("Free shipping on orders over ৳1,500");
       const learn = dlg.querySelector(".commitment-learn");
       if (learn) learn.textContent = t("Learn more", "আরও জানুন");
     }
     dlg?.showModal();
   });
   /* No newsletter backend exists: say so honestly instead of
-     pretending the address was subscribed anywhere. Loop 40 FE-1
-     (E1 P3-4): empty/invalid addresses got that same not-live note
-     with no format feedback — validate first (the form is
-     novalidate, so use the input's own type=email validity), mark
-     aria-invalid, and only show the not-live note for a
-     well-formed address. */
+     pretending the address was subscribed anywhere. */
   get("newsletter-form")?.addEventListener("submit", (event) => {
     event.preventDefault();
     const note = get("newsletter-note");
     const input = get("newsletter-email");
-    if (!input || !note) return;
-    const value = input.value.trim();
-    note.hidden = false;
-    if (!value) {
-      input.setAttribute("aria-invalid", "true");
+    if (!input?.value.trim()) return;
+    if (note) {
+      note.hidden = false;
       note.textContent = t(
-        "Enter your email address first.",
-        "আগে আপনার ইমেইল ঠিকানা লিখুন।",
+        "Newsletter isn't live yet — your email wasn't sent anywhere.",
+        "নিউজলেটার এখনো চালু হয়নি — আপনার ইমেইল কোথাও পাঠানো হয়নি।",
       );
-      input.focus();
-      return;
     }
-    if (!input.checkValidity()) {
-      input.setAttribute("aria-invalid", "true");
-      note.textContent = t(
-        "That doesn't look like a valid email address — check the format (name@example.com).",
-        "এটি সঠিক ইমেইল ঠিকানা মনে হচ্ছে না — ফরম্যাটটি দেখুন (name@example.com)।",
-      );
-      input.focus();
-      return;
-    }
-    input.removeAttribute("aria-invalid");
-    note.textContent = t(
-      "Newsletter isn't live yet — your email wasn't sent anywhere.",
-      "নিউজলেটার এখনো চালু হয়নি — আপনার ইমেইল কোথাও পাঠানো হয়নি।",
-    );
-  });
-  get("newsletter-email")?.addEventListener("input", (event) => {
-    event.target.removeAttribute("aria-invalid");
   });
 }
 /* Department tiles resolve against the live API catalogue; pairs and
@@ -1598,31 +1017,12 @@ function bindHomeChrome() {
    leave a grey icon in the card). A group with no local-image
    product at all hides its card rather than rendering placeholders. */
 function renderDepartmentTiles() {
-  /* Loop 31 FE-1: a thumb that duplicates a product already shown
-     in the grid / deals row / hero fetched the same image URL a
-     second time (measured: category thumb + grid card, 2x200).
-     Exclude already-shown products; the distinct-sub filter below
-     then picks the next product of the same subcategory, so the
-     2x2 still represents the same subs. */
-  const shownIds = new Set(
-    [...document.querySelectorAll("#product-grid [data-product], #deals-row [data-product]")]
-      .map((el) => el.dataset.product),
-  );
-  const heroId = new URLSearchParams((get("sale-hero-photo")?.getAttribute("href") || "").split("?")[1] || "").get("id");
-  if (heroId) shownIds.add(heroId);
-  /* Loop 31 FE-1 round 2: exclude EVERY hero slide, not just the
-     visible one — rotation must not land on a thumb's image either.
-     Same for image srcs: a different product sharing a shown src
-     is still a duplicate fetch. */
-  for (const item of heroSlides) shownIds.add(item.id);
-  const shownSrcs = new Set();
-  for (const id of shownIds) { const item = byIdOf(id); if (item) shownSrcs.add(image(item)); }
   const tiles = departmentGroups
     .map(([tileTitle, group]) => {
       const groupCats = groupDepartments(group) ?? [group];
       const seenSubs = new Set();
       const thumbs = [...products]
-        .filter((item) => groupCats.includes(item.category) && stockFor(item) > 0 && hasLocalImage(item) && !shownIds.has(item.id) && !shownSrcs.has(image(item)))
+        .filter((item) => groupCats.includes(item.category) && stockFor(item) > 0 && hasLocalImage(item))
         .sort((a, b) => salesFor(b) - salesFor(a))
         .filter((item) => {
           const sub = item.sub || "";
@@ -1642,7 +1042,7 @@ function renderDepartmentTiles() {
   <article class="category-card" tabindex="0" aria-label="${esc(local(tileTitle))}">
     <div class="category-copy">
       <h3>${local(tileTitle)}</h3>
-      <a class="category-explore" href="${categoryUrl(group)}" aria-label="${esc(t(`Explore ${local(tileTitle)} now`, `${local(tileTitle)} এখনই দেখুন`))}">${local("Explore now")} →</a>
+      <a class="category-explore" href="${categoryUrl(group)}">${local("Explore now")} →</a>
     </div>
     <div class="category-thumbs">${thumbs.join("")}</div>
   </article>`;
@@ -1651,7 +1051,7 @@ function renderDepartmentTiles() {
     .join("");
   hasDeptTiles = Boolean(tiles);
   const cardsBox = get("category-cards");
-  setHTMLIfChanged(cardsBox, tiles);
+  cardsBox.innerHTML = tiles;
   /* D1-08: the whole card is click-handled; make it keyboard
      operable too (Enter/Space follows the card's Explore link,
      same target as the click handler). Bound once. */
@@ -1670,36 +1070,10 @@ function renderDepartmentTiles() {
    store-language.js ("266 sold" / "৫০০০+ বিক্রি") instead of a local
    hardcoded English one, so home cards translate in Bangla mode. */
 /* "Ad" follows the same local seller-marketing rule the commerce
-   cards use (suite.js isPromoted): seller-marketing holds ONLY
-   label-eligible campaigns (FE-3 filters on save); a campaign
-   stamped with its store labels that store's listings, an unstamped
-   legacy record labels the active store's — never invented.
-   Loop 43 FE-1 r2: aligned with suite/storefront — the old form
-   ignored the store stamp and defaulted the active store to the
-   legacy "urban" id, so a stamped campaign for another store could
-   label (or miss) the wrong cards on home/search. Paused/ineligible
-   campaigns live in seller-marketing-archive; the status guard
-   additionally ignores a non-Active record if one ever lands here. */
-const isPromotedLocal = (item) => {
-  const storeId = storeFor(item).id;
-  if (!storeId) return false;
-  const campaigns = read("seller-marketing", []);
-  if (!Array.isArray(campaigns)) return false;
-  const todayDhaka = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Dhaka" });
-  return campaigns.some(
-    (c) =>
-      (!c?.status || c.status === "Active") &&
-      /* Loop 44 addendum: renderer-side date/type/audience check —
-         a page left open across expiry/midnight (or a seeded
-         expired-Active record bypassing FE-3's load prune) must not
-         label. Dhaka today, same rule as auth.js/seller.js. */
-      (!c?.type || c.type === "Featured listing") &&
-      (!c?.audience || c.audience === "All shoppers") &&
-      !(c?.start && todayDhaka < String(c.start).slice(0, 10)) &&
-      !(c?.end && todayDhaka > String(c.end).slice(0, 10)) &&
-      (c?.store || read("seller-active-store", null)) === storeId,
-  );
-};
+   cards use (suite.js isPromoted): only when a seller-marketing
+   campaign exists for the active store — never invented. */
+const isPromotedLocal = (item) =>
+  read("seller-marketing", []).length > 0 && storeFor(item).id === read("seller-active-store", "urban");
 /* Homepage rebuild (2026-12-06) — the ONE product card, used by
    Today's Deals, More to love and the deals view. The reference card:
    white, light border, one orange -% pill top-left, small outline
@@ -1712,13 +1086,6 @@ const isPromotedLocal = (item) => {
 function cleanCardHTML(item) {
   const stock = stockFor(item);
   const headline = state.bulk ? bulkUnitPrice(item, 20) : item.price;
-  /* Loop 51 FE-1 (E1 P3-4): bulk unit price = listed retail price
-     unless a real bundle price applies — say which, and the CTA
-     offers a quote instead of implying tiered wholesale pricing. */
-  const bulkBundle = state.bulk && headline < item.price;
-  const bulkLabel = bulkBundle
-    ? t("/ unit bundle price · MOQ 20", "/ পণ্য বান্ডেল দামে · ন্যূনতম ২০টি")
-    : t("/ unit at listed price · MOQ 20", "/ পণ্য তালিকাভুক্ত দামে · ন্যূনতম ২০টি");
   /* Council Loop 1 F1: the title is a <button> and -webkit-line-clamp
      does not hold on button elements (scrollHeight 55 > clientHeight
      44 — a sliced 3rd line leaks). The clamp lives on an inner
@@ -1765,9 +1132,9 @@ function cleanCardHTML(item) {
       </div>
       <div class="product-info">
         <h3><button class="product-title" type="button" data-product="${item.id}"><span class="product-title-text">${esc(item.name)}</span></button></h3>
-        <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${bulkLabel}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
-        <p class="coins-note"${(!state.bulk && !available(item)) || item.choice || (state.bulk && stock < 20) ? "" : ` aria-hidden="true"`}>${state.bulk && stock < 20 ? `<span class="moq-stock-note">${stock === 0 ? t("Out of stock — below the 20-unit minimum", "স্টক শেষ — ২০ ইউনিটের ন্যূনতমের নিচে") : t(`Only ${stock} in stock — below the 20-unit minimum`, `স্টকে মাত্র ${displayNumber(stock)}টি — ২০ ইউনিটের ন্যূনতমের নিচে`)}</span>` : !state.bulk && !available(item) ? `<button class="result-action result-action--inline" type="button" data-product="${item.id}">${local("Check availability")}</button>` : item.choice ? local("Pay with coins at checkout") : ""}</p>
-        ${state.bulk ? `<button class="result-action result-bulk" type="button" data-product="${item.id}">${bulkBundle ? local("See wholesale pricing") : t("Listed price — request a quote", "তালিকাভুক্ত দাম — কোট চান")}</button>` : ""}
+        <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
+        <p class="coins-note"${(!state.bulk && !available(item)) || item.choice ? "" : ` aria-hidden="true"`}>${!state.bulk && !available(item) ? `<button class="result-action result-action--inline" type="button" data-product="${item.id}">${local("Check availability")}</button>` : item.choice ? local("Pay with coins at checkout") : ""}</p>
+        ${state.bulk ? `<button class="result-action result-bulk" type="button" data-product="${item.id}">${local("See wholesale pricing")}</button>` : ""}
       </div>
     </article>`;
 }
@@ -1785,70 +1152,13 @@ async function renderTodayDeals() {
      the seeded skeletons) for ~30ms until render #2 un-hid them.
      products is the same array the snapshot is assigned from, so
      after the sync above the two are identical. */
-  const deals = todayDealsPool();
+  const deals = [...products]
+    .filter((item) => item.discount > 0 && stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id))
+    .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
+    .slice(0, 6);
   hasDealCards = deals.length > 0;
-  setHTMLIfChanged(get("deals-row"), deals.map((item) => cleanCardHTML(item)).join(""));
+  get("deals-row").innerHTML = deals.map((item) => cleanCardHTML(item)).join("");
   markSaved();
-}
-/* Loop 31 FE-1 round 2: the home grid's first page must not repeat
-   a deals-row (or hero-slide) product/image. A colliding card is
-   swapped for a spare row from the same fetched page (matches
-   carries 18, home shows 10), preferring the same subcategory —
-   the category-thumb pattern — so card count and layout are
-   unchanged. Before hydration the deals pool is unknowable, so the
-   first paint keeps the plain slice and syncHomeGridDedupe()
-   surgically swaps any collision in phase 2, once the pool is
-   known and before the category thumbs render. */
-function dedupeHomeGridRows(matches) {
-  const shown = matches.slice(0, 10);
-  if (!isCatalogLoaded() || matches.length <= shown.length) return shown;
-  const excludedIds = new Set();
-  const excludedSrcs = new Set();
-  for (const item of [...todayDealsPool(), ...heroSlides]) {
-    excludedIds.add(item.id);
-    excludedSrcs.add(image(item));
-  }
-  const spares = matches.slice(shown.length);
-  const usedIds = new Set();
-  const usedSrcs = new Set();
-  const usable = (item) => item && !excludedIds.has(item.id) && !usedIds.has(item.id)
-    && !(image(item) && (excludedSrcs.has(image(item)) || usedSrcs.has(image(item))));
-  return shown.map((item) => {
-    let pick = usable(item) ? item : null;
-    if (!pick) {
-      pick = spares.find((spare) => usable(spare) && spare.sub && spare.sub === item.sub)
-        ?? spares.find((spare) => usable(spare))
-        ?? item;
-    }
-    usedIds.add(pick.id);
-    if (image(pick)) usedSrcs.add(image(pick));
-    return pick;
-  });
-}
-function syncHomeGridDedupe(matches) {
-  if (!isCatalogLoaded()) return;
-  const grid = get("product-grid");
-  const rows = dedupeHomeGridRows(matches);
-  const cards = [...grid.querySelectorAll(":scope > .product-card")];
-  if (cards.length !== rows.length) return;
-  let changed = false;
-  rows.forEach((item, i) => {
-    const currentId = cards[i].querySelector("[data-product]")?.dataset.product;
-    if (currentId === item.id) return;
-    const tpl = document.createElement("template");
-    tpl.innerHTML = cleanCardHTML(item).trim();
-    if (tpl.content.firstElementChild) {
-      cards[i].replaceWith(tpl.content.firstElementChild);
-      changed = true;
-    }
-  });
-  if (changed) {
-    /* Keep the identical-markup cache in step with the surgical
-       swap, or the heal render would rebuild the whole grid and
-       re-request every card image (the Loop 31 round-1 dup). */
-    lastHTML.set(grid, rows.map((item) => cleanCardHTML(item)).join(""));
-    markSaved();
-  }
 }
 /* G4 — SuperDeals view (department=deals, discount ≥ 25%). Live AliExpress
    has NO countdown timer here, so none is built: black SuperDeals header,
@@ -1863,7 +1173,7 @@ function dealPills() {
       const name =
         key === "all"
           ? local("Recommended")
-          : deptDisplayLabel(key, departmentMap[key]?.name ?? key);
+          : departmentLabel(departmentMap[key]?.name ?? key, departments.findIndex(([id]) => id === key));
       return `<button type="button" class="deal-pill" data-deal-dept="${key}" aria-pressed="${dealDept === key}">${esc(name)}</button>`;
     })
     .join("");
@@ -1907,12 +1217,9 @@ function dealsSkeletonHTML() {
   const reserveCoupons = displayCoupons().length > 0 ||
     (!couponFetchDone && couponFlag !== "0" && (isLoggedIn() || couponFlag === "1"));
   dealsCouponReserved = reserveCoupons;
-  /* Loop 49 FE-1 (E1 P2): no rail reserve — the Today's-deals rail
-     rendered all 275 deals above the 18-card catalogue slice (293
-     cards, 18 duplicated, pager/range lying). The catalogue grid
-     below IS the paginated deals list now; the skeleton reserves
-     only head + coupon strip + pills, exactly what renderDealsView
-     paints, so the swap still moves nothing. */
+  const reserveBundles = (() => { try { return localStorage.getItem("nook-deals-bundles") === "1"; } catch { return false; } })();
+  const skelCard = `<article class="deals-skel-card skeleton-card" aria-hidden="true"><span class="skeleton skeleton-media"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line price"></span></article>`;
+  const rail = `<div class="rail" aria-hidden="true"><div class="rail-body"><div class="rail-track deals-carousel">${skelCard.repeat(6)}</div></div></div>`;
   return `
     <header class="superdeals-head">
       <h2>${visual("lightning")} ${local("SuperDeals")} <span>— ${t("Up to …% off", "…% পর্যন্ত ছাড়")}</span></h2>
@@ -1920,7 +1227,10 @@ function dealsSkeletonHTML() {
     </header>
     ${reserveCoupons ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
     <p class="coupon-center-link" aria-hidden="true"><span class="skeleton deals-skel-link"></span></p>` : ""}
-    <div class="deal-pills" aria-hidden="true">${[110, 90, 130, 100, 120, 95].map((w) => `<span class="deal-pill deals-skel-pill skeleton" style="width:${w}px"></span>`).join("")}</div>`;
+    <div class="deal-pills" aria-hidden="true">${[110, 90, 130, 100, 120, 95].map((w) => `<span class="deal-pill deals-skel-pill skeleton" style="width:${w}px"></span>`).join("")}</div>
+    <h3 class="deals-subhead">${local("Today's deals")}</h3>
+    ${rail}
+    ${reserveBundles ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3>${rail}` : ""}`;
 }
 function seedDealsSkeleton() {
   const view = get("deals-view");
@@ -1928,7 +1238,6 @@ function seedDealsSkeleton() {
   view.dataset.state = "skeleton";
   view.hidden = false;
   view.setAttribute("aria-busy", "true");
-  lastHTML.delete(view); /* Loop 31 FE-1 */
   view.innerHTML = dealsSkeletonHTML();
 }
 /* Swap the deals block, compensating the scroll by the height delta
@@ -1939,8 +1248,6 @@ function seedDealsSkeleton() {
    the block is visible the change paints where the shopper can see
    it and no compensation applies. */
 function setDealsHTML(view, html) {
-  if (lastHTML.get(view) === html) return; /* Loop 31 FE-1: no re-insert, no image refetch */
-  lastHTML.set(view, html);
   const prevH = view.hidden ? 0 : view.getBoundingClientRect().height;
   const prevBottom = view.hidden ? 1 : view.getBoundingClientRect().bottom;
   view.innerHTML = html;
@@ -1979,7 +1286,6 @@ function reserveDealsWalletForAuth() {
   dealsAuthReserve = true;
   dealsCouponReserved = true;
   couponFetchDone = false; /* hold placeholder until wallet settles */
-  lastHTML.delete(view); /* Loop 31 FE-1: reserve strip is outside the cached markup */
   head.insertAdjacentHTML("afterend", `<div class="coupon-carousel" aria-hidden="true" data-deals-auth-reserve><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
     <p class="coupon-center-link" aria-hidden="true" data-deals-auth-reserve><span class="skeleton deals-skel-link"></span></p>`);
 }
@@ -1988,9 +1294,7 @@ function releaseDealsWalletReserve() {
   dealsAuthReserve = false;
   dealsCouponReserved = false;
   couponFetchDone = true; /* guest coupon state was already settled */
-  const dv = get("deals-view");
-  if (dv) lastHTML.delete(dv); /* Loop 31 FE-1 */
-  dv?.querySelectorAll("[data-deals-auth-reserve]").forEach((el) => el.remove());
+  get("deals-view")?.querySelectorAll("[data-deals-auth-reserve]").forEach((el) => el.remove());
 }
 document.addEventListener("submit", (event) => {
   if (event.target?.matches?.("[data-auth-form]")) reserveDealsWalletForAuth();
@@ -2010,15 +1314,8 @@ function renderDealsView() {
   view.dataset.state = "ready";
   view.removeAttribute("aria-busy");
   const deals = catalog.filter((item) => item.discount >= 25 && stockFor(item) > 0);
-  /* Loop 49 FE-1 (E1 P2): the Today's-deals + bundle rails rendered
-     the whole 275-deal set above the catalogue grid's 18-card page
-     slice — 293 cards, 18 duplicated, "1–18 of 275" and the 16-page
-     pager both lying, page 2 showing the same set. The grid below
-     is the one paginated deals list (18/page, deal pills filter it
-     via dealDept in findResultsRemote); this block is now only the
-     SuperDeals head + coupon carousel + category pills. A 0-result
-     deals search keeps the honest empty grid + fallback deals rail
-     inside the catalogue (placeDealsSection), no flood above it. */
+  const shown = dealDept === "all" ? deals : deals.filter((item) => item.category === dealDept);
+  const bundles = catalog.filter((item) => item.bundle || bundleFor(item));
   const coupons = displayCoupons().slice(0, 6);
   /* Loop 13 FE-1: coupon presence is unproven until the wallet/public
      fetch settles — hold the skeleton's same-height placeholder
@@ -2052,9 +1349,10 @@ function renderDealsView() {
       else if (walletCoupons) localStorage.setItem("nook-deals-coupons", "0");
       else if (localStorage.getItem("nook-deals-coupons") !== "0") localStorage.removeItem("nook-deals-coupons");
     }
-    localStorage.removeItem("nook-deals-bundles"); /* Loop 49: bundle rail gone */
+    if (bundles.length) localStorage.setItem("nook-deals-bundles", "1");
+    else localStorage.removeItem("nook-deals-bundles");
   } catch { /* private mode: reserve just stays absent-state */ }
-  if (!deals.length && !coupons.length && !couponPlaceholder) {
+  if (!deals.length && !bundles.length && !coupons.length && !couponPlaceholder) {
     setDealsHTML(view, `<p class="empty">No deals yet.</p>`);
     return;
   }
@@ -2067,9 +1365,20 @@ function renderDealsView() {
     ${coupons.length ? `<div class="coupon-carousel" aria-label="${local("Deal coupons")}">
       ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? storeScopeSuffix(coupon.storeName ?? coupon.store) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
     </div>
-    <p class="coupon-center-link"><a href="/?view=coupons">${local("See all coupons in the Coupon Center")} ›</a></p>` : couponPlaceholder ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
+    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : couponPlaceholder ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
     <p class="coupon-center-link" aria-hidden="true"><span class="skeleton deals-skel-link"></span></p>` : ""}
-    ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>` : ""}`);
+    ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>
+    <h3 class="deals-subhead">${local("Today's deals")}</h3>
+    <div class="rail"><div class="rail-body">
+      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous deals")}">‹</button>
+      <div class="rail-track deals-carousel">${shown.map((item) => cleanCardHTML(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
+      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next deals")}">›</button>
+    </div></div>` : ""}
+    ${bundles.length ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3><div class="rail"><div class="rail-body">
+      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous bundle deals")}">‹</button>
+      <div class="rail-track deals-carousel">${bundles.map((item) => cleanCardHTML(item)).join("")}</div>
+      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next bundle deals")}">›</button>
+    </div></div>` : ""}`);
 }
 /* Loop 13 FE-1: start the wallet/public coupon fetch at boot, in
    parallel with catalogue hydration, instead of after two renders in
@@ -2081,34 +1390,12 @@ function renderDealsView() {
    never sticks. refreshServerState still re-fetches later; identical
    normalisation means no height change. */
 let couponFetchStarted = false;
-/* Loop 29 FE-1 (E8 P3-5): home fetched coupons/public twice per cold
-   load — fetchCouponsEarly() at boot and refreshServerState()'s guest
-   branch after hydration. One shared fetch: concurrent callers join
-   the in-flight promise and a result younger than 30s is reused, so
-   the cold load makes exactly one request; a later focus/auth refresh
-   past the TTL still re-fetches fresh. Failures are not cached. */
-let publicCouponsFetch = null;
-let publicCouponsFetchedAt = 0;
-function fetchPublicCouponsShared() {
-  if (publicCouponsFetch) return publicCouponsFetch;
-  if (publicCoupons !== null && Date.now() - publicCouponsFetchedAt < 30000)
-    return Promise.resolve(publicCoupons);
-  publicCouponsFetch = (async () => {
-    const rows = normalisePublicCoupons(await getPublicCoupons());
-    publicCoupons = rows;
-    publicCouponsFetchedAt = Date.now();
-    return rows;
-  })().finally(() => {
-    publicCouponsFetch = null;
-  });
-  return publicCouponsFetch;
-}
 async function fetchCouponsEarly() {
   if (couponFetchStarted || couponFetchDone) return;
   couponFetchStarted = true;
   try {
     if (isLoggedIn()) walletCoupons = normaliseWalletCoupons(await getCoupons());
-    else await fetchPublicCouponsShared();
+    else publicCoupons = normalisePublicCoupons(await getPublicCoupons());
   } catch {
     return;
   }
@@ -2162,111 +1449,13 @@ let feedPages = 1;
 let feedLoading = false;
 let feedObserver = null;
 let feedCapped = false;
-/* Council Loop 26 FE-1 (E1 P2-1): true only while the sentinel
-   observer owns auto-append. stopFeed() (end / cap / error /
-   re-render) disarms it, so the scroll fallback + post-append
-   chain below can never auto-load past the Load-more cap or
-   resurrect a stopped feed; a manual Load-more click stays
-   one page per click. */
-let feedArmed = false;
-/* Loop 34 FE-1 (E1): a manual Load-more click must append exactly
-   one page (+18). The button sits by the sentinel, so after a
-   manual append the still-armed sentinel was due and chained
-   auto-loads to the cap — one click on deals appended +90.
-   Once the shopper takes manual control, the sentinel stays
-   disarmed for this result set; each click is one page. */
-let feedManualOnly = false;
-/* Loop 53 FE-1 (E1 P3-2): Back from page 2 to ?q=shoe rendered
-   "1–33 of 33 / No more results" instead of page 1 — scroll
-   restoration parked the sentinel in its due zone and the
-   auto-append immediately re-loaded page 2. After a popstate
-   render, auto-append holds until a genuine user gesture
-   (wheel/touch/key/pointer); Load more + page links still work,
-   and scrolling on resumes the feed. */
-let feedPopstateHold = false;
-/* Loop 36 FE-1 (E1 P3): deals sentinel batching was non-uniform —
-   parked at the bottom, the post-append chain kept the sentinel due
-   (reserve fill + footer scroll compensation hold its viewport
-   spot), so one scroll gesture appended +36/+54/+90 to the auto cap
-   @1280 (18->108 in one step) while a gradual scroll appended +18.
-   Mirror suite.js D2-23: after one auto page, hold the chain until
-   the sentinel leaves the zone or the shopper scrolls on (scrollY
-   moves past the compensation point). Every auto batch is then
-   exactly one page (+18); Load more / pagination stay reachable
-   while held, and a further scroll re-arms. */
-let feedChainHold = false;
-let feedChainHoldY = 0;
-let feedChainHoldAt = 0;
-/* Loop 33 FE-1 (E1 P3-C2): pagination was scroll-only — the numbered
-   nav stayed display:none (unfocusable) and Load more only appeared
-   after the 6-page auto cap, so a keyboard / no-scroll shopper had
-   no path past page 1. On a multi-page browse view both controls
-   are now visible from the first paint: Load more (44px, appends
-   the next page in place) and the focusable page links. The button
-   keeps its reserved box for the whole view — disabled with an
-   honest end label on the last page instead of vanishing and
-   shoving the footer. paginationVisible is set by render(). */
-let paginationVisible = false;
-let feedStart = 0;
-function syncMoreLoad() {
-  const button = get("more-load");
-  if (!button) return;
-  button.hidden = !paginationVisible;
-  const done = feedPage >= feedPages;
-  /* aria-disabled, not disabled: disabling the focused button
-     mid-load (or on the final page) drops keyboard focus to body.
-     The click handler guards loading/done instead. */
-  button.disabled = false;
-  button.setAttribute("aria-disabled", String(done || feedLoading));
-  button.textContent = done
-    ? t("No more results", "আর কোনো ফলাফল নেই")
-    : local("Load more");
-}
-function hideMoreLoad() { paginationVisible = false; syncMoreLoad(); }
-function showMoreLoad() { paginationVisible = true; syncMoreLoad(); }
-function stopFeed(keepPagination = false) {
-  feedArmed = false;
+function hideMoreLoad() { get("more-load").hidden = true; }
+function showMoreLoad() { get("more-load").hidden = false; }
+function stopFeed() {
   if (feedObserver) feedObserver.disconnect();
   get("more-sentinel").hidden = true;
   get("more-loading").hidden = true;
-  if (keepPagination) syncMoreLoad();
-  else hideMoreLoad();
-}
-/* Is the sentinel inside the observer's 400px rootMargin zone
-   (or already scrolled past above it)? IntersectionObserver
-   only fires on intersection CHANGE: after the page-2 append
-   fills the reserve void the sentinel can sit in-viewport
-   (measured top 353 @1280, q=bag 55) without ever leaving the
-   zone, so no further trigger fired and results 37+ were
-   unreachable in one continuous scroll; a jump straight to
-   the bottom passed the sentinel entirely and even page 2
-   never loaded (18/55 @390). Both are "sentinel at/above the
-   zone bottom" — checked explicitly after every append, on
-   scroll, and at feed start instead of trusting IO alone. */
-function sentinelDue() {
-  if (!feedArmed || feedManualOnly || feedPopstateHold || feedChainHold || feedLoading || feedCapped || feedPage >= feedPages) return false;
-  const sentinel = get("more-sentinel");
-  if (!sentinel || sentinel.hidden) return false;
-  return sentinel.getBoundingClientRect().top < window.innerHeight + 400;
-}
-/* Queue an auto-load two frames out. Hydrated feeds (deals)
-   resolve each page in microtasks, so an immediate chain
-   loads every remaining page in ONE task: the footer's
-   layout Y grows by several reserve pages while scroll
-   compensation holds its viewport spot, and Chrome scores
-   that single-frame jump as a layout shift (0.31–0.38
-   measured @1280 deals jump, footer prev-rect empty from
-   before the scroll). Yielding lets each append paint with
-   the footer stable in-viewport, like the network-paced
-   search feed already does (bag jump CLS 0). */
-let feedLoadQueued = false;
-function queueFeedLoad() {
-  if (feedLoadQueued) return;
-  feedLoadQueued = true;
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    feedLoadQueued = false;
-    if (sentinelDue()) void loadMoreFeed();
-  }));
+  hideMoreLoad();
 }
 /* Council Loop 5 (SFE1, E1-P2-1): scroll-phase CLS 0.29–0.47 @1280.
    The infinite-scroll append grows the grid by a whole page, shoving
@@ -2326,26 +1515,15 @@ function reserveNextFeedPage() {
      void grows above it, and the append fills it. Only for top-ups
      (oldReserve > 0, delta ≈ one page), never the first reserve. */
   const delta = newReserve - oldReserve;
-  /* Loop 28 FE-1: compensate the first reserve too when the footer
-     is already parked in the viewport (End-key jump before the
-     first reserve landed) — the old oldReserve>0 guard left that
-     one uncompensated. At scrollY 0 / footer below fold this is
-     still inert. */
-  if (delta > 0 && window.scrollY > 0 && footerVisible) {
+  if (oldReserve > 0 && delta > 0 && window.scrollY > 0 && footerVisible) {
     window.scrollBy(0, delta);
   }
 }
 async function loadMoreFeed(manual = false) {
-  if (feedPopstateHold && !manual) return; /* Loop 53 FE-1: see feedPopstateHold */
   if (feedLoading || feedPage >= feedPages) return;
   if (feedCapped && !manual) return;
-  /* Loop 34 FE-1: sentinel/IO/scroll triggers never fire after a
-     manual click took over (see feedManualOnly). */
-  if (feedManualOnly && !manual) return;
-  if (feedChainHold && !manual) return; /* Loop 36 FE-1: one auto page per scroll episode */
   reserveNextFeedPage();
   feedLoading = true;
-  syncMoreLoad(); /* disabled in place while loading — no vanish/reappear shift */
   get("more-loading").hidden = false;
   try {
     const wantPage = feedPage + 1;
@@ -2358,162 +1536,63 @@ async function loadMoreFeed(manual = false) {
          back with start 0. Those rows ARE page 1 again, not the next
          page; appending them duplicates the grid ("1–6 of 3 results").
          Drop them and stop the feed instead. */
-      stopFeed(true);
+      stopFeed();
       return;
     }
     if (res.rows.length) {
-      /* Loop 28 FE-1 (E1 P3-4): the one-page reserve is sized from
-         the tallest card SO FAR — a taller appended page (2-line
-         titles, notes) outgrows it and shoves a visible footer
-         down (jump/fast-scroll CLS 0.29–0.60 intermittent; wheel
-         scrolling never parks the footer there long enough).
-         Capture the footer's viewport top before the append and,
-         if it was visible, restore it by scroll compensation in
-         the same synchronous block — before paint, so no shift is
-         ever presented. Footer off-screen: no compensation, the
-         reserve void absorbs it as before. */
-      const footerEl = get("site-footer");
-      const footerTopBefore = footerEl?.getBoundingClientRect().top;
-      const footerWasVisible =
-        footerTopBefore !== undefined &&
-        footerTopBefore < window.innerHeight &&
-        footerEl.getBoundingClientRect().bottom > 0 &&
-        window.scrollY > 0;
-      lastHTML.delete(get("product-grid")); /* Loop 31 FE-1: appended feed cards are not the cached page-1 markup */
       get("product-grid").insertAdjacentHTML("beforeend", res.rows.map(cleanCardHTML).join(""));
-      if (footerWasVisible) {
-        const delta = footerEl.getBoundingClientRect().top - footerTopBefore;
-        if (delta) window.scrollBy(0, delta);
-      }
       markSaved();
       /* Loop 6 (H3): the feed appends cards without re-running render(),
          so the "1–18 of N results" line went stale the moment page 2
          landed. Keep it honest about how many cards are actually shown. */
       const shown = get("product-grid").querySelectorAll(".product-card").length;
-      /* Loop 33 FE-1: the feed can start past page 1 (?page=2), so
-         the range is offset by the first page's start, not 1. */
-      get("result-count").textContent = (res.total === 1
+      get("result-count").textContent = res.total === 1
         ? t("1 result", "১টি ফলাফল")
-        : t(`${feedStart + 1}–${feedStart + shown} of ${res.total} results`, `${displayNumber(res.total)}টি ফলাফলের মধ্যে ${displayNumber(feedStart + 1)}–${displayNumber(feedStart + shown)}`)) +
-        (state.bulk ? t(" · stock for MOQ 20 only", " · শুধু ন্যূনতম ২০টির স্টক আছে এমন পণ্য") : "");
+        : t(`1–${shown} of ${res.total} results`, `${displayNumber(res.total)}টি ফলাফলের মধ্যে ১–${displayNumber(shown)}`);
     }
-    if (feedPage >= feedPages || !res.rows.length) stopFeed(true);
+    if (feedPage >= feedPages || !res.rows.length) stopFeed();
     else if (!manual && feedPage >= FEED_AUTO_CAP_PAGES) {
       /* Auto-append cap reached with more pages left: stop the
          sentinel and hand control to the Load more button. */
       feedCapped = true;
-      stopFeed(true);
-    }
+      stopFeed();
+      showMoreLoad();
+    } else if (manual) showMoreLoad();
   } catch {
-    /* Keep the button visible + enabled so the shopper can retry. */
-    stopFeed(true);
+    stopFeed();
   } finally {
     feedLoading = false;
-    syncMoreLoad();
     get("more-loading").hidden = true;
-    /* Loop 36 FE-1: no post-append chain (that was the non-uniform
-       +36/+90 batching). Hold until the shopper scrolls on or the
-       sentinel leaves the zone; the scroll listener / IO below
-       re-arm. Manual clicks never chain either: one page per
-       click. Capture scrollY AFTER the footer compensation above
-       so its own scroll event does not clear the hold. */
-    if (!manual) {
-      feedChainHold = true;
-      feedChainHoldY = window.scrollY;
-      feedChainHoldAt = performance.now();
-    }
   }
 }
-function startFeed(pages, currentPage = 1) {
-  /* Loop 33 FE-1: start from the page the URL asked for — the old
-     feedPage=1 re-appended page 2 under a ?page=2 grid (duplicates)
-     and Load more could never reach page 3 from there. */
+function startFeed(pages) {
+  feedPage = 1;
   feedPages = pages;
-  feedPage = Math.min(Math.max(1, currentPage), pages);
   feedCapped = false;
-  feedManualOnly = false; /* new result set: sentinel may auto-load again */
-  feedChainHold = false; /* Loop 36 FE-1: new result set re-arms the sentinel */
-  if (pages <= 1 || feedPage >= pages) {
-    stopFeed(paginationVisible);
-    syncMoreLoad();
+  hideMoreLoad();
+  if (pages <= 1) {
+    stopFeed();
     return;
   }
-  syncMoreLoad();
   get("more-sentinel").hidden = false;
-  feedArmed = true;
   if (!feedObserver) {
     feedObserver = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) loadMoreFeed();
-      else feedChainHold = false; /* Loop 36 FE-1: sentinel left the zone — re-arm */
     }, { rootMargin: "400px" });
   }
   feedObserver.disconnect();
   feedObserver.observe(get("more-sentinel"));
-  /* Loop 26 FE-1: scroll restoration / anchor landing can put
-     the sentinel already past the zone before the observer's
-     first entry — IO would report not-intersecting and stay
-     silent. Load now if it is already due. */
-  if (sentinelDue()) queueFeedLoad();
 }
-/* Loop 26 FE-1 scroll fallback: a jump to the bottom passes
-   the sentinel without an IO transition (18/55 @390), and a
-   continuous scroll can park it in-zone after an append.
-   Any scroll that leaves the sentinel due loads the next
-   page; feedLoading dedupes against the observer, and
-   feedArmed keeps this inert at the cap / after stopFeed. */
-window.addEventListener("scroll", () => {
-  /* Loop 36 FE-1: scrolling on past the hold point re-arms one
-     more auto page; the compensation scroll itself lands exactly
-     on feedChainHoldY and does not clear it. */
-  if (feedChainHold && Math.abs(window.scrollY - feedChainHoldY) > 4) feedChainHold = false;
-  if (sentinelDue()) queueFeedLoad();
-}, { passive: true });
-/* Loop 36 FE-1: a shopper parked at the footer cannot scroll on
-   (already at max scroll), so a fresh scroll attempt — wheel /
-   touch / PageDown / End, >400ms after the hold so the same burst
-   that triggered the page does not chain — also re-arms one page.
-   The Load more button remains the explicit path while held. */
-const feedScrollAttempt = () => {
-  if (!feedChainHold || performance.now() - feedChainHoldAt < 400) return;
-  feedChainHold = false;
-  if (sentinelDue()) queueFeedLoad();
-};
-window.addEventListener("wheel", (e) => { if (e.deltaY > 0) feedScrollAttempt(); }, { passive: true });
-window.addEventListener("touchmove", feedScrollAttempt, { passive: true });
-window.addEventListener("keydown", (e) => {
-  if (["PageDown", "End", "ArrowDown", " "].includes(e.key)) feedScrollAttempt();
-});
-/* Loop 53 FE-1: a genuine scroll gesture releases the popstate
-   hold (programmatic scroll restoration does not fire these). */
-const releasePopstateHold = () => {
-  if (!feedPopstateHold) return;
-  feedPopstateHold = false;
-  if (sentinelDue()) queueFeedLoad();
-};
-window.addEventListener("wheel", releasePopstateHold, { passive: true });
-window.addEventListener("touchmove", releasePopstateHold, { passive: true });
-window.addEventListener("pointerdown", releasePopstateHold, { passive: true });
-window.addEventListener("keydown", (e) => {
-  if (["PageDown", "End", "ArrowDown", " "].includes(e.key)) releasePopstateHold();
-});
 /* Loop 7 I3: after the auto-append cap, one manual page per click.
    The button stays until the last page lands (loadMoreFeed re-shows
    it after a manual page when more pages remain). */
 get("more-load").addEventListener("click", () => {
-  if (feedLoading || feedPage >= feedPages) return;
-  /* Loop 34 FE-1: disarm the sentinel BEFORE the manual append —
-     clearing feedCapped alone re-armed the chain and one deals
-     click appended +90 (manual page + sentinel pages to the cap)
-     instead of +18. Manual control is sticky for this result set. */
-  feedManualOnly = true;
-  feedArmed = false;
-  if (feedObserver) feedObserver.disconnect();
-  get("more-sentinel").hidden = true;
-  loadMoreFeed(true); /* one page per click, button stays in place */
+  feedCapped = false;
+  hideMoreLoad();
+  loadMoreFeed(true);
 });
 let renderSeq = 0;
 function showCatalogError(grid, restoreRetryFocus = false) {
-  lastHTML.delete(grid); /* Loop 31 FE-1: error replaces cached cards */
   grid.innerHTML = `<div class="empty" role="alert"><p>${t("Couldn't load products. Check your connection and try again.", "পণ্য লোড করা যায়নি। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।")}</p><button type="button" class="text-button" data-retry-products>${t("Try again", "আবার চেষ্টা করুন")}</button></div>`;
   grid.removeAttribute("aria-busy");
   /* Loop 13 W2: arm the auto-heal poller — a grid error with no
@@ -2576,13 +1655,7 @@ function scopeBrandFacetToResults() {
     groupDepartments(state.category) !== null ||
     state.deal ||
     state.bulk ||
-    /* Loop 30 FE-1 (P2): invalid-rating sentinel (9+) must not be
-       sent as min_rating (API 400); the client walk over the
-       sentinel honestly counts 0, same end state. */
-    state.rating > 5 ||
-    (state.invalid ?? []).some((i) => i.key === "rating");
-  /* Loop 44 FE-1: attrs ride the server query below (API-expressible);
-     the client walk cannot judge them (list rows: attributes {}). */
+    Object.values(state.attrs ?? {}).some((values) => values.length);
   const counts = new Map();
   const rated = { 3: 0, 4: 0, 5: 0 };
   let collected = false;
@@ -2628,25 +1701,14 @@ function scopeBrandFacetToResults() {
         ...(choiceOnly || state.choice ? { choice: "true" } : {}),
         ...(state.freeship ? { free_shipping: "true" } : {}),
         ...(state.stock ? { in_stock: "true" } : {}),
-        ...Object.fromEntries(Object.entries(state.attrs ?? {}).filter(([, v]) => v.length).map(([k, v]) => ["attr_" + k, v[0]])),
         sort: "best_match",
         per_page: 100,
       };
       try {
         let page = 1;
         let pages = 1;
-        /* Loop 49 FE-1: multi-value attrs union via repeated params,
-           or brand counts describe only the first value's set. */
-        const multiAttr = Object.values(state.attrs ?? {}).some((v) => v.length > 1);
         do {
-          const res = multiAttr
-            ? await fetchProductsPageRepeated([
-                ...Object.entries(serverQuery).filter(([key]) => !key.startsWith("attr_")),
-                ...Object.entries(state.attrs ?? {}).flatMap(([key, values]) =>
-                  values.map((value) => ["attr_" + key, value])),
-                ["page", page],
-              ])
-            : await fetchCatalogPage({ ...serverQuery, page });
+          const res = await fetchCatalogPage({ ...serverQuery, page });
           if (!res?.ok) throw new Error("brand facet count page failed");
           addRows(res.items);
           pages = res.total_pages || 1;
@@ -2661,12 +1723,12 @@ function scopeBrandFacetToResults() {
     }
     /* Client walk (hydrated states, or server fallback): the same
        findResults() predicate the grid uses, page by page. */
-    const first = findResults(products, { ...state, attrs: {}, page: 1 }, storeFor);
+    const first = findResults(products, { ...state, page: 1 }, storeFor);
     for (let page = 1; page <= first.pages; page++) {
       const res =
         page === 1
           ? first
-          : findResults(products, { ...state, attrs: {}, page }, storeFor);
+          : findResults(products, { ...state, page }, storeFor);
       addRows(res.rows);
     }
     collected = true;
@@ -2833,12 +1895,7 @@ function homeFiltersHTML(state) {
      the group is omitted entirely instead of being a dead control. */
   const ratedAtLeast = (r) =>
     products.filter((item) => ratingFor(item) >= r).length;
-  const ratingOptions = [5, 4, 3].filter(
-    /* Loop 38 FE-1: an active shared-link threshold stays offered
-       (checked) even if the hydrated count momentarily reads 0,
-       so Apply can never silently drop it. */
-    (r) => ratedAtLeast(r) > 0 || state.rating === r,
-  );
+  const ratingOptions = [5, 4, 3].filter((r) => ratedAtLeast(r) > 0);
   const preset = PRICE_PRESETS.find((p) => String(p.min) === String(state.min ?? "") && String(p.max) === String(state.max ?? ""))?.value ?? "all";
   const hidden = [
     ...(state.seller ? [`<input type="hidden" name="seller" value="${esc(state.seller)}">`] : []),
@@ -2856,165 +1913,7 @@ function homeFiltersHTML(state) {
   ${ratingOptions.length ? `<details class="facet-group home-facet-group" open><summary>${local("Rating")}</summary><div class="facet-options">${ratingOptions.map((r) => `<label class="facet-check"><input type="radio" name="rating" value="${r}"${state.rating === r ? " checked" : ""}> ${"★".repeat(r)}${"☆".repeat(5 - r)} ${t("& Up", "ও উপরে")}</label>`).join("")}</div></details>` : ""}
   <button class="solid">${local("Apply filters")}</button>`;
 }
-/* Council Loop 26 FE-1 (E1 P3-1): brand-presence probe, run in
-   parallel with render()'s page-1 fetch. Before hydration the
-   Brand facet is a 440px aria-busy shell (discovery.js); for a
-   result set with no visible brand (q=bag: 52 Nook Choice + 3
-   Baggit rows the scoped query match excludes) that shell
-   painted, then collapsed entirely on settle — a 440px flash
-   in the facet rail. The full server set is already fetched
-   after paint by scopeBrandFacetToResults (same query below,
-   so its pages come from the 10s fetchCatalogPage cache);
-   asking it before first paint, with discovery's own
-   hasVisibleBrand end-state rule, lets render() hide the
-   shell in the same synchronous block that paints the facets.
-   Returns true/false only when proven; null = inconclusive
-   (already hydrated, selected brand, hydrated-only state,
-   home/coupons view, fetch error) and the shell keeps its
-   old reserve behaviour. Sale (state.deal) probes the
-   unfiltered set: false is still proof (the sale subset can
-   only lose brands), true merely keeps the shell. */
-async function probeBrandPresence() {
-  try {
-    if (state.brand) return null;
-    if (isCatalogLoaded() && brands.length) return null;
-    if (new URLSearchParams(location.search).get("view") === "coupons") return null;
-    const isBrowse = Boolean(state.query || state.category !== "all" || state.sub || state.invalid?.length || state.order !== "featured" ||
-      state.page > 1 || state.min !== "" || state.max !== "" || state.seller ||
-      state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
-      hasAttrFilter());
-    if (!isBrowse) return null;
-    if (state.category === "deals" || groupDepartments(state.category) !== null ||
-      state.bulk || Object.values(state.attrs ?? {}).some((values) => values.length)) return null;
-    /* Loop 30 FE-1 (P2): never probe with the invalid-rating
-       sentinel as min_rating=9 (API 400, dup of the grid's old
-       failing fetch); the honest-0 view needs no brand probe. */
-    if (state.rating > 5 || (state.invalid ?? []).some((i) => i.key === "rating")) return null;
-    const serverQuery = {
-      ...(state.query ? { q: state.query } : {}),
-      ...(state.category !== "all" ? { category: state.category } : {}),
-      ...(state.sub ? { sub: state.sub } : {}),
-      ...(state.seller ? { store: state.seller } : {}),
-      ...(state.min !== "" ? { min_price: state.min } : {}),
-      ...(state.max !== "" ? { max_price: state.max } : {}),
-      ...(state.rating ? { min_rating: state.rating } : {}),
-      ...(choiceOnly || state.choice ? { choice: "true" } : {}),
-      ...(state.freeship ? { free_shipping: "true" } : {}),
-      ...(state.stock ? { in_stock: "true" } : {}),
-      sort: "best_match",
-      per_page: 100,
-    };
-    const first = await fetchCatalogPage({ ...serverQuery, page: 1 });
-    if (!first?.ok) return null;
-    if (hasVisibleBrand(first.items, state.query)) return true;
-    const pages = Math.min(first.total_pages || 1, 10);
-    if (pages <= 1) return false;
-    const rest = await Promise.all(
-      Array.from({ length: pages - 1 }, (_, i) =>
-        fetchCatalogPage({ ...serverQuery, page: i + 2 })),
-    );
-    if (rest.some((page) => !page?.ok)) return null;
-    return rest.some((page) => hasVisibleBrand(page.items, state.query));
-  } catch {
-    return null;
-  }
-}
-/* Loop 39 FE-1 (E1 P3-1): did-you-mean on the zero-result grid.
-   The correction candidate is computed synchronously from catalogue
-   vocabulary (discovery.js) so its slot reserves height in the same
-   paint as the empty state — filling it later moves nothing (CLS).
-   It is only presented as a link once a real fetch proves the
-   corrected query returns results (a taxonomy word can still match
-   0 products); until then the slot is empty, and a failed proof
-   fills it with a spelling tip at the same height. The verdict is
-   cached per query so the heal re-render paints it synchronously.
-   The link is a clean search for the corrected term — keeping the
-   filters that may have caused the zero would just re-zero it. */
-const didYouMeanVerdicts = new Map();
-/* Loop 47 FE-1 (E1 P3-2): BN typo zero-results got no did-you-mean —
-   discovery.js didYouMean() tokenises on [^a-z0-9], so a Bangla
-   query yields no candidate, while the API itself corrects the
-   extra-letter class (জুতাা/মোবাইলল suggestions return shoe/phone
-   products). Candidates here are single-codepoint deletions of the
-   typed tokens (trailing deletion first — the filed class is a
-   doubled final letter), each proven against the real API before
-   it is presented, exactly like the Latin correction. No BN word
-   list is duplicated client-side, so this cannot drift from the
-   backend's Bangla map. Verdicts cache true/false (Latin) or the
-   proven correction string (BN). */
-function bnTypoCandidates(query) {
-  if (!/[\u0980-\u09FF]/.test(query)) return [];
-  const tokens = query.trim().split(/\s+/).filter(Boolean);
-  if (!tokens.length || tokens.length > 4) return [];
-  const out = [];
-  const seen = new Set([query.trim()]);
-  tokens.forEach((token, ti) => {
-    const chars = [...token];
-    if (chars.length < 3) return;
-    for (let i = chars.length - 1; i >= 0 && out.length < 16; i--) {
-      const fixed = chars.filter((_, j) => j !== i).join("");
-      if ([...fixed].length < 2) continue;
-      const candidate = tokens.map((tok, j) => (j === ti ? fixed : tok)).join(" ");
-      if (seen.has(candidate)) continue;
-      seen.add(candidate);
-      out.push(candidate);
-    }
-  });
-  return out;
-}
-function didYouMeanInnerHTML(correction) {
-  return `${t("Did you mean", "আপনি কি বোঝাতে চেয়েছেন")} <a href="/?q=${encodeURIComponent(correction)}#catalogue">${esc(correction)}</a>?`;
-}
-function didYouMeanSlotHTML(query) {
-  if (!query) return "";
-  const verdict = didYouMeanVerdicts.get(query.toLowerCase());
-  const correction =
-    didYouMean(query) || (typeof verdict === "string" ? verdict : "");
-  /* BN queries reserve the slot before the async proof lands, same
-     as Latin candidates; a BN query with no deletion candidate
-     (too short) gets no slot. */
-  if (!correction && !bnTypoCandidates(query).length) return "";
-  const inner =
-    verdict === true || typeof verdict === "string"
-      ? didYouMeanInnerHTML(correction)
-      : verdict === false
-        ? t("Check the spelling, or try a shorter search.", "বানানটি দেখুন, অথবা ছোট করে খুঁজুন।")
-        : "";
-  return `<p class="did-you-mean" data-did-you-mean="${esc(query)}" data-correction="${esc(correction)}">${inner}</p>`;
-}
-function verifyDidYouMean(query) {
-  if (!query || didYouMeanVerdicts.has(query.toLowerCase())) return;
-  const fill = (verdict, correction) => {
-    didYouMeanVerdicts.set(query.toLowerCase(), verdict);
-    const slot = document.querySelector("[data-did-you-mean]");
-    if (!slot || slot.dataset.didYouMean !== query) return;
-    slot.innerHTML =
-      verdict === false
-        ? t("Check the spelling, or try a shorter search.", "বানানটি দেখুন, অথবা ছোট করে খুঁজুন।")
-        : didYouMeanInnerHTML(correction);
-  };
-  const correction = didYouMean(query);
-  if (correction) {
-    fetchCatalogPage({ q: correction, per_page: 1 })
-      .then((page) => {
-        if (!page?.ok) return; /* API unreachable: no verdict, retry next render */
-        fill(page.total > 0, correction);
-      })
-      .catch(() => { /* slot stays reserved-empty; empty state already honest */ });
-    return;
-  }
-  const candidates = bnTypoCandidates(query);
-  if (!candidates.length) return;
-  (async () => {
-    for (const candidate of candidates) {
-      const page = await fetchCatalogPage({ q: candidate, per_page: 1 }).catch(() => null);
-      if (!page?.ok) return; /* API unreachable: no verdict, retry next render */
-      if (page.total > 0) return fill(candidate, candidate);
-    }
-    fill(false, "");
-  })();
-}
-async function render(opts = {}) {
+async function render() {
   const seq = ++renderSeq;
   /* SFE1 (Council Loop 2, brand-Apply duplication): the infinite-scroll
      feed (feedPage/feedPages + sentinel observer) belongs to the
@@ -3029,10 +1928,6 @@ async function render(opts = {}) {
   stopFeed();
   feedPage = 1;
   feedPages = 1;
-  /* Loop 34 FE-1: capture the requested page before the fetch —
-     findResults/findResultsRemote clamp state.page to the last
-     page, erasing the evidence that page 17/999 was asked for. */
-  const requestedPage = state.page;
   const restoreRetryFocus = document.activeElement?.matches("[data-retry-products]") ?? false;
   /* PK-H (#17): skeletons replace the previous results while the new
      fetch runs (filter change, sort, paging) — never stale cards
@@ -3046,34 +1941,13 @@ async function render(opts = {}) {
   const grid = get("product-grid");
   const keepCount = grid.querySelectorAll(".product-card, .skeleton-card").length;
   grid.style.minHeight = ""; /* Loop 5 (SFE1, E1-P2-1): a stale feed reserve from the previous result set would hold the new grid tall. */
-  /* Loop 28 FE-1 (E1 P3-3): a re-render over a settled 0-result
-     empty state (the post-hydration heal render on brand=nike)
-     replaced the short empty box with 6 tall skeletons, shoving
-     the fallback deals rail below it down, then back up when the
-     empty state re-landed (CLS 0.105, 6/6). Keep the empty box
-     during the refetch — aria-busy still announces loading, and
-     the settled height never changes. */
-  const keepEmpty = !keepCount && grid.querySelector(".empty");
-  /* Loop 31 FE-1: the post-hydration heal render (initCatalog) is
-     the same view re-rendered — skeletonizing a grid that already
-     shows real cards destroyed its <img>s and the identical cards
-     re-inserted after the fetch refetched every remote (HF) image
-     whose first load had failed/was in flight. Preserve the cards
-     through that one render; the final assignment below is
-     identical-markup-guarded, and genuinely changed results still
-     replace. User-driven renders keep the skeleton behaviour. */
-  const preserveGrid = Boolean(opts.preserveGrid) && Boolean(grid.querySelector(".product-card"));
-  if (!keepEmpty && !preserveGrid) {
-    lastHTML.delete(grid);
-    grid.innerHTML = skeletonGridHTML(Math.min(18, Math.max(6, keepCount || 6)));
-  }
+  grid.innerHTML = skeletonGridHTML(Math.min(18, Math.max(6, keepCount || 6)));
   grid.setAttribute("aria-busy", "true");
   /* Council Loop 1 (S-FE-6, F15): translate the static chrome before
      the fetch below, not after hydration — the module-scope call
      above already did it once; this covers re-renders (language
      switches, filter changes) at the earliest point in this render. */
   applyStaticLabels(document);
-  applyFreeshipSubline();
   /* Council Loop 4 (SFE1, search CLS 0.022–0.030): applyStaticLabels()
      just reset the hero headline spans to the 2-line home copy (they
      carry data-i18n) — and the headline is only retitled to the final
@@ -3085,28 +1959,17 @@ async function render(opts = {}) {
      while results load; the post-fetch retitle below re-sets the same
      text (no-op). Browse test mirrors render()'s isBrowse below;
      on the home view the hero keeps its 2-line copy untouched. */
-  /* Loop 27 FE-1: sub/invalid-only views retitle early too — without
-     this the band sat at the 2-line home copy until the fetch landed
-     (CLS 0.020 @1280 on ?department=all&sub=zzz). */
-  if (state.query || state.category !== "all" || state.sub || state.invalid?.length || state.order !== "featured" ||
+  if (state.query || state.category !== "all" || state.order !== "featured" ||
     state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
-    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
-    hasAttrFilter()) {
+    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk) {
     const earlyHeadline = document.querySelector(".sale-hero-headline");
     const earlyLines = earlyHeadline?.querySelectorAll("span");
     if (earlyLines?.[0]) earlyLines[0].textContent = pageTitleText();
     if (earlyLines?.[1]) earlyLines[1].textContent = "";
   }
   let fetched;
-  let brandPresent = null;
   try {
-    /* Loop 26 FE-1: brand probe rides in parallel with the
-       page-1 fetch, so first paint already knows whether the
-       Brand shell would collapse on settle (see probe above). */
-    [fetched, brandPresent] = await Promise.all([
-      findResultsRemote(state, storeFor, { choiceOnly, dealDept }),
-      probeBrandPresence(),
-    ]);
+    fetched = await findResultsRemote(state, storeFor, { choiceOnly, dealDept });
   } catch {
     /* Fetch failed: never leave the skeletons up as if still loading. */
     if (seq !== renderSeq) return;
@@ -3125,26 +1988,6 @@ async function render(opts = {}) {
     pages,
   } = fetched;
   if (seq !== renderSeq) return;
-  /* Loop 34 FE-1 (E1): a valid integer page past the last page
-     (deals page=17 of 16, page=999 of 41) silently clamped to the
-     last page with no notice — the URL claimed one page, the grid
-     showed another. Record it as an over-range page invalid entry
-     BEFORE the facet/chips/notice paint below, so the modifier
-     banner names it in the same synchronous paint as the grid
-     (no late insertion). state.page is already clamped by the
-     fetch, so the pager marks the real last page and its hrefs
-     stay clean (discovery.js pageLinks/stateParams). A heal
-     re-render keeps the entry: requestedPage is then the clamped
-     page, so only add when freshly over-range and not recorded. */
-  if (
-    requestedPage > pages &&
-    !(state.invalid ?? []).some((i) => i.key === "page")
-  ) {
-    state.invalid = [
-      ...(state.invalid ?? []),
-      { key: "page", value: String(requestedPage), reason: "over-range", pages },
-    ];
-  }
   /* Loop 2 W4: apiCatalogEmpty is the LOCAL hydration flag — it stays
      true until ensureCatalog() finishes, even though the server-side
      search above already returned real results. Hiding the facet on it
@@ -3161,18 +2004,11 @@ async function render(opts = {}) {
      still pending the facet stays visible at its final place. */
   const catalogEmpty = isCatalogLoaded() && products.length === 0 && total === 0;
   const { query, category, sub } = state;
-  /* Loop 48 FE-1 (E3 P3-3): never overwrite the search box mid-typing
-     — an other-tab auth sync re-renders home, and this line wiped the
-     shopper's unsubmitted text back to the URL query. */
-  if (document.activeElement !== get("search")) get("search").value = query;
+  get("search").value = query;
   get("sort").value = state.order;
-  /* Loop 27 FE-1: sub (and any invalid param) is a browse view too —
-     ?department=all&sub=zzz used to render 0 results under the home
-     hero/title because sub was missing here. */
-  const isBrowse = Boolean(query || category !== "all" || sub || state.invalid?.length || state.order !== "featured" ||
+  const isBrowse = Boolean(query || category !== "all" || state.order !== "featured" ||
     state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
-    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk ||
-    hasAttrFilter());
+    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
   const isDealsView = category === "deals";
   /* PK-F-B: Coupon Center (?view=coupons) — its own page over the
      homepage shell. It is NOT a department (discovery.js searchState
@@ -3211,19 +2047,7 @@ async function render(opts = {}) {
   const choiceFilter = get("choice-filter");
   if (choiceFilter) choiceFilter.setAttribute("aria-pressed", String(state.choice));
   const deptSelect = get("search-department");
-  if (deptSelect) {
-    /* Loop 34 FE-1: the select now carries stocked departments +
-       alias groups + the current department (even unstocked /
-       invalid, storefront.js), so honour any option that exists
-       instead of forcing group/invalid views back to "all". */
-    /* Loop 37 FE-1: the select's junk option is lowercased
-       (storefront.js), so compare lowercased. */
-    const invalidDept = (state.invalid ?? []).find((i) => i.key === "department")?.value?.toLowerCase();
-    const wanted = invalidDept ?? category;
-    deptSelect.value = [...deptSelect.options].some((o) => o.value === wanted)
-      ? wanted
-      : searchOptions.has(category) ? category : "all";
-  }
+  if (deptSelect) deptSelect.value = searchOptions.has(category) ? category : "all";
   document.body.classList.toggle("search-view", isBrowse || isCouponsView);
   /* PK-C (S-01): active-filter chips render at the top of the facet
      form; each chip links to the same search with that filter removed.
@@ -3234,11 +2058,7 @@ async function render(opts = {}) {
      the ★★★★ & up filter matching nothing — it only renders when the
      rating filter is active AND matched 0 rows. A plain search must
      never show it. The filter itself stays offered. */
-  /* Loop 28 FE-1 round 3 (R FAIL 4): this note was hardcoded English
-     on the home facet — BN rating=5.5 leaked it verbatim (the suite
-     search copy already goes through t()). Same BN wording as
-     suite.js; EN unchanged. */
-  const ratingNote = state.rating && matches.length === 0 ? `<p class="muted">${t("No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.", "এখনো রেটিং পাওয়া পণ্য নেই — ★★★★ ও তার বেশি রেটিং ফিল্টারের সঙ্গে কিছু মিলছে না।")}</p>` : "";
+  const ratingNote = state.rating && matches.length === 0 ? `<p class="muted">No rated products yet — the ★★★★ &amp; up rating filter has nothing to match.</p>` : "";
   /* homeFiltersHTML (the rebuild's 3-group home facet) is still
      landing — fall back to the full facet set until it exists, so the
      home view never dies on a ReferenceError. The moment the rebuild
@@ -3247,25 +2067,6 @@ async function render(opts = {}) {
   facets.innerHTML = homeVisible
     ? homeFacetHTML + ratingNote
     : searchFilters(state, { chipsHref: (next) => urlState(next) }) + ratingNote;
-  /* Loop 51 FE-1 round 2 (R item 6 note): root search/browse jumped
-     h1 (hero title; #catalogue-title h2 hidden in title mode) ->
-     h3 Filters/cards. Same sr-only h2 the commerce search page
-     carries (suite.js), placed before .catalogue-body — outside the
-     facet <details>, so it stays in the heading order on phones
-     where the facet collapses. Home keeps its visible catalogue h2
-     and deals its SuperDeals h2, so neither gets a duplicate. */
-  const catalogueHeading = get("catalogue-filters-heading");
-  if (isBrowse && !isDealsView && !isCouponsView) {
-    const headingText = t("Filters and products", "ফিল্টার ও পণ্য");
-    if (catalogueHeading) {
-      if (catalogueHeading.textContent !== headingText) catalogueHeading.textContent = headingText;
-    } else {
-      get("catalogue")?.querySelector(".catalogue-body")
-        ?.insertAdjacentHTML("beforebegin", `<h2 class="sr-only" id="catalogue-filters-heading">${headingText}</h2>`);
-    }
-  } else {
-    catalogueHeading?.remove();
-  }
   /* SFE1 (Loop 2, zero-result CLS): total===0 ⇒ the scoped Brand list
      is necessarily empty, and the async scopeBrandFacetToResults pass
      hides the group ~1–2s after paint — the facet shrank ~570px late
@@ -3276,17 +2077,6 @@ async function render(opts = {}) {
      early-returns before its rating block when the brand list is
      empty, so the group stays visible — that end state is unchanged.) */
   if (total === 0) {
-    const brandGroup = facets.querySelector(".facet-brand");
-    if (brandGroup) brandGroup.hidden = true;
-  }
-  /* Council Loop 26 FE-1 (E1 P3-1): the parallel probe proved
-     this set has no visible brand, so the settled facet has
-     no Brand group at all — hide the 440px aria-busy shell in
-     this same synchronous paint block instead of painting it
-     and collapsing the rail on hydration settle. The Rating
-     group stays visible, matching the scope pass's no-brand
-     early-return end state. */
-  if (brandPresent === false && total > 0) {
     const brandGroup = facets.querySelector(".facet-brand");
     if (brandGroup) brandGroup.hidden = true;
   }
@@ -3303,73 +2093,20 @@ async function render(opts = {}) {
      rating group visible — that end state is preserved). Hide now,
      in the same block as the facet paint; the scope pass then finds
      it hidden and moves nothing. If the walk finds a rated product
-     the group stays and the scope pass decides as before.
-     Council Loop 25 (FE-1, q=watch CLS 0.003494 @1280 EN): the
-     hydrated walk above never ran on the FIRST paint — catalogue
-     hydration was still pending, so the rating group painted, then
-     the scope pass hid it ~2–4s later and the Brand DETAILS below
-     jumped up 136px (measured in-viewport prev y192→56, CLS
-     0.015165 when scrolled into the rail). But when the server page
-     in hand IS the whole result set (start 0, matches cover total —
-     q=watch: 5 of 5), those rows are exactly the set the scope
-     pass walks, so the same end state is provable pre-hydration.
-     States the scope pass serves from the hydrated client walk
-     instead (deals/group departments, deal, bulk, attribute facets)
-     are excluded — there matches may not equal its set. The same
-     proof also covers the brand shell: no visible brand in the full
-     set means the scope pass hides the 440px group late, so hide it
-     now too (rating then stays visible, per the early-return end
-     state above). */
-  if (!homeVisible && total > 0 && !state.rating) {
+     the group stays and the scope pass decides as before. */
+  if (!homeVisible && total > 0 && !state.rating && isCatalogLoaded() && products.length) {
     let rated4 = 0;
     let hasBrand = false;
-    let decided = false;
-    let brandVisible = false;
-    /* Exact server rows first, hydrated or not: the client walk's
-       haystack also matches department names (q=watch walks the 62
-       "Jewelry, Watches & Accessories" items, some rated ★★★★+), so
-       on the heal render it un-hid the rating group the first paint
-       had hidden (Brand y706→842) and the scope pass hid it again
-       (842→706, CLS 0.003494 @1280 BN measured). The walk remains
-       the fallback when the page in hand is not the whole set. */
-    if (
-      start === 0 &&
-      matches.length >= total &&
-      state.category !== "deals" &&
-      groupDepartments(state.category) === null &&
-      !state.deal &&
-      !state.bulk &&
-      !Object.values(state.attrs ?? {}).some((values) => values.length)
-    ) {
-      decided = true;
-      const selectedBrand = (state.brand ?? "").toLowerCase();
-      for (const item of matches) {
+    const firstPage = findResults(products, { ...state, page: 1 }, storeFor);
+    for (let page = 1; page <= firstPage.pages && !rated4; page++) {
+      const rows = page === 1 ? firstPage.rows : findResults(products, { ...state, page }, storeFor).rows;
+      for (const item of rows ?? []) {
         if (ratingFor(item) >= 4) rated4 += 1;
         const brand = (item?.brand ?? "").toLowerCase();
         if (brand && brand !== "nook choice" && brand !== "generic") hasBrand = true;
-        /* A selected programme brand stays a visible option in the
-           scope pass, so the group (and its rating hide) survives. */
-        if (brand && brand === selectedBrand) brandVisible = true;
       }
-      brandVisible = brandVisible || hasBrand;
-      if (!brandVisible) {
-        const brandGroup = facets.querySelector(".facet-brand");
-        if (brandGroup) brandGroup.hidden = true;
-      }
-    } else if (isCatalogLoaded() && products.length) {
-      decided = true;
-      const firstPage = findResults(products, { ...state, page: 1 }, storeFor);
-      for (let page = 1; page <= firstPage.pages && !rated4; page++) {
-        const rows = page === 1 ? firstPage.rows : findResults(products, { ...state, page }, storeFor).rows;
-        for (const item of rows ?? []) {
-          if (ratingFor(item) >= 4) rated4 += 1;
-          const brand = (item?.brand ?? "").toLowerCase();
-          if (brand && brand !== "nook choice" && brand !== "generic") hasBrand = true;
-        }
-      }
-      brandVisible = hasBrand;
     }
-    if (decided && !rated4 && brandVisible) {
+    if (!rated4 && hasBrand) {
       const ratingGroup = [...facets.querySelectorAll(".facet-group")].find(
         (g) => g.querySelector('input[name="rating"][value="4"]'),
       );
@@ -3385,12 +2122,7 @@ async function render(opts = {}) {
     ["Retail results", false],
     ["Wholesale results", true],
   ].map(([label, bulk]) => `<a data-result-mode href="${urlState({ ...state, bulk, page: 1 })}" aria-current="${state.bulk === bulk ? "page" : "false"}">${local(label)}</a>`).join("");
-  lastKnownPages = pages;
-  lastCatalogueTotal = total;
-  syncInvalidModifierNotice();
-  syncFilterChipsRow();
   get("catalogue-title").textContent = catalogueTitleText(state);
-  syncDeptDepth(state, total);
   /* SFE1 (Council Loop 2): department pages used the hero headline
      ("Big Sale, daily deals") as their h1 while the real page title
      sat in an h2. The hero is hidden on browse views, so retitle its
@@ -3410,23 +2142,20 @@ async function render(opts = {}) {
     }
   }
   get("result-count").textContent =
-    (total === 1
+    total === 1
       ? t("1 result", "১টি ফলাফল")
       : total
         ? t(`${start + 1}–${start + matches.length} of ${total} results`, `${displayNumber(total)}টি ফলাফলের মধ্যে ${displayNumber(start + 1)}–${displayNumber(start + matches.length)}`)
-        : t("0 results", "কোনো ফলাফল নেই")) +
-    /* Loop 51 FE-1 (E1 P3-4): bulk pool excludes stock<MOQ (discovery.js). */
-    (state.bulk ? t(" · stock for MOQ 20 only", " · শুধু ন্যূনতম ২০টির স্টক আছে এমন পণ্য") : "");
+        : t("0 results", "কোনো ফলাফল নেই");
   get("result-pages").innerHTML = pageLinks(state, pages);
-  /* Loop 33 FE-1 (E1 P3-C2, supersedes Loop 5's hidden nav): the
-     numbered links + Load more are visible on multi-page browse
-     views so keyboard/no-scroll shoppers can get past page 1 —
-     scroll-append alone left them stranded (Tab never reached a
-     page=2 link). Home (curated grid) and single-page views keep
-     both hidden. syncMoreLoad runs after startFeed below, once
-     feedPage/feedPages are set. */
-  paginationVisible = !homeVisible && !isCouponsView && matches.length > 0 && pages > 1;
-  get("result-pages").hidden = !paginationVisible;
+  /* Council Loop 5 (SFE1, E1-P3-6): three pagination mechanisms on
+     one list — infinite scroll + Load more + numbered Next nav. One
+     coherent pattern: the feed appends as you scroll, and Load more
+     takes over after the auto-append cap. The numbered nav is the odd
+     one out (its links reload the page as a fresh view while the feed
+     appends below), so it stays hidden; the markup is still rendered
+     for any future use. */
+  get("result-pages").hidden = true;
   document
     .querySelectorAll(".filter[data-category]")
     .forEach((button) =>
@@ -3435,19 +2164,16 @@ async function render(opts = {}) {
         String(button.dataset.category === category),
       ),
     );
-  const shownRows = homeVisible ? dedupeHomeGridRows(matches) : matches;
-  setHTMLIfChanged(get("product-grid"), matches.length
+  const shownRows = homeVisible ? matches.slice(0, 10) : matches;
+  get("product-grid").innerHTML = matches.length
     ? shownRows.map(cleanCardHTML).join("")
     : catalogEmpty
       ? `<p class="empty">No products yet.</p>`
-      : `<p class="empty">${invalidFilterNoticeHTML(state) || local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>${didYouMeanSlotHTML(query)}`);
-  if (!matches.length && !catalogEmpty) verifyDidYouMean(query);
+      : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
   get("product-grid").removeAttribute("aria-busy");
   markSaved();
-  feedStart = start;
   if (homeVisible || isCouponsView || !matches.length) stopFeed();
-  else startFeed(pages, state.page);
-  syncMoreLoad();
+  else startFeed(pages);
   /* Council Loop 5 (SFE1, E1-P2-1): reserve the next feed page NOW,
      at first paint — the footer is still below the fold here, so the
      reserve costs no shift, and the first append then fills
@@ -3464,7 +2190,6 @@ async function render(opts = {}) {
      after the last above-fold section has landed. */
   await renderTodayDeals();
   if (seq !== renderSeq) return;
-  if (homeVisible) syncHomeGridDedupe(matches);
   renderDepartmentTiles();
   if (homeVisible) {
     get("deals").hidden = isCatalogLoaded() && !hasDealCards;
@@ -3483,24 +2208,17 @@ async function render(opts = {}) {
   if (!homeVisible && total === 0) placeDealsSection(true);
   else {
     placeDealsSection(false);
-    if (!homeVisible) setHTMLIfChanged(get("deals-row"), "");
+    if (!homeVisible) get("deals-row").innerHTML = "";
   }
   renderDealsView();
   renderCouponCenterView(isCouponsView);
   document.body.classList.add("nook-ready");
 }
 
-/* Cart badge count comes from the server cart only. Council Loop 22
-   FIX-FE1 (E7 P2): the header badge hides at zero, matching the
-   bottom-nav and floating-rail badges; the cart control's aria-label
-   below still announces "Cart, 0 items" / "কার্ট, ০টি পণ্য". */
+/* Cart badge count comes from the server cart only. */
 function countCart() {
   const count = serverCart ? Number(serverCart.item_count ?? 0) : 0;
-  const badge = get("cart-count");
-  if (badge) {
-    badge.textContent = displayNumber(count);
-    badge.hidden = !count;
-  }
+  get("cart-count").textContent = displayNumber(count);
   updateBottomNavCart(count);
   /* Council Loop 3 (SFE1): the commerce header (deals route) renders
      the cart as a link with no #cart-button — only the home header's
@@ -3561,14 +2279,9 @@ function cartQtyOf(productId, variantId) {
    and excluded from the subtotal. The "Checkout uses demo payments"
    note was removed 2026-12-06 (demo-visual sweep); payments still
    take no real money. */
-/* Loop 27 FE-1 (E7): guest/empty drawers were a dead end — a sign-in
-   note with nowhere to go. Continue-shopping CTA back to the home
-   catalogue (full navigation, so the drawer closes with the page). */
-const continueShoppingCTA = () =>
-  `<a class="solid" href="/">${esc(local("Continue shopping"))}</a>`;
 async function renderCart() {
   if (!loggedIn) {
-    body.innerHTML = `<p>${local("Sign in to see your cart.")}</p>${continueShoppingCTA()}`;
+    body.innerHTML = `<p>${local("Sign in to see your cart.")}</p>`;
     return;
   }
   if (!serverCart) body.innerHTML = "<p>Loading your cart…</p>";
@@ -3582,7 +2295,7 @@ async function renderCart() {
       loggedIn = false;
       serverCart = null;
       countCart();
-      body.innerHTML = `<p>${local("Sign in to see your cart.")}</p>${continueShoppingCTA()}`;
+      body.innerHTML = `<p>${local("Sign in to see your cart.")}</p>`;
       return;
     }
     if (!cart) {
@@ -3596,7 +2309,7 @@ async function renderCart() {
   );
   const unavailable = cart.unavailable ?? [];
   if (!lines.length && !unavailable.length) {
-    body.innerHTML = `<p>${local("Your cart is empty.")}</p>${continueShoppingCTA()}`;
+    body.innerHTML = `<p>${local("Your cart is empty.")}</p>`;
     return;
   }
   body.innerHTML =
@@ -3636,7 +2349,7 @@ async function renderCart() {
    sign-in note, never local demo data. */
 function renderSaved() {
   if (!loggedIn) {
-    body.innerHTML = `<p>${t("Sign in to see your saved products.", "সংরক্ষিত পণ্য দেখতে সাইন ইন করুন।")}</p>${continueShoppingCTA()}`;
+    body.innerHTML = "<p>Sign in to see your saved products.</p>";
     return;
   }
   body.innerHTML = saved.size
@@ -3651,7 +2364,7 @@ function renderSaved() {
           ),
         )
         .join("")
-    : `<p>${t("No saved products yet.", "এখনো কোনো সংরক্ষিত পণ্য নেই।")}</p>${continueShoppingCTA()}`;
+    : "<p>No saved products yet.</p>";
   markSaved();
 }
 function show(which) {
@@ -3700,12 +2413,11 @@ function showQuickView(id) {
     <div class="qv-home-photo">${photo(item)}</div>
     <h3 class="qv-home-name">${esc(item.name)}</h3>
     <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}`}</p>
-    <p class="qv-home-price"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? ` <span class="product-bulk-label">${bulkUnitPrice(item, 20) < item.price ? t("/ unit bundle price · MOQ 20", "/ পণ্য বান্ডেল দামে · ন্যূনতম ২০টি") : t("/ unit at listed price · MOQ 20", "/ পণ্য তালিকাভুক্ত দামে · ন্যূনতম ২০টি")}</span>` : item.discount ? ` <s class="old-price">${price(item.original)}</s>` : ""}</p>
-    ${state.bulk && stock < 20 ? `<p class="moq-stock-note">${stock === 0 ? t("Out of stock — below the 20-unit minimum", "স্টক শেষ — ২০ ইউনিটের ন্যূনতমের নিচে") : t(`Only ${stock} in stock — below the 20-unit minimum`, `স্টকে মাত্র ${displayNumber(stock)}টি — ২০ ইউনিটের ন্যূনতমের নিচে`)}</p>` : ""}
-    ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders of ৳1,500 or more")}</p>` : ""}
+    <p class="qv-home-price"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? ` <span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? ` <s class="old-price">${price(item.original)}</s>` : ""}</p>
+    ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : ""}
     <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(store.id)}">${esc(store.name)}</a></p>
     ${state.bulk
-      ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${bulkUnitPrice(item, 20) < item.price ? local("See wholesale pricing") : t("Listed price — request a quote", "তালিকাভুক্ত দাম — কোট চান")}</a>`
+      ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${local("See wholesale pricing")}</a>`
       : `<label class="qv-home-qty-label">${local("Quantity")} <span class="qv-home-stepper"><button type="button" class="qv-home-qty-btn" data-qv-qty="-1" aria-label="${local("Decrease quantity")}">−</button><span class="qv-home-qty" aria-live="polite">1</span><button type="button" class="qv-home-qty-btn" data-qv-qty="1" aria-label="${local("Increase quantity")}">+</button></span></label>
     <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
     <button type="button" class="solid qv-home-add" data-qv-add="${item.id}">${local("Add to cart")}</button>`}
@@ -3813,7 +2525,7 @@ document.addEventListener("click", async (event) => {
     location.href = `/commerce.html?view=product&id=${encodeURIComponent(d.product)}${state.bulk && control.closest(".product-card") ? "&mode=bulk" : ""}`;
   else if (d.category) {
     /* Switching category resets the stale filters from the previous one. */
-    state = { ...state, category: d.category, sub: "", query: "", page: 1, brand: "", seller: "", rating: 0, min: "", max: "", deal: false, stock: false, attrs: {}, invalid: (state.invalid ?? []).filter((i) => i.key !== "page") };
+    state = { ...state, category: d.category, sub: "", query: "", page: 1, brand: "", seller: "", rating: 0, min: "", max: "", deal: false, stock: false, attrs: {} };
     await commitResults(!control.classList.contains("filter"));
 
   } else if (d.save) {
@@ -3927,13 +2639,10 @@ document.addEventListener("click", async (event) => {
   }
 });
 function commitResults(scroll = false) {
-  feedPopstateHold = false; /* Loop 53 FE-1: fresh navigation, feed may auto-load */
-  /* Loop 51 FE-1 (E1 P3-1): URL synced only after render() settled
-     (2-4s lag — share/back copied the old URL). Push first; state
-     is already final and render reads state, not location. */
-  history.pushState(null, "", urlState(state));
-  if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
-  return render();
+  return render().then(() => {
+    history.pushState(null, "", urlState(state));
+    if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
+  });
 }
 get("search-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -3947,7 +2656,7 @@ get("search-form").addEventListener("submit", async (event) => {
   await commitResults(true);
 });
 get("sort").addEventListener("change", async (event) => {
-  state = { ...state, order: event.target.value, page: 1, invalid: (state.invalid ?? []).filter((i) => i.key !== "page") };
+  state = { ...state, order: event.target.value, page: 1 };
   await commitResults();
 });
 facets.addEventListener("submit", async (event) => {
@@ -4015,9 +2724,6 @@ document.addEventListener("click", async (event) => {
   if (pageLink && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
     event.preventDefault();
     state.page = Number(pageLink.dataset.resultPage);
-    /* Loop 34 FE-1: choosing a real page supersedes any invalid /
-       over-range page entry — its notice must not ride along. */
-    state.invalid = (state.invalid ?? []).filter((i) => i.key !== "page");
     await commitResults(true);
   }
   if (event.target.closest("[data-search-clear]") || event.target.closest("[data-clear-filters]")) {
@@ -4028,9 +2734,6 @@ document.addEventListener("click", async (event) => {
   }
 });
 window.addEventListener("popstate", async () => {
-  /* Loop 53 FE-1 (E1 P3-2): hold auto-append across the
-     scroll-restoration landing (see feedPopstateHold). */
-  feedPopstateHold = true;
   state = searchState(new URLSearchParams(location.search));
   choiceOnly = state.choice;
   await render();
@@ -4049,7 +2752,7 @@ panel.addEventListener("close", () => {
    old handler called render() only, so the URL never carried it. */
 get("choice-filter").addEventListener("click", async () => {
   choiceOnly = !choiceOnly;
-  state = { ...state, choice: choiceOnly, page: 1, invalid: (state.invalid ?? []).filter((i) => i.key !== "page") };
+  state = { ...state, choice: choiceOnly, page: 1 };
   await commitResults();
 });
 document.addEventListener("click", async (event) => {
@@ -4070,7 +2773,6 @@ document.addEventListener("click", async (event) => {
   if (pill) {
     dealDept = pill.dataset.dealDept;
     state.page = 1;
-    state.invalid = (state.invalid ?? []).filter((i) => i.key !== "page");
     await render();
     return;
   }
@@ -4143,16 +2845,13 @@ function refreshServerState() {
          catalogue-derived list (never a login modal: no token, no
          401 handler trip). */
       try {
-        await fetchPublicCouponsShared();
+        publicCoupons = normalisePublicCoupons(await getPublicCoupons());
       } catch {
         publicCoupons = [];
       }
       couponFetchDone = true; /* Loop 13 FE-1: placeholder may resolve */
       countCart();
-      /* Loop 31 FE-1: this is the third boot render (same view,
-         coupon/cart state only) — preserve the grid so identical
-         cards are not re-inserted and their images not refetched. */
-      await render({ preserveGrid: true });
+      await render();
       return;
     }
     loggedIn = true;
@@ -4185,7 +2884,7 @@ function refreshServerState() {
       walletCoupons = null;
     }
     couponFetchDone = true; /* Loop 13 FE-1: placeholder may resolve */
-    await render({ preserveGrid: true }); /* Loop 31 FE-1: see guest branch */
+    await render();
     if (mode === "cart") renderCart();
     if (mode === "saved") renderSaved();
   })().finally(() => {
@@ -4300,38 +2999,19 @@ async function initCatalog() {
   const liveBrands = refreshBrands();
   const params = new URLSearchParams(location.search);
   const brandParam = params.get("brand") || "";
-  /* Loop 27 FE-1: an unknown brand now stays applied (empty state +
-     notice); a known one canonicalises to catalogue casing. */
-  if (brandParam)
-    state.brand = liveBrands.find((brand) => brand.toLowerCase() === brandParam.toLowerCase()) ?? state.brand;
-  /* Loop 29 FE-1: the stated seller was applied from boot (filtered
-     first paint); hydration only canonicalises it (case/slug -> real
-     id). An unknown seller stays applied — chip + honest notice, never
-     a silent flip back to the unfiltered home feed. */
-  const sellerParam = sellerParamValue(params);
-  if (sellerParam)
-    state.seller = storeForSellerParam(sellerParam)?.id ?? state.seller;
+  if (brandParam && !state.brand)
+    state.brand = liveBrands.find((brand) => brand.toLowerCase() === brandParam.toLowerCase()) ?? "";
+  const sellerParam = params.get("seller") || "";
+  if (sellerParam && !state.seller)
+    state.seller = stores.find((store) => store.id === sellerParam)?.id ?? "";
   try {
     await deptsBg;
   } catch {
     /* Department tiles stay on the static taxonomy; the grid is live. */
   }
-  /* Loop 27 FE-1: brands/departments are live now — re-judge the
-     invalid-param suspects from boot (a valid brand/API-only sub
-     clears its notice; a truly unknown one keeps it). */
-  /* Loop 34 FE-1: preserve a proven over-range page entry across
-     the re-judge — it is not derivable from the URL alone (needs
-     the page count), and dropping it removed the notice late
-     (insert + remove = BN CLS 0.05–0.08 on page=999). */
-  const overRangePage = (state.invalid ?? []).find(
-    (i) => i.key === "page" && i.reason === "over-range",
-  );
-  state.invalid = invalidFilterParams(new URLSearchParams(location.search));
-  if (overRangePage && !state.invalid.some((i) => i.key === "page"))
-    state.invalid.push(overRangePage);
   buildCatalogDerived();
   renderDepartmentTiles();
-  await render({ preserveGrid: true });
+  await render();
   refreshServerState();
   /* Loop 13 W2: arm the auto-heal poller for the boot-down case — the
      grid may look healthy (server search can answer while the
@@ -4361,23 +3041,5 @@ window.addEventListener("focus", () => {
   if (isLoggedIn() !== loggedIn) {
     refreshServerState();
   }
-});
-/* Loop 48 FE-1 (E3 P3-3): other-tab auth sync for home. A token
-   removed/set/swapped in another tab fires "storage" here (never in
-   the tab that wrote it, so no reload loop); re-dispatch the same
-   nook:auth-changed the in-page login/logout paths use — the welcome
-   title gate (index.html), header account trigger + seller-role
-   revalidation (storefront.js) and refreshServerState above all
-   repaint from the live token: logout -> guest card, login/switch ->
-   re-booted cart/wishlist/coupons identity. Mid-typing text/focus
-   survive (render() no longer overwrites the focused search box).
-   If a server refresh is already in flight it captured the
-   old token's state, so queue one more pass after it settles. */
-window.addEventListener("storage", (event) => {
-  if (event.key !== null && event.key !== "nook-token") return;
-  if (event.key === "nook-token" && event.oldValue === event.newValue) return;
-  const inFlight = serverRefresh;
-  window.dispatchEvent(new CustomEvent("nook:auth-changed"));
-  if (inFlight) void inFlight.then(() => refreshServerState());
 });
 

@@ -323,13 +323,6 @@ export function write(key, value) {
     // click/submit handler that called write().
   }
 }
-export function remove(key) {
-  try {
-    localStorage.removeItem("nook-market-" + key);
-  } catch {
-    // Storage may be unavailable in this browser.
-  }
-}
 export function recordId(prefix) {
   return (
     prefix +
@@ -1099,4 +1092,13 @@ export async function replyDispute(id, message) {
     method: "POST",
     body: { message },
   });
+}
+
+/* Restored missing export (06785b27 frontend import fix, 2026-12-10) */
+export function remove(key) {
+  try {
+    localStorage.removeItem("nook-market-" + key);
+  } catch {
+    // Nothing stored, or storage unavailable — same tolerance as read().
+  }
 }

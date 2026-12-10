@@ -387,16 +387,6 @@ fn default_per_page() -> u32 {
 }
 
 #[derive(Debug, Deserialize)]
-struct DraftQuery {
-    #[serde(default)]
-    email: Option<String>,
-    /// Per-draft secret (backend phase, F-01). Required; a missing or
-    /// wrong token reads as 404.
-    #[serde(default)]
-    token: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
 struct InventoryFilter {
     #[serde(default)]
     low_stock_only: Option<bool>,
@@ -737,8 +727,33 @@ async fn save_draft(
 
 async fn get_draft(
     State(state): State<AppState>,
-    Query(q): Query<DraftQuery>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<ApiResponse<DraftResponse>>> {
+    // Loop 54 (E7 P3-4): parse the raw query by hand so EVERY
+    // malformed shape reads as the same uniform 404 — a
+    // duplicated `email` used to be a distinct generic 400
+    // (serde duplicate-field) while bogus / `email[]=` /
+    // `Email=` params were silently ignored. Now: exactly one
+    // `email` and at most one `token`, tracking/share params
+    // ignored as everywhere else, anything else (duplicate,
+    // unknown, array form, wrong casing) is the uniform 404,
+    // never a distinct error that could oracle draft state.
+    let mut email: Option<String> = None;
+    let mut token: Option<String> = None;
+    for (key, value) in raw_query {
+        if crate::models::is_tracking_query_param(&key) {
+            continue;
+        }
+        let slot = match key.as_str() {
+            "email" => &mut email,
+            "token" => &mut token,
+            _ => return Err(ApiError::NotFound("draft not found".into())),
+        };
+        if slot.is_some() {
+            return Err(ApiError::NotFound("draft not found".into()));
+        }
+        *slot = Some(value);
+    }
     // Loop 53 (E7 P3-4, minimal oracle fix): missing/blank email
     // reads exactly like no-draft / wrong-token — uniform 404
     // "draft not found" — instead of a distinct 400. The draft
@@ -746,8 +761,7 @@ async fn get_draft(
     // never returns contents, and a real draft without its token
     // already 404'd identically to a fake email. Any deeper
     // draft-token redesign is a product decision, not done here.
-    let email = q
-        .email
+    let email = email
         .filter(|e| !e.trim().is_empty())
         .ok_or_else(|| ApiError::NotFound("draft not found".into()))?;
     let email = normalize_email(&email);
@@ -760,7 +774,7 @@ async fn get_draft(
             .fetch_optional(&state.pool)
             .await?;
     let token = match stored_token {
-        Some(Some(t)) if q.token.as_deref() == Some(t.as_str()) => t,
+        Some(Some(t)) if token.as_deref() == Some(t.as_str()) => t,
         _ => return Err(ApiError::NotFound("draft not found".into())),
     };
     get_draft_inner(&state.pool, &email, Some(token)).await
@@ -5823,6 +5837,21 @@ async fn delete_coupon(
 
 #[cfg(test)]
 mod tests {
+    /// Loop 54: raw-query form of the draft read (see get_draft).
+    fn draft_raw_query(
+        email: Option<String>,
+        token: Option<String>,
+    ) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        if let Some(email) = email {
+            out.push(("email".to_string(), email));
+        }
+        if let Some(token) = token {
+            out.push(("token".to_string(), token));
+        }
+        out
+    }
+
     use super::*;
     use crate::auth::hash_password;
     use crate::db::connect_and_migrate;
@@ -7399,20 +7428,14 @@ mod tests {
         // No token / wrong token → 404, never the draft contents.
         let err = get_draft(
             State(state.clone()),
-            Query(DraftQuery {
-                email: Some("draft@nook.test".into()),
-                token: None,
-            }),
+            Query(vec![("email".to_string(), "draft@nook.test".into())]),
         )
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
         let err = get_draft(
             State(state.clone()),
-            Query(DraftQuery {
-                email: Some("draft@nook.test".into()),
-                token: Some("wrong-token".into()),
-            }),
+            Query(vec![("email".to_string(), "draft@nook.test".into()), ("token".to_string(), "wrong-token".into())]),
         )
         .await
         .unwrap_err();
@@ -7422,11 +7445,46 @@ mod tests {
         for email in [None, Some("".into()), Some("   ".into())] {
             let err = get_draft(
                 State(state.clone()),
-                Query(DraftQuery { email, token: None }),
+                Query(draft_raw_query(email, None)),
             )
             .await
             .unwrap_err();
             assert!(matches!(err, ApiError::NotFound(_)), "{err}");
+        }
+        // Loop 54 (E7 P3-4): duplicated / bogus / array-form /
+        // wrong-casing params are the same uniform 404, never
+        // the distinct generic 400 a duplicated email used to
+        // produce — even alongside the real email + token.
+        for raw in [
+            vec![
+                ("email".to_string(), "draft@nook.test".into()),
+                ("email".to_string(), "other@nook.test".into()),
+                ("token".to_string(), token.clone()),
+            ],
+            vec![
+                ("email".to_string(), "draft@nook.test".into()),
+                ("token".to_string(), token.clone()),
+                ("bogus".to_string(), "1".into()),
+            ],
+            vec![
+                ("email[]".to_string(), "draft@nook.test".into()),
+                ("token".to_string(), token.clone()),
+            ],
+            vec![
+                ("Email".to_string(), "draft@nook.test".into()),
+                ("token".to_string(), token.clone()),
+            ],
+            vec![
+                ("email".to_string(), "draft@nook.test".into()),
+                ("token".to_string(), token.clone()),
+                ("token".to_string(), token.clone()),
+            ],
+        ] {
+            let err = get_draft(State(state.clone()), Query(raw))
+                .await
+                .unwrap_err();
+            assert!(matches!(err, ApiError::NotFound(_)), "{err}");
+            assert_eq!(err.message(), "draft not found");
         }
         let err = save_draft(
             State(state.clone()),
@@ -7443,10 +7501,7 @@ mod tests {
         assert!(matches!(err, ApiError::NotFound(_)));
         let got = get_draft(
             State(state.clone()),
-            Query(DraftQuery {
-                email: Some("draft@nook.test".into()),
-                token: Some(token.clone()),
-            }),
+            Query(vec![("email".to_string(), "draft@nook.test".into()), ("token".to_string(), token.clone())]),
         )
         .await
         .unwrap();
@@ -7574,10 +7629,7 @@ mod tests {
         .unwrap();
         let got = get_draft(
             State(state.clone()),
-            Query(DraftQuery {
-                email: Some("draft@nook.test".into()),
-                token: Some(token),
-            }),
+            Query(vec![("email".to_string(), "draft@nook.test".into()), ("token".to_string(), token)]),
         )
         .await
         .unwrap();

@@ -1061,6 +1061,20 @@ fn bangla_error_message(code: &str, message: &str) -> String {
     if let Some(field) = bare.strip_prefix("unknown field: ") {
         return format!("অজানা তথ্য দেওয়া হয়েছে: {field}");
     }
+    // Loop 54 (E7 P3-3): named-field query errors keep the
+    // field name in Bangla too.
+    if let Some(field) = bare
+        .strip_prefix("invalid query parameter '")
+        .and_then(|rest| rest.split('\'').next())
+    {
+        return format!("অনুরোধের '{field}' প্যারামিটারটি সঠিক নয়।");
+    }
+    if let Some(field) = bare
+        .strip_prefix("duplicate query parameter '")
+        .and_then(|rest| rest.split('\'').next())
+    {
+        return format!("অনুরোধের '{field}' প্যারামিটারটি একবারের বেশি দেওয়া হয়েছে।");
+    }
     if lower.starts_with("unknown sort") {
         return "সাজানোর ধরনটি সঠিক নয়।".to_string();
     }
@@ -1255,6 +1269,192 @@ async fn response_policy(req: axum::http::Request<axum::body::Body>, next: Next)
     Response::from_parts(parts, axum::body::Body::from(out))
 }
 
+/// Loop 54 (E7 P3-3): query-parameter guard — name the field,
+/// accept Bangla digits where numeric.
+///
+/// Axum's `Query<T>` rejection body is the bare "Failed to
+/// deserialize query string" with no field detail, so
+/// `page=abc`, `page=1.5`, `min_price=1,000`, a duplicated
+/// `q=shoe&q=watch` and every Bangla-digit value
+/// (`page=২`, `min_price=১০০০`) all collapsed into the same
+/// field-less 400 "invalid query parameter" — unactionable,
+/// and hostile to exactly the Bangla-digit-typing clients
+/// and shared links this API serves. This guard runs before
+/// extraction (inside the admin-authz guard, so admin
+/// 401/403 still precedes validation; inside CORS/security
+/// so its 400 carries the same headers as handler errors):
+///
+/// - Bangla digits (০–৯) in a known numeric param are
+///   rewritten to ASCII in the URI, so `page=২` pages like
+///   `page=2` everywhere, not just on products.
+/// - A type-invalid known numeric/bool param is a 400
+///   NAMING the field and the expected type.
+/// - A duplicated known single-value param is a 400 naming
+///   the field. Multi-value params stay multi: `attr_*`
+///   facets and tracking/share params (ignored everywhere).
+/// - Empty values pass through (the Loop 50 empty=absent
+///   contract), `page=0` passes to the existing named
+///   "page must be at least 1" guard, unknown params pass
+///   to each endpoint's strict unknown-param contract, and
+///   the seller-draft read is exempt entirely (its uniform
+///   404 oracle, Loop 54 E7 P3-4, must not become a 400).
+fn percent_decode(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' if i + 2 < bytes.len() => {
+                let hex = |b: u8| match b {
+                    b'0'..=b'9' => Some(b - b'0'),
+                    b'a'..=b'f' => Some(b - b'a' + 10),
+                    b'A'..=b'F' => Some(b - b'A' + 10),
+                    _ => None,
+                };
+                match (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                    (Some(hi), Some(lo)) => {
+                        out.push(hi * 16 + lo);
+                        i += 3;
+                    }
+                    _ => {
+                        out.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Bangla digits ০–৯ → ASCII; every other char untouched.
+fn bangla_digits_to_ascii(value: &str) -> String {
+    value
+        .chars()
+        .map(|c| match c {
+            '\u{09e6}'..='\u{09ef}' => {
+                char::from_digit(c as u32 - 0x09e6, 10).unwrap_or(c)
+            }
+            _ => c,
+        })
+        .collect()
+}
+
+async fn query_param_guard(
+    mut req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    // Known single-value params (every typed query struct in
+    // the API); duplicates of anything else are left to the
+    // endpoint's own unknown-param contract.
+    const SINGLE: &[&str] = &[
+        "q", "category", "department", "sub", "brand", "store", "sort",
+        "choice", "free_shipping", "in_stock", "status", "search", "from",
+        "to", "lang", "ids", "variant_id", "email", "token", "role",
+        "store_id", "action", "page", "per_page", "limit", "min_price",
+        "max_price", "min_rating", "rating", "days", "deleted",
+        "low_stock_only", "out_of_stock_only",
+    ];
+    let path = req.uri().path();
+    if req.method() == axum::http::Method::OPTIONS
+        || !path.starts_with("/api/v1/")
+        || path == "/api/v1/seller/register/draft"
+    {
+        return next.run(req).await;
+    }
+    let Some(query) = req.uri().query().map(str::to_string) else {
+        return next.run(req).await;
+    };
+    let mut seen: Vec<String> = Vec::new();
+    let mut rewritten: Vec<String> = Vec::new();
+    let mut changed = false;
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            rewritten.push(pair.to_string());
+            continue;
+        }
+        let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
+        let key = percent_decode(raw_key);
+        let value = percent_decode(raw_value);
+        if nook_backend::models::is_tracking_query_param(&key)
+            || key.starts_with("attr_")
+        {
+            rewritten.push(pair.to_string());
+            continue;
+        }
+        if SINGLE.contains(&key.as_str()) {
+            if seen.contains(&key) {
+                return ApiError::BadRequest(format!(
+                    "duplicate query parameter '{key}': expected at most one value"
+                ))
+                .into_response();
+            }
+            seen.push(key.clone());
+        }
+        // Type-check + Bangla-digit rewrite for known
+        // numeric/bool params. Empty = absent (Loop 50).
+        let trimmed = value.trim();
+        let mut out_pair = pair.to_string();
+        if !trimmed.is_empty() {
+            let ascii = bangla_digits_to_ascii(trimmed);
+            let invalid: Option<&str> = match key.as_str() {
+                "page" | "per_page" | "limit" => ascii
+                    .parse::<u32>()
+                    .err()
+                    .map(|_| "expected a whole number of at least 1"),
+                "min_price" | "max_price" | "days" => ascii
+                    .parse::<i64>()
+                    .err()
+                    .map(|_| "expected a whole number"),
+                "min_rating" | "rating" => ascii
+                    .parse::<f64>()
+                    .err()
+                    .map(|_| "expected a number"),
+                "deleted" | "low_stock_only" | "out_of_stock_only" => {
+                    match trimmed {
+                        "true" | "false" => None,
+                        _ => Some("expected true or false"),
+                    }
+                }
+                _ => None,
+            };
+            if let Some(expected) = invalid {
+                return ApiError::BadRequest(format!(
+                    "invalid query parameter '{key}': {expected}"
+                ))
+                .into_response();
+            }
+            if ascii != trimmed {
+                // Valid after digit conversion (checked
+                // above): the value is digits/sign/dot only,
+                // safe to splice back unencoded.
+                out_pair = format!("{raw_key}={ascii}");
+                changed = true;
+            }
+        }
+        rewritten.push(out_pair);
+    }
+    if changed {
+        let mut parts = req.uri().clone().into_parts();
+        let path_and_query = format!("{}?{}", path, rewritten.join("&"));
+        if let Ok(pq) = path_and_query.parse() {
+            parts.path_and_query = Some(pq);
+            if let Ok(uri) = axum::http::Uri::from_parts(parts) {
+                *req.uri_mut() = uri;
+            }
+        }
+    }
+    next.run(req).await
+}
+
 fn build_router(state: AppState, config: &Config) -> Router {
     let cors = config.cors_layer();
     Router::new()
@@ -1286,6 +1486,12 @@ fn build_router(state: AppState, config: &Config) -> Router {
         // FX4 (W23-H1): unmatched routes answer the enveloped 404
         // instead of axum's empty-body default.
         .fallback(fallback_404)
+        // Loop 54 (E7 P3-3): named-field / Bangla-digit query
+        // guard. Innermost layer, so the admin-authz guard
+        // above it still answers 401/403 before validation
+        // and CORS/security/response-policy still stamp its
+        // 400s like any handler error.
+        .layer(middleware::from_fn(query_param_guard))
         // Loop 43 (E7 P3): admin authz before extractor
         // validation. Innermost layer, inside the CORS
         // route_layer below, so guard 401/403s carry the CORS
@@ -1515,6 +1721,107 @@ mod tests {
         assert_eq!(
             friendly_rejection_message(StatusCode::NOT_FOUND, "not found"),
             "not found"
+        );
+    }
+
+    #[tokio::test]
+    async fn query_param_guard_names_field_and_accepts_bn_digits_l54() {
+        // Loop 54 (E7 P3-3): type-invalid / duplicate params
+        // name the field; Bangla digits rewrite to ASCII;
+        // attr_*/tracking duplicates and the draft path pass.
+        async fn echo_query(
+            req: axum::http::Request<axum::body::Body>,
+        ) -> String {
+            req.uri().query().unwrap_or("").to_string()
+        }
+        let app = Router::new()
+            .route("/api/v1/products", get(echo_query))
+            .route("/api/v1/seller/register/draft", get(echo_query))
+            .layer(middleware::from_fn(query_param_guard));
+        let get_uri = |uri: &str| {
+            let app = app.clone();
+            let uri = uri.to_string();
+            async move {
+                let res = app
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .method("GET")
+                            .uri(&uri)
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                let status = res.status();
+                let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                (status, String::from_utf8_lossy(&bytes).into_owned())
+            }
+        };
+        // Bangla digits accepted where numeric (page=২,
+        // per_page=৫, min_price=১০০০, rating=৪.৫).
+        let (status, body) = get_uri(
+            "/api/v1/products?page=%E0%A7%A8&per_page=%E0%A7%AB&min_price=%E0%A7%A7%E0%A7%A6%E0%A7%A6%E0%A7%A6&rating=%E0%A7%AA.5",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, "page=2&per_page=5&min_price=1000&rating=4.5");
+        // Type-invalid names the field.
+        for (uri, field) in [
+            ("/api/v1/products?page=abc", "page"),
+            ("/api/v1/products?page=1.5", "page"),
+            ("/api/v1/products?page=-1", "page"),
+            ("/api/v1/products?page=99999999999999999999", "page"),
+            ("/api/v1/products?per_page=abc", "per_page"),
+            ("/api/v1/products?min_price=1,000", "min_price"),
+            ("/api/v1/products?min_price=1000.50", "min_price"),
+            ("/api/v1/products?days=abc", "days"),
+        ] {
+            let (status, body) = get_uri(uri).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
+            assert!(
+                body.contains(&format!("invalid query parameter '{field}'")),
+                "{uri}: {body}"
+            );
+        }
+        // Duplicates name the field; multi-value params pass.
+        for (uri, field) in [
+            ("/api/v1/products?page=1&page=2", "page"),
+            ("/api/v1/products?q=shoe&q=watch", "q"),
+            ("/api/v1/products?sort=a&sort=b", "sort"),
+        ] {
+            let (status, body) = get_uri(uri).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}: {body}");
+            assert!(
+                body.contains(&format!("duplicate query parameter '{field}'")),
+                "{uri}: {body}"
+            );
+        }
+        for uri in [
+            "/api/v1/products?attr_Color=Red&attr_Color=Blue",
+            "/api/v1/products?utm_source=a&utm_source=b&spm=x&spm=y",
+            "/api/v1/products?page=&min_price=",
+            "/api/v1/products?page=0",
+            "/api/v1/seller/register/draft?email=a&email=b",
+        ] {
+            let (status, body) = get_uri(uri).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        }
+        // Bangla message keeps the field name.
+        assert!(
+            bangla_error_message(
+                "bad_request",
+                "invalid query parameter 'page': expected a whole number of at least 1"
+            )
+            .contains("page")
+        );
+        assert!(
+            bangla_error_message(
+                "bad_request",
+                "duplicate query parameter 'q': expected at most one value"
+            )
+            .contains("'q'")
         );
     }
 

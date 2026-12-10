@@ -5,41 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#F45116" />
     <meta name="description" content="Nook Market Terms of Use — the rules for buying and selling on Nook, a marketplace for Bangladesh." />
-    <meta property="og:title" content="Terms of Use — Nook Market" />
-    <meta property="og:description" content="Nook Market Terms of Use — the rules for buying and selling on Nook, a marketplace for Bangladesh." />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Nook Market" />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:locale:alternate" content="bn_BD" />
-    <meta property="og:url" content="https://nook.npcautomators.com/terms.html" />
-    <link rel="canonical" href="https://nook.npcautomators.com/terms.html" />
-    <!-- Council Loop 27 FE-4 (E5 P3-3): og:image is the existing brand
-         favicon (only brand image asset on the site; no product photo
-         is passed off as a share image). twitter:card=summary matches
-         that small square asset. hreflang points at real ?lang= URLs:
-         the head script below honours lang=en|bn (persisting it like
-         the on-page toggle, then stripping it so the toggle still
-         works), so each alternate really renders in its language. -->
-    <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta property="og:image:alt" content="Nook Market logo" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta name="twitter:title" content="Terms of Use — Nook Market" />
-    <meta name="twitter:description" content="Nook Market Terms of Use — the rules for buying and selling on Nook, a marketplace for Bangladesh." />
-    <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/terms.html?lang=en" />
-    <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/terms.html?lang=bn" />
-    <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/terms.html" />
-    <!-- Council Loop 28 FE-4 (E5 P3-4): Organization/WebSite structured
-         data (truthful fields only; logo is the existing brand favicon).
-         Static URLs name the canonical public origin; the head script
-         rewrites them to the allowlisted serving origin (loopback in
-         dev), same rule as canonical/og:url/hreflang below. -->
-    <script type="application/ld+json">
-    {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
-    </script>
     <title>Terms of Use — Nook Market</title>
     <link rel="icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link
       rel="preload"
       href="/market-assets/jakarta.woff2"
@@ -57,66 +24,7 @@
          Failsafe reveals after 4s if localization never runs, so the page
          can never stay blank. EN is untouched. */
       try {
-        /* Council Loop 27 FE-4 (E5 P3-1/P3-3): ?lang=en|bn is a real
-           language URL (hreflang above). Persist it exactly like the
-           on-page toggle, then strip it from the address bar so a
-           later toggle + reload is not overridden by the stale param.
-           BN meta (description/og) swaps here, pre-paint, alongside
-           the title/body localization below — it stayed English. */
-        var langParam = new URLSearchParams(location.search).get("lang");
-        if (langParam === "en" || langParam === "bn") {
-          localStorage.setItem("nook-market-store-language", langParam);
-          var clean = new URL(location.href);
-          clean.searchParams.delete("lang");
-          history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
-        }
-        var isBn = localStorage.getItem("nook-market-store-language") === "bn";
-        var canonLang = langParam === "en" || langParam === "bn" ? langParam : (isBn ? "bn" : null);
-        if (canonLang) {
-          var canon = "/terms.html?lang=" + canonLang;
-          document.querySelector('link[rel="canonical"]').setAttribute("href", canon);
-          document.querySelector('meta[property="og:url"]').setAttribute("content", canon);
-        }
-
-        /* Council Loop 28 FE-4 (E5 P3-2/P3-4): absolutize canonical/
-           og:url/hreflang/og:image allowlist-aware (mirrors server.mjs
-           siteOrigin: loopback keeps its origin, every other host
-           resolves to the canonical public origin, never reflected),
-           swap og:locale for BN, and point JSON-LD at the same origin. */
-        var siteOrigin = (function () {
-          var h = location.hostname.toLowerCase();
-          if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]") return location.origin;
-          return "https://nook.npcautomators.com";
-        })();
-        document.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]').forEach(function (l) {
-          l.setAttribute("href", siteOrigin + l.getAttribute("href").replace(/^https?:\/\/[^/]+/, ""));
-        });
-        ["og:url", "og:image"].forEach(function (p) {
-          var m = document.querySelector('meta[property="' + p + '"]');
-          if (m) m.setAttribute("content", siteOrigin + m.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-        });
-        var tw = document.querySelector('meta[name="twitter:image"]');
-        if (tw) tw.setAttribute("content", siteOrigin + tw.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-        document.querySelector('meta[property="og:locale"]').setAttribute("content", isBn ? "bn_BD" : "en_US");
-        document.querySelector('meta[property="og:locale:alternate"]').setAttribute("content", isBn ? "en_US" : "bn_BD");
-        var ld = document.querySelector('script[type="application/ld+json"]');
-        if (ld && siteOrigin !== "https://nook.npcautomators.com") {
-          ld.textContent = ld.textContent.split("https://nook.npcautomators.com").join(siteOrigin);
-        }
-        if (isBn) {
-          var bnDesc = "Nook Market ব্যবহারের শর্তাবলি — বাংলাদেশের একটি মার্কেটপ্লেস Nook-এ কেনা ও বিক্রির নিয়ম।";
-          document.querySelector('meta[name="description"]').setAttribute("content", bnDesc);
-          document.querySelector('meta[property="og:description"]').setAttribute("content", bnDesc);
-          document.querySelector('meta[property="og:title"]').setAttribute("content", "ব্যবহারের শর্তাবলি — Nook Market");
-        }
-        /* Loop 41 FE-4 (E5 P3-4): twitter title/desc mirror og
-           (BN values above included). */
-        ["title", "description"].forEach(function (k) {
-          var og = document.querySelector('meta[property="og:' + k + '"]');
-          var twm = document.querySelector('meta[name="twitter:' + k + '"]');
-          if (og && twm) twm.setAttribute("content", og.getAttribute("content"));
-        });
-        if (isBn) {
+        if (localStorage.getItem("nook-market-store-language") === "bn") {
           document.documentElement.lang = "bn";
           document.documentElement.classList.add("bn-pending");
           setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
@@ -136,21 +44,10 @@
       * { box-sizing: border-box; }
       html.bn-pending body { visibility: hidden; }
       body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
-      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; display: inline-flex; align-items: center; min-height: 44px; } /* Loop 28 FE-4: 42.4px -> 44px tap floor */
+      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
       .skip:focus { left: 8px; top: 8px; }
       header { border-bottom: 1px solid var(--line); padding: 4px 20px; }
       header a { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; text-decoration: none; }
-      /* Council Loop 26 FE-4 (E5 P3-2): on-page EN/BN switch. Static markup
-         (reserved space, no CLS); active side painted from html[lang],
-         which the head script sets pre-paint in BN, so no wrong highlight
-         flash. Labels are fixed bilingual text with NO data-i18n, so the
-         bnLabels length guard below is untouched. */
-      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-      .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
-      .lang-switch button { appearance: none; border: 0; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 0 12px; cursor: pointer; }
-      html[lang="en"] .lang-switch button[data-lang="en"],
-      html[lang="bn"] .lang-switch button[data-lang="bn"] { background: var(--red); color: #fff; }
-      .lang-switch button:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
       main { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 4px; }
       h2 { font-size: 19px; margin: 32px 0 8px; }
@@ -159,17 +56,10 @@
       .notice { background: var(--soft); border: 1px solid #FFE3D4; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
       .notice strong { color: var(--red); }
       a { color: var(--red); }
-      /* Council Loop 6 (SFE4): in-body links padded to the 24px floor.
-         Loop 37 FE-4 (F4-1): prose links measured 24.8px tall (3-8/page)
-         -> 44px hit area. Inline (not inline-flex) + vertical padding:
-         padding on an inline box extends the hit/focus area ~10px above
-         and below the glyphs WITHOUT growing the 24.75px line box, so
-         prose rhythm, wrapping and CLS are untouched (a 44px line box
-         would gap every line containing a link). 2px inline padding is
-         cancelled by -2px margin so link text does not move. TOC /
-         contents / breadcrumb links keep their own 44px flex rules. */
+      /* Council Loop 6 (SFE4, E5-P3-1/E7-P3-2): in-body links were 20px
+         tall (15px font, 0 padding). Pad to the 24px tap floor, same
+         pattern as the footer links (28px) — footer untouched. */
       main a { display: inline-flex; align-items: center; min-height: 24px; }
-      main p a { display: inline; position: relative; padding: 13px 2px; margin: 0 -2px; } /* 19px content box + 26px = 45px */
       footer { border-top: 1px solid var(--line); padding: 12px 20px; text-align: center; color: var(--muted); font-size: 14px; }
       footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 8px; }
       h2 { scroll-margin-top: 16px; }
@@ -177,21 +67,20 @@
       .contents h2 { font-size: 15px; margin: 0 0 6px; }
       .contents ol { margin: 0; padding-left: 0; list-style: none; }
       .contents li { font-size: 14px; margin: 2px 0; }
-      .contents a { color: var(--ink); text-decoration: none; display: flex; align-items: center; min-height: 44px; } /* Loop 28 FE-4: TOC 24px -> 44px */
+      .contents a { color: var(--ink); text-decoration: none; }
       .contents a:hover { color: var(--red); text-decoration: underline; }
       a:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
-      h2[tabindex="-1"]:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; } /* Loop 43 FE-4: TOC landing focus */
       @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
     </style>
   </head>
   <body>
     <a class="skip" href="#main"><span data-i18n="Skip to terms">Skip to terms</span></a>
-    <header><a href="/"><span data-i18n="← Back to Nook Market">← Back to Nook Market</span></a><div class="lang-switch" role="group" aria-label="Language / ভাষা"><button type="button" data-lang="en" lang="en" aria-pressed="true">English</button><button type="button" data-lang="bn" lang="bn" aria-pressed="false">বাংলা</button></div></header>
+    <header><a href="/"><span data-i18n="← Back to Nook Market">← Back to Nook Market</span></a></header>
     <main id="main" tabindex="-1">
       <h1><span data-i18n="Terms of Use">Terms of Use</span></h1>
       <p class="updated"><span data-i18n="Last updated: 8 December 2026">Last updated: 8 December 2026</span></p>
       <div class="notice">
-        <strong><span data-i18n="Please note.">Please note.</span></strong> <span data-i18n="Nook Market is a marketplace for Bangladesh. No real payment is collected yet — no real money moves, and orders placed here are records of the marketplace flow, not real purchases. Sellers list products in the catalogue.">Nook Market is a marketplace for Bangladesh. No real payment is collected yet — no real money moves, and orders placed here are records of the marketplace flow, not real purchases. Sellers list products in the catalogue.</span>
+        <strong><span data-i18n="Please note.">Please note.</span></strong> <span data-i18n="Nook Market is a marketplace for Bangladesh. No real payment is collected yet — no real money moves, and orders placed here are records of the marketplace flow, not real purchases. The catalogue starts empty until sellers list products.">Nook Market is a marketplace for Bangladesh. No real payment is collected yet — no real money moves, and orders placed here are records of the marketplace flow, not real purchases. The catalogue starts empty until sellers list products.</span>
       </div>
       <nav class="contents" aria-labelledby="contents-heading">
         <h2 id="contents-heading"><span data-i18n="On this page">On this page</span></h2>
@@ -215,66 +104,66 @@
         </ol>
       </nav>
 
-      <h2 id="introduction" tabindex="-1"><span data-i18n="1. Introduction and acceptance">1. Introduction and acceptance</span></h2>
+      <h2 id="introduction"><span data-i18n="1. Introduction and acceptance">1. Introduction and acceptance</span></h2>
       <p><span data-i18n="Nook Market (“Nook”, “we”) is an online marketplace where independent sellers list products and buyers browse, order and pay through the site. Nook provides the marketplace; each seller is responsible for their own listings, stock and fulfilment.">Nook Market (“Nook”, “we”) is an online marketplace where independent sellers list products and buyers browse, order and pay through the site. Nook provides the marketplace; each seller is responsible for their own listings, stock and fulfilment.</span></p>
       <p><span data-i18n="By using Nook — browsing, creating an account, ordering, or selling — you accept these terms. If you do not accept them, do not use the marketplace. The notice at the top of this page explains what is and is not live today, and it is part of these terms.">By using Nook — browsing, creating an account, ordering, or selling — you accept these terms. If you do not accept them, do not use the marketplace. The notice at the top of this page explains what is and is not live today, and it is part of these terms.</span></p>
 
-      <h2 id="eligibility" tabindex="-1"><span data-i18n="2. Eligibility and use of the website">2. Eligibility and use of the website</span></h2>
+      <h2 id="eligibility"><span data-i18n="2. Eligibility and use of the website">2. Eligibility and use of the website</span></h2>
       <p><span data-i18n="You can browse Nook without an account. Buying and selling need an account (section 3), and checkout currently accepts delivery addresses in Bangladesh only. Sellers must also complete seller verification before their listings can be published (section 10).">You can browse Nook without an account. Buying and selling need an account (section 3), and checkout currently accepts delivery addresses in Bangladesh only. Sellers must also complete seller verification before their listings can be published (section 10).</span></p>
       <p><span data-i18n="Use Nook only for lawful purposes and only in the way these terms allow. The information you give — account details, delivery address, listing content — must be accurate and your own to give.">Use Nook only for lawful purposes and only in the way these terms allow. The information you give — account details, delivery address, listing content — must be accurate and your own to give.</span></p>
 
-      <h2 id="accounts" tabindex="-1"><span data-i18n="3. Customer accounts and information">3. Customer accounts and information</span></h2>
+      <h2 id="accounts"><span data-i18n="3. Customer accounts and information">3. Customer accounts and information</span></h2>
       <p><span data-i18n="To buy or sell you need an account with your name, an email address and a password (a phone number is optional). You are responsible for keeping your password secret and for everything done under your account. If you believe your account has been used without your permission, tell us through the">To buy or sell you need an account with your name, an email address and a password (a phone number is optional). You are responsible for keeping your password secret and for everything done under your account. If you believe your account has been used without your permission, tell us through the</span> <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a> <span data-i18n=". One person may not run accounts that pretend to be someone else.">. One person may not run accounts that pretend to be someone else.</span></p>
-      <p><span data-i18n="How Nook stores and uses account and order information is described in our">How Nook stores and uses account and order information is described in our</span> <a href="/privacy.html"><span data-i18n="Privacy Policy">Privacy Policy</span></a><span data-i18n=".">.</span></p>
+      <p><span data-i18n="How Nook stores and uses account and order information is described in our">How Nook stores and uses account and order information is described in our</span> <a href="/privacy.html"><span data-i18n="Privacy Policy">Privacy Policy</span></a> <span data-i18n=" explains it."> explains it.</span></p>
 
-      <h2 id="listings" tabindex="-1"><span data-i18n="4. Product listings, images and descriptions">4. Product listings, images and descriptions</span></h2>
+      <h2 id="listings"><span data-i18n="4. Product listings, images and descriptions">4. Product listings, images and descriptions</span></h2>
       <p><span data-i18n="Listings, photos and descriptions are provided by sellers. Sellers must describe products honestly, use images that show the actual product, and keep stock information up to date. Nook does not manufacture the products sold by sellers and does not guarantee that every listing is error-free.">Listings, photos and descriptions are provided by sellers. Sellers must describe products honestly, use images that show the actual product, and keep stock information up to date. Nook does not manufacture the products sold by sellers and does not guarantee that every listing is error-free.</span></p>
       <p><span data-i18n="If a listing is wrong in a way that matters — a different product, a misleading photo, a description that does not match what arrives — Buyer Protection applies (section 9).">If a listing is wrong in a way that matters — a different product, a misleading photo, a description that does not match what arrives — Buyer Protection applies (section 9).</span></p>
 
-      <h2 id="pricing" tabindex="-1"><span data-i18n="5. Pricing, discounts and availability">5. Pricing, discounts and availability</span></h2>
+      <h2 id="pricing"><span data-i18n="5. Pricing, discounts and availability">5. Pricing, discounts and availability</span></h2>
       <p><span data-i18n="Prices are shown in taka (BDT). The price, delivery charge and any discount shown at checkout are the figures that apply to that order; the checkout total is the authority on what a promotion pays.">Prices are shown in taka (BDT). The price, delivery charge and any discount shown at checkout are the figures that apply to that order; the checkout total is the authority on what a promotion pays.</span></p>
       <p><span data-i18n="A coupon, coin discount or sale price applies only when checkout accepts and shows it for that order, and only under the conditions shown with it (such as a minimum spend or an expiry date). Availability comes from the seller: if an item is out of stock or an order cannot be fulfilled, the seller or Nook will cancel it and say so on the order.">A coupon, coin discount or sale price applies only when checkout accepts and shows it for that order, and only under the conditions shown with it (such as a minimum spend or an expiry date). Availability comes from the seller: if an item is out of stock or an order cannot be fulfilled, the seller or Nook will cancel it and say so on the order.</span></p>
 
-      <h2 id="checkout" tabindex="-1"><span data-i18n="6. Cart, checkout and order confirmation">6. Cart, checkout and order confirmation</span></h2>
+      <h2 id="checkout"><span data-i18n="6. Cart, checkout and order confirmation">6. Cart, checkout and order confirmation</span></h2>
       <p><span data-i18n="Adding an item to your cart does not reserve it. An order exists once you place it at checkout, and its status — placed, confirmed, shipped, delivered, completed or cancelled — is shown on the order itself. Check the items, quantities, delivery address and total before placing the order.">Adding an item to your cart does not reserve it. An order exists once you place it at checkout, and its status — placed, confirmed, shipped, delivered, completed or cancelled — is shown on the order itself. Check the items, quantities, delivery address and total before placing the order.</span></p>
       <p><span data-i18n="Checkout collects no real payment and no money changes hands; orders are records for testing the marketplace flow.">Checkout collects no real payment and no money changes hands; orders are records for testing the marketplace flow.</span></p>
 
-      <h2 id="payments" tabindex="-1"><span data-i18n="7. Payments and payment methods">7. Payments and payment methods</span></h2>
+      <h2 id="payments"><span data-i18n="7. Payments and payment methods">7. Payments and payment methods</span></h2>
       <p><span data-i18n="Checkout lists payment methods such as cash on delivery, card, bKash and Nagad so the flow can be recorded end to end. Choosing one records the method on the order only: no real payment is taken, no card or wallet is charged, and no money moves to Nook or to the seller. Do not enter real payment details anywhere Nook asks for a method.">Checkout lists payment methods such as cash on delivery, card, bKash and Nagad so the flow can be recorded end to end. Choosing one records the method on the order only: no real payment is taken, no card or wallet is charged, and no money moves to Nook or to the seller. Do not enter real payment details anywhere Nook asks for a method.</span></p>
       <p><span data-i18n="When real payments begin, this section and the notice at the top of this page will be updated before any money is collected.">When real payments begin, this section and the notice at the top of this page will be updated before any money is collected.</span></p>
 
-      <h2 id="shipping" tabindex="-1"><span data-i18n="8. Shipping and delivery">8. Shipping and delivery</span></h2>
+      <h2 id="shipping"><span data-i18n="8. Shipping and delivery">8. Shipping and delivery</span></h2>
       <p><span data-i18n="Sellers ship from their own shop or warehouse and are responsible for packing and handing the order over. Delivery times, tracking and availability shown on a listing come from the seller, and the delivery options and charges shown at checkout are estimates for that order — they are not a guaranteed delivery date. Delivery is charged once per order, not per store, unless checkout shows otherwise.">Sellers ship from their own shop or warehouse and are responsible for packing and handing the order over. Delivery times, tracking and availability shown on a listing come from the seller, and the delivery options and charges shown at checkout are estimates for that order — they are not a guaranteed delivery date. Delivery is charged once per order, not per store, unless checkout shows otherwise.</span></p>
       <p><span data-i18n="Delivery details, estimates and tracking are explained in the">Delivery details, estimates and tracking are explained in the</span> <a href="/shipping.html"><span data-i18n="Shipping policy">Shipping policy</span></a> <span data-i18n=". If an order does not arrive, Buyer Protection covers non-receipt for 90 days (section 9).">. If an order does not arrive, Buyer Protection covers non-receipt for 90 days (section 9).</span></p>
 
-      <h2 id="returns" tabindex="-1"><span data-i18n="9. Returns, refunds and cancellations">9. Returns, refunds and cancellations</span></h2>
+      <h2 id="returns"><span data-i18n="9. Returns, refunds and cancellations">9. Returns, refunds and cancellations</span></h2>
       <p><span data-i18n="Every order is covered for">Every order is covered for</span> <strong><span data-i18n="15 days from delivery">15 days from delivery</span></strong> <span data-i18n="for general issues, and for 90 days if the item never arrives (the protection window). If an item does not arrive, arrives damaged, or is not as described, open a dispute or return request from the order within that window and attach evidence (photos or a short description of the problem). The seller is expected to respond; if the two sides cannot agree, Nook reviews the evidence and decides, including a refund where one is due.">for general issues, and for 90 days if the item never arrives (the protection window). If an item does not arrive, arrives damaged, or is not as described, open a dispute or return request from the order within that window and attach evidence (photos or a short description of the problem). The seller is expected to respond; if the two sides cannot agree, Nook reviews the evidence and decides, including a refund where one is due.</span></p>
       <p><span data-i18n="An approved refund is recorded to the original payment method, and refunds typically take 3–20 working days to reach it once approved, depending on the bank or wallet. While no real payment is taken, refunds are record-only — no real money is returned because none was taken. Full details are in our">An approved refund is recorded to the original payment method, and refunds typically take 3–20 working days to reach it once approved, depending on the bank or wallet. While no real payment is taken, refunds are record-only — no real money is returned because none was taken. Full details are in our</span> <a href="/commerce.html?view=returns-policy"><span data-i18n="Returns &amp; Refunds">Returns &amp; Refunds</span></a> <span data-i18n=" page."> page.</span></p>
       <p><span data-i18n="You can cancel your own order while it is still placed or confirmed, from the order itself. Once it has shipped, it can no longer be cancelled — use the return or dispute path above instead.">You can cancel your own order while it is still placed or confirmed, from the order itself. Once it has shipped, it can no longer be cancelled — use the return or dispute path above instead.</span></p>
 
-      <h2 id="sellers" tabindex="-1"><span data-i18n="10. Seller listings and third-party sellers">10. Seller listings and third-party sellers</span></h2>
+      <h2 id="sellers"><span data-i18n="10. Seller listings and third-party sellers">10. Seller listings and third-party sellers</span></h2>
       <p><span data-i18n="Sellers are independent third parties, not Nook. The contract for a product is between the buyer and the seller of that listing; Nook provides the marketplace, the order record and the dispute path in section 9. Seller verification (KYC) is required before a seller&#x27;s listings can be published.">Sellers are independent third parties, not Nook. The contract for a product is between the buyer and the seller of that listing; Nook provides the marketplace, the order record and the dispute path in section 9. Seller verification (KYC) is required before a seller&#x27;s listings can be published.</span></p>
       <p><span data-i18n="Sellers list products through Seller Center. There is no listing fee. Nook charges a">Sellers list products through Seller Center. There is no listing fee. Nook charges a</span> <strong><span data-i18n="5% marketplace fee on completed orders">5% marketplace fee on completed orders</span></strong> <span data-i18n="only. The fee is calculated on the goods subtotal, excluding shipping, and is reversed if an order is refunded. Payouts are recorded by bKash, Nagad or bank transfer, normally within 1–2 working days of a completed order; while no real payment is taken, no real payout money moves. Sellers must describe products honestly, keep stock information up to date, and ship within the time they promise. Seller-specific rules are in our">only. The fee is calculated on the goods subtotal, excluding shipping, and is reversed if an order is refunded. Payouts are recorded by bKash, Nagad or bank transfer, normally within 1–2 working days of a completed order; while no real payment is taken, no real payout money moves. Sellers must describe products honestly, keep stock information up to date, and ship within the time they promise. Seller-specific rules are in our</span> <a href="/seller-terms.html"><span data-i18n="Seller Terms">Seller Terms</span></a> <span data-i18n=" document."> document.</span></p>
 
-      <h2 id="reviews" tabindex="-1"><span data-i18n="11. Reviews, questions and user content">11. Reviews, questions and user content</span></h2>
+      <h2 id="reviews"><span data-i18n="11. Reviews, questions and user content">11. Reviews, questions and user content</span></h2>
       <p><span data-i18n="Be honest in listings, reviews, questions and messages. Do not post false reviews, manipulate ratings, mislead buyers about a product, harass other users, or use Nook to collect other people&#x27;s personal information. Reviews should describe your own genuine experience with the product.">Be honest in listings, reviews, questions and messages. Do not post false reviews, manipulate ratings, mislead buyers about a product, harass other users, or use Nook to collect other people&#x27;s personal information. Reviews should describe your own genuine experience with the product.</span></p>
       <p><span data-i18n="You keep ownership of the photos, descriptions, reviews and other content you upload. By uploading it you give Nook permission to display it on the marketplace and in search results so the listing can be found and sold. Do not upload content you do not have the right to share. Content that breaks these terms may be removed.">You keep ownership of the photos, descriptions, reviews and other content you upload. By uploading it you give Nook permission to display it on the marketplace and in search results so the listing can be found and sold. Do not upload content you do not have the right to share. Content that breaks these terms may be removed.</span></p>
 
-      <h2 id="prohibited" tabindex="-1"><span data-i18n="12. Prohibited use">12. Prohibited use</span></h2>
+      <h2 id="prohibited"><span data-i18n="12. Prohibited use">12. Prohibited use</span></h2>
       <p><span data-i18n="Do not list counterfeit goods, unsafe or recalled products, illegal items, or anything that infringes someone else&#x27;s intellectual property. Listings that break this rule may be removed, and repeat offenders may lose their store.">Do not list counterfeit goods, unsafe or recalled products, illegal items, or anything that infringes someone else&#x27;s intellectual property. Listings that break this rule may be removed, and repeat offenders may lose their store.</span></p>
       <p><span data-i18n="Do not use Nook to defraud buyers or sellers, place orders you do not intend to complete, interfere with the site&#x27;s security or normal operation, scrape or copy the catalogue to build a competing service, or break any law that applies to you. Accounts used this way may be restricted or closed.">Do not use Nook to defraud buyers or sellers, place orders you do not intend to complete, interfere with the site&#x27;s security or normal operation, scrape or copy the catalogue to build a competing service, or break any law that applies to you. Accounts used this way may be restricted or closed.</span></p>
 
-      <h2 id="ip" tabindex="-1"><span data-i18n="13. Intellectual property">13. Intellectual property</span></h2>
+      <h2 id="ip"><span data-i18n="13. Intellectual property">13. Intellectual property</span></h2>
       <p><span data-i18n="The Nook name, logo and the site&#x27;s own design and text belong to Nook. Product photos, descriptions and reviews belong to the people who uploaded them (section 11). Nothing in these terms gives you ownership of Nook&#x27;s or anyone else&#x27;s intellectual property.">The Nook name, logo and the site&#x27;s own design and text belong to Nook. Product photos, descriptions and reviews belong to the people who uploaded them (section 11). Nothing in these terms gives you ownership of Nook&#x27;s or anyone else&#x27;s intellectual property.</span></p>
       <p><span data-i18n="If you believe a listing infringes your rights, use the “Report IPR infringement” link in the site footer.">If you believe a listing infringes your rights, use the “Report IPR infringement” link in the site footer.</span></p>
 
-      <h2 id="liability" tabindex="-1"><span data-i18n="14. Limitation of liability">14. Limitation of liability</span></h2>
+      <h2 id="liability"><span data-i18n="14. Limitation of liability">14. Limitation of liability</span></h2>
       <p><span data-i18n="Nook is provided “as is”. We work to keep it running, but we do not guarantee uninterrupted availability, and we are not liable for losses arising from orders, data, or listings posted by sellers. Nothing here removes rights you have under the law that cannot be removed by agreement.">Nook is provided “as is”. We work to keep it running, but we do not guarantee uninterrupted availability, and we are not liable for losses arising from orders, data, or listings posted by sellers. Nothing here removes rights you have under the law that cannot be removed by agreement.</span></p>
 
-      <h2 id="changes" tabindex="-1"><span data-i18n="15. Changes to these terms">15. Changes to these terms</span></h2>
+      <h2 id="changes"><span data-i18n="15. Changes to these terms">15. Changes to these terms</span></h2>
       <p><span data-i18n="We may update these terms when the marketplace changes; the date at the top shows the latest version. If you keep using Nook after a change, you accept the updated terms.">We may update these terms when the marketplace changes; the date at the top shows the latest version. If you keep using Nook after a change, you accept the updated terms.</span></p>
 
-      <h2 id="contact" tabindex="-1"><span data-i18n="16. Governing law and contact">16. Governing law and contact</span></h2>
+      <h2 id="contact"><span data-i18n="16. Governing law and contact">16. Governing law and contact</span></h2>
       <p><span data-i18n="Nook Market is a marketplace for Bangladesh, operating under Bangladesh law. Questions about these terms: contact us through the">Nook Market is a marketplace for Bangladesh, operating under Bangladesh law. Questions about these terms: contact us through the</span> <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a> <span data-i18n=". See also our">. See also our</span> <a href="/privacy.html"><span data-i18n="Privacy Policy">Privacy Policy</span></a> <span data-i18n="and">and</span> <a href="/accessibility.html"><span data-i18n="Accessibility statement">Accessibility statement</span></a> <span data-i18n=".">.</span></p>
     </main>
     <footer>
@@ -282,7 +171,6 @@
       <a href="/terms.html"><span data-i18n="Terms of Use">Terms of Use</span></a>
       <a href="/seller-terms.html"><span data-i18n="Seller Terms">Seller Terms</span></a>
       <a href="/privacy.html"><span data-i18n="Privacy Policy">Privacy Policy</span></a>
-      <a href="/shipping.html"><span data-i18n="Shipping policy">Shipping policy</span></a>
       <a href="/accessibility.html"><span data-i18n="Accessibility">Accessibility</span></a>
       <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a>
     </footer>
@@ -291,14 +179,14 @@
          document order, copied from the store-language.js dictionary.
          Applied synchronously at parse end (body still hidden by the head
          script), so BN readers get Bangla at first paint with no EN flash,
-         no reflow and no wait for the 415KB module; the module below
-         now loads only as a fallback if this list did not apply.
+         no reflow and no wait for the 415KB module; the module below then
+         re-applies the same labels as a no-op and stays authoritative.
          If nodes are added/removed without regenerating this list, the
          length guard skips it and the module path localizes as before.
          Regenerated 2026-12-08 for the 16-section Terms (info-pages D3). */
       try {
         if (document.documentElement.classList.contains("bn-pending")) {
-          var bnLabels = ["শর্তাবলীতে এড়িয়ে যান", "← Nook Market-এ ফিরে যান", "ব্যবহারের শর্তাবলি", "সর্বশেষ আপডেট: ৮ ডিসেম্বর ২০২৬", "অনুগ্রহ করে মনে রাখবেন।", "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস। এখানে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — কোনো আসল টাকা লেনদেন হয় না, এবং এখানে দেওয়া অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়। বিক্রেতারা ক্যাটালগে পণ্য তালিকাভুক্ত করেন।", "এই পাতায়", "১. ভূমিকা ও সম্মতি", "২. যোগ্যতা ও ওয়েবসাইটের ব্যবহার", "৩. ক্রেতার অ্যাকাউন্ট ও তথ্য", "৪. পণ্যের তালিকা, ছবি ও বিবরণ", "৫. দাম, ছাড় ও উপলভ্যতা", "৬. কার্ট, চেকআউট ও অর্ডার নিশ্চিতকরণ", "৭. পেমেন্ট ও পেমেন্ট মাধ্যম", "৮. ডেলিভারি ও পৌঁছে দেওয়া", "৯. ফেরত, রিফান্ড ও বাতিল", "১০. বিক্রেতার তালিকা ও তৃতীয় পক্ষের বিক্রেতা", "১১. রিভিউ, প্রশ্ন ও ব্যবহারকারীর কনটেন্ট", "১২. নিষিদ্ধ ব্যবহার", "১৩. মেধাস্বত্ব", "১৪. দায়ের সীমা", "১৫. এই শর্তাবলীর পরিবর্তন", "১৬. প্রযোজ্য আইন ও যোগাযোগ", "১. ভূমিকা ও সম্মতি", "Nook Market (“Nook”, “আমরা”) একটি অনলাইন মার্কেটপ্লেস, যেখানে স্বতন্ত্র বিক্রেতারা পণ্য তালিকাভুক্ত করেন এবং ক্রেতারা সাইটের মাধ্যমে পণ্য দেখেন, অর্ডার করেন ও পেমেন্ট করেন। Nook মার্কেটপ্লেসটি দেয়; প্রত্যেক বিক্রেতা নিজের তালিকা, স্টক ও ডেলিভারির জন্য দায়ী।", "Nook ব্যবহার করে — পণ্য দেখা, অ্যাকাউন্ট তৈরি, অর্ডার করা বা বিক্রি করা — আপনি এই শর্তাবলী মেনে নিচ্ছেন। মেনে না নিলে মার্কেটপ্লেসটি ব্যবহার করবেন না। এই পাতার উপরের বিজ্ঞপ্তিতে আজ কী চালু আছে আর কী নেই তা বলা আছে, এবং সেটি এই শর্তাবলীর অংশ।", "২. যোগ্যতা ও ওয়েবসাইটের ব্যবহার", "অ্যাকাউন্ট ছাড়াই Nook-এ পণ্য দেখা যায়। কিনতে ও বিক্রি করতে অ্যাকাউন্ট লাগে (বিভাগ ৩), এবং চেকআউটে বর্তমানে শুধু বাংলাদেশের ডেলিভারি ঠিকানা নেওয়া হয়। বিক্রেতাদের তালিকা প্রকাশের আগে বিক্রেতা যাচাই সম্পন্ন করতে হয় (বিভাগ ১০)।", "Nook শুধু বৈধ উদ্দেশ্যে এবং এই শর্তাবলী যেভাবে অনুমতি দেয় সেভাবেই ব্যবহার করুন। আপনি যে তথ্য দেন — অ্যাকাউন্টের তথ্য, ডেলিভারির ঠিকানা, তালিকার কনটেন্ট — তা সঠিক হতে হবে এবং দেওয়ার অধিকার আপনার থাকতে হবে।", "৩. ক্রেতার অ্যাকাউন্ট ও তথ্য", "কিনতে বা বিক্রি করতে আপনার নাম, ইমেইল ঠিকানা ও পাসওয়ার্ড দিয়ে একটি অ্যাকাউন্ট দরকার (ফোন নম্বর ঐচ্ছিক)। আপনার পাসওয়ার্ড গোপন রাখার এবং আপনার অ্যাকাউন্ট দিয়ে করা সবকিছুর দায়িত্ব আপনার। আপনার অ্যাকাউন্ট আপনার অনুমতি ছাড়া ব্যবহার হয়েছে বলে মনে হলে", "সহায়তা কেন্দ্র", "-এর মাধ্যমে আমাদের জানান। একজন ব্যক্তি অন্য কারও সেজে অ্যাকাউন্ট চালাতে পারবেন না।", "Nook অ্যাকাউন্ট ও অর্ডারের তথ্য কীভাবে সংরক্ষণ ও ব্যবহার করে তা আমাদের", "গোপনীয়তা নীতি", "-তে বর্ণনা করা আছে।", "৪. পণ্যের তালিকা, ছবি ও বিবরণ", "তালিকা, ছবি ও বিবরণ বিক্রেতারাই দেন। বিক্রেতাদের পণ্যের বর্ণনা সত্যভাবে দিতে হবে, আসল পণ্য দেখায় এমন ছবি ব্যবহার করতে হবে, এবং স্টকের তথ্য হালনাগাদ রাখতে হবে। বিক্রেতাদের বিক্রি করা পণ্য Nook তৈরি করে না এবং প্রতিটি তালিকা ভুলমুক্ত হওয়ার নিশ্চয়তা দেয় না।", "কোনো তালিকা গুরুত্বপূর্ণভাবে ভুল হলে — ভিন্ন পণ্য, বিভ্রান্তিকর ছবি, বা যা পৌঁছায় তার সঙ্গে না মেলা বিবরণ — ক্রেতা সুরক্ষা প্রযোজ্য হবে (বিভাগ ৯)।", "৫. দাম, ছাড় ও উপলভ্যতা", "দাম টাকায় (BDT) দেখানো হয়। চেকআউটে দেখানো দাম, ডেলিভারি চার্জ ও যেকোনো ছাড়ই সেই অর্ডারের ক্ষেত্রে প্রযোজ্য; কোনো প্রমোশন কত দেয় তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়।", "কুপন, কয়েন ছাড় বা সেলের দাম শুধু তখনই প্রযোজ্য যখন চেকআউট তা সেই অর্ডারের জন্য গ্রহণ করে ও দেখায়, এবং শুধু তার সঙ্গে দেখানো শর্ত অনুযায়ী (যেমন সর্বনিম্ন খরচ বা মেয়াদ শেষের তারিখ)। উপলভ্যতা বিক্রেতার কাছ থেকে আসে: কোনো পণ্য স্টকে না থাকলে বা অর্ডার পূরণ করা না গেলে, বিক্রেতা বা Nook তা বাতিল করবে এবং অর্ডারে তা জানিয়ে দেবে।", "৬. কার্ট, চেকআউট ও অর্ডার নিশ্চিতকরণ", "কার্টে পণ্য যোগ করলে তা সংরক্ষিত হয় না। চেকআউটে অর্ডার দেওয়ার পরই অর্ডারটি তৈরি হয়, এবং তার অবস্থা — দেওয়া হয়েছে, নিশ্চিত, পাঠানো হয়েছে, ডেলিভারি হয়েছে, সম্পন্ন বা বাতিল — অর্ডারেই দেখানো হয়। অর্ডার দেওয়ার আগে পণ্য, পরিমাণ, ডেলিভারির ঠিকানা ও মোট অঙ্ক যাচাই করে নিন।", "চেকআউটে কোনো আসল পেমেন্ট নেওয়া হয় না এবং কোনো টাকা হাতবদল হয় না; অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়া পরীক্ষার রেকর্ড।", "৭. পেমেন্ট ও পেমেন্ট মাধ্যম", "প্রক্রিয়াটি শুরু থেকে শেষ পর্যন্ত রেকর্ড করা যায় বলে চেকআউটে ক্যাশ অন ডেলিভারি, কার্ড, bKash ও Nagad-এর মতো পেমেন্ট মাধ্যম তালিকাভুক্ত থাকে। একটি বেছে নিলে শুধু মাধ্যমটি অর্ডারে রেকর্ড হয়: কোনো আসল পেমেন্ট নেওয়া হয় না, কোনো কার্ড বা ওয়ালেট থেকে টাকা কাটা হয় না, এবং Nook বা বিক্রেতার কাছে কোনো টাকা যায় না। Nook যেখানে মাধ্যম চায় সেখানে আসল পেমেন্টের তথ্য দেবেন না।", "আসল পেমেন্ট শুরু হলে, কোনো টাকা নেওয়ার আগেই এই বিভাগ ও এই পাতার উপরের বিজ্ঞপ্তি আপডেট করা হবে।", "৮. ডেলিভারি ও পৌঁছে দেওয়া", "বিক্রেতারা নিজেদের দোকান বা গুদাম থেকে পাঠান এবং প্যাক করা ও হস্তান্তরের দায়িত্ব তাদেরই। কোনো তালিকায় দেখানো ডেলিভারির সময়, ট্র্যাকিং ও উপলভ্যতা বিক্রেতার কাছ থেকে আসে, এবং চেকআউটে দেখানো ডেলিভারির বিকল্প ও চার্জ সেই অর্ডারের আনুমানিক হিসাব — তা নিশ্চিত ডেলিভারির তারিখ নয়। চেকআউটে অন্যভাবে না দেখালে ডেলিভারি চার্জ প্রতি অর্ডারে একবারই নেওয়া হয়, প্রতি দোকানে নয়।", "ডেলিভারির বিবরণ, আনুমানিক সময় ও ট্র্যাকিং ব্যাখ্যা করা আছে", "ডেলিভারি নীতি", "-তে। কোনো অর্ডার না পৌঁছালে, ক্রেতা সুরক্ষা না পাওয়ার ক্ষেত্রে ৯০ দিন পর্যন্ত প্রযোজ্য (বিভাগ ৯)।", "৯. ফেরত, রিফান্ড ও বাতিল", "প্রতিটি অর্ডার", "ডেলিভারি থেকে ১৫ দিন", "সাধারণ সমস্যার জন্য, এবং পণ্য কখনো না পৌঁছালে ৯০ দিন পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে, সেই সময়সীমার মধ্যে অর্ডার থেকে বিরোধ বা ফেরতের আবেদন খুলুন এবং প্রমাণ সংযুক্ত করুন (ছবি বা সমস্যার সংক্ষিপ্ত বিবরণ)। বিক্রেতার উত্তর দেওয়ার কথা; দুই পক্ষ একমত হতে না পারলে, Nook প্রমাণ পর্যালোচনা করে সিদ্ধান্ত নেয়, যেখানে প্রযোজ্য সেখানে রিফান্ডসহ।", "অনুমোদিত রিফান্ড আসল পেমেন্ট মাধ্যমে রেকর্ড করা হয়, এবং অনুমোদনের পর তা পৌঁছাতে সাধারণত ৩–২০ কর্মদিবস লাগে, ব্যাংক বা ওয়ালেটের উপর নির্ভর করে। যতদিন কোনো আসল পেমেন্ট নেওয়া হচ্ছে না, রিফান্ড শুধু রেকর্ড হিসেবেই থাকে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না। পুরো বিবরণ আছে আমাদের", "ফেরত ও রিফান্ড", " পাতায়।", "আপনার অর্ডার দেওয়া বা নিশ্চিত অবস্থায় থাকলে অর্ডার থেকেই তা বাতিল করতে পারবেন। পাঠানো হয়ে গেলে তা আর বাতিল করা যায় না — তার বদলে উপরের ফেরত বা বিরোধের পথ ব্যবহার করুন।", "১০. বিক্রেতার তালিকা ও তৃতীয় পক্ষের বিক্রেতা", "বিক্রেতারা স্বতন্ত্র তৃতীয় পক্ষ, Nook নয়। কোনো পণ্যের চুক্তি ক্রেতা ও সেই তালিকার বিক্রেতার মধ্যে; Nook মার্কেটপ্লেস, অর্ডারের রেকর্ড ও ৯ নম্বর বিভাগের বিরোধের পথ দেয়। বিক্রেতার তালিকা প্রকাশের আগে বিক্রেতা যাচাই (KYC) আবশ্যক।", "বিক্রেতারা Seller Center-এর মাধ্যমে পণ্য তালিকাভুক্ত করেন। কোনো তালিকাভুক্তির ফি নেই। Nook চার্জ করে", "সম্পন্ন অর্ডারে ৫% মার্কেটপ্লেস ফি", "শুধুমাত্র। ফি পণ্যের সাবটোটালের উপর হিসাব করা হয়, ডেলিভারি চার্জ বাদে, এবং অর্ডার ফেরত হলে তা ফেরত দেওয়া হয়। পেআউট bKash, Nagad বা ব্যাংক ট্রান্সফারের মাধ্যমে রেকর্ড করা হয়, সাধারণত সম্পন্ন অর্ডারের ১–২ কর্মদিবসের মধ্যে; যতদিন কোনো আসল পেমেন্ট নেওয়া হচ্ছে না, পেআউটের কোনো আসল টাকা লেনদেন হয় না। বিক্রেতাদের পণ্যের বর্ণনা সত্যভাবে দিতে হবে, স্টকের তথ্য হালনাগাদ রাখতে হবে, এবং প্রতিশ্রুত সময়ের মধ্যে পাঠাতে হবে। বিক্রেতা-নির্দিষ্ট নিয়ম আছে আমাদের", "বিক্রেতার শর্তাবলি", " নথিতে।", "১১. রিভিউ, প্রশ্ন ও ব্যবহারকারীর কনটেন্ট", "তালিকা, রিভিউ, প্রশ্ন ও বার্তায় সৎ থাকুন। মিথ্যা রিভিউ দেবেন না, রেটিং কারসাজি করবেন না, কোনো পণ্য সম্পর্কে ক্রেতাদের বিভ্রান্ত করবেন না, অন্য ব্যবহারকারীদের হয়রানি করবেন না, বা অন্য মানুষের ব্যক্তিগত তথ্য সংগ্রহে Nook ব্যবহার করবেন না। রিভিউতে পণ্য সম্পর্কে আপনার নিজের আসল অভিজ্ঞতা বর্ণনা করা উচিত।", "আপনি যে ছবি, বিবরণ, রিভিউ ও অন্যান্য কনটেন্ট আপলোড করেন, তার মালিকানা আপনারই থাকে। আপলোড করে আপনি Nook-কে মার্কেটপ্লেসে ও সার্চের ফলাফলে তা দেখানোর অনুমতি দেন, যাতে তালিকাটি খুঁজে পাওয়া যায় ও বিক্রি হয়। শেয়ার করার অধিকার নেই এমন কনটেন্ট আপলোড করবেন না। এই শর্তাবলী ভঙ্গকারী কনটেন্ট সরিয়ে দেওয়া হতে পারে।", "১২. নিষিদ্ধ ব্যবহার", "জাল পণ্য, অনিরাপদ বা প্রত্যাহার করা পণ্য, অবৈধ পণ্য, বা অন্য কারও মেধাস্বত্ব লঙ্ঘন করে এমন কিছু তালিকাভুক্ত করবেন না। এই নিয়ম ভঙ্গকারী তালিকা সরিয়ে দেওয়া হতে পারে, এবং বারবার ভঙ্গকারীরা তাদের দোকান হারাতে পারেন।", "ক্রেতা বা বিক্রেতাদের প্রতারণা করতে, সম্পন্ন করার ইচ্ছা নেই এমন অর্ডার দিতে, সাইটের নিরাপত্তা বা স্বাভাবিক কার্যক্রমে হস্তক্ষেপ করতে, প্রতিযোগী সেবা বানাতে ক্যাটালগ স্ক্র্যাপ বা কপি করতে, বা আপনার ক্ষেত্রে প্রযোজ্য কোনো আইন ভাঙতে Nook ব্যবহার করবেন না। এভাবে ব্যবহৃত অ্যাকাউন্ট সীমাবদ্ধ বা বন্ধ করা হতে পারে।", "১৩. মেধাস্বত্ব", "Nook-এর নাম, লোগো এবং সাইটের নিজস্ব নকশা ও লেখা Nook-এর। পণ্যের ছবি, বিবরণ ও রিভিউ যারা আপলোড করেছেন তাদেরই (বিভাগ ১১)। এই শর্তাবলীর কোনো কিছুই আপনাকে Nook বা অন্য কারও মেধাস্বত্বের মালিকানা দেয় না।", "কোনো তালিকা আপনার অধিকার লঙ্ঘন করে বলে মনে হলে, সাইটের ফুটারে থাকা “আইপিআর লঙ্ঘনের প্রতিবেদন” লিঙ্কটি ব্যবহার করুন।", "১৪. দায়ের সীমা", "Nook “যেমন আছে” তেমনই দেওয়া হয়। আমরা এটি চালু রাখতে কাজ করি, তবে নিরবচ্ছিন্ন উপলভ্যতার নিশ্চয়তা দিই না, এবং অর্ডার, ডেটা, বা বিক্রেতাদের পোস্ট করা তালিকা থেকে হওয়া ক্ষতির জন্য আমরা দায়ী নই। এখানকার কোনো কিছুই আইনের অধীনে আপনার যে অধিকারগুলো চুক্তি দিয়ে বাতিল করা যায় না, সেগুলো কেড়ে নেয় না।", "১৫. এই শর্তাবলীর পরিবর্তন", "মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook ব্যবহার চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন।", "১৬. প্রযোজ্য আইন ও যোগাযোগ", "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস, বাংলাদেশের আইনে পরিচালিত। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:", "সহায়তা কেন্দ্র", "-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের", "গোপনীয়তা নীতি", "ও", "অ্যাক্সেসিবিলিটি বিবৃতি", "।", "নুক মার্কেট", "ব্যবহারের শর্তাবলি", "বিক্রেতার শর্তাবলি", "গোপনীয়তা নীতি", "ডেলিভারি নীতি", "অ্যাক্সেসিবিলিটি", "সহায়তা কেন্দ্র"];
+          var bnLabels = ["শর্তাবলীতে এড়িয়ে যান", "← Nook Market-এ ফিরে যান", "ব্যবহারের শর্তাবলি", "সর্বশেষ আপডেট: ৮ ডিসেম্বর ২০২৬", "অনুগ্রহ করে মনে রাখবেন।", "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস। এখানে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — কোনো আসল টাকা লেনদেন হয় না, এবং এখানে দেওয়া অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়। বিক্রেতারা পণ্য তালিকাভুক্ত না করা পর্যন্ত ক্যাটালগ খালি থাকে।", "এই পাতায়", "১. ভূমিকা ও সম্মতি", "২. যোগ্যতা ও ওয়েবসাইটের ব্যবহার", "৩. ক্রেতার অ্যাকাউন্ট ও তথ্য", "৪. পণ্যের তালিকা, ছবি ও বিবরণ", "৫. দাম, ছাড় ও উপলভ্যতা", "৬. কার্ট, চেকআউট ও অর্ডার নিশ্চিতকরণ", "৭. পেমেন্ট ও পেমেন্ট মাধ্যম", "৮. ডেলিভারি ও পৌঁছে দেওয়া", "৯. ফেরত, রিফান্ড ও বাতিল", "১০. বিক্রেতার তালিকা ও তৃতীয় পক্ষের বিক্রেতা", "১১. রিভিউ, প্রশ্ন ও ব্যবহারকারীর কনটেন্ট", "১২. নিষিদ্ধ ব্যবহার", "১৩. মেধাস্বত্ব", "১৪. দায়ের সীমা", "১৫. এই শর্তাবলীর পরিবর্তন", "১৬. প্রযোজ্য আইন ও যোগাযোগ", "১. ভূমিকা ও সম্মতি", "Nook Market (“Nook”, “আমরা”) একটি অনলাইন মার্কেটপ্লেস, যেখানে স্বতন্ত্র বিক্রেতারা পণ্য তালিকাভুক্ত করেন এবং ক্রেতারা সাইটের মাধ্যমে পণ্য দেখেন, অর্ডার করেন ও পেমেন্ট করেন। Nook মার্কেটপ্লেসটি দেয়; প্রত্যেক বিক্রেতা নিজের তালিকা, স্টক ও ডেলিভারির জন্য দায়ী।", "Nook ব্যবহার করে — পণ্য দেখা, অ্যাকাউন্ট তৈরি, অর্ডার করা বা বিক্রি করা — আপনি এই শর্তাবলী মেনে নিচ্ছেন। মেনে না নিলে মার্কেটপ্লেসটি ব্যবহার করবেন না। এই পাতার উপরের বিজ্ঞপ্তিতে আজ কী চালু আছে আর কী নেই তা বলা আছে, এবং সেটি এই শর্তাবলীর অংশ।", "২. যোগ্যতা ও ওয়েবসাইটের ব্যবহার", "অ্যাকাউন্ট ছাড়াই Nook-এ পণ্য দেখা যায়। কিনতে ও বিক্রি করতে অ্যাকাউন্ট লাগে (বিভাগ ৩), এবং চেকআউটে বর্তমানে শুধু বাংলাদেশের ডেলিভারি ঠিকানা নেওয়া হয়। বিক্রেতাদের তালিকা প্রকাশের আগে বিক্রেতা যাচাই সম্পন্ন করতে হয় (বিভাগ ১০)।", "Nook শুধু বৈধ উদ্দেশ্যে এবং এই শর্তাবলী যেভাবে অনুমতি দেয় সেভাবেই ব্যবহার করুন। আপনি যে তথ্য দেন — অ্যাকাউন্টের তথ্য, ডেলিভারির ঠিকানা, তালিকার কনটেন্ট — তা সঠিক হতে হবে এবং দেওয়ার অধিকার আপনার থাকতে হবে।", "৩. ক্রেতার অ্যাকাউন্ট ও তথ্য", "কিনতে বা বিক্রি করতে আপনার নাম, ইমেইল ঠিকানা ও পাসওয়ার্ড দিয়ে একটি অ্যাকাউন্ট দরকার (ফোন নম্বর ঐচ্ছিক)। আপনার পাসওয়ার্ড গোপন রাখার এবং আপনার অ্যাকাউন্ট দিয়ে করা সবকিছুর দায়িত্ব আপনার। আপনার অ্যাকাউন্ট আপনার অনুমতি ছাড়া ব্যবহার হয়েছে বলে মনে হলে", "সহায়তা কেন্দ্র", "-এর মাধ্যমে আমাদের জানান। একজন ব্যক্তি অন্য কারও সেজে অ্যাকাউন্ট চালাতে পারবেন না।", "Nook অ্যাকাউন্ট ও অর্ডারের তথ্য কীভাবে সংরক্ষণ ও ব্যবহার করে তা আমাদের", "গোপনীয়তা নীতি", "-তে বর্ণনা করা আছে।", "৪. পণ্যের তালিকা, ছবি ও বিবরণ", "তালিকা, ছবি ও বিবরণ বিক্রেতারাই দেন। বিক্রেতাদের পণ্যের বর্ণনা সত্যভাবে দিতে হবে, আসল পণ্য দেখায় এমন ছবি ব্যবহার করতে হবে, এবং স্টকের তথ্য হালনাগাদ রাখতে হবে। বিক্রেতাদের বিক্রি করা পণ্য Nook তৈরি করে না এবং প্রতিটি তালিকা ভুলমুক্ত হওয়ার নিশ্চয়তা দেয় না।", "কোনো তালিকা গুরুত্বপূর্ণভাবে ভুল হলে — ভিন্ন পণ্য, বিভ্রান্তিকর ছবি, বা যা পৌঁছায় তার সঙ্গে না মেলা বিবরণ — ক্রেতা সুরক্ষা প্রযোজ্য হবে (বিভাগ ৯)।", "৫. দাম, ছাড় ও উপলভ্যতা", "দাম টাকায় (BDT) দেখানো হয়। চেকআউটে দেখানো দাম, ডেলিভারি চার্জ ও যেকোনো ছাড়ই সেই অর্ডারের ক্ষেত্রে প্রযোজ্য; কোনো প্রমোশন কত দেয় তা চেকআউটের মোট অঙ্কই চূড়ান্তভাবে জানায়।", "কুপন, কয়েন ছাড় বা সেলের দাম শুধু তখনই প্রযোজ্য যখন চেকআউট তা সেই অর্ডারের জন্য গ্রহণ করে ও দেখায়, এবং শুধু তার সঙ্গে দেখানো শর্ত অনুযায়ী (যেমন সর্বনিম্ন খরচ বা মেয়াদ শেষের তারিখ)। উপলভ্যতা বিক্রেতার কাছ থেকে আসে: কোনো পণ্য স্টকে না থাকলে বা অর্ডার পূরণ করা না গেলে, বিক্রেতা বা Nook তা বাতিল করবে এবং অর্ডারে তা জানিয়ে দেবে।", "৬. কার্ট, চেকআউট ও অর্ডার নিশ্চিতকরণ", "কার্টে পণ্য যোগ করলে তা সংরক্ষিত হয় না। চেকআউটে অর্ডার দেওয়ার পরই অর্ডারটি তৈরি হয়, এবং তার অবস্থা — দেওয়া হয়েছে, নিশ্চিত, পাঠানো হয়েছে, ডেলিভারি হয়েছে, সম্পন্ন বা বাতিল — অর্ডারেই দেখানো হয়। অর্ডার দেওয়ার আগে পণ্য, পরিমাণ, ডেলিভারির ঠিকানা ও মোট অঙ্ক যাচাই করে নিন।", "চেকআউটে কোনো আসল পেমেন্ট নেওয়া হয় না এবং কোনো টাকা হাতবদল হয় না; অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়া পরীক্ষার রেকর্ড।", "৭. পেমেন্ট ও পেমেন্ট মাধ্যম", "প্রক্রিয়াটি শুরু থেকে শেষ পর্যন্ত রেকর্ড করা যায় বলে চেকআউটে ক্যাশ অন ডেলিভারি, কার্ড, bKash ও Nagad-এর মতো পেমেন্ট মাধ্যম তালিকাভুক্ত থাকে। একটি বেছে নিলে শুধু মাধ্যমটি অর্ডারে রেকর্ড হয়: কোনো আসল পেমেন্ট নেওয়া হয় না, কোনো কার্ড বা ওয়ালেট থেকে টাকা কাটা হয় না, এবং Nook বা বিক্রেতার কাছে কোনো টাকা যায় না। Nook যেখানে মাধ্যম চায় সেখানে আসল পেমেন্টের তথ্য দেবেন না।", "আসল পেমেন্ট শুরু হলে, কোনো টাকা নেওয়ার আগেই এই বিভাগ ও এই পাতার উপরের বিজ্ঞপ্তি আপডেট করা হবে।", "৮. ডেলিভারি ও পৌঁছে দেওয়া", "বিক্রেতারা নিজেদের দোকান বা গুদাম থেকে পাঠান এবং প্যাক করা ও হস্তান্তরের দায়িত্ব তাদেরই। কোনো তালিকায় দেখানো ডেলিভারির সময়, ট্র্যাকিং ও উপলভ্যতা বিক্রেতার কাছ থেকে আসে, এবং চেকআউটে দেখানো ডেলিভারির বিকল্প ও চার্জ সেই অর্ডারের আনুমানিক হিসাব — তা নিশ্চিত ডেলিভারির তারিখ নয়। চেকআউটে অন্যভাবে না দেখালে ডেলিভারি চার্জ প্রতি অর্ডারে একবারই নেওয়া হয়, প্রতি দোকানে নয়।", "ডেলিভারির বিবরণ, আনুমানিক সময় ও ট্র্যাকিং ব্যাখ্যা করা আছে", "ডেলিভারি নীতি", "-তে। কোনো অর্ডার না পৌঁছালে, ক্রেতা সুরক্ষা না পাওয়ার ক্ষেত্রে ৯০ দিন পর্যন্ত প্রযোজ্য (বিভাগ ৯)।", "৯. ফেরত, রিফান্ড ও বাতিল", "প্রতিটি অর্ডার", "ডেলিভারি থেকে ১৫ দিন", "সাধারণ সমস্যার জন্য, এবং পণ্য কখনো না পৌঁছালে ৯০ দিন পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে, সেই সময়সীমার মধ্যে অর্ডার থেকে বিরোধ বা ফেরতের আবেদন খুলুন এবং প্রমাণ সংযুক্ত করুন (ছবি বা সমস্যার সংক্ষিপ্ত বিবরণ)। বিক্রেতার উত্তর দেওয়ার কথা; দুই পক্ষ একমত হতে না পারলে, Nook প্রমাণ পর্যালোচনা করে সিদ্ধান্ত নেয়, যেখানে প্রযোজ্য সেখানে রিফান্ডসহ।", "অনুমোদিত রিফান্ড আসল পেমেন্ট মাধ্যমে রেকর্ড করা হয়, এবং অনুমোদনের পর তা পৌঁছাতে সাধারণত ৩–২০ কর্মদিবস লাগে, ব্যাংক বা ওয়ালেটের উপর নির্ভর করে। যতদিন কোনো আসল পেমেন্ট নেওয়া হচ্ছে না, রিফান্ড শুধু রেকর্ড হিসেবেই থাকে — কোনো আসল টাকা নেওয়া হয়নি বলে কোনো আসল টাকা ফেরত দেওয়া হয় না। পুরো বিবরণ আছে আমাদের", "ফেরত ও রিফান্ড", " পাতায়।", "আপনার অর্ডার দেওয়া বা নিশ্চিত অবস্থায় থাকলে অর্ডার থেকেই তা বাতিল করতে পারবেন। পাঠানো হয়ে গেলে তা আর বাতিল করা যায় না — তার বদলে উপরের ফেরত বা বিরোধের পথ ব্যবহার করুন।", "১০. বিক্রেতার তালিকা ও তৃতীয় পক্ষের বিক্রেতা", "বিক্রেতারা স্বতন্ত্র তৃতীয় পক্ষ, Nook নয়। কোনো পণ্যের চুক্তি ক্রেতা ও সেই তালিকার বিক্রেতার মধ্যে; Nook মার্কেটপ্লেস, অর্ডারের রেকর্ড ও ৯ নম্বর বিভাগের বিরোধের পথ দেয়। বিক্রেতার তালিকা প্রকাশের আগে বিক্রেতা যাচাই (KYC) আবশ্যক।", "বিক্রেতারা Seller Center-এর মাধ্যমে পণ্য তালিকাভুক্ত করেন। কোনো তালিকাভুক্তির ফি নেই। Nook চার্জ করে", "সম্পন্ন অর্ডারে ৫% মার্কেটপ্লেস ফি", "শুধুমাত্র। ফি পণ্যের সাবটোটালের উপর হিসাব করা হয়, ডেলিভারি চার্জ বাদে, এবং অর্ডার ফেরত হলে তা ফেরত দেওয়া হয়। পেআউট bKash, Nagad বা ব্যাংক ট্রান্সফারের মাধ্যমে রেকর্ড করা হয়, সাধারণত সম্পন্ন অর্ডারের ১–২ কর্মদিবসের মধ্যে; যতদিন কোনো আসল পেমেন্ট নেওয়া হচ্ছে না, পেআউটের কোনো আসল টাকা লেনদেন হয় না। বিক্রেতাদের পণ্যের বর্ণনা সত্যভাবে দিতে হবে, স্টকের তথ্য হালনাগাদ রাখতে হবে, এবং প্রতিশ্রুত সময়ের মধ্যে পাঠাতে হবে। বিক্রেতা-নির্দিষ্ট নিয়ম আছে আমাদের", "বিক্রেতার শর্তাবলি", " নথিতে।", "১১. রিভিউ, প্রশ্ন ও ব্যবহারকারীর কনটেন্ট", "তালিকা, রিভিউ, প্রশ্ন ও বার্তায় সৎ থাকুন। মিথ্যা রিভিউ দেবেন না, রেটিং কারসাজি করবেন না, কোনো পণ্য সম্পর্কে ক্রেতাদের বিভ্রান্ত করবেন না, অন্য ব্যবহারকারীদের হয়রানি করবেন না, বা অন্য মানুষের ব্যক্তিগত তথ্য সংগ্রহে Nook ব্যবহার করবেন না। রিভিউতে পণ্য সম্পর্কে আপনার নিজের আসল অভিজ্ঞতা বর্ণনা করা উচিত।", "আপনি যে ছবি, বিবরণ, রিভিউ ও অন্যান্য কনটেন্ট আপলোড করেন, তার মালিকানা আপনারই থাকে। আপলোড করে আপনি Nook-কে মার্কেটপ্লেসে ও সার্চের ফলাফলে তা দেখানোর অনুমতি দেন, যাতে তালিকাটি খুঁজে পাওয়া যায় ও বিক্রি হয়। শেয়ার করার অধিকার নেই এমন কনটেন্ট আপলোড করবেন না। এই শর্তাবলী ভঙ্গকারী কনটেন্ট সরিয়ে দেওয়া হতে পারে।", "১২. নিষিদ্ধ ব্যবহার", "জাল পণ্য, অনিরাপদ বা প্রত্যাহার করা পণ্য, অবৈধ পণ্য, বা অন্য কারও মেধাস্বত্ব লঙ্ঘন করে এমন কিছু তালিকাভুক্ত করবেন না। এই নিয়ম ভঙ্গকারী তালিকা সরিয়ে দেওয়া হতে পারে, এবং বারবার ভঙ্গকারীরা তাদের দোকান হারাতে পারেন।", "ক্রেতা বা বিক্রেতাদের প্রতারণা করতে, সম্পন্ন করার ইচ্ছা নেই এমন অর্ডার দিতে, সাইটের নিরাপত্তা বা স্বাভাবিক কার্যক্রমে হস্তক্ষেপ করতে, প্রতিযোগী সেবা বানাতে ক্যাটালগ স্ক্র্যাপ বা কপি করতে, বা আপনার ক্ষেত্রে প্রযোজ্য কোনো আইন ভাঙতে Nook ব্যবহার করবেন না। এভাবে ব্যবহৃত অ্যাকাউন্ট সীমাবদ্ধ বা বন্ধ করা হতে পারে।", "১৩. মেধাস্বত্ব", "Nook-এর নাম, লোগো এবং সাইটের নিজস্ব নকশা ও লেখা Nook-এর। পণ্যের ছবি, বিবরণ ও রিভিউ যারা আপলোড করেছেন তাদেরই (বিভাগ ১১)। এই শর্তাবলীর কোনো কিছুই আপনাকে Nook বা অন্য কারও মেধাস্বত্বের মালিকানা দেয় না।", "কোনো তালিকা আপনার অধিকার লঙ্ঘন করে বলে মনে হলে, সাইটের ফুটারে থাকা “আইপিআর লঙ্ঘনের প্রতিবেদন” লিঙ্কটি ব্যবহার করুন।", "১৪. দায়ের সীমা", "Nook “যেমন আছে” তেমনই দেওয়া হয়। আমরা এটি চালু রাখতে কাজ করি, তবে নিরবচ্ছিন্ন উপলভ্যতার নিশ্চয়তা দিই না, এবং অর্ডার, ডেটা, বা বিক্রেতাদের পোস্ট করা তালিকা থেকে হওয়া ক্ষতির জন্য আমরা দায়ী নই। এখানকার কোনো কিছুই আইনের অধীনে আপনার যে অধিকারগুলো চুক্তি দিয়ে বাতিল করা যায় না, সেগুলো কেড়ে নেয় না।", "১৫. এই শর্তাবলীর পরিবর্তন", "মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook ব্যবহার চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন।", "১৬. প্রযোজ্য আইন ও যোগাযোগ", "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস, বাংলাদেশের আইনে পরিচালিত। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:", "সহায়তা কেন্দ্র", "-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের", "গোপনীয়তা নীতি", "ও", "অ্যাক্সেসিবিলিটি বিবৃতি", "।", "নুক মার্কেট", "ব্যবহারের শর্তাবলি", "বিক্রেতার শর্তাবলি", "গোপনীয়তা নীতি", "অ্যাক্সেসিবিলিটি", "সহায়তা কেন্দ্র"];
           var bnNodes = document.querySelectorAll("[data-i18n]");
           if (bnNodes.length === bnLabels.length) {
             bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
@@ -309,90 +197,13 @@
       } catch (e) {}
     </script>
     <script type="module">
-      /* Council Loop 39 FE-4 (E8 P3-1): store-language.js is 114 KB
-         wire / 470 KB decoded — 74% of this page — yet EN needs no
-         labels (static English) and BN already got its labels +
-         title synchronously from the inline bnLabels script above
-         (which also removed bn-pending). Load the module only as
-         the fallback it now is: bn-pending still present means the
-         inline list did not apply (length mismatch), so localize
-         from the dictionary and reveal. Language toggle reloads,
-         so no in-page switch needs the module either. */
-      if (document.documentElement.classList.contains("bn-pending")) {
-        try {
-          const m = await import("/market-assets/store-language.js");
-          m.applyStaticLabels(document);
-          if (m.storeLanguage() === "bn") document.title = m.label(document.title);
-        } finally {
-          document.documentElement.classList.remove("bn-pending");
-        }
+      import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
+      try {
+        applyStaticLabels(document);
+        if (storeLanguage() === "bn") document.title = label(document.title);
+      } finally {
+        document.documentElement.classList.remove("bn-pending");
       }
-    </script>
-    <script>
-      /* Council Loop 26 FE-4 (E5 P3-2): language switch wiring. Persists to
-         the site-wide key (store-language.js) and reloads, the same flow
-         as the commerce language Save, so the bn-pending/bnLabels path
-         renders Bangla pre-paint and EN renders the static page. */
-      (function () {
-        var cur = "en";
-        try { cur = localStorage.getItem("nook-market-store-language") === "bn" ? "bn" : "en"; } catch (e) {}
-        document.querySelectorAll(".lang-switch button[data-lang]").forEach(function (b) {
-          b.setAttribute("aria-pressed", String(b.dataset.lang === cur));
-          b.addEventListener("click", function () {
-            if (b.dataset.lang === cur) return;
-            try { localStorage.setItem("nook-market-store-language", b.dataset.lang); } catch (e) {}
-            location.reload();
-          });
-        });
-      })();
-    </script>
-
-    <script>
-      /* Loop 43 FE-4 (E6 P3-4): TOC anchor click left focus on <body>
-         (targets had no tabindex) — keyboard/SR users lost their place.
-         Loop 44 FE-4 (E5 P3-2): focus() alone only scrolls the minimum
-         to reveal the heading (mid/lower viewport, 407-614px) and a
-         direct #hash load left focus on BODY (privacy section target).
-         Explicitly scroll the target to its scroll-margin, then focus
-         the heading with preventScroll — for TOC clicks AND direct
-         deep-link loads (re-applied on rAF after BN reflow). */
-      (function () {
-        function go(target) {
-          if (!target) return false;
-          var heading = target.tagName === "H2" ? target : target.querySelector("h2");
-          if (!heading) return false;
-          heading.setAttribute("tabindex", "-1");
-          target.scrollIntoView({ block: "start" });
-          heading.focus({ preventScroll: true });
-          return true;
-        }
-        document.querySelectorAll(".toc a[href^='#'], .contents a[href^='#']").forEach(function (a) {
-          a.addEventListener("click", function (e) {
-            var target = document.getElementById(a.getAttribute("href").slice(1));
-            if (!target || !go(target)) return;
-            e.preventDefault();
-            try { history.pushState(null, "", a.getAttribute("href")); } catch (err) {}
-          });
-        });
-        if (location.hash.length > 1) {
-          var deep = document.getElementById(location.hash.slice(1));
-          if (deep && go(deep)) {
-            /* Native fragment navigation runs after this script and
-               resets focus to BODY when the target is a non-focusable
-               <section> (privacy); BN reflow can also shift the
-               heading. Re-apply once per frame/load while focus is
-               still on BODY or on the heading — never steal it from
-               a control the user has moved to. */
-            var reapply = function () {
-              var ae = document.activeElement;
-              if (ae === document.body) go(deep);
-              else if (ae && ae.tagName === "H2") deep.scrollIntoView({ block: "start" });
-            };
-            if (window.requestAnimationFrame) requestAnimationFrame(reapply);
-            window.addEventListener("load", reapply);
-          }
-        }
-      })();
     </script>
   </body>
 </html>

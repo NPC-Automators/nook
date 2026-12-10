@@ -161,6 +161,85 @@ pub struct OrderStatusEntry {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/// Validate + dedupe evidence URLs (Loop 42, E3 P3): the old
+/// scheme-prefix check stored a bare `https://` (no host) and
+/// duplicates verbatim, rendering as broken Evidence links.
+/// Now: http(s) scheme, a real host (labels of alphanumerics/
+/// hyphens, optional numeric port, no userinfo), no whitespace/
+/// control characters, trimmed, deduped preserving order
+/// (scheme/host case-insensitively). Shared with the IPR
+/// evidence list in `slice_b4`.
+pub(crate) fn clean_evidence_urls(urls: &[String], max: usize) -> Result<Vec<String>> {
+    if urls.len() > max {
+        return Err(ApiError::BadRequest(format!(
+            "at most {max} evidence URLs"
+        )));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(urls.len());
+    let mut seen: Vec<String> = Vec::new();
+    for raw in urls {
+        let url = raw.trim();
+        let bad = |url: &str| {
+            ApiError::BadRequest(format!(
+                "evidence URL must be an http(s) URL with a host: {url}"
+            ))
+        };
+        if url.is_empty()
+            || url.len() > 2048
+            || url.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            return Err(bad(url));
+        }
+        let (scheme, rest) = url.split_once("://").ok_or_else(|| bad(url))?;
+        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+            return Err(bad(url));
+        }
+        // Authority ends at the first path/query/fragment mark.
+        let authority_end = rest
+            .find(['/', '?', '#'])
+            .unwrap_or(rest.len());
+        let authority = &rest[..authority_end];
+        if authority.is_empty() || authority.contains('@') {
+            return Err(bad(url));
+        }
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (authority, None),
+        };
+        if let Some(port) = port {
+            if port.is_empty()
+                || !port.chars().all(|c| c.is_ascii_digit())
+                || port.parse::<u32>().map_or(true, |n| n == 0 || n > 65535)
+            {
+                return Err(bad(url));
+            }
+        }
+        let host_ok = !host.is_empty()
+            && host.len() <= 253
+            && host.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && !label.starts_with('-')
+                    && !label.ends_with('-')
+                    && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            });
+        if !host_ok {
+            return Err(bad(url));
+        }
+        let key = format!(
+            "{}://{}{}",
+            scheme.to_ascii_lowercase(),
+            authority.to_ascii_lowercase(),
+            &rest[authority_end..]
+        );
+        if !seen.contains(&key) {
+            seen.push(key);
+            out.push(url.to_string());
+        }
+    }
+    Ok(out)
+}
+
 fn parse_evidence(raw: &str) -> Vec<String> {
     serde_json::from_str(raw).unwrap_or_default()
 }
@@ -237,16 +316,7 @@ async fn create_dispute_row(
             "reason is too long (max 2000 chars)".into(),
         ));
     }
-    if req.evidence_urls.len() > 10 {
-        return Err(ApiError::BadRequest("at most 10 evidence URLs".into()));
-    }
-    for url in &req.evidence_urls {
-        if !(url.starts_with("http://") || url.starts_with("https://")) {
-            return Err(ApiError::BadRequest(format!(
-                "evidence URL must be http(s): {url}"
-            )));
-        }
-    }
+    let evidence_urls = clean_evidence_urls(&req.evidence_urls, 10)?;
     // Own order only — a foreign order is indistinguishable from missing.
     // A soft-deleted order cannot take a new dispute either.
     let order = sqlx::query(
@@ -321,7 +391,7 @@ async fn create_dispute_row(
     // Vec<String> cannot fail in practice, but a panic here would abort
     // the connection with no error envelope (full-scan 2026-12-06,
     // W23-L1) — map it to a generic 500 like every other failure.
-    let evidence_json = serde_json::to_string(&req.evidence_urls)
+    let evidence_json = serde_json::to_string(&evidence_urls)
         .map_err(|e| ApiError::Internal(format!("failed to serialize dispute evidence: {e}")))?;
     sqlx::query(
         "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, evidence_urls, response_due_at) \
@@ -555,7 +625,11 @@ async fn list_disputes(
     State(state): State<AppState>,
     auth: AuthUser,
     Query(pagination): Query<Pagination>,
+    Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<DisputeView>>> {
+    // Loop 42 strict params: bogus/sort/limit → 400 (FE sends
+    // no params here; page/per_page are the accepted set).
+    crate::models::validate_query_params(&raw_query, &["page", "per_page"])?;
     // Check-on-read auto-escalation (PK-E C-22) before listing.
     let _ = escalate_overdue_disputes(&state.pool).await;
     let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM disputes WHERE user_id = ?")
@@ -957,6 +1031,65 @@ mod tests {
             dispute_type: "damaged".to_string(),
             reason: "arrived broken".to_string(),
             evidence_urls: vec![],
+        }
+    }
+
+    #[test]
+    fn evidence_urls_require_host_and_dedupe_l42() {
+        // Loop 42 (E3 P3): bare `https://` stored + dupes twice.
+        for bad in [
+            "https://",
+            "http://",
+            "https:///proof.jpg",
+            "https://?x=1",
+            "https://exa mple.com/x.jpg",
+            "javascript:alert(1)",
+            "ftp://example.com/x.jpg",
+            "example.com/proof.jpg",
+            "//example.com/proof.jpg",
+            "https://example.com:99999/x.jpg",
+            "https://user@example.com/x.jpg",
+            "",
+        ] {
+            assert!(
+                clean_evidence_urls(&[bad.to_string()], 10).is_err(),
+                "bad={bad}"
+            );
+        }
+        let out = clean_evidence_urls(
+            &[
+                " https://Example.com/proof1.jpg ".to_string(),
+                "https://example.com/proof1.jpg".to_string(),
+                "https://example.com/proof2.jpg".to_string(),
+                "https://example.com/proof2.jpg".to_string(),
+            ],
+            10,
+        )
+        .unwrap();
+        assert_eq!(
+            out,
+            vec![
+                "https://Example.com/proof1.jpg".to_string(),
+                "https://example.com/proof2.jpg".to_string()
+            ]
+        );
+        assert!(clean_evidence_urls(&vec!["https://e.com/x".to_string(); 11], 10).is_err());
+    }
+
+    #[tokio::test]
+    async fn disputes_strict_params_l42() {
+        let (pool, _dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        for (k, v) in [("bogus", "1"), ("sort", "banana"), ("limit", "5")] {
+            let err = list_disputes(
+                State(state.clone()),
+                buyer_auth(),
+                Query(Pagination::default()),
+                Query(vec![(k.into(), v.into())]),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::BadRequest(_)), "{k}: {err}");
         }
     }
 
@@ -1430,6 +1563,7 @@ mod tests {
             State(state.clone()),
             buyer_auth(),
             Query(Pagination::default()),
+            Query(vec![]),
         )
         .await
         .unwrap();
@@ -1442,6 +1576,7 @@ mod tests {
             State(state.clone()),
             buyer_auth(),
             Query(Pagination::default()),
+            Query(vec![]),
         )
         .await
         .unwrap();

@@ -5,48 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#F45116" />
     <meta name="description" content="Nook Market Shipping Policy — who ships your order, delivery estimates and fees, cash on delivery, and tracking." />
-    <meta property="og:title" content="Shipping Policy — Nook Market" />
-    <meta property="og:description" content="Nook Market Shipping Policy — who ships your order, delivery estimates and fees, cash on delivery, and tracking." />
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="Nook Market" />
-    <meta property="og:locale" content="en_US" />
-    <meta property="og:locale:alternate" content="bn_BD" />
-    <meta property="og:url" content="https://nook.npcautomators.com/shipping.html" />
-    <link rel="canonical" href="https://nook.npcautomators.com/shipping.html" />
-    <!-- Council Loop 27 FE-4 (E5 P3-3): og:image is the existing brand
-         favicon (only brand image asset on the site; no product photo
-         is passed off as a share image). twitter:card=summary matches
-         that small square asset. hreflang points at real ?lang= URLs:
-         the head script below honours lang=en|bn (persisting it like
-         the on-page toggle, then stripping it so the toggle still
-         works), so each alternate really renders in its language. -->
-    <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta property="og:image:alt" content="Nook Market logo" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:image" content="https://nook.npcautomators.com/favicon.ico" />
-    <meta name="twitter:title" content="Shipping Policy — Nook Market" />
-    <meta name="twitter:description" content="Nook Market Shipping Policy — who ships your order, delivery estimates and fees, cash on delivery, and tracking." />
-    <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/shipping.html?lang=en" />
-    <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/shipping.html?lang=bn" />
-    <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/shipping.html" />
-    <!-- Council Loop 28 FE-4 (E5 P3-4): Organization/WebSite structured
-         data (truthful fields only; logo is the existing brand favicon).
-         Static URLs name the canonical public origin; the head script
-         rewrites them to the allowlisted serving origin (loopback in
-         dev), same rule as canonical/og:url/hreflang below. -->
-    <script type="application/ld+json">
-    {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
-    </script>
     <title>Shipping Policy — Nook Market</title>
     <link rel="icon" href="/favicon.ico" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <link
-      rel="preload"
-      href="/market-assets/jakarta.woff2"
-      as="font"
-      type="font/woff2"
-      crossorigin
-    />
     <script>
       /* Council Loop 11 FE-4 (E5 P3-1): legal HTML is static English and the
          store-language module swaps Bangla in after first paint, reflowing
@@ -57,66 +17,7 @@
          Failsafe reveals after 4s if localization never runs, so the page
          can never stay blank. EN is untouched. */
       try {
-        /* Council Loop 27 FE-4 (E5 P3-1/P3-3): ?lang=en|bn is a real
-           language URL (hreflang above). Persist it exactly like the
-           on-page toggle, then strip it from the address bar so a
-           later toggle + reload is not overridden by the stale param.
-           BN meta (description/og) swaps here, pre-paint, alongside
-           the title/body localization below — it stayed English. */
-        var langParam = new URLSearchParams(location.search).get("lang");
-        if (langParam === "en" || langParam === "bn") {
-          localStorage.setItem("nook-market-store-language", langParam);
-          var clean = new URL(location.href);
-          clean.searchParams.delete("lang");
-          history.replaceState(null, "", clean.pathname + clean.search + clean.hash);
-        }
-        var isBn = localStorage.getItem("nook-market-store-language") === "bn";
-        var canonLang = langParam === "en" || langParam === "bn" ? langParam : (isBn ? "bn" : null);
-        if (canonLang) {
-          var canon = "/shipping.html?lang=" + canonLang;
-          document.querySelector('link[rel="canonical"]').setAttribute("href", canon);
-          document.querySelector('meta[property="og:url"]').setAttribute("content", canon);
-        }
-
-        /* Council Loop 28 FE-4 (E5 P3-2/P3-4): absolutize canonical/
-           og:url/hreflang/og:image allowlist-aware (mirrors server.mjs
-           siteOrigin: loopback keeps its origin, every other host
-           resolves to the canonical public origin, never reflected),
-           swap og:locale for BN, and point JSON-LD at the same origin. */
-        var siteOrigin = (function () {
-          var h = location.hostname.toLowerCase();
-          if (h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]") return location.origin;
-          return "https://nook.npcautomators.com";
-        })();
-        document.querySelectorAll('link[rel="canonical"], link[rel="alternate"][hreflang]').forEach(function (l) {
-          l.setAttribute("href", siteOrigin + l.getAttribute("href").replace(/^https?:\/\/[^/]+/, ""));
-        });
-        ["og:url", "og:image"].forEach(function (p) {
-          var m = document.querySelector('meta[property="' + p + '"]');
-          if (m) m.setAttribute("content", siteOrigin + m.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-        });
-        var tw = document.querySelector('meta[name="twitter:image"]');
-        if (tw) tw.setAttribute("content", siteOrigin + tw.getAttribute("content").replace(/^https?:\/\/[^/]+/, ""));
-        document.querySelector('meta[property="og:locale"]').setAttribute("content", isBn ? "bn_BD" : "en_US");
-        document.querySelector('meta[property="og:locale:alternate"]').setAttribute("content", isBn ? "en_US" : "bn_BD");
-        var ld = document.querySelector('script[type="application/ld+json"]');
-        if (ld && siteOrigin !== "https://nook.npcautomators.com") {
-          ld.textContent = ld.textContent.split("https://nook.npcautomators.com").join(siteOrigin);
-        }
-        if (isBn) {
-          var bnDesc = "Nook Market ডেলিভারি নীতি — কে আপনার অর্ডার পাঠায়, ডেলিভারির আনুমানিক সময় ও ফি, ক্যাশ অন ডেলিভারি, এবং ট্র্যাকিং।";
-          document.querySelector('meta[name="description"]').setAttribute("content", bnDesc);
-          document.querySelector('meta[property="og:description"]').setAttribute("content", bnDesc);
-          document.querySelector('meta[property="og:title"]').setAttribute("content", "ডেলিভারি নীতি — Nook Market");
-        }
-        /* Loop 41 FE-4 (E5 P3-4): twitter title/desc mirror og
-           (BN values above included). */
-        ["title", "description"].forEach(function (k) {
-          var og = document.querySelector('meta[property="og:' + k + '"]');
-          var twm = document.querySelector('meta[name="twitter:' + k + '"]');
-          if (og && twm) twm.setAttribute("content", og.getAttribute("content"));
-        });
-        if (isBn) {
+        if (localStorage.getItem("nook-market-store-language") === "bn") {
           document.documentElement.lang = "bn";
           document.documentElement.classList.add("bn-pending");
           setTimeout(function () { document.documentElement.classList.remove("bn-pending"); }, 4000);
@@ -124,33 +25,15 @@
       } catch (e) {}
     </script>
     <style>
-      /* Council Loop 17 FE-4: preload (above) + font-display:optional.
-         Swap reflowed text when Jakarta landed after first paint
-         (seller-terms CLS 0.0648 @1280, 0.17281 @768 delayed-font).
-         Optional never swaps late: preload normally lands Jakarta
-         inside the block period; on a slow first load this view
-         stays in the system fallback and the cached font applies
-         from the next page on. Zero font-swap CLS either way. */
-      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
+      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
       :root { --red: #F45116; --ink: #191919; --muted: #5c5c5c; --line: #e8e8e8; --soft: #FFF1E9; }
       * { box-sizing: border-box; }
       html.bn-pending body { visibility: hidden; }
       body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
-      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; display: inline-flex; align-items: center; min-height: 44px; } /* Loop 28 FE-4: 42.4px -> 44px tap floor */
+      .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
       .skip:focus { left: 8px; top: 8px; }
       header { border-bottom: 1px solid var(--line); padding: 4px 20px; }
       header a { display: inline-flex; align-items: center; min-height: 44px; color: var(--red); font-weight: 700; text-decoration: none; }
-      /* Council Loop 26 FE-4 (E5 P3-2): on-page EN/BN switch. Static markup
-         (reserved space, no CLS); active side painted from html[lang],
-         which the head script sets pre-paint in BN, so no wrong highlight
-         flash. Labels are fixed bilingual text with NO data-i18n, so the
-         bnLabels length guard below is untouched. */
-      header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-      .lang-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
-      .lang-switch button { appearance: none; border: 0; background: #fff; color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; min-height: 44px; padding: 0 12px; cursor: pointer; }
-      html[lang="en"] .lang-switch button[data-lang="en"],
-      html[lang="bn"] .lang-switch button[data-lang="bn"] { background: var(--red); color: #fff; }
-      .lang-switch button:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
       main { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
       h1 { font-size: 28px; line-height: 1.25; margin: 8px 0 4px; }
       h2 { font-size: 19px; margin: 32px 0 8px; }
@@ -159,36 +42,18 @@
       .notice { background: var(--soft); border: 1px solid #FFE3D4; border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
       .notice strong { color: var(--red); }
       a { color: var(--red); }
-      /* Council Loop 6 (SFE4): in-body links padded to the 24px floor.
-         Loop 37 FE-4 (F4-1): prose links measured 24.8px tall (3-8/page)
-         -> 44px hit area. Inline (not inline-flex) + vertical padding:
-         padding on an inline box extends the hit/focus area ~10px above
-         and below the glyphs WITHOUT growing the 24.75px line box, so
-         prose rhythm, wrapping and CLS are untouched (a 44px line box
-         would gap every line containing a link). 2px inline padding is
-         cancelled by -2px margin so link text does not move. TOC /
-         contents / breadcrumb links keep their own 44px flex rules. */
+      /* Council Loop 6 (SFE4, E5-P3-1/E7-P3-2): in-body links were 20px
+         tall (15px font, 0 padding). Pad to the 24px tap floor, same
+         pattern as the footer links (28px) — footer untouched. */
       main a { display: inline-flex; align-items: center; min-height: 24px; }
-      main p a { display: inline; position: relative; padding: 13px 2px; margin: 0 -2px; } /* 19px content box + 26px = 45px */
       footer { border-top: 1px solid var(--line); padding: 12px 20px; text-align: center; color: var(--muted); font-size: 14px; }
       footer a { display: inline-flex; align-items: center; min-height: 44px; margin: 0 8px; }
-      /* Loop 43 FE-4 (E5 P3-1/E6 P3-4): contents nav matching terms.html
-         .contents (44px links), heading scroll-margin + visible focus
-         for TOC landings. */
-      h2 { scroll-margin-top: 16px; }
-      .contents { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 20px 0 4px; }
-      .contents h2 { font-size: 15px; margin: 0 0 6px; }
-      .contents ol { margin: 0; padding-left: 0; list-style: none; }
-      .contents li { font-size: 14px; margin: 2px 0; }
-      .contents a { color: var(--ink); text-decoration: none; display: flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
-      .contents a:hover { color: var(--red); text-decoration: underline; }
-      a:focus-visible, h2[tabindex="-1"]:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
       @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
     </style>
   </head>
   <body>
     <a class="skip" href="#main"><span data-i18n="Skip to shipping policy">Skip to shipping policy</span></a>
-    <header><a href="/"><span data-i18n="← Back to Nook Market">&larr; Back to Nook Market</span></a><div class="lang-switch" role="group" aria-label="Language / ভাষা"><button type="button" data-lang="en" lang="en" aria-pressed="true">English</button><button type="button" data-lang="bn" lang="bn" aria-pressed="false">বাংলা</button></div></header>
+    <header><a href="/"><span data-i18n="← Back to Nook Market">&larr; Back to Nook Market</span></a></header>
     <main id="main" tabindex="-1">
       <h1><span data-i18n="Shipping policy">Shipping policy</span></h1>
       <p class="updated"><span data-i18n="Last updated: 7 December 2026">Last updated: 7 December 2026</span></p>
@@ -197,35 +62,22 @@
         <span data-i18n="Nook Market is a marketplace for Bangladesh. No real payment is collected yet — no real money moves, and orders placed here are records of the marketplace flow, not real purchases.">Nook Market is a marketplace for Bangladesh. No real payment is collected yet &mdash; no real money moves, and orders placed here are records of the marketplace flow, not real purchases.</span>
       </div>
 
-      <nav class="contents" aria-labelledby="contents-heading">
-        <h2 id="contents-heading"><span data-i18n="On this page">On this page</span></h2>
-        <ol>
-          <li><a href="#who-ships-your-order"><span data-i18n="1. Who ships your order">1. Who ships your order</span></a></li>
-          <li><a href="#delivery-estimates-fees"><span data-i18n="2. Delivery estimates and fees">2. Delivery estimates and fees</span></a></li>
-          <li><a href="#cash-on-delivery"><span data-i18n="3. Cash on delivery">3. Cash on delivery</span></a></li>
-          <li><a href="#tracking-your-order"><span data-i18n="4. Tracking your order">4. Tracking your order</span></a></li>
-          <li><a href="#if-something-goes-wrong"><span data-i18n="5. If something goes wrong">5. If something goes wrong</span></a></li>
-          <li><a href="#changes-contact"><span data-i18n="6. Changes and contact">6. Changes and contact</span></a></li>
-        </ol>
-      </nav>
-
-      <h2 id="who-ships-your-order" tabindex="-1"><span data-i18n="1. Who ships your order">1. Who ships your order</span></h2>
+      <h2><span data-i18n="1. Who ships your order">1. Who ships your order</span></h2>
       <p><span data-i18n="Sellers ship from their own shop or warehouse. A Nook Direct Store ships from the seller’s own warehouse, with Nook helping with pickup and shipping for fast delivery. A Marketplace Store seller packs the order at their own shop and sends it by courier. The seller — not Nook — is responsible for packing and handing the order over.">Sellers ship from their own shop or warehouse. A Nook Direct Store ships from the seller&rsquo;s own warehouse, with Nook helping with pickup and shipping for fast delivery. A Marketplace Store seller packs the order at their own shop and sends it by courier. The seller &mdash; not Nook &mdash; is responsible for packing and handing the order over.</span></p>
 
-      <h2 id="delivery-estimates-fees" tabindex="-1"><span data-i18n="2. Delivery estimates and fees">2. Delivery estimates and fees</span></h2>
+      <h2><span data-i18n="2. Delivery estimates and fees">2. Delivery estimates and fees</span></h2>
       <p><span data-i18n="Delivery times and costs are estimates — check them on the product page and at checkout before you order. The estimate shown depends on the seller and your delivery city. Where the seller offers it, the product page shows Standard delivery with its estimate.">Delivery times and costs are estimates &mdash; check them on the product page and at checkout before you order. The estimate shown depends on the seller and your delivery city. Where the seller offers it, the product page shows Standard delivery with its estimate.</span></p>
-      <p><span data-i18n="Free shipping on orders of ৳1,500 or more">Free shipping on orders of ৳1,500 or more</span><span data-i18n=".">.</span></p>
 
-      <h2 id="cash-on-delivery" tabindex="-1"><span data-i18n="3. Cash on delivery">3. Cash on delivery</span></h2>
+      <h2><span data-i18n="3. Cash on delivery">3. Cash on delivery</span></h2>
       <p><span data-i18n="Cash on delivery is a listed payment option. No real payment is taken yet — orders are records of the marketplace flow, not real purchases.">Cash on delivery is a listed payment option. No real payment is taken yet &mdash; orders are records of the marketplace flow, not real purchases.</span></p>
 
-      <h2 id="tracking-your-order" tabindex="-1"><span data-i18n="4. Tracking your order">4. Tracking your order</span></h2>
+      <h2><span data-i18n="4. Tracking your order">4. Tracking your order</span></h2>
       <p><span data-i18n="Open Orders &amp; returns, select an order, and choose Track order to follow it where the seller provides tracking. If no tracking is shown, the delivery time promised on the listing applies.">Open Orders &amp; returns, select an order, and choose Track order to follow it where the seller provides tracking. If no tracking is shown, the delivery time promised on the listing applies.</span></p>
 
-      <h2 id="if-something-goes-wrong" tabindex="-1"><span data-i18n="5. If something goes wrong">5. If something goes wrong</span></h2>
+      <h2><span data-i18n="5. If something goes wrong">5. If something goes wrong</span></h2>
       <p><span data-i18n="Every order is covered for">Every order is covered for</span> <strong><span data-i18n="15 days from delivery">15 days from delivery</span></strong> <span data-i18n="(the protection window). If an item does not arrive, arrives damaged, or is not as described, open a dispute from the order within that window. See">(the protection window). If an item does not arrive, arrives damaged, or is not as described, open a dispute from the order within that window. See</span> <a href="/commerce.html?view=protection"><span data-i18n="Buyer protection">Buyer protection</span></a><span data-i18n=". See also the ">. See also the</span> <a href="/commerce.html?view=returns-policy"><span data-i18n="Return &amp; refund">Return &amp; refund</span></a><span data-i18n=" policy."> policy.</span></p>
 
-      <h2 id="changes-contact" tabindex="-1"><span data-i18n="6. Changes and contact">6. Changes and contact</span></h2>
+      <h2><span data-i18n="6. Changes and contact">6. Changes and contact</span></h2>
       <p><span data-i18n="We may update this policy when the marketplace changes; the date at the top shows the latest version. Questions about delivery: contact us through the">We may update this policy when the marketplace changes; the date at the top shows the latest version. Questions about delivery: contact us through the</span> <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a><span data-i18n=". See also our">. See also our</span> <a href="/terms.html"><span data-i18n="Terms of Use">Terms of Use</span></a> <span data-i18n="and">and</span> <a href="/commerce.html?view=protection"><span data-i18n="Buyer protection">Buyer protection</span></a><span data-i18n=".">.</span></p>
     </main>
     <footer>
@@ -233,7 +85,6 @@
       <a href="/terms.html"><span data-i18n="Terms of Use">Terms of Use</span></a>
       <a href="/seller-terms.html"><span data-i18n="Seller Terms">Seller Terms</span></a>
       <a href="/privacy.html"><span data-i18n="Privacy Policy">Privacy Policy</span></a>
-      <a href="/shipping.html"><span data-i18n="Shipping policy">Shipping policy</span></a>
       <a href="/accessibility.html"><span data-i18n="Accessibility">Accessibility</span></a>
       <a href="/commerce.html?view=help"><span data-i18n="Help Center">Help Center</span></a>
     </footer>
@@ -242,13 +93,13 @@
          document order, copied from the store-language.js dictionary.
          Applied synchronously at parse end (body still hidden by the head
          script), so BN readers get Bangla at first paint with no EN flash,
-         no reflow and no wait for the 415KB module; the module below
-         now loads only as a fallback if this list did not apply.
+         no reflow and no wait for the 415KB module; the module below then
+         re-applies the same labels as a no-op and stays authoritative.
          If nodes are added/removed without regenerating this list, the
          length guard skips it and the module path localizes as before. */
       try {
         if (document.documentElement.classList.contains("bn-pending")) {
-          var bnLabels = ["ডেলিভারি নীতিতে এড়িয়ে যান", "← Nook Market-এ ফিরে যান", "ডেলিভারি নীতি", "সর্বশেষ আপডেট: ৭ ডিসেম্বর ২০২৬", "অনুগ্রহ করে মনে রাখবেন।", "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস। এখানে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — কোনো আসল টাকা লেনদেন হয় না, এবং এখানে দেওয়া অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়।", "এই পাতায়", "১. আপনার অর্ডার কে পাঠায়", "২. ডেলিভারির আনুমানিক সময় ও ফি", "৩. ক্যাশ অন ডেলিভারি", "৪. আপনার অর্ডার ট্র্যাক করা", "৫. কিছু ভুল হলে", "৬. পরিবর্তন ও যোগাযোগ", "১. আপনার অর্ডার কে পাঠায়", "বিক্রেতারা নিজেদের দোকান বা গুদাম থেকে পাঠান। Nook Direct Store-এর বিক্রেতা নিজের গুদাম থেকে পাঠান, এবং দ্রুত ডেলিভারির জন্য Nook পিকআপ ও ডেলিভারিতে সাহায্য করে। Marketplace Store-এর বিক্রেতা নিজের দোকানে অর্ডারটি প্যাক করে কুরিয়ারে পাঠান। প্যাক করা ও হস্তান্তরের দায়িত্ব বিক্রেতার — Nook-এর নয়।", "২. ডেলিভারির আনুমানিক সময় ও ফি", "ডেলিভারির সময় ও খরচ আনুমানিক — অর্ডার করার আগে পণ্যের পাতায় ও চেকআউটে দেখে নিন। দেখানো আনুমানিক সময় বিক্রেতা ও আপনার ডেলিভারি শহরের উপর নির্ভর করে। বিক্রেতা দিলে, পণ্যের পাতায় স্ট্যান্ডার্ড ডেলিভারি ও তার আনুমানিক সময় দেখানো হয়।", "১,৫০০ টাকা বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি", "।", "৩. ক্যাশ অন ডেলিভারি", "ক্যাশ অন ডেলিভারি একটি তালিকাভুক্ত পেমেন্ট মাধ্যম। এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়।", "৪. আপনার অর্ডার ট্র্যাক করা", "অর্ডার ও ফেরত খুলুন, একটি অর্ডার বেছে নিন, এবং অর্ডার ট্র্যাক করুন চাপুন — বিক্রেতা ট্র্যাকিং দিলে এভাবেই অর্ডারটি অনুসরণ করা যায়। ট্র্যাকিং না দেখালে, তালিকায় প্রতিশ্রুত ডেলিভারির সময় প্রযোজ্য।", "৫. কিছু ভুল হলে", "প্রতিটি অর্ডার", "ডেলিভারি থেকে ১৫ দিন", "পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে, সেই সময়সীমার মধ্যে অর্ডার থেকে একটি বিরোধ খুলুন। দেখুন", "ক্রেতা সুরক্ষা", "। আরও দেখুন", "ফেরত ও রিফান্ড", " নীতি।", "৬. পরিবর্তন ও যোগাযোগ", "মার্কেটপ্লেস বদলালে আমরা এই নীতি আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। ডেলিভারি সম্পর্কে প্রশ্ন থাকলে:", "সহায়তা কেন্দ্র", "-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের", "ব্যবহারের শর্তাবলি", "ও", "ক্রেতা সুরক্ষা", "।", "নুক মার্কেট", "ব্যবহারের শর্তাবলি", "বিক্রেতার শর্তাবলি", "গোপনীয়তা নীতি", "ডেলিভারি নীতি", "অ্যাক্সেসিবিলিটি", "সহায়তা কেন্দ্র"];
+          var bnLabels = ["ডেলিভারি নীতিতে এড়িয়ে যান","← Nook Market-এ ফিরে যান","ডেলিভারি নীতি","সর্বশেষ আপডেট: ৭ ডিসেম্বর ২০২৬","অনুগ্রহ করে মনে রাখবেন।","Nook Market বাংলাদেশের একটি মার্কেটপ্লেস। এখানে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — কোনো আসল টাকা লেনদেন হয় না, এবং এখানে দেওয়া অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়।","১. আপনার অর্ডার কে পাঠায়","বিক্রেতারা নিজেদের দোকান বা গুদাম থেকে পাঠান। Nook Direct Store-এর বিক্রেতা নিজের গুদাম থেকে পাঠান, এবং দ্রুত ডেলিভারির জন্য Nook পিকআপ ও ডেলিভারিতে সাহায্য করে। Marketplace Store-এর বিক্রেতা নিজের দোকানে অর্ডারটি প্যাক করে কুরিয়ারে পাঠান। প্যাক করা ও হস্তান্তরের দায়িত্ব বিক্রেতার — Nook-এর নয়।","২. ডেলিভারির আনুমানিক সময় ও ফি","ডেলিভারির সময় ও খরচ আনুমানিক — অর্ডার করার আগে পণ্যের পাতায় ও চেকআউটে দেখে নিন। দেখানো আনুমানিক সময় বিক্রেতা ও আপনার ডেলিভারি শহরের উপর নির্ভর করে। বিক্রেতা দিলে, পণ্যের পাতায় স্ট্যান্ডার্ড ডেলিভারি ও তার আনুমানিক সময় দেখানো হয়।","৩. ক্যাশ অন ডেলিভারি","ক্যাশ অন ডেলিভারি একটি তালিকাভুক্ত পেমেন্ট মাধ্যম। এখনো কোনো আসল পেমেন্ট নেওয়া হয় না — অর্ডারগুলো মার্কেটপ্লেস প্রক্রিয়ার রেকর্ড মাত্র, আসল কেনাকাটা নয়।","৪. আপনার অর্ডার ট্র্যাক করা","অর্ডার ও ফেরত খুলুন, একটি অর্ডার বেছে নিন, এবং অর্ডার ট্র্যাক করুন চাপুন — বিক্রেতা ট্র্যাকিং দিলে এভাবেই অর্ডারটি অনুসরণ করা যায়। ট্র্যাকিং না দেখালে, তালিকায় প্রতিশ্রুত ডেলিভারির সময় প্রযোজ্য।","৫. কিছু ভুল হলে","প্রতিটি অর্ডার","ডেলিভারি থেকে ১৫ দিন","পর্যন্ত সুরক্ষিত থাকে (সুরক্ষার সময়সীমা)। কোনো পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে, সেই সময়সীমার মধ্যে অর্ডার থেকে একটি বিরোধ খুলুন। দেখুন","ক্রেতা সুরক্ষা","। আরও দেখুন","ফেরত ও রিফান্ড"," নীতি।","৬. পরিবর্তন ও যোগাযোগ","মার্কেটপ্লেস বদলালে আমরা এই নীতি আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। ডেলিভারি সম্পর্কে প্রশ্ন থাকলে:","সহায়তা কেন্দ্র","-এর মাধ্যমে আমাদের সাথে যোগাযোগ করুন। আরও দেখুন আমাদের","ব্যবহারের শর্তাবলি","ও","ক্রেতা সুরক্ষা","।","নুক মার্কেট","ব্যবহারের শর্তাবলি","বিক্রেতার শর্তাবলি","গোপনীয়তা নীতি","অ্যাক্সেসিবিলিটি","সহায়তা কেন্দ্র"];
           var bnNodes = document.querySelectorAll("[data-i18n]");
           if (bnNodes.length === bnLabels.length) {
             bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });
@@ -259,90 +110,13 @@
       } catch (e) {}
     </script>
     <script type="module">
-      /* Council Loop 39 FE-4 (E8 P3-1): store-language.js is 114 KB
-         wire / 470 KB decoded — 74% of this page — yet EN needs no
-         labels (static English) and BN already got its labels +
-         title synchronously from the inline bnLabels script above
-         (which also removed bn-pending). Load the module only as
-         the fallback it now is: bn-pending still present means the
-         inline list did not apply (length mismatch), so localize
-         from the dictionary and reveal. Language toggle reloads,
-         so no in-page switch needs the module either. */
-      if (document.documentElement.classList.contains("bn-pending")) {
-        try {
-          const m = await import("/market-assets/store-language.js");
-          m.applyStaticLabels(document);
-          if (m.storeLanguage() === "bn") document.title = m.label(document.title);
-        } finally {
-          document.documentElement.classList.remove("bn-pending");
-        }
+      import { applyStaticLabels, label, storeLanguage } from "/market-assets/store-language.js";
+      try {
+        applyStaticLabels(document);
+        if (storeLanguage() === "bn") document.title = label(document.title);
+      } finally {
+        document.documentElement.classList.remove("bn-pending");
       }
-    </script>
-    <script>
-      /* Council Loop 26 FE-4 (E5 P3-2): language switch wiring. Persists to
-         the site-wide key (store-language.js) and reloads, the same flow
-         as the commerce language Save, so the bn-pending/bnLabels path
-         renders Bangla pre-paint and EN renders the static page. */
-      (function () {
-        var cur = "en";
-        try { cur = localStorage.getItem("nook-market-store-language") === "bn" ? "bn" : "en"; } catch (e) {}
-        document.querySelectorAll(".lang-switch button[data-lang]").forEach(function (b) {
-          b.setAttribute("aria-pressed", String(b.dataset.lang === cur));
-          b.addEventListener("click", function () {
-            if (b.dataset.lang === cur) return;
-            try { localStorage.setItem("nook-market-store-language", b.dataset.lang); } catch (e) {}
-            location.reload();
-          });
-        });
-      })();
-    </script>
-
-    <script>
-      /* Loop 43 FE-4 (E6 P3-4): TOC anchor click left focus on <body>
-         (targets had no tabindex) — keyboard/SR users lost their place.
-         Loop 44 FE-4 (E5 P3-2): focus() alone only scrolls the minimum
-         to reveal the heading (mid/lower viewport, 407-614px) and a
-         direct #hash load left focus on BODY (privacy section target).
-         Explicitly scroll the target to its scroll-margin, then focus
-         the heading with preventScroll — for TOC clicks AND direct
-         deep-link loads (re-applied on rAF after BN reflow). */
-      (function () {
-        function go(target) {
-          if (!target) return false;
-          var heading = target.tagName === "H2" ? target : target.querySelector("h2");
-          if (!heading) return false;
-          heading.setAttribute("tabindex", "-1");
-          target.scrollIntoView({ block: "start" });
-          heading.focus({ preventScroll: true });
-          return true;
-        }
-        document.querySelectorAll(".toc a[href^='#'], .contents a[href^='#']").forEach(function (a) {
-          a.addEventListener("click", function (e) {
-            var target = document.getElementById(a.getAttribute("href").slice(1));
-            if (!target || !go(target)) return;
-            e.preventDefault();
-            try { history.pushState(null, "", a.getAttribute("href")); } catch (err) {}
-          });
-        });
-        if (location.hash.length > 1) {
-          var deep = document.getElementById(location.hash.slice(1));
-          if (deep && go(deep)) {
-            /* Native fragment navigation runs after this script and
-               resets focus to BODY when the target is a non-focusable
-               <section> (privacy); BN reflow can also shift the
-               heading. Re-apply once per frame/load while focus is
-               still on BODY or on the heading — never steal it from
-               a control the user has moved to. */
-            var reapply = function () {
-              var ae = document.activeElement;
-              if (ae === document.body) go(deep);
-              else if (ae && ae.tagName === "H2") deep.scrollIntoView({ block: "start" });
-            };
-            if (window.requestAnimationFrame) requestAnimationFrame(reapply);
-            window.addEventListener("load", reapply);
-          }
-        }
-      })();
     </script>
   </body>
 </html>
