@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, State};
 use axum::http::{header::AUTHORIZATION, HeaderMap, StatusCode};
+use axum::response::IntoResponse;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use rand_core::{OsRng, RngCore};
@@ -40,9 +41,14 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::admin_otp::{
+    admin_otp_config, OtpMailer, SmtpOtpMailer, ADMIN_OTP_PENDING_AUDIENCE,
+    ADMIN_OTP_PENDING_SCOPE, ADMIN_OTP_VERIFIED_SCOPE, OTP_MAX_ATTEMPTS, OTP_PENDING_TTL_SECS,
+    OTP_RESEND_COOLDOWN_SECS, OTP_TTL_SECS,
+};
 use crate::auth::{
-    decode_token, dummy_password_hash, encode_token_full, hash_password_async, validate_password,
-    verify_password_async, AuthUser, ROLE_BUYER,
+    decode_token, dummy_password_hash, encode_token_full, encode_token_scoped, hash_password_async,
+    validate_password, verify_password_async, AuthUser, ROLE_ADMIN, ROLE_BUYER,
 };
 use crate::config::JWT_MAX_SESSION_SECS;
 use crate::error::{ApiError, Result};
@@ -64,6 +70,12 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/register", post(register))
         .route("/login", post(login))
+        .route("/google", get(google_start))
+        .route("/google/callback", get(google_callback))
+        .route("/facebook", get(facebook_start))
+        .route("/facebook/callback", get(facebook_callback))
+        .route("/admin-otp/verify", post(admin_otp_verify))
+        .route("/admin-otp/resend", post(admin_otp_resend))
         .route("/refresh", post(refresh))
         .route("/me", get(get_me).patch(update_me))
         .route("/change-password", post(change_password))
@@ -410,8 +422,16 @@ fn issue_token(state: &AppState, user: &User) -> Result<String> {
 /// Refresh issue (B1-04): fresh `jti`, fresh expiry, but the session's
 /// original `iat` is preserved so the absolute session cap keeps being
 /// measured from the original login.
-fn issue_refresh_token(state: &AppState, user: &User, session_iat: i64) -> Result<String> {
-    encode_token_full(
+fn issue_refresh_token(
+    state: &AppState,
+    user: &User,
+    session_iat: i64,
+    scope: Option<&str>,
+) -> Result<String> {
+    // Scope is preserved so an OTP-verified admin session stays
+    // verified across refresh (the extractor already rejected any
+    // non-verified admin token before this handler ran).
+    encode_token_scoped(
         &user.id,
         &user.email,
         &user.role,
@@ -419,6 +439,7 @@ fn issue_refresh_token(state: &AppState, user: &User, session_iat: i64) -> Resul
         None,
         user.token_version,
         Some(session_iat),
+        scope,
     )
 }
 
@@ -596,7 +617,7 @@ pub async fn refresh(
         return Err(ApiError::Unauthorized("invalid token".into()));
     }
     let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
-    let token = issue_refresh_token(&state, &user, claims.iat as i64)?;
+    let token = issue_refresh_token(&state, &user, claims.iat as i64, claims.scope.as_deref())?;
     Ok(Json(ApiResponse::new(AuthResponse { user, token })))
 }
 
@@ -604,9 +625,37 @@ pub async fn refresh(
 pub async fn get_me(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<ApiResponse<User>>> {
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
     let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
-    Ok(Json(ApiResponse::new(user)))
+    // Account-type model: `account_type` is the primary portal
+    // (users.role, also the JWT role); `roles` lists every portal
+    // this one identity may use (buyer/seller/affiliate/admin).
+    let roles: Vec<String> = sqlx::query_scalar(
+        "SELECT role FROM user_roles WHERE user_id = ? \
+         ORDER BY CASE role WHEN 'buyer' THEN 0 WHEN 'seller' THEN 1 \
+         WHEN 'affiliate' THEN 2 ELSE 3 END",
+    )
+    .bind(&auth.user_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut value = serde_json::to_value(&user)
+        .map_err(|_| ApiError::Internal("profile serialisation failed".into()))?;
+    // Profile picture (Google/Facebook) for the header avatar.
+    let avatar_url: Option<String> =
+        sqlx::query_scalar("SELECT avatar_url FROM users WHERE id = ?")
+            .bind(&auth.user_id)
+            .fetch_optional(&state.pool)
+            .await?
+            .flatten();
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert(
+            "account_type".into(),
+            serde_json::Value::String(user.role.clone()),
+        );
+        obj.insert("roles".into(), serde_json::json!(roles));
+        obj.insert("avatar_url".into(), serde_json::json!(avatar_url));
+    }
+    Ok(Json(ApiResponse::new(value)))
 }
 
 /// PATCH /me (AuthUser) → 200 updated profile.
@@ -1328,6 +1377,1182 @@ pub async fn delete_account(
 }
 
 // ---------------------------------------------------------------------------
+// Social login: Google + Facebook OAuth 2.0 (authorization-code flow)
+//
+// - `GET /google` / `GET /facebook` — 302 to the provider consent page.
+//   When the provider's env credentials are unset: 503
+//   `{"error":"social_login_not_configured"}` (no redirect).
+// - `GET /google/callback` / `GET /facebook/callback` — verify the
+//   stateless signed `state`, exchange the code server-to-server, read
+//   the profile email, find-or-create the user by (verified) email and
+//   issue the SAME JWT as password login (`issue_token`). The browser is
+//   then 302-redirected to the storefront with the token in the URL
+//   *fragment* (`#auth_token=<jwt>` — fragments are never sent to
+//   servers or written to access logs); failures redirect with
+//   `#auth_error=<short_code>` and leak no provider details.
+//
+// Account linking decision: an existing account with the same email is
+// logged in (linked by verified email). Google requires
+// `email_verified=true`; Facebook only returns an email the account
+// holder confirmed with Facebook. New social users get role `buyer` and
+// a hash of a random unknown password (`password_hash` is NOT NULL), so
+// password login stays impossible until they set one via reset.
+//
+// Secrets, authorization codes and provider tokens are never logged.
+// ---------------------------------------------------------------------------
+
+/// Storefront origin social callbacks redirect back to. Fixed (never
+/// request-derived) so the callback can never become an open redirect.
+const FRONTEND_ORIGIN: &str = "https://nook.npcautomators.com";
+/// Signed-state lifetime: 10 minutes.
+const OAUTH_STATE_TTL_SECS: i64 = 600;
+/// Audience claim distinguishing state tokens from session JWTs, so a
+/// state token can never be replayed as a login token (or vice versa).
+const OAUTH_STATE_AUDIENCE: &str = "nook-oauth-state";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OAuthProvider {
+    Google,
+    Facebook,
+}
+
+impl OAuthProvider {
+    fn as_str(self) -> &'static str {
+        match self {
+            OAuthProvider::Google => "google",
+            OAuthProvider::Facebook => "facebook",
+        }
+    }
+}
+
+/// Provider credentials from the environment. `None` when either half of
+/// the pair is missing/empty — the start endpoint then answers 503.
+#[derive(Debug, Clone)]
+struct OAuthConfig {
+    client_id: String,
+    client_secret: String,
+    redirect_uri: String,
+}
+
+fn oauth_config_from(
+    provider: OAuthProvider,
+    get: impl Fn(&str) -> Option<String>,
+) -> Option<OAuthConfig> {
+    let (id_var, secret_var, uri_var, default_uri) = match provider {
+        OAuthProvider::Google => (
+            "GOOGLE_CLIENT_ID",
+            "GOOGLE_CLIENT_SECRET",
+            "GOOGLE_REDIRECT_URI",
+            "https://nook.npcautomators.com/api/v1/auth/google/callback",
+        ),
+        OAuthProvider::Facebook => (
+            "FACEBOOK_APP_ID",
+            "FACEBOOK_APP_SECRET",
+            "FACEBOOK_REDIRECT_URI",
+            "https://nook.npcautomators.com/api/v1/auth/facebook/callback",
+        ),
+    };
+    let non_empty = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    Some(OAuthConfig {
+        client_id: non_empty(get(id_var))?,
+        client_secret: non_empty(get(secret_var))?,
+        redirect_uri: non_empty(get(uri_var)).unwrap_or_else(|| default_uri.to_string()),
+    })
+}
+
+fn oauth_config(provider: OAuthProvider) -> Option<OAuthConfig> {
+    oauth_config_from(provider, |k| std::env::var(k).ok())
+}
+
+/// Stateless CSRF `state`: an HS256 JWT (HMAC over the payload with the
+/// existing JWT secret) carrying provider + random nonce + 10-minute
+/// expiry. No server-side session storage needed.
+#[derive(Debug, Serialize, Deserialize)]
+struct OAuthStateClaims {
+    provider: String,
+    /// Post-login return target: `Some("admin")` or `Some("affiliate")`
+    /// only, set when the flow started from that portal's gate so the
+    /// token lands on that origin (localStorage is per-origin). Never a
+    /// URL — the callback maps it to a fixed origin, no open redirect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    return_to: Option<String>,
+    nonce: String,
+    exp: usize,
+    iat: usize,
+    iss: String,
+    aud: String,
+}
+
+fn sign_oauth_state(
+    provider: OAuthProvider,
+    secret: &str,
+    now: i64,
+    return_to: Option<&str>,
+) -> Result<String> {
+    let claims = OAuthStateClaims {
+        provider: provider.as_str().to_string(),
+        return_to: return_to.map(str::to_string),
+        nonce: Uuid::new_v4().to_string(),
+        exp: (now + OAUTH_STATE_TTL_SECS) as usize,
+        iat: now as usize,
+        iss: crate::auth::TOKEN_ISSUER.to_string(),
+        aud: OAUTH_STATE_AUDIENCE.to_string(),
+    };
+    jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &claims,
+        &jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()),
+    )
+    .map_err(ApiError::from)
+}
+
+fn verify_oauth_state(
+    provider: OAuthProvider,
+    state: &str,
+    secret: &str,
+    now: i64,
+) -> std::result::Result<Option<String>, ()> {
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+    validation.set_issuer(&[crate::auth::TOKEN_ISSUER]);
+    validation.set_audience(&[OAUTH_STATE_AUDIENCE]);
+    validation.set_required_spec_claims(&["exp", "iss", "aud"]);
+    // Expiry is checked manually against the injected `now` so the
+    // boundary is unit-testable (jsonwebtoken would use the wall clock
+    // plus a default 60 s leeway, silently stretching the 10 minutes).
+    validation.validate_exp = false;
+    let claims = jsonwebtoken::decode::<OAuthStateClaims>(
+        state,
+        &jsonwebtoken::DecodingKey::from_secret(secret.as_bytes()),
+        &validation,
+    )
+    .map_err(|_| ())?
+    .claims;
+    if claims.provider != provider.as_str() || (claims.exp as i64) <= now {
+        return Err(());
+    }
+    Ok(claims.return_to)
+}
+
+/// Fixed post-login origin for a verified state's return target.
+fn oauth_return_origin(return_to: Option<&str>) -> &'static str {
+    match return_to {
+        Some("admin") => "https://admin-nook.npcautomators.com",
+        Some("affiliate") => "https://affiliate-nook.npcautomators.com",
+        _ => FRONTEND_ORIGIN,
+    }
+}
+
+/// Minimal RFC 3986 percent-encoding for query values.
+fn percent_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+fn redirect_302(location: String) -> axum::response::Response {
+    axum::response::Response::builder()
+        .status(StatusCode::FOUND)
+        .header(axum::http::header::LOCATION, location)
+        .body(axum::body::Body::empty())
+        .expect("static redirect response")
+}
+
+fn auth_error_redirect(code: &str) -> axum::response::Response {
+    redirect_302(format!("{FRONTEND_ORIGIN}/#auth_error={code}"))
+}
+
+/// Provider consent URL for the start endpoints.
+fn oauth_authorize_url(provider: OAuthProvider, cfg: &OAuthConfig, state: &str) -> String {
+    match provider {
+        OAuthProvider::Google => format!(
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}\
+             &response_type=code&scope={}&state={}",
+            percent_encode(&cfg.client_id),
+            percent_encode(&cfg.redirect_uri),
+            percent_encode("openid email profile"),
+            percent_encode(state),
+        ),
+        OAuthProvider::Facebook => format!(
+            "https://www.facebook.com/v21.0/dialog/oauth?client_id={}&redirect_uri={}\
+             &response_type=code&scope={}&state={}",
+            percent_encode(&cfg.client_id),
+            percent_encode(&cfg.redirect_uri),
+            percent_encode("email,public_profile"),
+            percent_encode(state),
+        ),
+    }
+}
+
+/// Start-endpoint logic, factored out of the handlers for unit tests:
+/// unconfigured provider → 503 JSON; configured → 302 to the provider.
+fn oauth_start_response(
+    provider: OAuthProvider,
+    cfg: Option<OAuthConfig>,
+    secret: &str,
+    now: i64,
+    return_to: Option<&str>,
+) -> axum::response::Response {
+    let Some(cfg) = cfg else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({"error": "social_login_not_configured"})),
+        )
+            .into_response();
+    };
+    match sign_oauth_state(provider, secret, now, return_to) {
+        Ok(state) => redirect_302(oauth_authorize_url(provider, &cfg, &state)),
+        Err(_) => auth_error_redirect("server_error"),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OAuthStartQuery {
+    pub next: Option<String>,
+}
+
+pub async fn google_start(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<OAuthStartQuery>,
+) -> axum::response::Response {
+    // Only fixed return targets are honoured; anything else is
+    // ignored (never reflected into a redirect).
+    let return_to = match query.next.as_deref() {
+        Some("admin") => Some("admin"),
+        Some("affiliate") => Some("affiliate"),
+        _ => None,
+    };
+    oauth_start_response(
+        OAuthProvider::Google,
+        oauth_config(OAuthProvider::Google),
+        &state.jwt_secret,
+        chrono::Utc::now().timestamp(),
+        return_to,
+    )
+}
+
+pub async fn facebook_start(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<OAuthStartQuery>,
+) -> axum::response::Response {
+    let return_to = match query.next.as_deref() {
+        Some("affiliate") => Some("affiliate"),
+        _ => None,
+    };
+    oauth_start_response(
+        OAuthProvider::Facebook,
+        oauth_config(OAuthProvider::Facebook),
+        &state.jwt_secret,
+        chrono::Utc::now().timestamp(),
+        return_to,
+    )
+}
+
+#[derive(Debug, Deserialize)]
+pub struct OAuthCallbackQuery {
+    pub code: Option<String>,
+    pub state: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OAuthTokenResponse {
+    access_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GoogleUserInfo {
+    /// Stable Google account id ("subject") — stored in
+    /// user_identities so the same Google account always maps to the
+    /// same Nook account even if its email changes later.
+    sub: Option<String>,
+    email: Option<String>,
+    /// Google returns a JSON boolean here.
+    email_verified: Option<bool>,
+    name: Option<String>,
+    picture: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FacebookPicture {
+    data: Option<FacebookPictureData>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FacebookPictureData {
+    url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FacebookProfile {
+    /// Stable Facebook account id — see GoogleUserInfo::sub.
+    id: Option<String>,
+    name: Option<String>,
+    email: Option<String>,
+    picture: Option<FacebookPicture>,
+}
+
+/// Normalised social profile: what account creation/linking needs.
+struct SocialProfile {
+    email: String,
+    /// Provider asserted the email is verified. Google: only set when
+    /// `email_verified == true` (unverified is rejected earlier).
+    /// Facebook: always false — no verified-email assertion, so it can
+    /// never satisfy the admin allowlist.
+    email_verified: bool,
+    name: Option<String>,
+    provider_user_id: Option<String>,
+    avatar_url: Option<String>,
+}
+
+/// Safe reqwest error category for server logs: kind + HTTP status
+/// only. NEVER the error Display (it embeds the request URL, whose
+/// query string carries the client secret on the Facebook exchange)
+/// and never provider bodies, codes, tokens or emails.
+fn reqwest_error_category(err: &reqwest::Error) -> String {
+    let kind = if err.is_connect() {
+        "connect"
+    } else if err.is_timeout() {
+        "timeout"
+    } else if err.is_decode() {
+        "decode"
+    } else if err.is_request() {
+        "request"
+    } else {
+        "other"
+    };
+    match err.status() {
+        Some(status) => format!("{kind}/{}", status.as_u16()),
+        None => kind.to_string(),
+    }
+}
+
+/// HTTP client for provider calls. Root cause of the 2026-12-10
+/// Google-login failure: this VM's only egress is a TLS-intercepting
+/// proxy (direct egress is blocked) whose CA lives in the bundle
+/// named by SSL_CERT_FILE. reqwest's bundled webpki roots do not
+/// trust that CA, so every token exchange died with
+/// "invalid peer certificate: UnknownIssuer" before any user row
+/// could be created. Loading the env CA bundle (when present) as
+/// ADDITIONAL roots fixes it here and is a no-op elsewhere.
+fn social_http_client() -> std::result::Result<reqwest::Client, &'static str> {
+    let mut builder = reqwest::Client::builder().timeout(Duration::from_secs(10));
+    if let Ok(path) = std::env::var("SSL_CERT_FILE") {
+        if let Ok(pem) = std::fs::read(&path) {
+            if let Ok(certs) = reqwest::Certificate::from_pem_bundle(&pem) {
+                for cert in certs {
+                    builder = builder.add_root_certificate(cert);
+                }
+            }
+        }
+    }
+    builder.build().map_err(|_| "server_error")
+}
+
+/// The Google accounts allowed to become admin, from
+/// `ADMIN_GOOGLE_EMAIL` (set in .live-env, loaded by the watchdog
+/// on every backend start): a comma-separated list, e.g.
+/// `a@gmail.com,b@gmail.com` (a single address still works).
+/// Unset/empty/any invalid entry = nobody is granted admin via
+/// social login (fail closed). This is the ONLY social path to
+/// admin: password registration/login and Facebook can never
+/// grant it.
+fn parse_admin_allowlist(raw: Option<&str>) -> Vec<String> {
+    let Some(raw) = raw else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for entry in raw.split(',') {
+        let email = normalize_email(entry);
+        if email.is_empty() {
+            continue;
+        }
+        if !is_valid_email(&email) {
+            return Vec::new();
+        }
+        if !out.contains(&email) {
+            out.push(email);
+        }
+    }
+    out
+}
+
+fn admin_google_emails() -> Vec<String> {
+    parse_admin_allowlist(std::env::var("ADMIN_GOOGLE_EMAIL").ok().as_deref())
+}
+
+fn is_admin_allowlisted(
+    provider: OAuthProvider,
+    profile: &SocialProfile,
+    allowlist: &[String],
+) -> bool {
+    provider == OAuthProvider::Google
+        && profile.email_verified
+        && allowlist
+            .iter()
+            .any(|allowed| allowed == &normalize_email(&profile.email))
+}
+
+/// Find-or-create the Nook account for a social profile, atomically:
+/// the user row (when new) and its user_identities row land in ONE
+/// transaction, so a failure can never leave a half-created account.
+///
+/// Resolution order (never duplicates, never overwrites role,
+/// password or name of an existing account):
+///   1. Known (provider, provider_user_id) identity -> that user,
+///      even if the provider email changed since linking.
+///   2. Existing account with the same verified email -> link the
+///      identity to it and log it in.
+///   3. Otherwise create a fresh `buyer` (random unknown password
+///      hash; `password_hash` is NOT NULL) + identity.
+/// A provider identity already linked to a DIFFERENT user than the
+/// email match is a hard error, never a silent merge.
+async fn find_or_create_social_user(
+    state: &AppState,
+    provider: OAuthProvider,
+    profile: &SocialProfile,
+    admin_allowlist: &[String],
+) -> Result<User> {
+    let email = normalize_email(&profile.email);
+    let grant_admin = is_admin_allowlisted(provider, profile, admin_allowlist);
+    let provider_name = provider.as_str();
+    let mut tx = state.pool.begin().await?;
+
+    // 1. Known identity wins.
+    if let Some(provider_user_id) = profile.provider_user_id.as_deref() {
+        let linked: Option<String> = sqlx::query_scalar(
+            "SELECT user_id FROM user_identities \
+             WHERE provider = ? AND provider_user_id = ?",
+        )
+        .bind(provider_name)
+        .bind(provider_user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(user_id) = linked {
+            let user = sqlx::query_as::<_, User>(
+                "SELECT id, email, name, phone, role, created_at, token_version \
+                 FROM users WHERE id = ?",
+            )
+            .bind(&user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            let user = if grant_admin {
+                grant_admin_role(&mut tx, &user.id).await?
+            } else {
+                user
+            };
+            tx.commit().await?;
+            return Ok(user);
+        }
+    }
+
+    // 2. Existing account by verified email: link, never overwrite.
+    let existing: Option<User> = sqlx::query_as::<_, User>(
+        "SELECT id, email, name, phone, role, created_at, token_version \
+         FROM users WHERE email = ?",
+    )
+    .bind(&email)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let user = match existing {
+        Some(user) => user,
+        None => {
+            // 3. Fresh buyer account.
+            let display_name = profile
+                .name
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    email
+                        .split('@')
+                        .next()
+                        .filter(|p| !p.is_empty())
+                        .unwrap_or("Nook User")
+                        .to_string()
+                });
+            // 256-bit random password nobody knows; only its Argon2id
+            // hash is stored. Set a real one later via password reset.
+            let password_hash = hash_password_async(generate_reset_token()).await?;
+            let id = Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, phone, role, avatar_url) \
+                 VALUES (?, ?, ?, ?, NULL, ?, ?)",
+            )
+            .bind(&id)
+            .bind(&email)
+            .bind(&password_hash)
+            .bind(&display_name)
+            .bind(if grant_admin { ROLE_ADMIN } else { ROLE_BUYER })
+            .bind(&profile.avatar_url)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query_as::<_, User>(
+                "SELECT id, email, name, phone, role, created_at, token_version \
+                 FROM users WHERE id = ?",
+            )
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?
+        }
+    };
+
+    // Record the identity (idempotent for repeat logins). The
+    // UNIQUE(provider, provider_user_id) / UNIQUE(user_id, provider)
+    // constraints are the backstop against races and cross-account
+    // linking; a violation rolls the whole transaction back.
+    if let Some(provider_user_id) = profile.provider_user_id.as_deref() {
+        sqlx::query(
+            "INSERT INTO user_identities (id, user_id, provider, provider_user_id, email) \
+             VALUES (?, ?, ?, ?, ?) \
+             ON CONFLICT(user_id, provider) DO NOTHING",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&user.id)
+        .bind(provider_name)
+        .bind(provider_user_id)
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+        // Backfill avatar only when the account has none yet.
+        if let Some(avatar) = profile.avatar_url.as_deref() {
+            sqlx::query(
+                "UPDATE users SET avatar_url = ? \
+                 WHERE id = ? AND (avatar_url IS NULL OR avatar_url = '')",
+            )
+            .bind(avatar)
+            .bind(&user.id)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    let user = if grant_admin {
+        grant_admin_role(&mut tx, &user.id).await?
+    } else {
+        user
+    };
+    tx.commit().await?;
+    Ok(user)
+}
+
+/// Promote a user to admin inside the caller's transaction: primary
+/// role becomes `admin` (JWT + /auth/me account_type), and user_roles
+/// gains both `admin` and `buyer` (buyer portal access is kept).
+/// Idempotent; returns the re-read user.
+async fn grant_admin_role(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+) -> Result<User> {
+    sqlx::query("UPDATE users SET role = ? WHERE id = ?")
+        .bind(ROLE_ADMIN)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    for role in [ROLE_ADMIN, ROLE_BUYER] {
+        sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, ?)")
+            .bind(user_id)
+            .bind(role)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(sqlx::query_as::<_, User>(
+        "SELECT id, email, name, phone, role, created_at, token_version \
+         FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// Exchange the code and fetch the social profile from the provider.
+/// Returns a short public error code on any failure; provider response
+/// bodies (which may echo request details) are never logged or
+/// surfaced. Failures ARE logged server-side with provider + public
+/// code + reqwest error category/status only (see
+/// `reqwest_error_category`) so the next failure is diagnosable.
+async fn fetch_social_profile(
+    provider: OAuthProvider,
+    cfg: &OAuthConfig,
+    code: &str,
+) -> std::result::Result<SocialProfile, &'static str> {
+    let client = social_http_client()?;
+    let log_err = |stage: &str, public: &'static str, err: &reqwest::Error| {
+        eprintln!(
+            "oauth_fetch provider={} stage={} error={} category={}",
+            provider.as_str(),
+            stage,
+            public,
+            reqwest_error_category(err)
+        );
+        public
+    };
+    match provider {
+        OAuthProvider::Google => {
+            let token: OAuthTokenResponse = client
+                .post("https://oauth2.googleapis.com/token")
+                .form(&[
+                    ("code", code),
+                    ("client_id", cfg.client_id.as_str()),
+                    ("client_secret", cfg.client_secret.as_str()),
+                    ("redirect_uri", cfg.redirect_uri.as_str()),
+                    ("grant_type", "authorization_code"),
+                ])
+                .send()
+                .await
+                .map_err(|e| log_err("token", "token_exchange_failed", &e))?
+                .error_for_status()
+                .map_err(|e| log_err("token", "token_exchange_failed", &e))?
+                .json()
+                .await
+                .map_err(|e| log_err("token", "token_exchange_failed", &e))?;
+            let info: GoogleUserInfo = client
+                .get("https://openidconnect.googleapis.com/v1/userinfo")
+                .bearer_auth(&token.access_token)
+                .send()
+                .await
+                .map_err(|e| log_err("profile", "profile_fetch_failed", &e))?
+                .error_for_status()
+                .map_err(|e| log_err("profile", "profile_fetch_failed", &e))?
+                .json()
+                .await
+                .map_err(|e| log_err("profile", "profile_fetch_failed", &e))?;
+            let email = info
+                .email
+                .map(|e| e.trim().to_string())
+                .filter(|e| is_valid_email(e))
+                .ok_or("email_missing")?;
+            if info.email_verified != Some(true) {
+                return Err("email_unverified");
+            }
+            Ok(SocialProfile {
+                email,
+                email_verified: true,
+                name: info.name,
+                provider_user_id: info.sub,
+                avatar_url: info.picture,
+            })
+        }
+        OAuthProvider::Facebook => {
+            let token: OAuthTokenResponse = client
+                .get("https://graph.facebook.com/v21.0/oauth/access_token")
+                .query(&[
+                    ("client_id", cfg.client_id.as_str()),
+                    ("client_secret", cfg.client_secret.as_str()),
+                    ("redirect_uri", cfg.redirect_uri.as_str()),
+                    ("code", code),
+                ])
+                .send()
+                .await
+                .map_err(|e| log_err("token", "token_exchange_failed", &e))?
+                .error_for_status()
+                .map_err(|e| log_err("token", "token_exchange_failed", &e))?
+                .json()
+                .await
+                .map_err(|e| log_err("token", "token_exchange_failed", &e))?;
+            let profile: FacebookProfile = client
+                .get("https://graph.facebook.com/me")
+                .query(&[("fields", "id,name,email,picture")])
+                .bearer_auth(&token.access_token)
+                .send()
+                .await
+                .map_err(|e| log_err("profile", "profile_fetch_failed", &e))?
+                .error_for_status()
+                .map_err(|e| log_err("profile", "profile_fetch_failed", &e))?
+                .json()
+                .await
+                .map_err(|e| log_err("profile", "profile_fetch_failed", &e))?;
+            let email = profile
+                .email
+                .map(|e| e.trim().to_string())
+                .filter(|e| is_valid_email(e))
+                .ok_or("email_missing")?;
+            Ok(SocialProfile {
+                email,
+                email_verified: false,
+                name: profile.name,
+                provider_user_id: profile.id,
+                avatar_url: profile.picture.and_then(|p| p.data).and_then(|d| d.url),
+            })
+        }
+    }
+}
+
+async fn oauth_callback(
+    provider: OAuthProvider,
+    state: AppState,
+    query: OAuthCallbackQuery,
+) -> axum::response::Response {
+    if query.error.is_some() {
+        // User declined consent (or provider-side error): no details.
+        eprintln!(
+            "oauth_callback provider={} error=access_denied",
+            provider.as_str()
+        );
+        return auth_error_redirect("access_denied");
+    }
+    let Some(cfg) = oauth_config(provider) else {
+        return auth_error_redirect("not_configured");
+    };
+    let (Some(code), Some(state_token)) = (query.code.as_deref(), query.state.as_deref()) else {
+        return auth_error_redirect("invalid_request");
+    };
+    let return_to = match verify_oauth_state(
+        provider,
+        state_token,
+        &state.jwt_secret,
+        chrono::Utc::now().timestamp(),
+    ) {
+        Ok(return_to) => return_to,
+        Err(()) => return auth_error_redirect("invalid_state"),
+    };
+    let origin = oauth_return_origin(return_to.as_deref());
+    let profile = match fetch_social_profile(provider, &cfg, code).await {
+        Ok(profile) => profile,
+        Err(code) => {
+            eprintln!(
+                "oauth_callback provider={} error={}",
+                provider.as_str(),
+                code
+            );
+            return redirect_302(format!("{origin}/#auth_error={code}"));
+        }
+    };
+    let allowlist = admin_google_emails();
+    let user = match find_or_create_social_user(&state, provider, &profile, &allowlist).await {
+        Ok(user) => user,
+        Err(_) => {
+            eprintln!(
+                "oauth_callback provider={} error=server_error stage=find_or_create",
+                provider.as_str()
+            );
+            return auth_error_redirect("server_error");
+        }
+    };
+    // Admin OTP second factor: the allowlisted admin Google login
+    // is challenged whenever OTP is configured — regardless of
+    // which origin the flow started from, so a storefront Google
+    // login cannot skip it. Until SMTP is configured this logs a
+    // warning and behaves exactly as before (no lockout).
+    let is_allowlisted_admin =
+        is_admin_allowlisted(provider, &profile, &allowlist) && user.role == ROLE_ADMIN;
+    let otp_cfg = admin_otp_config();
+    if admin_login_step(is_allowlisted_admin, otp_cfg.is_some()) == AdminLoginStep::OtpChallenge {
+        let cfg = otp_cfg.expect("checked by admin_login_step");
+        let mailer = SmtpOtpMailer::new(cfg);
+        let now = chrono::Utc::now().timestamp();
+        // Code goes to this admin's OWN verified Google email.
+        if issue_admin_otp(&state, &mailer, &user.id, &profile.email, now)
+            .await
+            .is_err()
+        {
+            return redirect_302(
+                "https://admin-nook.npcautomators.com/#auth_error=otp_send_failed".to_string(),
+            );
+        }
+        return match sign_admin_otp_pending(&state, &user, now) {
+            Ok(pending) => redirect_302(format!(
+                "https://admin-nook.npcautomators.com/#admin_otp_pending={pending}"
+            )),
+            Err(_) => auth_error_redirect("server_error"),
+        };
+    }
+    if is_allowlisted_admin {
+        eprintln!(
+            "admin_otp WARNING: admin login without OTP challenge — SMTP_* not fully configured"
+        );
+    }
+    match issue_token(&state, &user) {
+        // Fragment, not query: never sent to servers / access logs. The
+        // frontend stores it under the same localStorage key as password
+        // login (`nook-token`) and strips the fragment from the URL.
+        Ok(token) => redirect_302(format!("{origin}/#auth_token={token}")),
+        Err(_) => auth_error_redirect("server_error"),
+    }
+}
+
+pub async fn google_callback(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<OAuthCallbackQuery>,
+) -> axum::response::Response {
+    oauth_callback(OAuthProvider::Google, state, query).await
+}
+
+pub async fn facebook_callback(
+    State(state): State<AppState>,
+    axum::extract::Query(query): axum::extract::Query<OAuthCallbackQuery>,
+) -> axum::response::Response {
+    oauth_callback(OAuthProvider::Facebook, state, query).await
+}
+
+// ---------------------------------------------------------------------------
+// Admin login OTP second factor (2026-12-11, owner order)
+//
+// Only allowlisted admin Google logins are challenged, and the
+// code goes ONLY to that admin's own verified Google email
+// (see crate::admin_otp for gating). The pending token below has a
+// different JWT audience + scope, so it is rejected by decode_token
+// and therefore by every bearer-authenticated API.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize, Deserialize)]
+struct AdminOtpPendingClaims {
+    sub: String,
+    email: String,
+    scope: String,
+    exp: usize,
+    iat: usize,
+    iss: String,
+    aud: String,
+    jti: String,
+    ver: i64,
+}
+
+fn sign_admin_otp_pending(state: &AppState, user: &User, now: i64) -> Result<String> {
+    let claims = AdminOtpPendingClaims {
+        sub: user.id.clone(),
+        email: user.email.clone(),
+        scope: ADMIN_OTP_PENDING_SCOPE.to_string(),
+        exp: (now + OTP_PENDING_TTL_SECS) as usize,
+        iat: now as usize,
+        iss: crate::auth::TOKEN_ISSUER.to_string(),
+        aud: ADMIN_OTP_PENDING_AUDIENCE.to_string(),
+        jti: Uuid::new_v4().to_string(),
+        ver: user.token_version,
+    };
+    jsonwebtoken::encode(
+        &jsonwebtoken::Header::default(),
+        &claims,
+        &jsonwebtoken::EncodingKey::from_secret(state.jwt_secret.as_bytes()),
+    )
+    .map_err(ApiError::from)
+}
+
+fn verify_admin_otp_pending(
+    state: &AppState,
+    token: &str,
+    now: i64,
+) -> Result<AdminOtpPendingClaims> {
+    let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
+    validation.set_issuer(&[crate::auth::TOKEN_ISSUER]);
+    validation.set_audience(&[ADMIN_OTP_PENDING_AUDIENCE]);
+    validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+    validation.validate_exp = false; // manual, like the OAuth state
+    let claims = jsonwebtoken::decode::<AdminOtpPendingClaims>(
+        token,
+        &jsonwebtoken::DecodingKey::from_secret(state.jwt_secret.as_bytes()),
+        &validation,
+    )
+    .map_err(|_| ApiError::Unauthorized("invalid otp session".into()))?
+    .claims;
+    if claims.scope != ADMIN_OTP_PENDING_SCOPE || (claims.exp as i64) <= now {
+        return Err(ApiError::Unauthorized("otp session expired".into()));
+    }
+    Ok(claims)
+}
+
+/// 6-digit code from the OS CSPRNG. Modulo bias over 2^32 is
+/// negligible for a 5-attempt / 5-minute code.
+fn generate_otp_code() -> String {
+    let mut bytes = [0u8; 4];
+    OsRng.fill_bytes(&mut bytes);
+    format!("{:06}", u32::from_le_bytes(bytes) % 1_000_000)
+}
+
+/// Issue a fresh code for `user_id` and email it to `recipient`
+/// — always the logging-in admin's own verified email, derived
+/// server-side (verified Google profile at login, pending-token
+/// user on resend), never request input. Previous unconsumed
+/// codes are invalidated
+/// first. If sending fails the new code is invalidated too — a
+/// code nobody received must never be verifiable. The code value
+/// is never logged or returned.
+async fn issue_admin_otp(
+    state: &AppState,
+    mailer: &dyn OtpMailer,
+    user_id: &str,
+    recipient: &str,
+    now: i64,
+) -> Result<()> {
+    let recipient = normalize_email(recipient);
+    if !is_valid_email(&recipient) {
+        return Err(ApiError::Internal("otp email could not be sent".into()));
+    }
+    let code = generate_otp_code();
+    let code_hash = hash_password_async(code.clone()).await?;
+    let id = Uuid::new_v4().to_string();
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "UPDATE admin_login_otps SET consumed_at = ? \
+         WHERE user_id = ? AND consumed_at IS NULL",
+    )
+    .bind(now)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO admin_login_otps \
+         (id, user_id, code_hash, attempts, expires_at, consumed_at, created_at) \
+         VALUES (?, ?, ?, 0, ?, NULL, ?)",
+    )
+    .bind(&id)
+    .bind(user_id)
+    .bind(&code_hash)
+    .bind(now + OTP_TTL_SECS)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    if let Err(category) = mailer.send_otp(&recipient, &code).await {
+        eprintln!("admin_otp send failed category={category}");
+        let _ = sqlx::query(
+            "UPDATE admin_login_otps SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
+        )
+        .bind(now)
+        .bind(&id)
+        .execute(&state.pool)
+        .await;
+        return Err(ApiError::Internal("otp email could not be sent".into()));
+    }
+    Ok(())
+}
+
+/// Check a submitted code against the live row. Single-use,
+/// 5-minute expiry, 5 wrong attempts lock the code. Distinct
+/// messages so the UI can say wrong vs expired vs locked.
+async fn verify_admin_otp_code(
+    state: &AppState,
+    user_id: &str,
+    code: &str,
+    now: i64,
+) -> Result<()> {
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::BadRequest("invalid otp code".into()));
+    }
+    let row: Option<(String, String, i64, i64)> = sqlx::query_as(
+        "SELECT id, code_hash, attempts, expires_at FROM admin_login_otps \
+         WHERE user_id = ? AND consumed_at IS NULL \
+         ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((id, code_hash, attempts, expires_at)) = row else {
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    };
+    if expires_at <= now {
+        let _ = sqlx::query(
+            "UPDATE admin_login_otps SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
+        )
+        .bind(now)
+        .bind(&id)
+        .execute(&state.pool)
+        .await;
+        return Err(ApiError::Unauthorized("otp code expired".into()));
+    }
+    if attempts >= OTP_MAX_ATTEMPTS {
+        return Err(ApiError::TooManyRequests(
+            "too many otp attempts".into(),
+            (expires_at - now).max(1) as u64,
+        ));
+    }
+    if !verify_password_async(code.to_string(), code_hash).await? {
+        let attempts = attempts + 1;
+        if attempts >= OTP_MAX_ATTEMPTS {
+            let _ = sqlx::query(
+                "UPDATE admin_login_otps SET attempts = ?, consumed_at = ? WHERE id = ?",
+            )
+            .bind(attempts)
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+            return Err(ApiError::TooManyRequests(
+                "too many otp attempts".into(),
+                OTP_RESEND_COOLDOWN_SECS as u64,
+            ));
+        }
+        let _ = sqlx::query("UPDATE admin_login_otps SET attempts = ? WHERE id = ?")
+            .bind(attempts)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    }
+    // Single-use: exactly one concurrent verify can consume the row.
+    let consumed = sqlx::query(
+        "UPDATE admin_login_otps SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
+    )
+    .bind(now)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    }
+    Ok(())
+}
+
+/// Resolve a pending token to its admin user, re-checking every
+/// invariant server-side: user exists, primary role is admin,
+/// token_version matches, and the email is STILL an allowlisted
+/// admin Google email. Anything else is a plain 401.
+async fn admin_otp_pending_user(
+    state: &AppState,
+    pending_token: &str,
+    allowlist: &[String],
+    now: i64,
+) -> Result<User> {
+    let claims = verify_admin_otp_pending(state, pending_token, now)?;
+    let user = fetch_user_by_id(&state.pool, &claims.sub)
+        .await
+        .map_err(|_| ApiError::Unauthorized("invalid otp session".into()))?;
+    let still_allowlisted = allowlist
+        .iter()
+        .any(|allowed| allowed == &normalize_email(&user.email));
+    if user.role != ROLE_ADMIN
+        || user.token_version != claims.ver
+        || normalize_email(&user.email) != normalize_email(&claims.email)
+        || !still_allowlisted
+    {
+        return Err(ApiError::Unauthorized("invalid otp session".into()));
+    }
+    Ok(user)
+}
+
+/// Verify core (handler + tests): pending token + code → full
+/// admin JWT carrying the OTP-verified scope.
+async fn admin_otp_verify_core(
+    state: &AppState,
+    pending_token: &str,
+    code: &str,
+    allowlist: &[String],
+    now: i64,
+) -> Result<AuthResponse> {
+    let user = admin_otp_pending_user(state, pending_token, allowlist, now).await?;
+    verify_admin_otp_code(state, &user.id, code.trim(), now).await?;
+    let token = encode_token_scoped(
+        &user.id,
+        &user.email,
+        &user.role,
+        &state.jwt_secret,
+        None,
+        user.token_version,
+        None,
+        Some(ADMIN_OTP_VERIFIED_SCOPE),
+    )?;
+    Ok(AuthResponse { user, token })
+}
+
+/// Resend core: 60 s server-side cooldown from the last issue,
+/// then a fresh code to the same admin's own email (the pending
+/// token's user, re-checked allowlisted; old code invalidated by
+/// `issue_admin_otp`). No recipient is ever taken from input.
+async fn admin_otp_resend_core(
+    state: &AppState,
+    mailer: &dyn OtpMailer,
+    pending_token: &str,
+    allowlist: &[String],
+    now: i64,
+) -> Result<()> {
+    let user = admin_otp_pending_user(state, pending_token, allowlist, now).await?;
+    let last_created: Option<i64> =
+        sqlx::query_scalar("SELECT MAX(created_at) FROM admin_login_otps WHERE user_id = ?")
+            .bind(&user.id)
+            .fetch_one(&state.pool)
+            .await?;
+    if let Some(last) = last_created {
+        let wait = OTP_RESEND_COOLDOWN_SECS - (now - last);
+        if wait > 0 {
+            return Err(ApiError::TooManyRequests(
+                "otp resend cooldown".into(),
+                wait as u64,
+            ));
+        }
+    }
+    issue_admin_otp(state, mailer, &user.id, &user.email, now).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminOtpVerifyRequest {
+    pub pending_token: String,
+    pub code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminOtpResendRequest {
+    pub pending_token: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminOtpResendResponse {
+    pub ok: bool,
+    pub cooldown_secs: i64,
+}
+
+/// POST /admin-otp/verify → full admin AuthResponse.
+pub async fn admin_otp_verify(
+    State(state): State<AppState>,
+    Json(req): Json<AdminOtpVerifyRequest>,
+) -> Result<Json<ApiResponse<AuthResponse>>> {
+    let allowlist = admin_google_emails();
+    let auth = admin_otp_verify_core(
+        &state,
+        &req.pending_token,
+        &req.code,
+        &allowlist,
+        chrono::Utc::now().timestamp(),
+    )
+    .await?;
+    Ok(Json(ApiResponse::new(auth)))
+}
+
+/// POST /admin-otp/resend → fresh code to the admin's own email.
+pub async fn admin_otp_resend(
+    State(state): State<AppState>,
+    Json(req): Json<AdminOtpResendRequest>,
+) -> Result<Json<ApiResponse<AdminOtpResendResponse>>> {
+    let Some(cfg) = admin_otp_config() else {
+        return Err(ApiError::Internal("otp not configured".into()));
+    };
+    let mailer = SmtpOtpMailer::new(cfg);
+    let allowlist = admin_google_emails();
+    admin_otp_resend_core(
+        &state,
+        &mailer,
+        &req.pending_token,
+        &allowlist,
+        chrono::Utc::now().timestamp(),
+    )
+    .await?;
+    Ok(Json(ApiResponse::new(AdminOtpResendResponse {
+        ok: true,
+        cooldown_secs: OTP_RESEND_COOLDOWN_SECS,
+    })))
+}
+
+/// What an allowlisted admin Google login gets next. Pure so the
+/// gating is unit-tested: OTP challenge only when this login is
+/// the allowlisted admin AND OTP is fully configured.
+#[derive(Debug, PartialEq, Eq)]
+enum AdminLoginStep {
+    FullToken,
+    OtpChallenge,
+}
+
+fn admin_login_step(is_allowlisted_admin: bool, otp_configured: bool) -> AdminLoginStep {
+    if is_allowlisted_admin && otp_configured {
+        AdminLoginStep::OtpChallenge
+    } else {
+        AdminLoginStep::FullToken
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Tests — temp SQLite file with migrations applied; the real nook.db is
 // never touched. Handlers are called directly; the AuthUser extractor is
 // exercised via `from_request_parts` for the unauthenticated case.
@@ -1889,8 +3114,10 @@ mod tests {
         assert_eq!(auth.user_id, created.user.id);
 
         let Json(me) = get_me(auth.clone(), state_arg(&state)).await.unwrap();
-        assert_eq!(me.data.email, "me@nook.test");
-        assert_eq!(me.data.role, "buyer");
+        assert_eq!(me.data["email"], "me@nook.test");
+        assert_eq!(me.data["role"], "buyer");
+        assert_eq!(me.data["account_type"], "buyer");
+        assert_eq!(me.data["roles"], serde_json::json!(["buyer"]));
 
         let Json(refreshed) = refresh(auth, state_arg(&state), bearer_headers(&created.token))
             .await
@@ -3111,5 +4338,783 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+    // --- Social login (Google/Facebook OAuth) ---------------------------
+
+    #[test]
+    fn oauth_state_sign_verify_roundtrip() {
+        let secret = "test-secret-at-least-32-chars-long!!";
+        let now = 1_700_000_000;
+        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None).unwrap();
+        assert!(verify_oauth_state(OAuthProvider::Google, &state, secret, now).is_ok());
+        assert!(verify_oauth_state(
+            OAuthProvider::Google,
+            &state,
+            secret,
+            now + OAUTH_STATE_TTL_SECS - 1
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn oauth_state_rejects_expired_tampered_wrong_provider_and_wrong_secret() {
+        let secret = "test-secret-at-least-32-chars-long!!";
+        let now = 1_700_000_000;
+        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None).unwrap();
+        // Expired (at and past the 10-minute boundary).
+        assert!(verify_oauth_state(
+            OAuthProvider::Google,
+            &state,
+            secret,
+            now + OAUTH_STATE_TTL_SECS
+        )
+        .is_err());
+        // A Google state must not validate on the Facebook callback.
+        assert!(verify_oauth_state(OAuthProvider::Facebook, &state, secret, now).is_err());
+        // Wrong secret.
+        assert!(verify_oauth_state(
+            OAuthProvider::Google,
+            &state,
+            "another-secret-at-least-32-chars-long",
+            now
+        )
+        .is_err());
+        // Tampered payload (flip a character in the middle segment).
+        let mut parts: Vec<&str> = state.split('.').collect();
+        let payload = parts[1].to_string();
+        let flipped = format!(
+            "{}{}",
+            if payload.starts_with('A') { "B" } else { "A" },
+            &payload[1..]
+        );
+        parts[1] = &flipped;
+        let tampered = parts.join(".");
+        assert!(verify_oauth_state(OAuthProvider::Google, &tampered, secret, now).is_err());
+        // Garbage.
+        assert!(verify_oauth_state(OAuthProvider::Google, "not-a-token", secret, now).is_err());
+    }
+
+    #[test]
+    fn oauth_config_requires_both_credentials() {
+        let none = |_: &str| None;
+        assert!(oauth_config_from(OAuthProvider::Google, none).is_none());
+        assert!(oauth_config_from(OAuthProvider::Facebook, none).is_none());
+        // ID only / secret only / blank values → still unconfigured.
+        let id_only = |k: &str| (k == "GOOGLE_CLIENT_ID").then(|| "id".to_string());
+        assert!(oauth_config_from(OAuthProvider::Google, id_only).is_none());
+        let blank = |_: &str| Some("   ".to_string());
+        assert!(oauth_config_from(OAuthProvider::Facebook, blank).is_none());
+        // Both set → configured, default redirect URI applied.
+        let both = |k: &str| match k {
+            "FACEBOOK_APP_ID" => Some("app-id".to_string()),
+            "FACEBOOK_APP_SECRET" => Some("app-secret".to_string()),
+            _ => None,
+        };
+        let cfg = oauth_config_from(OAuthProvider::Facebook, both).unwrap();
+        assert_eq!(
+            cfg.redirect_uri,
+            "https://nook.npcautomators.com/api/v1/auth/facebook/callback"
+        );
+    }
+
+    #[tokio::test]
+    async fn oauth_start_unconfigured_is_503_json() {
+        let resp = oauth_start_response(
+            OAuthProvider::Google,
+            None,
+            "test-secret-at-least-32-chars-long!!",
+            1_700_000_000,
+            None,
+        );
+        assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(body.to_vec()).unwrap(),
+            r#"{"error":"social_login_not_configured"}"#
+        );
+    }
+
+    #[test]
+    fn oauth_start_configured_redirects_to_provider_without_secret() {
+        let cfg = OAuthConfig {
+            client_id: "client-123".into(),
+            client_secret: "super-secret-value".into(),
+            redirect_uri: "https://nook.npcautomators.com/api/v1/auth/google/callback".into(),
+        };
+        let resp = oauth_start_response(
+            OAuthProvider::Google,
+            Some(cfg),
+            "test-secret-at-least-32-chars-long!!",
+            1_700_000_000,
+            None,
+        );
+        assert_eq!(resp.status(), StatusCode::FOUND);
+        let location = resp
+            .headers()
+            .get(axum::http::header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(location.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
+        assert!(location.contains("client_id=client-123"));
+        assert!(location.contains("response_type=code"));
+        assert!(location.contains("scope=openid%20email%20profile"));
+        assert!(location.contains("state="));
+        assert!(!location.contains("super-secret-value"));
+    }
+
+    #[tokio::test]
+    async fn social_user_find_or_create_links_by_email() {
+        let (state, _dir) = test_state().await;
+        // First social login creates a buyer account + identity row.
+        let profile = SocialProfile {
+            email: "Social@Example.com".into(),
+            email_verified: true,
+            name: Some("Social User".into()),
+            provider_user_id: Some("google-sub-1".into()),
+            avatar_url: Some("https://example.com/a.png".into()),
+        };
+        let created = find_or_create_social_user(&state, OAuthProvider::Google, &profile, &[])
+            .await
+            .unwrap();
+        assert_eq!(created.email, "social@example.com");
+        assert_eq!(created.role, ROLE_BUYER);
+        assert_eq!(created.name, "Social User");
+        let (avatar, updated_at): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT avatar_url, updated_at FROM users WHERE id = ?")
+                .bind(&created.id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(avatar.as_deref(), Some("https://example.com/a.png"));
+        assert!(updated_at.is_some(), "updated_at backfilled on insert");
+        let identities: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_identities WHERE user_id = ? AND provider = 'google' \
+             AND provider_user_id = 'google-sub-1'",
+        )
+        .bind(&created.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(identities, 1);
+        // Second social login (same identity, changed email/name)
+        // returns the SAME account — identity wins, no duplicate.
+        let profile2 = SocialProfile {
+            email: "renamed@example.com".into(),
+            email_verified: true,
+            name: Some("Other Name".into()),
+            provider_user_id: Some("google-sub-1".into()),
+            avatar_url: None,
+        };
+        let again = find_or_create_social_user(&state, OAuthProvider::Google, &profile2, &[])
+            .await
+            .unwrap();
+        assert_eq!(again.id, created.id);
+        assert_eq!(again.email, "social@example.com");
+        assert_eq!(again.name, "Social User");
+        let user_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email LIKE '%@example.com'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(user_count, 1);
+        // An existing password account with the same email is linked
+        // (logged in), keeping its role and password.
+        let registered = register_user(&state, "linked@nook.test", TEST_PASSWORD, "Linked").await;
+        let linked = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &SocialProfile {
+                email: "linked@nook.test".into(),
+                email_verified: false,
+                name: Some("Linked".into()),
+                provider_user_id: Some("fb-id-1".into()),
+                avatar_url: None,
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(linked.id, registered.user.id);
+        let login_resp = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "linked@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .expect("password login still works after social link");
+        assert_eq!(login_resp.0.data.user.id, registered.user.id);
+        // The issued social JWT is the normal session token shape.
+        let token = issue_token(&state, &created).unwrap();
+        let claims = decode_token(&token, &state.jwt_secret).unwrap();
+        assert_eq!(claims.sub, created.id);
+        assert_eq!(claims.role, ROLE_BUYER);
+    }
+
+    #[tokio::test]
+    async fn admin_allowlist_google_verified_becomes_admin() {
+        let (state, _dir) = test_state().await;
+        let allow = vec!["boss@nook.test".to_string()];
+        // Brand-new allowlisted Google user: admin + buyer roles,
+        // JWT carries admin.
+        let profile = SocialProfile {
+            email: " Boss@Nook.Test ".into(),
+            email_verified: true,
+            name: Some("Boss".into()),
+            provider_user_id: Some("google-boss".into()),
+            avatar_url: None,
+        };
+        let created = find_or_create_social_user(&state, OAuthProvider::Google, &profile, &allow)
+            .await
+            .unwrap();
+        assert_eq!(created.role, ROLE_ADMIN);
+        let roles: Vec<String> =
+            sqlx::query_scalar("SELECT role FROM user_roles WHERE user_id = ? ORDER BY role")
+                .bind(&created.id)
+                .fetch_all(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(roles, vec!["admin".to_string(), "buyer".to_string()]);
+        let token = issue_token(&state, &created).unwrap();
+        assert_eq!(
+            decode_token(&token, &state.jwt_secret).unwrap().role,
+            ROLE_ADMIN
+        );
+        // Repeat login via known identity stays admin, no duplicate.
+        let again = find_or_create_social_user(&state, OAuthProvider::Google, &profile, &allow)
+            .await
+            .unwrap();
+        assert_eq!(again.id, created.id);
+        assert_eq!(again.role, ROLE_ADMIN);
+
+        // Existing password account with the allowlisted email is
+        // promoted on verified Google login (same account, not a dup).
+        let reg = register_user(&state, "second@nook.test", TEST_PASSWORD, "Second").await;
+        assert_eq!(reg.user.role, ROLE_BUYER);
+        let promoted = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "second@nook.test".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-second".into()),
+                avatar_url: None,
+            },
+            &vec!["second@nook.test".to_string()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(promoted.id, reg.user.id);
+        assert_eq!(promoted.role, ROLE_ADMIN);
+    }
+
+    #[tokio::test]
+    async fn admin_allowlist_rejects_others_unverified_and_facebook() {
+        let (state, _dir) = test_state().await;
+        let allow = vec!["boss@nook.test".to_string()];
+        // Non-allowlisted verified Google user stays buyer.
+        let other = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "other@nook.test".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-other".into()),
+                avatar_url: None,
+            },
+            &allow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(other.role, ROLE_BUYER);
+        // Allowlisted email but UNVERIFIED: no admin.
+        let unverified = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "boss@nook.test".into(),
+                email_verified: false,
+                name: None,
+                provider_user_id: Some("google-unverified".into()),
+                avatar_url: None,
+            },
+            &allow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(unverified.role, ROLE_BUYER);
+        // Facebook with the allowlisted email: never admin.
+        let fb = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &SocialProfile {
+                email: "boss2@nook.test".into(),
+                email_verified: false,
+                name: None,
+                provider_user_id: Some("fb-boss".into()),
+                avatar_url: None,
+            },
+            &vec!["boss2@nook.test".to_string()],
+        )
+        .await
+        .unwrap();
+        assert_eq!(fb.role, ROLE_BUYER);
+        // No allowlist configured: nobody becomes admin.
+        let none = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "boss3@nook.test".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-boss3".into()),
+                avatar_url: None,
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(none.role, ROLE_BUYER);
+        let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(admins, 0);
+    }
+
+    #[test]
+    fn oauth_state_return_to_admin_roundtrip() {
+        let secret = "test-secret-at-least-32-chars-long!!";
+        let now = 1_700_000_000;
+        let state = sign_oauth_state(OAuthProvider::Google, secret, now, Some("admin")).unwrap();
+        assert_eq!(
+            verify_oauth_state(OAuthProvider::Google, &state, secret, now).unwrap(),
+            Some("admin".to_string())
+        );
+        assert_eq!(
+            oauth_return_origin(Some("admin")),
+            "https://admin-nook.npcautomators.com"
+        );
+        assert_eq!(
+            oauth_return_origin(Some("affiliate")),
+            "https://affiliate-nook.npcautomators.com"
+        );
+        // Anything else falls back to the storefront origin.
+        assert_eq!(
+            oauth_return_origin(Some("https://evil.example")),
+            FRONTEND_ORIGIN
+        );
+        assert_eq!(oauth_return_origin(None), FRONTEND_ORIGIN);
+        let plain = sign_oauth_state(OAuthProvider::Google, secret, now, None).unwrap();
+        assert_eq!(
+            verify_oauth_state(OAuthProvider::Google, &plain, secret, now).unwrap(),
+            None
+        );
+    }
+
+    // ---- Admin OTP second factor (2026-12-11) ----
+
+    #[derive(Default)]
+    struct MockMailer {
+        sent: Mutex<Vec<(String, String)>>,
+        fail: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl OtpMailer for MockMailer {
+        async fn send_otp(
+            &self,
+            recipient: &str,
+            code: &str,
+        ) -> std::result::Result<(), &'static str> {
+            if self.fail {
+                return Err("otp_mail_send_failed");
+            }
+            self.sent
+                .lock()
+                .unwrap()
+                .push((recipient.to_string(), code.to_string()));
+            Ok(())
+        }
+    }
+
+    async fn otp_admin_user(state: &AppState) -> User {
+        find_or_create_social_user(
+            state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "namikazeminato11318@gmail.com".into(),
+                email_verified: true,
+                name: Some("Admin".into()),
+                provider_user_id: Some("google-admin-otp".into()),
+                avatar_url: None,
+            },
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+        )
+        .await
+        .unwrap()
+    }
+
+    #[test]
+    fn admin_allowlist_parses_comma_list() {
+        assert_eq!(
+            parse_admin_allowlist(Some(
+                " NamikazeMinato11318@Gmail.com , myeasin985@gmail.com "
+            )),
+            vec![
+                "namikazeminato11318@gmail.com".to_string(),
+                "myeasin985@gmail.com".to_string()
+            ]
+        );
+        // Single address (old env format) still works.
+        assert_eq!(
+            parse_admin_allowlist(Some("boss@nook.test")),
+            vec!["boss@nook.test".to_string()]
+        );
+        // Unset/empty/invalid entry: nobody (fail closed).
+        assert!(parse_admin_allowlist(None).is_empty());
+        assert!(parse_admin_allowlist(Some("  ")).is_empty());
+        assert!(parse_admin_allowlist(Some("boss@nook.test,not-an-email")).is_empty());
+    }
+
+    #[tokio::test]
+    async fn second_allowlisted_admin_otp_goes_to_own_email() {
+        let (state, _dir) = test_state().await;
+        let allow =
+            parse_admin_allowlist(Some("namikazeminato11318@gmail.com,myeasin985@gmail.com"));
+        let admin = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: " Myeasin985@Gmail.com ".into(),
+                email_verified: true,
+                name: Some("Myeasin".into()),
+                provider_user_id: Some("google-myeasin".into()),
+                avatar_url: None,
+            },
+            &allow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(admin.role, ROLE_ADMIN);
+        let mailer = MockMailer::default();
+        let now = chrono::Utc::now().timestamp();
+        issue_admin_otp(&state, &mailer, &admin.id, &admin.email, now)
+            .await
+            .unwrap();
+        let sent = mailer.sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "myeasin985@gmail.com");
+        assert_ne!(sent[0].0, "npcautomators007@gmail.com");
+        // Resend also lands in the same admin's own inbox.
+        let pending = sign_admin_otp_pending(&state, &admin, now).unwrap();
+        admin_otp_resend_core(
+            &state,
+            &mailer,
+            &pending,
+            &allow,
+            now + OTP_RESEND_COOLDOWN_SECS + 1,
+        )
+        .await
+        .unwrap();
+        let sent = mailer.sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 2);
+        assert!(sent.iter().all(|(to, _)| to == "myeasin985@gmail.com"));
+        // And the resent code verifies for this admin.
+        assert!(admin_otp_verify_core(
+            &state,
+            &pending,
+            &sent[1].1,
+            &allow,
+            now + OTP_RESEND_COOLDOWN_SECS + 2,
+        )
+        .await
+        .is_ok());
+        // A non-allowlisted verified Google user is not admin and
+        // gets no OTP challenge step.
+        let other = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "stranger@gmail.com".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-stranger".into()),
+                avatar_url: None,
+            },
+            &allow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(other.role, ROLE_BUYER);
+    }
+
+    #[test]
+    fn admin_login_step_gating() {
+        // Allowlisted admin + configured OTP -> challenge.
+        assert_eq!(admin_login_step(true, true), AdminLoginStep::OtpChallenge);
+        // Not configured yet -> today's behaviour, no lockout.
+        assert_eq!(admin_login_step(true, false), AdminLoginStep::FullToken);
+        // Everyone else is never challenged.
+        assert_eq!(admin_login_step(false, true), AdminLoginStep::FullToken);
+        assert_eq!(admin_login_step(false, false), AdminLoginStep::FullToken);
+    }
+
+    #[tokio::test]
+    async fn admin_otp_issue_verify_and_recipient_is_own_email() {
+        let (state, _dir) = test_state().await;
+        let admin = otp_admin_user(&state).await;
+        assert_eq!(admin.role, ROLE_ADMIN);
+        let mailer = MockMailer::default();
+        let now = chrono::Utc::now().timestamp();
+        issue_admin_otp(&state, &mailer, &admin.id, &admin.email, now)
+            .await
+            .unwrap();
+        let sent = mailer.sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        // ONLY the admin's own email — never the old shared inbox.
+        assert_eq!(sent[0].0, "namikazeminato11318@gmail.com");
+        assert_ne!(sent[0].0, "npcautomators007@gmail.com");
+        let code = sent[0].1.clone();
+        assert_eq!(code.len(), 6);
+        // DB holds a hash, never the code.
+        let stored: String =
+            sqlx::query_scalar("SELECT code_hash FROM admin_login_otps WHERE user_id = ?")
+                .bind(&admin.id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_ne!(stored, code);
+        assert!(stored.starts_with("$argon2"));
+
+        let pending = sign_admin_otp_pending(&state, &admin, now).unwrap();
+        // Pending token is NOT a bearer token: wrong audience.
+        assert!(decode_token(&pending, &state.jwt_secret).is_err());
+
+        let auth = admin_otp_verify_core(
+            &state,
+            &pending,
+            &code,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + 10,
+        )
+        .await
+        .unwrap();
+        assert_eq!(auth.user.id, admin.id);
+        let claims = decode_token(&auth.token, &state.jwt_secret).unwrap();
+        assert_eq!(claims.role, ROLE_ADMIN);
+        assert_eq!(claims.scope.as_deref(), Some(ADMIN_OTP_VERIFIED_SCOPE));
+
+        // Single-use: replaying the same code fails.
+        let replay = admin_otp_verify_core(
+            &state,
+            &pending,
+            &code,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + 20,
+        )
+        .await;
+        assert!(replay.is_err(), "consumed code must not verify twice");
+    }
+
+    #[tokio::test]
+    async fn admin_otp_wrong_attempts_lock_and_expiry() {
+        let (state, _dir) = test_state().await;
+        let admin = otp_admin_user(&state).await;
+        let mailer = MockMailer::default();
+        let now = chrono::Utc::now().timestamp();
+        issue_admin_otp(&state, &mailer, &admin.id, &admin.email, now)
+            .await
+            .unwrap();
+        let code = mailer.sent.lock().unwrap()[0].1.clone();
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        let pending = sign_admin_otp_pending(&state, &admin, now).unwrap();
+        for i in 0..OTP_MAX_ATTEMPTS {
+            let err = admin_otp_verify_core(
+                &state,
+                &pending,
+                wrong,
+                &vec!["namikazeminato11318@gmail.com".to_string()],
+                now + i,
+            )
+            .await
+            .unwrap_err();
+            if i + 1 == OTP_MAX_ATTEMPTS {
+                assert!(
+                    matches!(err, ApiError::TooManyRequests(..)),
+                    "5th wrong attempt locks: {err:?}"
+                );
+            }
+        }
+        // Even the correct code is dead after the lock.
+        assert!(admin_otp_verify_core(
+            &state,
+            &pending,
+            &code,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + 30,
+        )
+        .await
+        .is_err());
+
+        // Expiry: fresh code, verified after its 5 minutes.
+        let mailer2 = MockMailer::default();
+        issue_admin_otp(&state, &mailer2, &admin.id, &admin.email, now + 100)
+            .await
+            .unwrap();
+        let code2 = mailer2.sent.lock().unwrap()[0].1.clone();
+        let pending2 = sign_admin_otp_pending(&state, &admin, now + 100).unwrap();
+        let err = admin_otp_verify_core(
+            &state,
+            &pending2,
+            &code2,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + 100 + OTP_TTL_SECS + 1,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:?}").contains("expired"), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn admin_otp_resend_cooldown_and_invalidates_old() {
+        let (state, _dir) = test_state().await;
+        let admin = otp_admin_user(&state).await;
+        let mailer = MockMailer::default();
+        let now = chrono::Utc::now().timestamp();
+        issue_admin_otp(&state, &mailer, &admin.id, &admin.email, now)
+            .await
+            .unwrap();
+        let old_code = mailer.sent.lock().unwrap()[0].1.clone();
+        let pending = sign_admin_otp_pending(&state, &admin, now).unwrap();
+        // Inside the 60 s cooldown: 429, nothing sent.
+        let err = admin_otp_resend_core(
+            &state,
+            &mailer,
+            &pending,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + 10,
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(..)), "{err:?}");
+        assert_eq!(mailer.sent.lock().unwrap().len(), 1);
+        // After cooldown: new code to the same admin's own email.
+        admin_otp_resend_core(
+            &state,
+            &mailer,
+            &pending,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + OTP_RESEND_COOLDOWN_SECS + 1,
+        )
+        .await
+        .unwrap();
+        let sent = mailer.sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 2);
+        assert!(sent
+            .iter()
+            .all(|(to, _)| to == "namikazeminato11318@gmail.com"));
+        let new_code = sent[1].1.clone();
+        // Old code invalidated (unless the RNG repeated it).
+        if old_code != new_code {
+            assert!(admin_otp_verify_core(
+                &state,
+                &pending,
+                &old_code,
+                &vec!["namikazeminato11318@gmail.com".to_string()],
+                now + OTP_RESEND_COOLDOWN_SECS + 2,
+            )
+            .await
+            .is_err());
+        }
+        assert!(admin_otp_verify_core(
+            &state,
+            &pending,
+            &new_code,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + OTP_RESEND_COOLDOWN_SECS + 3,
+        )
+        .await
+        .is_ok());
+    }
+
+    #[tokio::test]
+    async fn admin_otp_pending_rejected_and_send_failure_invalidates() {
+        let (state, _dir) = test_state().await;
+        let admin = otp_admin_user(&state).await;
+        let now = chrono::Utc::now().timestamp();
+        let pending = sign_admin_otp_pending(&state, &admin, now).unwrap();
+        // Extractor path: pending as Bearer must not authenticate.
+        let req = Request::builder()
+            .header(AUTHORIZATION, format!("Bearer {pending}"))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        assert!(
+            AuthUser::from_request_parts(&mut parts, &state)
+                .await
+                .is_err(),
+            "pending token must never authenticate an API call"
+        );
+        // Expired pending / wrong allowlist are rejected too.
+        assert!(admin_otp_pending_user(
+            &state,
+            &pending,
+            &vec!["namikazeminato11318@gmail.com".to_string()],
+            now + OTP_PENDING_TTL_SECS + 1,
+        )
+        .await
+        .is_err());
+        assert!(admin_otp_pending_user(
+            &state,
+            &pending,
+            &vec!["other@nook.test".to_string()],
+            now
+        )
+        .await
+        .is_err());
+        assert!(admin_otp_pending_user(&state, &pending, &[], now)
+            .await
+            .is_err());
+        // Send failure: no verifiable code is left behind.
+        let failing = MockMailer {
+            sent: Mutex::new(Vec::new()),
+            fail: true,
+        };
+        assert!(
+            issue_admin_otp(&state, &failing, &admin.id, &admin.email, now)
+                .await
+                .is_err()
+        );
+        let live: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_login_otps WHERE user_id = ? AND consumed_at IS NULL",
+        )
+        .bind(&admin.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(live, 0);
+    }
+
+    #[tokio::test]
+    async fn non_admin_login_unaffected_by_otp() {
+        let (state, _dir) = test_state().await;
+        let buyer = register_user(&state, "buyer@nook.test", TEST_PASSWORD, "Buyer").await;
+        let claims = decode_token(&buyer.token, &state.jwt_secret).unwrap();
+        assert_eq!(claims.role, ROLE_BUYER);
+        assert_eq!(claims.scope, None);
+        let live_otps: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM admin_login_otps")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(live_otps, 0);
     }
 }

@@ -52,7 +52,10 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-use crate::auth::{encode_token, hash_password_async, require_role, AuthUser, ROLE_SELLER};
+use crate::auth::{
+    decode_token, encode_token, hash_password_async, require_role, verify_password_async, AuthUser,
+    ROLE_SELLER,
+};
 use crate::error::{ApiError, Result};
 use crate::models::seller::*;
 use crate::models::{de_page, de_per_page, ApiResponse, ListCounts, Paginated, Pagination};
@@ -411,6 +414,7 @@ struct InventoryFilter {
 async fn register(
     State(state): State<AppState>,
     ip: Option<ConnectInfo<SocketAddr>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> Result<Json<ApiResponse<RegisterResponse>>> {
     // FX4 (W23-M1): the seller-side email validator
@@ -423,7 +427,6 @@ async fn register(
     if !is_valid_email(&req.account.email) {
         return Err(ApiError::BadRequest("account email is invalid".into()));
     }
-    let slug = validate_register(&req)?;
     // Backend phase, F-04: cap seller-store creation per IP (10/hour),
     // same rule as buyer registration — the auth lockout tracker only
     // counts failures. Only enforced when the peer IP is known
@@ -446,16 +449,56 @@ async fn register(
     // so `Seller@x` and `seller@x` are one account. The LOWER(email)
     // unique index in migration 005 is the backstop.
     let email = normalize_email(&req.account.email);
+    // Signed-in upgrade (see below): a valid bearer token for the
+    // account that owns this email proves ownership, so the form
+    // password is not required (social-login accounts have none).
+    // Look the account up before validation to know which applies.
+    let existing: Option<(String, String, String)> =
+        sqlx::query_as("SELECT id, role, password_hash FROM users WHERE email = ?")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?;
+    let bearer_ok = existing
+        .as_ref()
+        .map(|(existing_id, _, _)| {
+            headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .and_then(|t| decode_token(t, &state.jwt_secret).ok())
+                .map(|claims| claims.sub == *existing_id)
+                .unwrap_or(false)
+        })
+        .unwrap_or(false);
+    let slug = validate_register_with_password(&req, !bearer_ok)?;
     // B1-06 (seller half): one neutral message for both conflicts, so
     // registration does not leak whether the e-mail or the slug is taken.
-    let email_taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = ?")
-        .bind(&email)
-        .fetch_one(&state.pool)
-        .await?;
-    if email_taken > 0 {
-        return Err(ApiError::Conflict(
-            "an account with those details already exists".into(),
-        ));
+    // Account-type model (2026-12-10): one identity, many portals.
+    // An existing BUYER (or affiliate) with this email is not a
+    // duplicate — "Sell on Nook" UPGRADES that same account to
+    // seller (store + KYC added atomically, buyer/affiliate roles
+    // and all existing data kept). Ownership must be proven: either
+    // a valid bearer token for that account (signed-in upgrade,
+    // incl. Google/Facebook-created accounts) or the account's
+    // current password in the form. Existing sellers/admins and
+    // unproven claims keep the neutral conflict (no email/slug leak).
+    let mut upgrade_user_id: Option<String> = None;
+    if let Some((existing_id, existing_role, existing_hash)) = &existing {
+        let password_ok = !bearer_ok
+            && verify_password_async(req.account.password.clone(), existing_hash.clone())
+                .await
+                .unwrap_or(false);
+        let has_store: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE owner_user_id = ?")
+                .bind(existing_id)
+                .fetch_one(&state.pool)
+                .await?;
+        if existing_role == "admin" || has_store > 0 || !(bearer_ok || password_ok) {
+            return Err(ApiError::Conflict(
+                "an account with those details already exists".into(),
+            ));
+        }
+        upgrade_user_id = Some(existing_id.clone());
     }
     let slug_taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE slug = ?")
         .bind(&slug)
@@ -466,19 +509,31 @@ async fn register(
             "an account with those details already exists".into(),
         ));
     }
-    let user_id = Uuid::new_v4().to_string();
-    let hash = hash_password_async(req.account.password.clone()).await?;
+    let user_id = upgrade_user_id
+        .clone()
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut tx = state.pool.begin().await?;
-    sqlx::query(
-        "INSERT INTO users (id, email, password_hash, name, phone, role) VALUES (?, ?, ?, ?, ?, 'seller')",
-    )
-    .bind(&user_id)
-    .bind(&email)
-    .bind(&hash)
-    .bind(req.account.name.trim())
-    .bind(&req.account.phone)
-    .execute(&mut *tx)
-    .await?;
+    if upgrade_user_id.is_some() {
+        // Upgrade in place: primary type becomes seller; the
+        // user_roles trigger grants 'seller' and buyer/affiliate
+        // roles stay. Name/phone/password are NOT overwritten.
+        sqlx::query("UPDATE users SET role = 'seller' WHERE id = ?")
+            .bind(&user_id)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        let hash = hash_password_async(req.account.password.clone()).await?;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, phone, role) VALUES (?, ?, ?, ?, ?, 'seller')",
+        )
+        .bind(&user_id)
+        .bind(&email)
+        .bind(&hash)
+        .bind(req.account.name.trim())
+        .bind(&req.account.phone)
+        .execute(&mut *tx)
+        .await?;
+    }
     // Store id = slug (matches the frontend, where registered stores use
     // the slug as their id, e.g. "urban").
     // B4-06: stores are created `active`. No approval flow exists, no
@@ -5838,10 +5893,7 @@ async fn delete_coupon(
 #[cfg(test)]
 mod tests {
     /// Loop 54: raw-query form of the draft read (see get_draft).
-    fn draft_raw_query(
-        email: Option<String>,
-        token: Option<String>,
-    ) -> Vec<(String, String)> {
+    fn draft_raw_query(email: Option<String>, token: Option<String>) -> Vec<(String, String)> {
         let mut out = Vec::new();
         if let Some(email) = email {
             out.push(("email".to_string(), email));
@@ -5968,7 +6020,9 @@ mod tests {
         let state = test_state(pool);
         let mut req = register_req("agree@nook.test", "Agree Store");
         req.agreement_accepted = false;
-        let err = register(State(state), None, Json(req)).await.unwrap_err();
+        let err = register(State(state), None, axum::http::HeaderMap::new(), Json(req))
+            .await
+            .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
     }
 
@@ -5979,6 +6033,7 @@ mod tests {
         let ok = register(
             State(state.clone()),
             None,
+            axum::http::HeaderMap::new(),
             Json(register_req("dup@nook.test", "Dup Store")),
         )
         .await
@@ -5989,6 +6044,7 @@ mod tests {
         let err = register(
             State(state.clone()),
             None,
+            axum::http::HeaderMap::new(),
             Json(register_req("dup@nook.test", "Other Store")),
         )
         .await
@@ -5998,6 +6054,7 @@ mod tests {
         let err = register(
             State(state.clone()),
             None,
+            axum::http::HeaderMap::new(),
             Json(register_req("other@nook.test", "Dup Store")),
         )
         .await
@@ -7435,7 +7492,10 @@ mod tests {
         assert!(matches!(err, ApiError::NotFound(_)));
         let err = get_draft(
             State(state.clone()),
-            Query(vec![("email".to_string(), "draft@nook.test".into()), ("token".to_string(), "wrong-token".into())]),
+            Query(vec![
+                ("email".to_string(), "draft@nook.test".into()),
+                ("token".to_string(), "wrong-token".into()),
+            ]),
         )
         .await
         .unwrap_err();
@@ -7443,12 +7503,9 @@ mod tests {
         // Loop 53 (E7 P3-4): missing/blank email is the same
         // uniform 404 as fake email / wrong token (was 400).
         for email in [None, Some("".into()), Some("   ".into())] {
-            let err = get_draft(
-                State(state.clone()),
-                Query(draft_raw_query(email, None)),
-            )
-            .await
-            .unwrap_err();
+            let err = get_draft(State(state.clone()), Query(draft_raw_query(email, None)))
+                .await
+                .unwrap_err();
             assert!(matches!(err, ApiError::NotFound(_)), "{err}");
         }
         // Loop 54 (E7 P3-4): duplicated / bogus / array-form /
@@ -7501,7 +7558,10 @@ mod tests {
         assert!(matches!(err, ApiError::NotFound(_)));
         let got = get_draft(
             State(state.clone()),
-            Query(vec![("email".to_string(), "draft@nook.test".into()), ("token".to_string(), token.clone())]),
+            Query(vec![
+                ("email".to_string(), "draft@nook.test".into()),
+                ("token".to_string(), token.clone()),
+            ]),
         )
         .await
         .unwrap();
@@ -7580,6 +7640,7 @@ mod tests {
         let ok = register(
             State(state.clone()),
             None,
+            axum::http::HeaderMap::new(),
             Json(register_req("Dup@nook.test", "Case Store")),
         )
         .await
@@ -7589,6 +7650,7 @@ mod tests {
         let err = register(
             State(state.clone()),
             None,
+            axum::http::HeaderMap::new(),
             Json(register_req("DUP@nook.test", "Other Store")),
         )
         .await
@@ -7629,7 +7691,10 @@ mod tests {
         .unwrap();
         let got = get_draft(
             State(state.clone()),
-            Query(vec![("email".to_string(), "draft@nook.test".into()), ("token".to_string(), token)]),
+            Query(vec![
+                ("email".to_string(), "draft@nook.test".into()),
+                ("token".to_string(), token),
+            ]),
         )
         .await
         .unwrap();
@@ -8392,6 +8457,7 @@ mod tests {
         let ok = register(
             State(state.clone()),
             None,
+            axum::http::HeaderMap::new(),
             Json(register_req("me@nook.test", "Me Store")),
         )
         .await
@@ -8417,6 +8483,7 @@ mod tests {
         let ok = register(
             State(state.clone()),
             None,
+            axum::http::HeaderMap::new(),
             Json(register_req("kyc-new@nook.test", "Kyc New Store")),
         )
         .await
@@ -10802,9 +10869,14 @@ mod tests {
         let mut req = register_req("common@nook.test", "Common Store");
         req.account.password = "password123".into();
         assert!(matches!(
-            register(State(state.clone()), None, Json(req))
-                .await
-                .unwrap_err(),
+            register(
+                State(state.clone()),
+                None,
+                axum::http::HeaderMap::new(),
+                Json(req)
+            )
+            .await
+            .unwrap_err(),
             ApiError::BadRequest(_)
         ));
         // S1 (profile): steps 1–2 fields round-trip onto the store.
@@ -10819,9 +10891,14 @@ mod tests {
         req.brand_auth = Some(true);
         req.brand_type = Some("Both".into());
         req.categories = Some(vec!["women".into(), "home".into()]);
-        let ok = register(State(state.clone()), None, Json(req))
-            .await
-            .unwrap();
+        let ok = register(
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
+            Json(req),
+        )
+        .await
+        .unwrap();
         assert_eq!(ok.data.store.country.as_deref(), Some("Bangladesh"));
         assert_eq!(ok.data.store.seller_type.as_deref(), Some("Business"));
         assert_eq!(ok.data.store.company_name.as_deref(), Some("Acme Ltd"));
@@ -10830,6 +10907,114 @@ mod tests {
         assert!(ok.data.store.brand_auth);
         assert_eq!(ok.data.store.brand_type.as_deref(), Some("Both"));
         assert_eq!(ok.data.store.categories, vec!["women", "home"]);
+    }
+
+    #[tokio::test]
+    async fn buyer_upgrades_to_seller_same_identity() {
+        // Account-type model: an existing buyer joining Sell on Nook
+        // keeps ONE identity; primary type becomes seller, buyer role
+        // retained, store + KYC created atomically.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, 'up@nook.test', ?, 'Up Buyer', 'buyer')",
+        )
+        .bind(&buyer_id)
+        .bind(crate::auth::hash_password("Str0ng-Passw0rd!").unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let req = register_req("up@nook.test", "Upgrade Store");
+        // Wrong password: neutral conflict, nothing created.
+        let mut bad = register_req("up@nook.test", "Upgrade Store");
+        bad.account.password = "Wrong-Password-9!".into();
+        assert!(matches!(
+            register(
+                State(state.clone()),
+                None,
+                axum::http::HeaderMap::new(),
+                Json(bad)
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        let ok = register(
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
+            Json(req),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.user.id, buyer_id, "same identity, no duplicate");
+        assert_eq!(ok.data.user.role, "seller");
+        let roles: Vec<String> =
+            sqlx::query_scalar("SELECT role FROM user_roles WHERE user_id = ? ORDER BY role")
+                .bind(&buyer_id)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(roles, vec!["buyer".to_string(), "seller".to_string()]);
+        let users: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE email = 'up@nook.test'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(users, 1);
+        let kyc: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM seller_kyc WHERE store_id = ?")
+            .bind(&ok.data.store.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kyc, 1);
+    }
+
+    #[tokio::test]
+    async fn signed_in_buyer_upgrades_with_bearer_and_no_password() {
+        // Signed-in upgrade: bearer token proves ownership, so the
+        // form password may be empty (Google/Facebook accounts have
+        // no password to re-enter). Same identity, store created.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, 'bearer@nook.test', ?, 'Bearer Buyer', 'buyer')",
+        )
+        .bind(&buyer_id)
+        .bind(crate::auth::hash_password("Str0ng-Passw0rd!").unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let token = encode_token(
+            &buyer_id,
+            "bearer@nook.test",
+            "buyer",
+            &state.jwt_secret,
+            None,
+        )
+        .unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        let mut req = register_req("bearer@nook.test", "Bearer Store");
+        req.account.password = String::new();
+        let ok = register(State(state.clone()), None, headers, Json(req))
+            .await
+            .unwrap();
+        assert_eq!(ok.data.user.id, buyer_id, "same identity, no duplicate");
+        assert_eq!(ok.data.user.role, "seller");
+        // Empty password WITHOUT the bearer proof still fails validation.
+        let mut req2 = register_req("nobody@nook.test", "Nobody Store");
+        req2.account.password = String::new();
+        assert!(
+            register(State(state), None, axum::http::HeaderMap::new(), Json(req2))
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

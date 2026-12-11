@@ -643,8 +643,7 @@ mod tests {
         assert_eq!((q.pagination().page, q.pagination().per_page), (1, 100));
         let q: LedgerQuery = serde_json::from_str(r#"{"per_page":5}"#).unwrap();
         assert_eq!(q.pagination().per_page, 5);
-        let q: LedgerQuery =
-            serde_json::from_str(r#"{"per_page":2,"limit":5}"#).unwrap();
+        let q: LedgerQuery = serde_json::from_str(r#"{"per_page":2,"limit":5}"#).unwrap();
         assert_eq!(q.pagination().per_page, 2);
         let q: LedgerQuery = serde_json::from_str(r#"{"per_page":"","limit":5}"#).unwrap();
         assert_eq!(q.pagination().per_page, 5);
@@ -659,7 +658,11 @@ mod tests {
             let err = get_ledger(
                 State(state.clone()),
                 auth.clone(),
-                Query(LedgerQuery { page: 1, per_page: None, limit: None }),
+                Query(LedgerQuery {
+                    page: 1,
+                    per_page: None,
+                    limit: None,
+                }),
                 Query(vec![(k.into(), v.into())]),
             )
             .await
@@ -670,8 +673,15 @@ mod tests {
         let page = get_ledger(
             State(state),
             auth,
-            Query(LedgerQuery { page: 1, per_page: None, limit: Some(100) }),
-            Query(vec![("limit".into(), "100".into()), ("page".into(), "1".into())]),
+            Query(LedgerQuery {
+                page: 1,
+                per_page: None,
+                limit: Some(100),
+            }),
+            Query(vec![
+                ("limit".into(), "100".into()),
+                ("page".into(), "1".into()),
+            ]),
         )
         .await
         .unwrap()

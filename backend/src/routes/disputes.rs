@@ -171,9 +171,7 @@ pub struct OrderStatusEntry {
 /// evidence list in `slice_b4`.
 pub(crate) fn clean_evidence_urls(urls: &[String], max: usize) -> Result<Vec<String>> {
     if urls.len() > max {
-        return Err(ApiError::BadRequest(format!(
-            "at most {max} evidence URLs"
-        )));
+        return Err(ApiError::BadRequest(format!("at most {max} evidence URLs")));
     }
     let mut out: Vec<String> = Vec::with_capacity(urls.len());
     let mut seen: Vec<String> = Vec::new();
@@ -195,9 +193,7 @@ pub(crate) fn clean_evidence_urls(urls: &[String], max: usize) -> Result<Vec<Str
             return Err(bad(url));
         }
         // Authority ends at the first path/query/fragment mark.
-        let authority_end = rest
-            .find(['/', '?', '#'])
-            .unwrap_or(rest.len());
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let authority = &rest[..authority_end];
         if authority.is_empty() || authority.contains('@') {
             return Err(bad(url));

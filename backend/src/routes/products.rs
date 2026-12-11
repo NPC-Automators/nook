@@ -33,8 +33,7 @@ use crate::models::product::{
     PRODUCT_COLUMNS,
 };
 use crate::models::{
-    de_limit, de_opt_f64, de_opt_i64, de_page, de_per_page_opt, ApiResponse, Paginated,
-    Pagination,
+    de_limit, de_opt_f64, de_opt_i64, de_page, de_per_page_opt, ApiResponse, Paginated, Pagination,
 };
 use crate::ratelimit::{check_rate, check_write_churn, limits::QA_PER_MIN, limits::REVIEW_PER_MIN};
 use crate::state::AppState;
@@ -576,11 +575,7 @@ fn translate_bangla_query(q: &str) -> Option<String> {
                     let prefix_len = tok
                         .find(|c| !matches!(c, '(' | '-' | '+'))
                         .unwrap_or(tok.len());
-                    let suffix_len = tok.len()
-                        - tok
-                            .trim_end_matches(')')
-                            .len()
-                            .max(prefix_len);
+                    let suffix_len = tok.len() - tok.trim_end_matches(')').len().max(prefix_len);
                     format!(
                         "{}{latin}{}",
                         &tok[..prefix_len],
@@ -925,9 +920,8 @@ fn normalize_search_unicode(pattern: &str) -> String {
                 // so a run of format chars decides as one.
                 let prev = chars[..i].iter().rev().find(|n| !is_format(**n));
                 let next = chars[i + 1..].iter().find(|n| !is_format(**n));
-                let bengali = |n: Option<&char>| {
-                    n.is_some_and(|n| ('\u{0980}'..='\u{09ff}').contains(n))
-                };
+                let bengali =
+                    |n: Option<&char>| n.is_some_and(|n| ('\u{0980}'..='\u{09ff}').contains(n));
                 let alnum = |n: Option<&char>| n.is_some_and(|n| n.is_alphanumeric());
                 if bengali(prev) && bengali(next) {
                     // Join inside one Bangla word: drop.
@@ -952,9 +946,7 @@ fn normalize_search_unicode(pattern: &str) -> String {
             'Ķ' | 'ķ' => out.push('k'),
             'Ĺ'..='Ŀ' | 'ĺ'..='ŀ' | 'Ł' | 'ł' => out.push('l'),
             'Ñ' | 'ñ' | 'Ń'..='Ň' | 'ń'..='ň' | 'Ŋ' | 'ŋ' => out.push('n'),
-            'Ò'..='Ö' | 'Ø' | 'ò'..='ö' | 'ø' | 'Ō'..='Ő' | 'ō'..='ő' => {
-                out.push('o')
-            }
+            'Ò'..='Ö' | 'Ø' | 'ò'..='ö' | 'ø' | 'Ō'..='Ő' | 'ō'..='ő' => out.push('o'),
             'Œ' | 'œ' => out.push_str("oe"),
             'Ŕ'..='Ř' | 'ŕ'..='ř' => out.push('r'),
             'Ś'..='Š' | 'ś'..='š' => out.push('s'),
@@ -1925,7 +1917,10 @@ fn search_terms(q: &str) -> Vec<String> {
 /// matches `casual`, and legit description uses outside the
 /// clause ("casual" in a seller's own copy) survive.
 const DESCRIPTION_BOILERPLATE: &[(&str, &str)] = &[
-    ("demo listing from the nyris/products10k-v1 photo set; photo is the actual item", " "),
+    (
+        "demo listing from the nyris/products10k-v1 photo set; photo is the actual item",
+        " ",
+    ),
     ("product from the myntra fashion catalogue", " "),
     ("ashraq/fashion-product-images-small", " "),
     ("exact style and finish as shown in the photo", " "),
@@ -2145,9 +2140,7 @@ fn push_token_match_exact<'a>(qb: &mut QueryBuilder<'a, Sqlite>, token: &str, fi
             qb.push(" GLOB ");
             qb.push_bind(format!("*[^a-z0-9]{t}*"));
             qb.push(")");
-        } else if is_description_field(field)
-            && token.chars().all(|c| c.is_ascii_alphanumeric())
-        {
+        } else if is_description_field(field) && token.chars().all(|c| c.is_ascii_alphanumeric()) {
             // Loop 42: a long token in the DESCRIPTION must start
             // a word (or, at 5+ chars, end one — Tshirts/
             // Sweatshirts/Nightdress compounds), never sit
@@ -2332,10 +2325,7 @@ fn push_best_match_order<'a>(qb: &mut QueryBuilder<'a, Sqlite>, q: &str, desc_fi
     qb.push(") DESC, p.created_at DESC, p.id ASC");
 }
 
-fn apply_filters<'a>(
-    qb: QueryBuilder<'a, Sqlite>,
-    f: &'a ListFilters,
-) -> QueryBuilder<'a, Sqlite> {
+fn apply_filters<'a>(qb: QueryBuilder<'a, Sqlite>, f: &'a ListFilters) -> QueryBuilder<'a, Sqlite> {
     apply_filters_desc(qb, f, "p.description")
 }
 
@@ -2456,10 +2446,7 @@ fn push_search_tree_filter<'a>(
         // DNF branch-drop rule): some positive token must
         // actually match. The requirement can only restrict,
         // so the sneaker-sub arm is safe to include here.
-        let req: Vec<SearchExpr> = positives
-            .into_iter()
-            .map(SearchExpr::Token)
-            .collect();
+        let req: Vec<SearchExpr> = positives.into_iter().map(SearchExpr::Token).collect();
         qb.push(" AND ");
         push_search_children(qb, &req, " OR ", fields, true);
     }
@@ -3011,7 +2998,11 @@ async fn list_products_page(
     // description in every token/ranking arm. Total and order
     // are byte-for-byte the old semantics (parity-probed).
     let materialize = has_usable_q(filters);
-    let desc_field = if materialize { "p._desc" } else { "p.description" };
+    let desc_field = if materialize {
+        "p._desc"
+    } else {
+        "p.description"
+    };
     let mut qb = QueryBuilder::new("");
     if materialize {
         push_filtered_base_cte(&mut qb, filters);
@@ -3202,8 +3193,7 @@ impl FacetSets<'_> {
             ));
             qb = apply_filters(qb, &filters);
         }
-        let rows: Vec<(String, Option<String>)> =
-            qb.build_query_as().fetch_all(self.pool).await?;
+        let rows: Vec<(String, Option<String>)> = qb.build_query_as().fetch_all(self.pool).await?;
         self.cache.push((key, FacetSet { rows, attrs: None }));
         Ok(self.cache.len() - 1)
     }
@@ -3279,9 +3269,11 @@ fn facet_brands(rows: &[(String, Option<String>)]) -> Vec<FacetValue> {
         })
         .collect();
     brands.sort_by(|a, b| {
-        b.count
-            .cmp(&a.count)
-            .then_with(|| a.value.to_ascii_lowercase().cmp(&b.value.to_ascii_lowercase()))
+        b.count.cmp(&a.count).then_with(|| {
+            a.value
+                .to_ascii_lowercase()
+                .cmp(&b.value.to_ascii_lowercase())
+        })
     });
     brands.truncate(FACET_BRAND_LIMIT as usize);
     brands
@@ -3392,9 +3384,11 @@ fn facet_values_all(
             })
             .collect();
         values.sort_by(|a, b| {
-            b.count
-                .cmp(&a.count)
-                .then_with(|| a.value.to_ascii_lowercase().cmp(&b.value.to_ascii_lowercase()))
+            b.count.cmp(&a.count).then_with(|| {
+                a.value
+                    .to_ascii_lowercase()
+                    .cmp(&b.value.to_ascii_lowercase())
+            })
         });
         values.truncate(FACET_ATTR_VALUE_LIMIT as usize);
         out.insert(key.clone(), values);
@@ -3740,11 +3734,10 @@ async fn list_product_qa(
         pagination.per_page = 100;
     }
     let id = product_row_or_404(&state.pool, &id).await?.id;
-    let total: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM product_qa WHERE product_id = ?")
-            .bind(&id)
-            .fetch_one(&state.pool)
-            .await?;
+    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM product_qa WHERE product_id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
     let (page, per_page) = pagination.normalized();
     let items: Vec<ProductQa> = sqlx::query_as(
         "SELECT id, product_id, question, answer, created_at FROM product_qa \
@@ -4164,9 +4157,7 @@ async fn correct_tokens(pool: &sqlx::SqlitePool, tokens: &[String]) -> Result<Op
             // product list for `bagss` stays an honest 0.
             if token.ends_with("ss") {
                 let dropped = &token[..token.len() - 1];
-                if let Some((_, target)) =
-                    SEARCH_SYNONYMS.iter().find(|(k, _)| *k == dropped)
-                {
+                if let Some((_, target)) = SEARCH_SYNONYMS.iter().find(|(k, _)| *k == dropped) {
                     changed = true;
                     return target.to_string();
                 }
@@ -4350,7 +4341,10 @@ fn bangla_typo_translations(q: &str) -> Vec<String> {
         if chars.by_ref().count() < 3 {
             continue;
         }
-        let dropped: String = words[i].chars().take(words[i].chars().count() - 1).collect();
+        let dropped: String = words[i]
+            .chars()
+            .take(words[i].chars().count() - 1)
+            .collect();
         let mut variant: Vec<String> = words.iter().map(|w| w.to_string()).collect();
         variant[i] = dropped;
         if let Some(translated) = translate_bangla_query(&variant.join(" ")) {
@@ -4453,8 +4447,14 @@ async fn search_suggestions(
             if out.len() >= 10 {
                 break;
             }
-            suggestion_pass(&state.pool, &group.tokens, &group.excluded, &mut out, &mut seen)
-                .await?;
+            suggestion_pass(
+                &state.pool,
+                &group.tokens,
+                &group.excluded,
+                &mut out,
+                &mut seen,
+            )
+            .await?;
         }
         if out.len() == before {
             for group in groups.iter().take(8) {
@@ -4465,8 +4465,14 @@ async fn search_suggestions(
                     continue;
                 }
                 if let Some(corrected) = correct_tokens(&state.pool, &group.tokens).await? {
-                    suggestion_pass(&state.pool, &corrected, &group.excluded, &mut out, &mut seen)
-                        .await?;
+                    suggestion_pass(
+                        &state.pool,
+                        &corrected,
+                        &group.excluded,
+                        &mut out,
+                        &mut seen,
+                    )
+                    .await?;
                 }
             }
         }
@@ -4687,8 +4693,7 @@ async fn get_store(
         ..ListFilters::default()
     };
     // Empty `sort=` means absent here too (Loop 41).
-    filters.sort = clean_text_param(&sort_q.sort)
-        .unwrap_or_else(|| "best_match".to_string());
+    filters.sort = clean_text_param(&sort_q.sort).unwrap_or_else(|| "best_match".to_string());
     let products = list_products_page(&state.pool, &filters, &pagination).await?;
     let feedback = store_feedback_summary(&state.pool, &store_id).await?;
     let follow_count: i64 =
@@ -5585,7 +5590,7 @@ mod tests {
         let sugg = search_suggestions(
             State(st.clone()),
             Query(SuggestionsQuery {
-                q: Some("শাড়ি".into())
+                q: Some("শাড়ি".into()),
             }),
             Query(vec![]),
         )
@@ -5895,11 +5900,16 @@ mod tests {
             .0;
         assert_eq!(page.items[0].id, "x1");
         // Q&A: empty list for a product with no Q&As, no fake rows.
-        let qa = list_product_qa(State(st.clone()), Path("f9204".into()), Query(Pagination::default()), Query(vec![]))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let qa = list_product_qa(
+            State(st.clone()),
+            Path("f9204".into()),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
         assert!(qa.items.is_empty());
         assert_eq!(qa.total, 0);
         sqlx::query(
@@ -5908,11 +5918,16 @@ mod tests {
         .execute(&st.pool)
         .await
         .unwrap();
-        let qa = list_product_qa(State(st.clone()), Path("f9204".into()), Query(Pagination::default()), Query(vec![]))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let qa = list_product_qa(
+            State(st.clone()),
+            Path("f9204".into()),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
         assert_eq!(qa.total, 1);
         assert_eq!(qa.items.len(), 1);
         assert_eq!(qa.items[0].question, "Is it waterproof?");
@@ -5921,9 +5936,14 @@ mod tests {
             Some("Yes, the upper is water-resistant.")
         );
         // Unknown product → 404.
-        let err = list_product_qa(State(st.clone()), Path("missing".into()), Query(Pagination::default()), Query(vec![]))
-            .await
-            .unwrap_err();
+        let err = list_product_qa(
+            State(st.clone()),
+            Path("missing".into()),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -6522,11 +6542,15 @@ mod tests {
             let st = st.clone();
             let q = q.to_string();
             async move {
-                search_suggestions(State(st), Query(SuggestionsQuery { q: Some(q) }), Query(vec![]))
-                    .await
-                    .unwrap()
-                    .0
-                    .data
+                search_suggestions(
+                    State(st),
+                    Query(SuggestionsQuery { q: Some(q) }),
+                    Query(vec![]),
+                )
+                .await
+                .unwrap()
+                .0
+                .data
             }
         };
         assert!(sugg("women shoes")
@@ -6548,7 +6572,9 @@ mod tests {
         // Strict params on suggestions/qa/related/departments.
         let err = search_suggestions(
             State(st.clone()),
-            Query(SuggestionsQuery { q: Some("shoe".into()) }),
+            Query(SuggestionsQuery {
+                q: Some("shoe".into()),
+            }),
             Query(vec![("bogus".into(), "1".into())]),
         )
         .await
@@ -6602,7 +6628,15 @@ mod tests {
         };
         // Boilerplate excluded generally, not just `face`.
         assert_eq!(ids(&search("face").await), vec!["face1"]);
-        for q in ["hugging", "myntra", "photographed", "shown", "demo", "listing", "nyris"] {
+        for q in [
+            "hugging",
+            "myntra",
+            "photographed",
+            "shown",
+            "demo",
+            "listing",
+            "nyris",
+        ] {
             assert_eq!(search(q).await.total, 0, "q={q}");
         }
         // ring: no Spring-season substring; true ring only here.
@@ -6649,7 +6683,12 @@ mod tests {
             assert!(out.is_empty());
         }
         // BN partial suggestions.
-        for (q, needle) in [("জু", "Shoe"), ("শাড়", "Saree"), ("পাঞ্জা", "Kurta"), ("ড্রে", "Dress")] {
+        for (q, needle) in [
+            ("জু", "Shoe"),
+            ("শাড়", "Saree"),
+            ("পাঞ্জা", "Kurta"),
+            ("ড্রে", "Dress"),
+        ] {
             let out = search_suggestions(
                 State(st.clone()),
                 Query(SuggestionsQuery { q: Some(q.into()) }),
@@ -6696,11 +6735,13 @@ mod tests {
             ("shoe9", "Color", "Pink"),
             ("shoe9", "Size", "42"),
         ] {
-            sqlx::query(
-                "INSERT INTO product_attributes (product_id, key, value) VALUES (?, ?, ?)",
-            )
-            .bind(pid).bind(key).bind(value)
-            .execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO product_attributes (product_id, key, value) VALUES (?, ?, ?)")
+                .bind(pid)
+                .bind(key)
+                .bind(value)
+                .execute(&pool)
+                .await
+                .unwrap();
         }
         let st = state(pool);
         let search = |q: &str| {
@@ -6717,7 +6758,9 @@ mod tests {
             }
         };
         // Template clause words match nothing from descriptions.
-        for q in ["wear", "season", "row", "summer", "fall", "spring", "2011", "15701"] {
+        for q in [
+            "wear", "season", "row", "summer", "fall", "spring", "2011", "15701",
+        ] {
             assert_eq!(search(q).await.total, 0, "q={q}");
         }
         // Casual survives only as a real title word.
@@ -6738,7 +6781,10 @@ mod tests {
             .0
             .data;
         assert_eq!(facets.total, search("shoe").await.total as i64);
-        assert!(facets.brands.iter().any(|b| b.value == "Asics" && b.count >= 1));
+        assert!(facets
+            .brands
+            .iter()
+            .any(|b| b.value == "Asics" && b.count >= 1));
         assert!(facets
             .attributes
             .get("Color")
@@ -6761,7 +6807,10 @@ mod tests {
         // Other brands still listed (brand dimension excluded),
         // scoped by attr_Color=Grey: only Spykar has Grey here
         // among fixture+seeded rows with that attr.
-        assert!(facets.brands.iter().any(|b| b.value == "Spykar" && b.count == 1));
+        assert!(facets
+            .brands
+            .iter()
+            .any(|b| b.value == "Spykar" && b.count == 1));
         // Color counts keep brand=Spykar, drop attr_Color:
         // Grey=1, and no Pink (Pink rows are other brands).
         let colors = facets.attributes.get("Color").expect("Color facet");
@@ -6814,8 +6863,12 @@ mod tests {
             ("men1", "Color", "Grey"),
         ] {
             sqlx::query("INSERT INTO product_attributes (product_id, key, value) VALUES (?, ?, ?)")
-                .bind(pid).bind(key).bind(value)
-                .execute(&pool).await.unwrap();
+                .bind(pid)
+                .bind(key)
+                .bind(value)
+                .execute(&pool)
+                .await
+                .unwrap();
         }
         let st = state(pool);
         let search = |q: &str| {
@@ -6826,13 +6879,18 @@ mod tests {
                 query.q = Some(q);
                 query.per_page = Some(100);
                 list_products(State(st), Query(query), Query(vec![]))
-                    .await.unwrap().0
+                    .await
+                    .unwrap()
+                    .0
             }
         };
         // Ethnic template item findable by `ethnic`; the wear /
         // season tail still strips.
         let page = search("ethnic").await;
-        assert!(page.items.iter().any(|p| p.id == "eth1"), "ethnic: {page:?}");
+        assert!(
+            page.items.iter().any(|p| p.id == "eth1"),
+            "ethnic: {page:?}"
+        );
         assert_eq!(search("season").await.total, 0);
         // dress still reaches Nightdress (substring semantics kept).
         let page = search("dress").await;
@@ -6844,8 +6902,15 @@ mod tests {
                 State(st.clone()),
                 Query(SuggestionsQuery { q: Some(q.into()) }),
                 Query(vec![]),
-            ).await.unwrap().0.data;
-            assert!(out.iter().any(|x| x.text.contains(needle)), "q={q} got {out:?}");
+            )
+            .await
+            .unwrap()
+            .0
+            .data;
+            assert!(
+                out.iter().any(|x| x.text.contains(needle)),
+                "q={q} got {out:?}"
+            );
         }
         // Facets q=dress: total matches list; Loop 52 (E7
         // P3-1): Nook Choice PRESENT in brands with its exact
@@ -6854,7 +6919,10 @@ mod tests {
         let mut query = list_q();
         query.q = Some("dress".into());
         let facets = product_facets(State(st.clone()), Query(query), Query(vec![]))
-            .await.unwrap().0.data;
+            .await
+            .unwrap()
+            .0
+            .data;
         assert_eq!(facets.total, search("dress").await.total as i64);
         assert!(facets
             .brands
@@ -6875,22 +6943,35 @@ mod tests {
             State(st.clone()),
             Query(list_q()),
             Query(vec![("attr_Color".into(), "Grey".into())]),
-        ).await.unwrap().0.data;
-        assert!(facets.attributes.values().all(|v| !v.is_empty()),
-            "empty attr group: {:?}", facets.attributes);
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert!(
+            facets.attributes.values().all(|v| !v.is_empty()),
+            "empty attr group: {:?}",
+            facets.attributes
+        );
         assert!(!facets.attributes.contains_key("Fragrance"));
         // Nonexistent brand: total 0 AND brands scoped empty.
         let mut query = list_q();
         query.brand = Some("NoSuchBrand".into());
         let facets = product_facets(State(st.clone()), Query(query), Query(vec![]))
-            .await.unwrap().0.data;
+            .await
+            .unwrap()
+            .0
+            .data;
         assert_eq!(facets.total, 0);
         assert!(facets.brands.is_empty(), "brands: {:?}", facets.brands);
         // Real brand still lists alternatives (exclusion kept).
         let mut query = list_q();
         query.brand = Some("Red Rose".into());
         let facets = product_facets(State(st), Query(query), Query(vec![]))
-            .await.unwrap().0.data;
+            .await
+            .unwrap()
+            .0
+            .data;
         assert_eq!(facets.total, 1);
         assert!(facets.brands.len() > 1);
         std::fs::remove_dir_all(&dir).ok();
@@ -6902,9 +6983,8 @@ mod tests {
         // neighbours separate, Bangla neighbours join,
         // cross-script separates, edges drop.
         for mark in [
-            '\u{034f}', '\u{fe0f}', '\u{180e}', '\u{061c}', '\u{200e}',
-            '\u{200f}', '\u{2060}', '\u{200c}', '\u{200d}', '\u{00ad}',
-            '\u{200b}', '\u{feff}',
+            '\u{034f}', '\u{fe0f}', '\u{180e}', '\u{061c}', '\u{200e}', '\u{200f}', '\u{2060}',
+            '\u{200c}', '\u{200d}', '\u{00ad}', '\u{200b}', '\u{feff}',
         ] {
             assert_eq!(
                 parse_search(&format!("shoe{mark}black")),
@@ -6925,14 +7005,8 @@ mod tests {
                 mark as u32
             );
         }
-        assert_eq!(
-            parse_search("জুতা\u{200c}black"),
-            parse_search("জুতা black")
-        );
-        assert_eq!(
-            parse_search("shoe\u{200c}কালো"),
-            parse_search("shoe কালো")
-        );
+        assert_eq!(parse_search("জুতা\u{200c}black"), parse_search("জুতা black"));
+        assert_eq!(parse_search("shoe\u{200c}কালো"), parse_search("shoe কালো"));
         assert_eq!(parse_search("\u{200e}shoe"), parse_search("shoe"));
         assert_eq!(parse_search("shoe\u{fe0f}"), parse_search("shoe"));
         // Loop 54 (E7 P2-1): ranking tokens come off the tree
@@ -6941,7 +7015,10 @@ mod tests {
         // collapse to one bounded pass, and the non-isomorphic
         // DNF fallback rejects many-distinct-token grouping
         // up front while identical repeats stay exact.
-        assert_eq!(search_tokens("(shoe OR watch) black"), ["shoe", "watch", "black"]);
+        assert_eq!(
+            search_tokens("(shoe OR watch) black"),
+            ["shoe", "watch", "black"]
+        );
         assert_eq!(search_tokens("shoe OR -black"), ["shoe"]);
         assert!(search_tokens("NOT (black brown)").is_empty());
         let grouped = |n: usize| {
@@ -7059,7 +7136,10 @@ mod tests {
         assert_eq!(parse_search("--black"), parse_search("-black"));
         assert_eq!(parse_search("---black"), parse_search("-black"));
         assert_eq!(parse_search("shoe --black"), parse_search("shoe -black"));
-        assert_eq!(parse_search("shoe NOT --black"), parse_search("shoe -black"));
+        assert_eq!(
+            parse_search("shoe NOT --black"),
+            parse_search("shoe -black")
+        );
         assert!(parse_search("NOT black").groups.is_empty());
         assert!(parse_search("--black").groups.is_empty());
         assert_eq!(search_tokens("sh?e"), ["she"]);
@@ -7097,20 +7177,23 @@ mod tests {
         assert_eq!(
             parse_search("shoe NOT (black brown)"),
             ParsedSearch {
-                groups: vec![
-                    group(&["shoe"], &["black"]),
-                    group(&["shoe"], &["brown"]),
-                ],
+                groups: vec![group(&["shoe"], &["black"]), group(&["shoe"], &["brown"]),],
             }
         );
         // Unbalanced / empty parens never widen or error.
-        assert_eq!(parse_search("(shoe OR watch"), parse_search("shoe OR watch"));
+        assert_eq!(
+            parse_search("(shoe OR watch"),
+            parse_search("shoe OR watch")
+        );
         assert_eq!(parse_search("shoe)"), parse_search("shoe"));
         assert_eq!(parse_search("() shoe"), parse_search("shoe"));
         assert!(parse_search("()").groups.is_empty());
         assert!(parse_search("-(shoe OR watch)").groups.is_empty());
         // Loop 52 unicode normalization.
-        assert_eq!(parse_search("shoe\u{200b}black"), parse_search("shoe black"));
+        assert_eq!(
+            parse_search("shoe\u{200b}black"),
+            parse_search("shoe black")
+        );
         assert_eq!(parse_search("\u{feff}shoe"), parse_search("shoe"));
         assert_eq!(parse_search("ｓｈｏｅ"), parse_search("shoe"));
         assert_eq!(parse_search("shoé"), parse_search("shoe"));
@@ -7170,9 +7253,20 @@ mod tests {
         // Exclusion: black shoe out, brown shoe in, and the
         // excluded set is strictly smaller than `shoe black`.
         let excl = search("shoe -black").await;
-        assert!(ids(&excl).contains(&"brnshoe".to_string()), "{:?}", ids(&excl));
-        assert!(!ids(&excl).contains(&"blkshoe".to_string()), "{:?}", ids(&excl));
-        assert!(excl.items.iter().all(|p| !p.name.to_ascii_lowercase().contains("black")));
+        assert!(
+            ids(&excl).contains(&"brnshoe".to_string()),
+            "{:?}",
+            ids(&excl)
+        );
+        assert!(
+            !ids(&excl).contains(&"blkshoe".to_string()),
+            "{:?}",
+            ids(&excl)
+        );
+        assert!(excl
+            .items
+            .iter()
+            .all(|p| !p.name.to_ascii_lowercase().contains("black")));
         assert!(excl.total < search("shoe").await.total);
         // Spaced minus and Bangla exclusion mean the same.
         assert_eq!(search("shoe - black").await.total, excl.total);
@@ -7193,24 +7287,50 @@ mod tests {
         // shoes survive `watch -black`, black watches do not;
         // and symmetrically for the first branch.
         let scoped = search("shoe OR watch -black").await;
-        assert!(ids(&scoped).contains(&"blkshoe".to_string()), "{:?}", ids(&scoped));
-        assert!(ids(&scoped).contains(&"watch1".to_string()), "{:?}", ids(&scoped));
-        assert!(!ids(&scoped).contains(&"blkwatch".to_string()), "{:?}", ids(&scoped));
+        assert!(
+            ids(&scoped).contains(&"blkshoe".to_string()),
+            "{:?}",
+            ids(&scoped)
+        );
+        assert!(
+            ids(&scoped).contains(&"watch1".to_string()),
+            "{:?}",
+            ids(&scoped)
+        );
+        assert!(
+            !ids(&scoped).contains(&"blkwatch".to_string()),
+            "{:?}",
+            ids(&scoped)
+        );
         assert_eq!(
             scoped.total,
             search("shoe").await.total + search("watch -black").await.total
         );
         let scoped2 = search("shoe -black OR watch").await;
-        assert!(!ids(&scoped2).contains(&"blkshoe".to_string()), "{:?}", ids(&scoped2));
-        assert!(ids(&scoped2).contains(&"blkwatch".to_string()), "{:?}", ids(&scoped2));
+        assert!(
+            !ids(&scoped2).contains(&"blkshoe".to_string()),
+            "{:?}",
+            ids(&scoped2)
+        );
+        assert!(
+            ids(&scoped2).contains(&"blkwatch".to_string()),
+            "{:?}",
+            ids(&scoped2)
+        );
         assert_eq!(
             scoped2.total,
             search("shoe -black").await.total + search("watch").await.total
         );
         // Exclusion-only branch contributes nothing and does
         // not leak into its sibling.
-        assert_eq!(search("shoe OR -black").await.total, search("shoe").await.total);
-        assert_eq!(search("-black OR shoe").await.total, search("shoe").await.total);
+        assert_eq!(
+            search("shoe OR -black").await.total,
+            search("shoe").await.total
+        );
+        assert_eq!(
+            search("-black OR shoe").await.total,
+            search("shoe").await.total
+        );
         // OR is the union of both sides (not 0, not AND).
         let union = search("shoe OR watch").await;
         assert!(ids(&union).contains(&"watch1".to_string()));
@@ -7291,7 +7411,8 @@ mod tests {
         .data;
         assert!(!sugg.is_empty());
         assert!(
-            sugg.iter().all(|s| !s.text.to_ascii_lowercase().contains("black")),
+            sugg.iter()
+                .all(|s| !s.text.to_ascii_lowercase().contains("black")),
             "{sugg:?}"
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -7309,13 +7430,19 @@ mod tests {
         assert_eq!(parse_search("জু\u{200c}তা"), parse_search("জুতা"));
         assert_eq!(parse_search("জুত\u{200c}া"), parse_search("জুতা"));
         assert_eq!(parse_search("কা\u{200c}লো"), parse_search("কালো"));
+        assert_eq!(parse_search("জুতা কা\u{200d}লো"), parse_search("জুতা কালো"));
         assert_eq!(
-            parse_search("জুতা কা\u{200d}লো"),
-            parse_search("জুতা কালো")
+            parse_search("shoe\u{200c}black"),
+            parse_search("shoe black")
         );
-        assert_eq!(parse_search("shoe\u{200c}black"), parse_search("shoe black"));
-        assert_eq!(parse_search("shoe\u{200d}black"), parse_search("shoe black"));
-        assert_eq!(parse_search("shoe\u{00ad}black"), parse_search("shoe black"));
+        assert_eq!(
+            parse_search("shoe\u{200d}black"),
+            parse_search("shoe black")
+        );
+        assert_eq!(
+            parse_search("shoe\u{00ad}black"),
+            parse_search("shoe black")
+        );
         assert_eq!(
             translate_bangla_query("জু\u{200c}তা").as_deref(),
             Some("shoe")
@@ -7358,7 +7485,10 @@ mod tests {
             search("shoe (black OR brown)").await.total,
             search("shoe black OR shoe brown").await.total
         );
-        assert_eq!(search("shoe OR -black").await.total, search("shoe").await.total);
+        assert_eq!(
+            search("shoe OR -black").await.total,
+            search("shoe").await.total
+        );
         assert_eq!(search("-black").await.total, 0);
         assert_eq!(search("the").await.total, 0);
         assert_eq!(search("NOT (black brown)").await.total, 0);
@@ -7415,9 +7545,20 @@ mod tests {
         assert!(matches!(err, ApiError::BadRequest(_)), "{err}");
         // Modern tracking params ignored on the list.
         let tracking: Vec<(String, String)> = [
-            "gad_source", "gbraid", "wbraid", "ttclid", "igshid", "mc_cid",
-            "mc_eid", "_ga", "yclid", "srsltid", "li_fat_id", "twclid",
-            "epik", "rdt_cid",
+            "gad_source",
+            "gbraid",
+            "wbraid",
+            "ttclid",
+            "igshid",
+            "mc_cid",
+            "mc_eid",
+            "_ga",
+            "yclid",
+            "srsltid",
+            "li_fat_id",
+            "twclid",
+            "epik",
+            "rdt_cid",
         ]
         .iter()
         .map(|k| (k.to_string(), "x".to_string()))
@@ -7425,11 +7566,10 @@ mod tests {
         let mut query = list_q();
         query.per_page = Some(100);
         query.q = Some("shoe".into());
-        let with_tracking =
-            list_products(State(st.clone()), Query(query), Query(tracking))
-                .await
-                .unwrap()
-                .0;
+        let with_tracking = list_products(State(st.clone()), Query(query), Query(tracking))
+            .await
+            .unwrap()
+            .0;
         assert_eq!(with_tracking.total, search("shoe").await.total);
         // Strictness: store detail/feedback/summary + product
         // detail reject bogus, ignore tracking.
@@ -7458,9 +7598,11 @@ mod tests {
         )
         .await
         .is_err());
-        assert!(get_product(State(st.clone()), Path("f9204".into()), Query(bogus))
-            .await
-            .is_err());
+        assert!(
+            get_product(State(st.clone()), Path("f9204".into()), Query(bogus))
+                .await
+                .is_err()
+        );
         assert!(get_store(
             State(st.clone()),
             Path("urban".into()),
@@ -7537,20 +7679,92 @@ mod tests {
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
         for (id, name, cat, sub, desc) in [
-            ("wsnk", "Asics Women Performance Shoe", "footwear", "footwear-sneakers", "Sports Shoes for women"),
-            ("ear1", "White Wired Earphones with Case", "tech", "tech-headphones", "wired earphones"),
-            ("kid1", "Boys Red Winter Coat", "boys", "boys-clothing", "Kids clothing coat"),
-            ("rice1", "White Rice Bag", "grocery", "grocery-snacks", "rice"),
-            ("oil1", "Cooking Oil Bottle", "grocery", "grocery-snacks", "oil"),
-            ("perf1", "Floral Perfume Spray", "beauty", "beauty-fragrance", "perfume"),
-            ("dress1", "Girls Pink Dress", "girls", "girls-dresses", "dress"),
-            ("shirt1", "Navy Polo Shirt", "men", "men-t-shirts-and-polos", "shirt"),
-            ("phone1", "Cordless Home Phone Set", "tech", "tech-portable", "phone"),
+            (
+                "wsnk",
+                "Asics Women Performance Shoe",
+                "footwear",
+                "footwear-sneakers",
+                "Sports Shoes for women",
+            ),
+            (
+                "ear1",
+                "White Wired Earphones with Case",
+                "tech",
+                "tech-headphones",
+                "wired earphones",
+            ),
+            (
+                "kid1",
+                "Boys Red Winter Coat",
+                "boys",
+                "boys-clothing",
+                "Kids clothing coat",
+            ),
+            (
+                "rice1",
+                "White Rice Bag",
+                "grocery",
+                "grocery-snacks",
+                "rice",
+            ),
+            (
+                "oil1",
+                "Cooking Oil Bottle",
+                "grocery",
+                "grocery-snacks",
+                "oil",
+            ),
+            (
+                "perf1",
+                "Floral Perfume Spray",
+                "beauty",
+                "beauty-fragrance",
+                "perfume",
+            ),
+            (
+                "dress1",
+                "Girls Pink Dress",
+                "girls",
+                "girls-dresses",
+                "dress",
+            ),
+            (
+                "shirt1",
+                "Navy Polo Shirt",
+                "men",
+                "men-t-shirts-and-polos",
+                "shirt",
+            ),
+            (
+                "phone1",
+                "Cordless Home Phone Set",
+                "tech",
+                "tech-portable",
+                "phone",
+            ),
             // Loop 48 synonym targets (descriptions deliberately
             // carry only the catalogue word, never the synonym).
-            ("fit1", "Pink Fitness Tracker Band", "tech", "tech-portable", "fitness tracker"),
-            ("tv1", "LED TV 32 inch", "tech", "tech-portable", "led screen"),
-            ("jewel1", "Gold Jewellery Set", "women", "women-jewellery", "jewellery set"),
+            (
+                "fit1",
+                "Pink Fitness Tracker Band",
+                "tech",
+                "tech-portable",
+                "fitness tracker",
+            ),
+            (
+                "tv1",
+                "LED TV 32 inch",
+                "tech",
+                "tech-portable",
+                "led screen",
+            ),
+            (
+                "jewel1",
+                "Gold Jewellery Set",
+                "women",
+                "women-jewellery",
+                "jewellery set",
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO products (id, store_id, category, sub, name, description, price, original, discount, rating, reviews_count, sold, stock, brand, choice, free_shipping, bundle_qty, bundle_unit, image_path, created_at) VALUES (?, 'urban', ?, ?, ?, ?, 1000, 1000, 0, 4.0, 0, 5, 10, 'Nook Choice', 0, 0, NULL, NULL, '/img.webp', '2026-01-01')",
@@ -7572,9 +7786,8 @@ mod tests {
                     .0
             }
         };
-        let has = |page: &Paginated<ProductSummary>, id: &str| {
-            page.items.iter().any(|p| p.id == id)
-        };
+        let has =
+            |page: &Paginated<ProductSummary>, id: &str| page.items.iter().any(|p| p.id == id);
         // BN vocabulary.
         assert!(has(&search("পোশাক").await, "kid1"));
         assert!(has(&search("ফ্রক").await, "dress1"));
@@ -7582,10 +7795,7 @@ mod tests {
         assert!(has(&search("স্মার্টফোন").await, "phone1"));
         assert!(has(&search("চাল").await, "rice1"));
         assert!(has(&search("তেল").await, "oil1"));
-        assert_eq!(
-            search("টি শার্ট").await.total,
-            search("টি-শার্ট").await.total
-        );
+        assert_eq!(search("টি শার্ট").await.total, search("টি-শার্ট").await.total);
         assert!(has(&search("টি শার্ট").await, "shirt1"));
         // EN vocabulary; wireless/bluetooth stay honest 0 (the
         // only earphone is wired).
@@ -7624,11 +7834,15 @@ mod tests {
             let st = st.clone();
             let q = q.to_string();
             async move {
-                search_suggestions(State(st), Query(SuggestionsQuery { q: Some(q) }), Query(vec![]))
-                    .await
-                    .unwrap()
-                    .0
-                    .data
+                search_suggestions(
+                    State(st),
+                    Query(SuggestionsQuery { q: Some(q) }),
+                    Query(vec![]),
+                )
+                .await
+                .unwrap()
+                .0
+                .data
             }
         };
         assert!(sugg("shoez").await.iter().any(|x| x.text.contains("Shoe")));
@@ -7645,7 +7859,10 @@ mod tests {
         // behave the same; nothing is disguised (title says Wired).
         assert_eq!(search("earb").await.total, 0);
         assert!(
-            sugg("earb").await.iter().any(|x| x.text.contains("Earphones")),
+            sugg("earb")
+                .await
+                .iter()
+                .any(|x| x.text.contains("Earphones")),
             "earb must suggest the earphone product"
         );
         // Prefix == the full synonym key's suggestions, exactly
@@ -7675,7 +7892,10 @@ mod tests {
             "gym must suggest fitness products"
         );
         assert!(
-            sugg("cellphone").await.iter().any(|x| x.text.contains("Phone")),
+            sugg("cellphone")
+                .await
+                .iter()
+                .any(|x| x.text.contains("Phone")),
             "cellphone must suggest phone products"
         );
         // Materialized list: past-end page keeps the true total
@@ -7708,7 +7928,9 @@ mod tests {
         let st = state(pool);
         let out = search_suggestions(
             State(st.clone()),
-            Query(SuggestionsQuery { q: Some("puma".into()) }),
+            Query(SuggestionsQuery {
+                q: Some("puma".into()),
+            }),
             Query(vec![]),
         )
         .await
@@ -7731,9 +7953,7 @@ mod tests {
         for q in ["p", "", " "] {
             let out = search_suggestions(
                 State(st.clone()),
-                Query(SuggestionsQuery {
-                    q: Some(q.into()),
-                }),
+                Query(SuggestionsQuery { q: Some(q.into()) }),
                 Query(vec![]),
             )
             .await
@@ -7913,11 +8133,16 @@ mod tests {
                 .unwrap();
         assert_eq!(asker.as_deref(), Some("u-buyer"));
         // The GET list shows it, unanswered.
-        let qa = list_product_qa(State(st.clone()), Path("f9204".into()), Query(Pagination::default()), Query(vec![]))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let qa = list_product_qa(
+            State(st.clone()),
+            Path("f9204".into()),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
         assert_eq!(qa.total, 1);
         assert_eq!(qa.items.len(), 1);
         assert_eq!(qa.items[0].id, asked.id);
@@ -8657,11 +8882,12 @@ mod tests {
         assert_eq!(page.items[0].rating, 3);
         assert_eq!(page.items[0].product_id, "f9204");
         // Standalone summary endpoint agrees.
-        let summary = get_store_feedback_summary(State(st.clone()), Path("urban".into()), Query(vec![]))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let summary =
+            get_store_feedback_summary(State(st.clone()), Path("urban".into()), Query(vec![]))
+                .await
+                .unwrap()
+                .0
+                .data;
         assert_eq!(summary.total_feedback, 4);
         // A store with no reviews: zeros + nulls, not invented numbers.
         sqlx::query(
@@ -8671,11 +8897,12 @@ mod tests {
         .execute(&st.pool)
         .await
         .unwrap();
-        let summary = get_store_feedback_summary(State(st.clone()), Path("empty-co".into()), Query(vec![]))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let summary =
+            get_store_feedback_summary(State(st.clone()), Path("empty-co".into()), Query(vec![]))
+                .await
+                .unwrap()
+                .0
+                .data;
         assert_eq!(summary.total_feedback, 0);
         assert_eq!(summary.avg_rating, None);
         assert_eq!(summary.positive_pct, None);
@@ -8781,11 +9008,10 @@ mod tests {
         .data;
         assert_eq!(detail.city.as_deref(), Some("Dhaka"));
         assert_eq!((detail.followers, detail.follow_count), (1, 1));
-        let stored: String =
-            sqlx::query_scalar("SELECT address FROM stores WHERE id = 'leak-co'")
-                .fetch_one(&st.pool)
-                .await
-                .unwrap();
+        let stored: String = sqlx::query_scalar("SELECT address FROM stores WHERE id = 'leak-co'")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
         assert_eq!(stored, "House 3, Road 3, Gulshan, Dhaka, Bangladesh");
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -9128,8 +9354,7 @@ mod tests {
         .unwrap();
         assert_eq!((q.page, q.pagination().per_page), (1, 5));
         assert_eq!((q.min_price, q.rating), (None, None));
-        let q: ProductListQuery =
-            serde_json::from_str(r#"{"per_page":2,"limit":5}"#).unwrap();
+        let q: ProductListQuery = serde_json::from_str(r#"{"per_page":2,"limit":5}"#).unwrap();
         assert_eq!(q.pagination().per_page, 2);
         for json in [
             r#"{"page":0}"#,
@@ -9159,9 +9384,7 @@ mod tests {
         let st = state(pool);
         let list = |query: ProductListQuery| {
             let st = st.clone();
-            async move {
-                list_products(State(st), Query(query), Query(vec![])).await
-            }
+            async move { list_products(State(st), Query(query), Query(vec![])).await }
         };
         let total_for = |q: &str| {
             let st = st.clone();
@@ -9182,12 +9405,18 @@ mod tests {
         assert!(shoe > 0);
         assert_eq!(total_for("\u{0}shoe").await, shoe);
         assert_eq!(total_for("sh\u{1}oe").await, shoe);
-        assert_eq!(total_for("shoe\u{0}black").await, total_for("shoeblack").await);
+        assert_eq!(
+            total_for("shoe\u{0}black").await,
+            total_for("shoeblack").await
+        );
         // Control-only q matches nothing, never widens.
         assert_eq!(total_for("\u{0}").await, 0);
         // Operators/synonyms intact through the cleaning path.
         assert!(total_for("shoe -black").await < shoe);
-        assert_eq!(total_for("\u{0}trainers").await, total_for("sneakers").await);
+        assert_eq!(
+            total_for("\u{0}trainers").await,
+            total_for("sneakers").await
+        );
         // Other text params on the same path: department/brand/
         // sort strip controls; control-only department matches
         // nothing; control-only sort is the unknown-sort 400.

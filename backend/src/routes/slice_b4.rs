@@ -764,7 +764,9 @@ async fn affiliate_signup(
             "name is required (max 200 chars)".into(),
         ));
     }
-    let email = body.email.trim().to_string();
+    // Contact email stored normalised (trim + lowercase), same rule
+    // as every account email in the system.
+    let email = body.email.trim().to_lowercase();
     if !valid_email(&email) {
         return Err(ApiError::BadRequest(
             "email must be a valid email address".into(),
@@ -1096,20 +1098,30 @@ mod tests {
         assert!(!status.followed);
         assert_eq!(status.follow_count, 1);
         // Followed-stores list is per-user.
-        let mine = list_followed_stores(State(st.clone()), buyer(), Query(Pagination::default()), Query(vec![]))
-            .await
-            .unwrap()
-            .0;
+        let mine = list_followed_stores(
+            State(st.clone()),
+            buyer(),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0;
         assert_eq!(mine.total, 1);
         assert_eq!(mine.items[0].id, "urban");
         assert_eq!(mine.items[0].tier, None);
         // Loop 6 (H3): the list carries the real follow count, not the
         // stale catalogue `followers` figure (0 for this fixture store).
         assert_eq!(mine.items[0].follow_count, 1);
-        let theirs = list_followed_stores(State(st.clone()), other(), Query(Pagination::default()), Query(vec![]))
-            .await
-            .unwrap()
-            .0;
+        let theirs = list_followed_stores(
+            State(st.clone()),
+            other(),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0;
         assert_eq!(theirs.total, 0);
         // Unfollow: followed=false, count 0; unfollow again still ok.
         let res = unfollow_store(State(st.clone()), Path("urban".into()), buyer())

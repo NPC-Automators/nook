@@ -47,8 +47,8 @@
 //! changing nothing for `api()` callers.
 
 use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
 use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
@@ -613,14 +613,19 @@ async fn checkout_preview(
     auth: AuthUser,
     Json(body): Json<CheckoutPreviewBody>,
 ) -> Result<Json<ApiResponse<CheckoutBreakdown>>> {
-    checkout_preview_charged(State(state), auth, Json(body)).await.0
+    checkout_preview_charged(State(state), auth, Json(body))
+        .await
+        .0
 }
 
 async fn checkout_preview_charged(
     State(state): State<AppState>,
     auth: AuthUser,
     Json(body): Json<CheckoutPreviewBody>,
-) -> (Result<Json<ApiResponse<CheckoutBreakdown>>>, Option<RateCheck>) {
+) -> (
+    Result<Json<ApiResponse<CheckoutBreakdown>>>,
+    Option<RateCheck>,
+) {
     // The coupon-oracle charge, when one was made, for the
     // HTTP wrapper's RateLimit-* headers (Loop 45).
     let mut charge: Option<RateCheck> = None;
