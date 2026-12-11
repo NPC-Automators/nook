@@ -32,6 +32,11 @@
       } catch (e) {}
     </script>
     <style>
+      /* User order 2026-12-10: NO visible scrollbars anywhere (all portals).
+         Scrolling still works (wheel/touch/keyboard/drag) — only the bar UI
+         is hidden. !important beats the older per-component thin-bar rules. */
+      * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+      *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
       /* Council Loop 17 FE-4: preload (above) + font-display:optional.
          Swap reflowed text when Jakarta landed after first paint
          (seller-terms CLS 0.0648 @1280, 0.17281 @768 delayed-font).
