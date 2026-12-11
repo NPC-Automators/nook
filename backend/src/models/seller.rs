@@ -249,6 +249,18 @@ pub struct RegisterRequest {
 /// Validate a registration request (all 5 steps, server-side).
 /// Returns the resolved slug on success.
 pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
+    validate_register_with_password(req, true)
+}
+
+/// Same validation, optionally skipping the password policy.
+/// `require_password = false` is only for the signed-in upgrade path
+/// (account-type model, 2026-12-10): the bearer token already proved
+/// ownership of the existing account, no new password is set, and a
+/// Google/Facebook-created account has no password to re-enter.
+pub fn validate_register_with_password(
+    req: &RegisterRequest,
+    require_password: bool,
+) -> Result<String, ApiError> {
     if req.account.name.trim().is_empty() {
         return Err(ApiError::BadRequest("account name is required".into()));
     }
@@ -258,7 +270,9 @@ pub fn validate_register(req: &RegisterRequest) -> Result<String, ApiError> {
     // Same password policy as the buyer path (B1-09): 8–128 chars and
     // the common-password denylist — a seller "password123" must 400
     // exactly like a buyer one does.
-    validate_password(&req.account.password)?;
+    if require_password {
+        validate_password(&req.account.password)?;
+    }
     if let Some(phone) = &req.account.phone {
         if !valid_bd_phone(phone) {
             return Err(ApiError::BadRequest(

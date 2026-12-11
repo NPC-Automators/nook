@@ -382,17 +382,39 @@ pub fn sanitize_city(raw: Option<String>) -> Option<String> {
         let first = lower.split_whitespace().next().unwrap_or("");
         part.chars().all(|c| c.is_ascii_digit() || c == '-')
             || matches!(
-            first,
-            "house" | "road" | "rd" | "flat" | "apartment" | "apt" | "holding"
-                | "block" | "sector" | "plot" | "lane" | "avenue" | "ave"
-                | "street" | "st" | "floor" | "building" | "shop" | "unit"
-                | "suite" | "room" | "village" | "vill" | "para" | "moholla"
-        ) || part.chars().any(|c| c.is_ascii_digit())
-            && lower.split_whitespace().count() > 1
-            && !part
-                .split_whitespace()
-                .last()
-                .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()))
+                first,
+                "house"
+                    | "road"
+                    | "rd"
+                    | "flat"
+                    | "apartment"
+                    | "apt"
+                    | "holding"
+                    | "block"
+                    | "sector"
+                    | "plot"
+                    | "lane"
+                    | "avenue"
+                    | "ave"
+                    | "street"
+                    | "st"
+                    | "floor"
+                    | "building"
+                    | "shop"
+                    | "unit"
+                    | "suite"
+                    | "room"
+                    | "village"
+                    | "vill"
+                    | "para"
+                    | "moholla"
+            )
+            || part.chars().any(|c| c.is_ascii_digit())
+                && lower.split_whitespace().count() > 1
+                && !part
+                    .split_whitespace()
+                    .last()
+                    .is_some_and(|w| w.chars().all(|c| c.is_ascii_digit()))
     }
     let raw = raw?;
     let mut parts: Vec<&str> = raw
@@ -404,8 +426,17 @@ pub fn sanitize_city(raw: Option<String>) -> Option<String> {
     while parts.last().is_some_and(|p| {
         matches!(
             p.to_ascii_lowercase().as_str(),
-            "bangladesh" | "bd" | "india" | "pakistan" | "nepal" | "bhutan"
-                | "sri lanka" | "myanmar" | "china" | "usa" | "uk"
+            "bangladesh"
+                | "bd"
+                | "india"
+                | "pakistan"
+                | "nepal"
+                | "bhutan"
+                | "sri lanka"
+                | "myanmar"
+                | "china"
+                | "usa"
+                | "uk"
         )
     }) {
         parts.pop();
@@ -558,8 +589,14 @@ mod tests {
     fn sanitize_city_strips_street_address_l52() {
         // Loop 52 (E7 P3-4) live shapes → city only.
         let cases = [
-            (Some("House 3, Road 3, Gulshan, Dhaka, Bangladesh"), Some("Dhaka")),
-            (Some("House 2, Road 2, Banani, Dhaka, Bangladesh"), Some("Dhaka")),
+            (
+                Some("House 3, Road 3, Gulshan, Dhaka, Bangladesh"),
+                Some("Dhaka"),
+            ),
+            (
+                Some("House 2, Road 2, Banani, Dhaka, Bangladesh"),
+                Some("Dhaka"),
+            ),
             (Some("House 9, Dhaka"), Some("Dhaka")),
             (Some("Dhaka"), Some("Dhaka")),
             (Some("Chattogram"), Some("Chattogram")),

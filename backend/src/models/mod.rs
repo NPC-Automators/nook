@@ -96,9 +96,9 @@ where
             if v == 0 {
                 return Err(E::custom(format!("{} must be at least 1", self.0)));
             }
-            u32::try_from(v).map(Some).map_err(|_| {
-                E::custom(format!("invalid {} '{v}': number too large", self.0))
-            })
+            u32::try_from(v)
+                .map(Some)
+                .map_err(|_| E::custom(format!("invalid {} '{v}': number too large", self.0)))
         }
         fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Self::Value, E> {
             if v < 1 {
@@ -139,9 +139,9 @@ where
             if v.trim().is_empty() {
                 return Ok(None);
             }
-            v.parse::<i64>().map(Some).map_err(|_| {
-                E::custom(format!("invalid number '{v}': expected a whole number"))
-            })
+            v.parse::<i64>()
+                .map(Some)
+                .map_err(|_| E::custom(format!("invalid number '{v}': expected a whole number")))
         }
         fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
             self.visit_str(&v)
@@ -150,9 +150,9 @@ where
             Ok(Some(v))
         }
         fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Self::Value, E> {
-            i64::try_from(v).map(Some).map_err(|_| {
-                E::custom(format!("invalid number '{v}': number too large"))
-            })
+            i64::try_from(v)
+                .map(Some)
+                .map_err(|_| E::custom(format!("invalid number '{v}': number too large")))
         }
         fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
             Ok(None)
@@ -179,9 +179,9 @@ where
             if v.trim().is_empty() {
                 return Ok(None);
             }
-            v.parse::<f64>().map(Some).map_err(|_| {
-                E::custom(format!("invalid number '{v}': expected a number"))
-            })
+            v.parse::<f64>()
+                .map(Some)
+                .map_err(|_| E::custom(format!("invalid number '{v}': expected a number")))
         }
         fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
             self.visit_str(&v)
@@ -442,9 +442,22 @@ mod tests {
         // Loop 53 (E7 P3-1): modern click ids ignored too, any
         // casing; near-misses below still 400.
         for key in [
-            "gad_source", "gbraid", "wbraid", "ttclid", "igshid", "mc_cid",
-            "mc_eid", "_ga", "yclid", "srsltid", "li_fat_id", "twclid",
-            "epik", "rdt_cid", "GAD_SOURCE", "TtClId",
+            "gad_source",
+            "gbraid",
+            "wbraid",
+            "ttclid",
+            "igshid",
+            "mc_cid",
+            "mc_eid",
+            "_ga",
+            "yclid",
+            "srsltid",
+            "li_fat_id",
+            "twclid",
+            "epik",
+            "rdt_cid",
+            "GAD_SOURCE",
+            "TtClId",
         ] {
             assert!(
                 validate_query_params(&raw(&[(key, "x")]), &[]).is_ok(),
@@ -454,8 +467,18 @@ mod tests {
         // Loop 54 (E7 P3-2): share/referral params ignored
         // too, any casing; near-misses below still 400.
         for key in [
-            "spm", "scm", "share_id", "ref", "source", "campaign", "from",
-            "click_id", "affiliate", "partner", "SPM", "Share_Id",
+            "spm",
+            "scm",
+            "share_id",
+            "ref",
+            "source",
+            "campaign",
+            "from",
+            "click_id",
+            "affiliate",
+            "partner",
+            "SPM",
+            "Share_Id",
         ] {
             assert!(
                 validate_query_params(&raw(&[(key, "x")]), &[]).is_ok(),
@@ -506,11 +529,9 @@ mod tests {
         // `per_page=` take the defaults like `sort=` / `department=`
         // always did, instead of being the lone empty-value 400s.
         // Present-but-invalid values stay errors.
-        let p: Pagination =
-            serde_json::from_str(r#"{"page":"","per_page":""}"#).unwrap();
+        let p: Pagination = serde_json::from_str(r#"{"page":"","per_page":""}"#).unwrap();
         assert_eq!((p.page, p.per_page), (1, 20));
-        let p: Pagination =
-            serde_json::from_str(r#"{"page":"3","per_page":"7"}"#).unwrap();
+        let p: Pagination = serde_json::from_str(r#"{"page":"3","per_page":"7"}"#).unwrap();
         assert_eq!((p.page, p.per_page), (3, 7));
         for json in [
             r#"{"page":"0"}"#,
