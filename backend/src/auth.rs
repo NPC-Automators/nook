@@ -69,6 +69,13 @@ pub struct Claims {
     /// `users.token_version` at issue time (B1-03). The [`AuthUser`]
     /// extractor rejects tokens whose `ver` != the live value.
     pub ver: i64,
+    /// Admin OTP second factor (2026-12-11): `Some("admin_otp_verified")`
+    /// only on admin tokens minted after an OTP verification (and
+    /// preserved across refresh). Absent on every other token,
+    /// including pre-OTP admin sessions. When OTP is configured the
+    /// extractor rejects admin tokens without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
 }
 
 /// Issue a JWT for a user. `ttl_secs` defaults to [`JWT_TTL_SECS`] (30 days)
@@ -100,6 +107,30 @@ pub fn encode_token_full(
     token_version: i64,
     iat_override: Option<i64>,
 ) -> Result<String, ApiError> {
+    encode_token_scoped(
+        user_id,
+        email,
+        role,
+        secret,
+        ttl_secs,
+        token_version,
+        iat_override,
+        None,
+    )
+}
+
+/// [`encode_token_full`] plus an explicit `scope` claim (admin OTP).
+#[allow(clippy::too_many_arguments)]
+pub fn encode_token_scoped(
+    user_id: &str,
+    email: &str,
+    role: &str,
+    secret: &str,
+    ttl_secs: Option<i64>,
+    token_version: i64,
+    iat_override: Option<i64>,
+    scope: Option<&str>,
+) -> Result<String, ApiError> {
     let now = Utc::now().timestamp();
     let exp = Utc::now() + Duration::seconds(ttl_secs.unwrap_or(JWT_TTL_SECS));
     let claims = Claims {
@@ -112,6 +143,7 @@ pub fn encode_token_full(
         iat: iat_override.unwrap_or(now) as usize,
         jti: Uuid::new_v4().to_string(),
         ver: token_version,
+        scope: scope.map(str::to_string),
     };
     encode(
         &Header::default(),
@@ -198,10 +230,24 @@ impl FromRequestParts<AppState> for AuthUser {
                 if token_version != claims.ver {
                     return Err(ApiError::Unauthorized("invalid token".into()));
                 }
+                // Admin OTP second factor: once OTP is configured,
+                // an admin token is only honoured if it was minted
+                // after an OTP verification. This closes every
+                // bypass at once — pre-OTP sessions, password-login
+                // admin tokens, storefront Google logins — because
+                // they all lack the scope claim. Non-admin users
+                // and the not-yet-configured state are unaffected.
+                let live_role: String = row.try_get("role")?;
+                if live_role == ROLE_ADMIN
+                    && crate::admin_otp::admin_otp_enforced()
+                    && claims.scope.as_deref() != Some(crate::admin_otp::ADMIN_OTP_VERIFIED_SCOPE)
+                {
+                    return Err(ApiError::Unauthorized("admin otp required".into()));
+                }
                 Ok(AuthUser {
                     user_id: row.try_get("id")?,
                     email: row.try_get("email")?,
-                    role: row.try_get("role")?,
+                    role: live_role,
                 })
             }
             None => Err(ApiError::Unauthorized("user no longer exists".into())),
@@ -466,6 +512,7 @@ mod tests {
             iat: now as usize,
             jti: Uuid::new_v4().to_string(),
             ver: 0,
+            scope: None,
         };
         let mint = |c: &Claims| {
             encode(

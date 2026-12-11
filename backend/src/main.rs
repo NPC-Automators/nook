@@ -56,20 +56,18 @@ const HSTS_VALUE: &str = "max-age=31536000; includeSubDomains";
 async fn security_headers(req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
     let mut res = next.run(req).await;
     let h = res.headers_mut();
-    h.insert(
-        header::STRICT_TRANSPORT_SECURITY,
-        HeaderValue::from_static(HSTS_VALUE),
-    );
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
-    h.insert(header::X_FRAME_OPTIONS, "DENY".parse().unwrap());
-    h.insert(
-        header::REFERRER_POLICY,
-        "strict-origin-when-cross-origin".parse().unwrap(),
-    );
-    h.insert(
-        header::CONTENT_SECURITY_POLICY,
-        "default-src 'none'; sandbox".parse().unwrap(),
-    );
+    // Fill-missing, never overwrite: uploads carry their own CSP;
+    // API responses set none of these and get the strict defaults.
+    h.entry(header::STRICT_TRANSPORT_SECURITY)
+        .or_insert(HeaderValue::from_static(HSTS_VALUE));
+    h.entry(header::X_CONTENT_TYPE_OPTIONS)
+        .or_insert("nosniff".parse().unwrap());
+    h.entry(header::X_FRAME_OPTIONS)
+        .or_insert("DENY".parse().unwrap());
+    h.entry(header::REFERRER_POLICY)
+        .or_insert("strict-origin-when-cross-origin".parse().unwrap());
+    h.entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert("default-src 'none'; sandbox".parse().unwrap());
     // Loop 31 (P3-5): the API is JSON + images, never a document
     // that needs device features or a cross-origin opener.
     // Permissions-Policy denies the powerful features outright;
@@ -77,13 +75,13 @@ async fn security_headers(req: axum::http::Request<axum::body::Body>, next: Next
     // so <img>/fetch consumers of uploads/API are unaffected
     // (CORP is deliberately NOT set — it would block cross-origin
     // image embedding).
-    h.insert(
-        "permissions-policy",
+    h.entry("permissions-policy").or_insert(
         "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
             .parse()
             .unwrap(),
     );
-    h.insert("cross-origin-opener-policy", "same-origin".parse().unwrap());
+    h.entry("cross-origin-opener-policy")
+        .or_insert("same-origin".parse().unwrap());
     res
 }
 
@@ -449,9 +447,7 @@ async fn cors_stamp_on_errors(
             h.remove(header::ACCESS_CONTROL_EXPOSE_HEADERS);
         }
     } else {
-        let allowlisted = origin
-            .as_deref()
-            .filter(|o| origins.iter().any(|a| a == o));
+        let allowlisted = origin.as_deref().filter(|o| origins.iter().any(|a| a == o));
         if origin.is_some() && allowlisted.is_none() {
             // Loop 48: non-allowlisted origin — no grant at all,
             // on any status (see doc comment).
@@ -665,10 +661,7 @@ async fn admin_authz_guard(
 /// absent, and return headers only. 304 keeps its body-less
 /// framing untouched. Layered outside `response_policy` so a
 /// Bangla error rewrite is measured at its final length.
-async fn head_content_length(
-    req: axum::http::Request<axum::body::Body>,
-    next: Next,
-) -> Response {
+async fn head_content_length(req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
     let is_head = *req.method() == axum::http::Method::HEAD;
     let res = next.run(req).await;
     if !is_head || res.status() == StatusCode::NOT_MODIFIED {
@@ -887,7 +880,7 @@ async fn json_rejection_envelope(
     req: axum::http::Request<axum::body::Body>,
     next: Next,
 ) -> Response {
-    let res = next.run(req).await;
+    let mut res = next.run(req).await;
     let status = res.status();
     // Council Loop 5 (S-BE-1, E8-P3-3): axum's empty-body 405 goes
     // through the same envelope, whatever its content-type is (it has
@@ -1179,9 +1172,13 @@ async fn response_policy(req: axum::http::Request<axum::body::Body>, next: Next)
     let mut res = next.run(req).await;
     let status = res.status();
     let is_error = status.is_client_error() || status.is_server_error();
-    if no_store || is_error {
+    if no_store {
         res.headers_mut()
             .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else if is_error {
+        res.headers_mut()
+            .entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
     }
     {
         let h = res.headers_mut();
@@ -1340,28 +1337,50 @@ fn bangla_digits_to_ascii(value: &str) -> String {
     value
         .chars()
         .map(|c| match c {
-            '\u{09e6}'..='\u{09ef}' => {
-                char::from_digit(c as u32 - 0x09e6, 10).unwrap_or(c)
-            }
+            '\u{09e6}'..='\u{09ef}' => char::from_digit(c as u32 - 0x09e6, 10).unwrap_or(c),
             _ => c,
         })
         .collect()
 }
 
-async fn query_param_guard(
-    mut req: axum::http::Request<axum::body::Body>,
-    next: Next,
-) -> Response {
+async fn query_param_guard(mut req: axum::http::Request<axum::body::Body>, next: Next) -> Response {
     // Known single-value params (every typed query struct in
     // the API); duplicates of anything else are left to the
     // endpoint's own unknown-param contract.
     const SINGLE: &[&str] = &[
-        "q", "category", "department", "sub", "brand", "store", "sort",
-        "choice", "free_shipping", "in_stock", "status", "search", "from",
-        "to", "lang", "ids", "variant_id", "email", "token", "role",
-        "store_id", "action", "page", "per_page", "limit", "min_price",
-        "max_price", "min_rating", "rating", "days", "deleted",
-        "low_stock_only", "out_of_stock_only",
+        "q",
+        "category",
+        "department",
+        "sub",
+        "brand",
+        "store",
+        "sort",
+        "choice",
+        "free_shipping",
+        "in_stock",
+        "status",
+        "search",
+        "from",
+        "to",
+        "lang",
+        "ids",
+        "variant_id",
+        "email",
+        "token",
+        "role",
+        "store_id",
+        "action",
+        "page",
+        "per_page",
+        "limit",
+        "min_price",
+        "max_price",
+        "min_rating",
+        "rating",
+        "days",
+        "deleted",
+        "low_stock_only",
+        "out_of_stock_only",
     ];
     let path = req.uri().path();
     if req.method() == axum::http::Method::OPTIONS
@@ -1384,9 +1403,7 @@ async fn query_param_guard(
         let (raw_key, raw_value) = pair.split_once('=').unwrap_or((pair, ""));
         let key = percent_decode(raw_key);
         let value = percent_decode(raw_value);
-        if nook_backend::models::is_tracking_query_param(&key)
-            || key.starts_with("attr_")
-        {
+        if nook_backend::models::is_tracking_query_param(&key) || key.starts_with("attr_") {
             rewritten.push(pair.to_string());
             continue;
         }
@@ -1414,16 +1431,11 @@ async fn query_param_guard(
                     .parse::<i64>()
                     .err()
                     .map(|_| "expected a whole number"),
-                "min_rating" | "rating" => ascii
-                    .parse::<f64>()
-                    .err()
-                    .map(|_| "expected a number"),
-                "deleted" | "low_stock_only" | "out_of_stock_only" => {
-                    match trimmed {
-                        "true" | "false" => None,
-                        _ => Some("expected true or false"),
-                    }
-                }
+                "min_rating" | "rating" => ascii.parse::<f64>().err().map(|_| "expected a number"),
+                "deleted" | "low_stock_only" | "out_of_stock_only" => match trimmed {
+                    "true" | "false" => None,
+                    _ => Some("expected true or false"),
+                },
                 _ => None,
             };
             if let Some(expected) = invalid {
@@ -1483,8 +1495,6 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::affiliate::router())
         .merge(nook_backend::routes::admin::router())
         .merge(nook_backend::routes::contact::router())
-        // FX4 (W23-H1): unmatched routes answer the enveloped 404
-        // instead of axum's empty-body default.
         .fallback(fallback_404)
         // Loop 54 (E7 P3-3): named-field / Bangla-digit query
         // guard. Innermost layer, so the admin-authz guard
@@ -1608,6 +1618,16 @@ async fn main() -> anyhow::Result<()> {
         "trusted proxy peers (TRUST_PROXY): {}",
         config.trust_proxy.describe()
     );
+    // Admin OTP posture, visible every startup: enforced only when
+    // the SMTP_* sender set is configured (see admin_otp). Each
+    // code goes to the logging-in admin's own verified email.
+    if nook_backend::admin_otp::admin_otp_enforced() {
+        tracing::info!("admin login OTP: ENFORCED (code emailed to admin's own email)");
+    } else {
+        tracing::warn!(
+            "admin login OTP: NOT configured — SMTP_* incomplete, admin Google login is single-factor until they are set"
+        );
+    }
     // ConnectInfo so the auth rate limiter (B1-02) sees the real peer IP.
     axum::serve(
         listener,
@@ -1729,9 +1749,7 @@ mod tests {
         // Loop 54 (E7 P3-3): type-invalid / duplicate params
         // name the field; Bangla digits rewrite to ASCII;
         // attr_*/tracking duplicates and the draft path pass.
-        async fn echo_query(
-            req: axum::http::Request<axum::body::Body>,
-        ) -> String {
+        async fn echo_query(req: axum::http::Request<axum::body::Body>) -> String {
             req.uri().query().unwrap_or("").to_string()
         }
         let app = Router::new()
@@ -1809,20 +1827,16 @@ mod tests {
             assert_eq!(status, StatusCode::OK, "{uri}: {body}");
         }
         // Bangla message keeps the field name.
-        assert!(
-            bangla_error_message(
-                "bad_request",
-                "invalid query parameter 'page': expected a whole number of at least 1"
-            )
-            .contains("page")
-        );
-        assert!(
-            bangla_error_message(
-                "bad_request",
-                "duplicate query parameter 'q': expected at most one value"
-            )
-            .contains("'q'")
-        );
+        assert!(bangla_error_message(
+            "bad_request",
+            "invalid query parameter 'page': expected a whole number of at least 1"
+        )
+        .contains("page"));
+        assert!(bangla_error_message(
+            "bad_request",
+            "duplicate query parameter 'q': expected at most one value"
+        )
+        .contains("'q'"));
     }
 
     #[tokio::test]
@@ -2141,10 +2155,7 @@ mod tests {
             .unwrap();
         let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(v["error"]["code"], "unauthorized");
-        assert_eq!(
-            v["error"]["message"],
-            "invalid email or password"
-        );
+        assert_eq!(v["error"]["message"], "invalid email or password");
         assert_eq!(v["error"]["message_bn"], "ভুল ইমেইল বা পাসওয়ার্ড।");
         // EN error: no message_bn, envelope byte-shape unchanged.
         let res = app
@@ -2812,13 +2823,11 @@ mod tests {
                 Some(want_methods),
                 "{uri}"
             );
-            let allow_headers =
-                header_str(&res, header::ACCESS_CONTROL_ALLOW_HEADERS)
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
+            let allow_headers = header_str(&res, header::ACCESS_CONTROL_ALLOW_HEADERS)
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             assert!(
-                allow_headers.contains("authorization")
-                    && allow_headers.contains("content-type"),
+                allow_headers.contains("authorization") && allow_headers.contains("content-type"),
                 "{uri} allow-headers: {allow_headers}"
             );
         }
@@ -3148,8 +3157,7 @@ mod tests {
         // no field leak, admin still reaches validation (422).
         // HEAD carries GET's Content-Length with an empty body.
         use tower::ServiceExt;
-        let dir =
-            std::env::temp_dir().join(format!("nook-test-l43-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("nook-test-l43-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let secret = "l43-test-secret-0123456789abcdef";
         let config = Config {
@@ -3195,9 +3203,7 @@ mod tests {
             if let Some(tok) = tok {
                 builder = builder.header(header::AUTHORIZATION, format!("Bearer {tok}"));
             }
-            let mut req = builder
-                .body(axum::body::Body::from("{}"))
-                .unwrap();
+            let mut req = builder.body(axum::body::Body::from("{}")).unwrap();
             req.extensions_mut().insert(ConnectInfo(ip));
             req
         };
@@ -3208,7 +3214,11 @@ mod tests {
             ("PATCH", "/api/v1/admin/users/l43-buyer/role"),
             ("POST", "/api/v1/seller/admin/kyc/some-store/review"),
         ] {
-            let res = app.clone().oneshot(req_for(method, uri, None)).await.unwrap();
+            let res = app
+                .clone()
+                .oneshot(req_for(method, uri, None))
+                .await
+                .unwrap();
             assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "guest {uri}");
             let res = app
                 .clone()

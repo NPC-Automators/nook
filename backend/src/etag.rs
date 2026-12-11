@@ -231,8 +231,11 @@ pub async fn etag_middleware(req: axum::http::Request<Body>, next: Next) -> Resp
     // Loop 51: If-Match / If-Unmodified-Since are evaluated on
     // ANY GET/HEAD carrying them; the ETag stamp + 304 stay
     // scoped to the unauthenticated policy paths.
-    let has_precondition = req.headers().contains_key(header::IF_MATCH)
-        || req.headers().contains_key(header::IF_UNMODIFIED_SINCE);
+    // Scoped to API/uploads paths.
+    let path = req.uri().path();
+    let has_precondition = (path.starts_with("/api/") || path.starts_with("/uploads/"))
+        && (req.headers().contains_key(header::IF_MATCH)
+            || req.headers().contains_key(header::IF_UNMODIFIED_SINCE));
     let policy = if !req.headers().contains_key(header::AUTHORIZATION) {
         policy_for(req.uri().path())
     } else {
@@ -722,7 +725,10 @@ mod tests {
             .clone()
             .oneshot(req(
                 "/api/v1/departments",
-                &[("if-match", etag.as_str()), ("if-none-match", etag.as_str())],
+                &[
+                    ("if-match", etag.as_str()),
+                    ("if-none-match", etag.as_str()),
+                ],
             ))
             .await
             .unwrap();
@@ -747,7 +753,10 @@ mod tests {
 
         // Non-200 handler result is never masked by a 412.
         let res = app
-            .oneshot(req("/api/v1/products/missing", &[("if-match", "\"bogus\"")]))
+            .oneshot(req(
+                "/api/v1/products/missing",
+                &[("if-match", "\"bogus\"")],
+            ))
             .await
             .unwrap();
         assert_eq!(res.status(), StatusCode::NOT_FOUND);

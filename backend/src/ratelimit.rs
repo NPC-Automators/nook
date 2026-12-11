@@ -952,11 +952,8 @@ async fn auth_register_rate_limit(req: Request<Body>, next: Next) -> Response {
         return next.run(req).await;
     };
     let limit = limits::REGISTER_PER_HOUR;
-    let check = lock_limiter().check_info(
-        &format!("register:{ip}"),
-        limit,
-        Duration::from_secs(3600),
-    );
+    let check =
+        lock_limiter().check_info(&format!("register:{ip}"), limit, Duration::from_secs(3600));
     if !check.allowed {
         return rate_limited_response(limit, &check);
     }
@@ -979,11 +976,8 @@ async fn contact_rate_headers(req: Request<Body>, next: Next) -> Response {
     let mut res = next.run(req).await;
     if let Some(ip) = ip {
         let limit = limits::CONTACT_PER_HOUR;
-        let check = lock_limiter().peek_info(
-            &format!("contact:{ip}"),
-            limit,
-            Duration::from_secs(3600),
-        );
+        let check =
+            lock_limiter().peek_info(&format!("contact:{ip}"), limit, Duration::from_secs(3600));
         insert_rate_headers(&mut res, limit, &check);
     }
     res
@@ -2074,15 +2068,30 @@ mod tests {
             req
         };
         // Login error (401) carries the login budget, decrementing.
-        for remaining in [limits::AUTH_LOGIN_PER_MIN - 1, limits::AUTH_LOGIN_PER_MIN - 2] {
-            let res = app.clone().oneshot(req_for("/api/v1/auth/login")).await.unwrap();
+        for remaining in [
+            limits::AUTH_LOGIN_PER_MIN - 1,
+            limits::AUTH_LOGIN_PER_MIN - 2,
+        ] {
+            let res = app
+                .clone()
+                .oneshot(req_for("/api/v1/auth/login"))
+                .await
+                .unwrap();
             assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
             assert_eq!(
-                res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+                res.headers()
+                    .get("ratelimit-limit")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
                 limits::AUTH_LOGIN_PER_MIN.to_string()
             );
             assert_eq!(
-                res.headers().get("ratelimit-remaining").unwrap().to_str().unwrap(),
+                res.headers()
+                    .get("ratelimit-remaining")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
                 remaining.to_string()
             );
             assert!(res.headers().contains_key("ratelimit-reset"));
@@ -2100,7 +2109,11 @@ mod tests {
                 .unwrap();
             assert_eq!(res.status(), StatusCode::OK);
             assert_eq!(
-                res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+                res.headers()
+                    .get("ratelimit-limit")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
                 limits::REGISTER_PER_HOUR.to_string()
             );
             assert_eq!(
@@ -2116,7 +2129,11 @@ mod tests {
         let res = app.oneshot(req_for("/api/v1/auth/refresh")).await.unwrap();
         assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(
-            res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+            res.headers()
+                .get("ratelimit-limit")
+                .unwrap()
+                .to_str()
+                .unwrap(),
             limits::AUTH_REFRESH_PER_MIN.to_string()
         );
         assert!(res.headers().contains_key("ratelimit-remaining"));
@@ -2161,7 +2178,11 @@ mod tests {
             .unwrap();
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(
-            res.headers().get("ratelimit-limit").unwrap().to_str().unwrap(),
+            res.headers()
+                .get("ratelimit-limit")
+                .unwrap()
+                .to_str()
+                .unwrap(),
             limits::CONTACT_PER_HOUR.to_string()
         );
         assert!(res.headers().contains_key("ratelimit-remaining"));
@@ -2173,7 +2194,10 @@ mod tests {
                 "/api/v1/checkout",
                 Some("123e4567-e89b-12d3-a456-426614174000"),
             ),
-            ("/api/v1/checkout/preview", Some("nook-m3k2-abc12345-def67890")),
+            (
+                "/api/v1/checkout/preview",
+                Some("nook-m3k2-abc12345-def67890"),
+            ),
         ] {
             let res = app.clone().oneshot(req_for(path, key)).await.unwrap();
             assert_eq!(res.status(), StatusCode::OK, "{path} {key:?}");

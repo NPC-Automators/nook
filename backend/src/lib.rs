@@ -1,6 +1,7 @@
 //! Nook Market backend library — shared by the server binary and the
 //! `seed` binary. Route handlers (later workers) build on these modules.
 
+pub mod admin_otp;
 pub mod auth;
 pub mod config;
 pub mod db;
