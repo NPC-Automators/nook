@@ -21,7 +21,7 @@
 #     broken live listing.
 #
 # Subcategory mapping: the catalog stores subcategory NAMES (e.g.
-# "Lingerie & Sleepwear"); the product API requires the subcategory ID.
+# "Sleepwear"); the product API requires the subcategory ID.
 # Names are resolved against backend/seed-taxonomy.json (parent = the
 # product's department). All 725 catalog subs resolve (verified 2026-11-29);
 # an unresolvable sub FAILs that product (logged, never guessed).
