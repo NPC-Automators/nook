@@ -4,6 +4,11 @@
   font-weight: 200 800;
   font-display: swap;
 }
+/* User order 2026-12-10: NO visible scrollbars anywhere (all portals).
+   Scrolling still works (wheel/touch/keyboard/drag) — only the bar UI
+   is hidden. !important beats the older per-component thin-bar rules. */
+* { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+*::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
 :root {
   /* AliExpress palette, measured live 27 Nov 2026: black is the CTA color,
      red is the sale/price color; white-dominant with pale pills.

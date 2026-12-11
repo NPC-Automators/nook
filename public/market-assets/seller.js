@@ -58,11 +58,47 @@ const saveApiCache = (patch) =>
    draft"). Every local draft write goes through this helper, which
    strips password keys first. The in-memory `draft` object still
    carries the password for step-5 validation and the register POST. */
+/* Draft expiry (2026-12-10): a seller-registration draft lives 1 day
+   from its last save, then it is discarded and the form starts clean.
+   Drafts written before this fix carry no timestamp — they are treated
+   as expired on first load, so a months-old prefilled form (name /
+   email / phone from a long-ago test) never survives a hard refresh
+   again. The cached server-draft copy gets the same rule. */
+const REGISTER_DRAFT_TTL_MS = 24 * 60 * 60 * 1000; // 1 day (user order 2026-12-10)
 const writeRegisterDraft = (d) => {
   const clean = { ...(d ?? {}) };
   delete clean.password;
   delete clean.passwordConfirm;
+  delete clean._savedAt;
+  if (Object.keys(clean).length) clean._savedAt = Date.now();
   write("seller-register-draft", clean);
+};
+const discardRegisterDraft = (email) => {
+  write("seller-register-draft", {});
+  if (email) clearDraftToken(email);
+  saveApiCache({ registerDraft: null });
+};
+const readRegisterDraft = () => {
+  const d = read("seller-register-draft", {});
+  if (!d || typeof d !== "object" || !Object.keys(d).length) return {};
+  const savedAt = Number(d._savedAt);
+  if (!Number.isFinite(savedAt) || Date.now() - savedAt > REGISTER_DRAFT_TTL_MS) {
+    discardRegisterDraft(d.email);
+    return {};
+  }
+  return d;
+};
+const readServerRegisterDraft = () => {
+  const cached = apiCache().registerDraft;
+  const data = cached?.data ?? {};
+  if (!data || typeof data !== "object" || !Object.keys(data).length) return {};
+  const savedAt = Number(cached.savedAt);
+  if (!Number.isFinite(savedAt) || Date.now() - savedAt > REGISTER_DRAFT_TTL_MS) {
+    if (cached.email) clearDraftToken(cached.email);
+    saveApiCache({ registerDraft: null });
+    return {};
+  }
+  return data;
 };
 const cacheReady = (key) => Object.hasOwn(apiCache(), key);
 /* FX1 (W12-10/W24-M4): same friendly-error mapping as suite.js —
@@ -197,7 +233,7 @@ const apiErrMessage = (err) => {
 const apiErrStatus = (err) => err?.status ?? err?.statusCode ?? null;
 /* Re-render the seller view in place (suite.js's paint() is not exported).
    Skipped while a modal dialog is open so a refresh never wipes typed input. */
-function repaintSeller() {
+function repaintSeller(force = false) {
   const mainEl = document.getElementById("suite-main");
   if (!mainEl) return;
   /* An open dialog (e.g. the sign-in modal the API 401 handler opens)
@@ -206,6 +242,10 @@ function repaintSeller() {
      cannot close one. Only skip the repaint when a dialog is open AND the
      main already shows real content (a form the user may be filling in). */
   if (document.querySelector("dialog[open]") && !document.getElementById("seller-gate-loading")) return;
+  /* Full-page product form: background refreshes (store/KYC/tab)
+     must never repaint over typed input. Explicit navigation and
+     the edit-detail load pass force=true. */
+  if (!force && document.querySelector('form[data-form="seller-product"]')) return;
   const params = new URLSearchParams(location.search);
   const view = params.get("view");
   try {
@@ -330,6 +370,12 @@ function sellerGate() {
   return "unknown";
 }
 const isSellerRole = () => meRole === "seller" || meRole === "admin";
+/* Account-type model (2026-12-10): one identity, many portals. A
+   signed-in buyer/affiliate opening a store UPGRADES the same account
+   — the store attaches to it, the email is the account email, and no
+   new password is needed (the bearer token proves ownership). */
+const signedInAccount = () =>
+  getToken() && meRole === "buyer" && apiCache().me?.email ? apiCache().me : null;
 /* Loop 18 (L18-C P3-7): seller endpoints 403 for buyers — correct
    gating, but every such fetch logs "Failed to load resource: 403"
    in the console, and fetch() cannot suppress that: the browser logs
@@ -899,7 +945,7 @@ const scrubDraft = (obj) => {
   const out = {};
   for (const [k, v] of Object.entries(obj ?? {})) {
     const lk = k.toLowerCase();
-    if (lk.includes("password") || lk === "pass" || lk === "pwd" || lk === "licensedata" || lk === "photodata") continue;
+    if (lk.includes("password") || lk === "pass" || lk === "pwd" || lk === "licensedata" || lk === "photodata" || lk === "_savedat") continue;
     if (typeof v === "string" && v.startsWith("data:")) continue;
     if (v instanceof File) continue;
     out[k] = v;
@@ -931,7 +977,7 @@ async function saveRegisterDraft(step, email, data) {
   const attempt = async (token) => {
     const saved = await api(`${SELLER_API}/register/draft`, { method: "POST", body: { step, email: email.trim().toLowerCase(), token, data: clean } });
     if (saved?.token) saveDraftToken(email, saved.token);
-    if (saved?.data) saveApiCache({ registerDraft: { email: saved.email ?? email.trim().toLowerCase(), step: saved.step ?? step, data: saved.data } });
+    if (saved?.data) saveApiCache({ registerDraft: { email: saved.email ?? email.trim().toLowerCase(), step: saved.step ?? step, data: saved.data, savedAt: Date.now() } });
     return saved;
   };
   /* FX1 (W12-05): a 404 means a server draft EXISTS for this email but
@@ -1038,7 +1084,7 @@ async function loadRegisterDraft(email) {
     const qs = `&token=${encodeURIComponent(token)}`;
     const draft = await api(`${SELLER_API}/register/draft?email=${encodeURIComponent(email.trim().toLowerCase())}${qs}`, {});
     if (draft?.token) saveDraftToken(email, draft.token);
-    if (draft?.data) saveApiCache({ registerDraft: { email: draft.email, step: draft.step ?? 0, data: draft.data } });
+    if (draft?.data) saveApiCache({ registerDraft: { email: draft.email, step: draft.step ?? 0, data: draft.data, savedAt: Date.now() } });
   } catch { /* no server draft yet — local draft stands */ }
 }
 /* Backend phase, F-01: the server draft is keyed by email AND a secret
@@ -1355,8 +1401,14 @@ function runSellerMutation(makePromise, { notify, paint }, okMsg, opts = {}) {
        close for those two actions only; every other mutation still
        closes the dialog on success. */
     if (!opts.keepModal) document.querySelector("dialog[open]")?.close();
-    if (msg || okMsg) notify(msg || okMsg);
     paint();
+    /* Suite paint renders from load-time params; after an in-page
+       pushState (product form save) repaint from the fresh URL so
+       the form + products table below stay on screen. Before
+       notify: the toast dialog would trip repaintSeller's guard. */
+    const tabNow = new URLSearchParams(location.search).get("tab");
+    if (tabNow === "product-new" || tabNow === "product-edit") repaintSeller(true);
+    if (msg || okMsg) notify(msg || okMsg);
   }).catch((err) => notify(apiErrMessage(err)))
     .finally(() => { sellerMutationBusy = false; });
   return false;
@@ -1478,7 +1530,10 @@ const groups = [
     ],
   ],
 ];
-const labels = Object.fromEntries(groups.flatMap(([, tabs]) => tabs));
+const labels = { ...Object.fromEntries(groups.flatMap(([, tabs]) => tabs)),
+  /* Full-page product form (2026-12-10): own routes inside Seller
+     Center, deliberately NOT sidebar tabs. */
+  "product-new": "Add product", "product-edit": "Edit product" };
 const route = (tab, extra = {}) => url("seller", { tab, ...extra });
 const btn = (label, action, value, cls = "quiet") =>
   `<button class="${cls}" type="button" data-do="${action}" data-value="${esc(value)}">${esc(storeLabel(label))}</button>`;
@@ -1964,7 +2019,7 @@ export function sellerPage(params) {
      sees the registration flow, a logged-out visitor gets the login UI. */
   const gate = sellerGate();
   if (gate === "buyer")
-    return `<p class="seller-welcome">${storeLabel("You’re signed in as a buyer — open a store to use the Seller Center.")}</p>` + sellerRegisterPage(params);
+    return `<p class="seller-welcome">${t("You’re signed in — your store will be added to this same account.", "আপনি সাইন ইন করেছেন — আপনার দোকান এই একই অ্যাকাউন্টেই যোগ হবে।")}</p>` + sellerRegisterPage(params);
   if (gate === "logged-out") {
     /* P0-SLOW (W5) follow-up: this branch used to auto-open the
        sign-in modal (requireAuth) on every fresh visit — but the
@@ -1997,7 +2052,7 @@ export function sellerPage(params) {
        picked Marketplace in an earlier session (draft saved) would
        otherwise see Direct pre-selected, and any Register CTA would
        overwrite their saved choice with Direct. */
-    const savedLandingType = read("seller-register-draft", {}).storeType;
+    const savedLandingType = readRegisterDraft().storeType;
     if (savedLandingType === "Marketplace Store" || savedLandingType === "Nook Direct Store") landingStoreType = savedLandingType;
     const heroTitle = storeLabel("Welcome to Nook Seller Center").replace(
       "Nook",
@@ -2456,8 +2511,8 @@ export function sellerRegisterPage(params) {
      + the secret draft token — backend phase, F-01) is
      the base, the local draft is the working copy on top of it, and the
      live-form snapshot above is the newest of all (see P1 note). */
-  const serverDraft = apiCache().registerDraft?.data ?? {};
-  const localDraft = read("seller-register-draft", {});
+  const serverDraft = readServerRegisterDraft();
+  const localDraft = readRegisterDraft();
   /* FX1 (W12-02): drafts written before this fix may still carry a
      plaintext password — strip it from the stored copy now so it
      never sits in localStorage again. The live-form snapshot (typed
@@ -2500,12 +2555,16 @@ export function sellerRegisterPage(params) {
      DOM-only field-error lines — re-apply any pending errors for this
      step after the paint lands (no focus, no toast on re-apply). */
   if (registerErrorsPending?.step === step) setTimeout(reapplyRegisterFieldErrors, 0);
-  /* Loop 21 P0: a signed-in buyer is told up front that opening a
-     store needs a different email — the register call would 409 on
-     their own email at step 5, and there is no buyer→seller
-     conversion endpoint. */
-  const signedInBuyerNote = meRole === "buyer" && apiCache().me?.email
-    ? `<p class="seller-welcome">${storeLabel("You’re signed in as")} <strong>${esc(apiCache().me.email)}</strong> ${storeLabel("— a buyer account. Opening a store creates a new account, so use a different email below: an email that already has an account can’t open a store.")}</p>`
+  /* Account-type model (2026-12-10): a signed-in buyer/affiliate
+     upgrades the SAME account — email locked to the account email
+     (a stale draft email must never override it), no new password. */
+  const account = signedInAccount();
+  if (account) {
+    draft.email = account.email;
+    if (!draft.name?.trim() && account.name) draft.name = account.name;
+  }
+  const signedInBuyerNote = account
+    ? `<p class="seller-welcome">${t("You’re signed in as", "আপনি সাইন ইন করেছেন")} <strong>${esc(account.email)}</strong> ${t("— your store will be added to this same account. No new account and no different email needed.", "— আপনার দোকান এই একই অ্যাকাউন্টেই যোগ হবে। নতুন অ্যাকাউন্ট বা অন্য ইমেইল লাগবে না।")}</p>`
     : "";
   const steps = ["Account", "Store type", "Agreement", "Store info", "Payout & setup", "Verification (KYC)"];
   const pill = `<div class="seller-steps" role="list">${steps.map((s, i) => `<span role="listitem" class="${i + 1 === step ? "on" : i + 1 < step ? "done" : ""}">${t(`${i + 1}. `, `${bnDigits(i + 1)}. `)}${storeLabel(s)}</span>`).join("")}</div>`;
@@ -2519,10 +2578,10 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Country")}<select name="country" onchange="window.nookRegisterCountry(this)">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option value="${c}" ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select><small class="muted">${storeLabel("Country cannot be changed after registration. It is saved with your store on registration.")}</small></label>
     <label>${storeLabel("City")}<select name="city">${registerCityOptions(draft.country ?? "Bangladesh", draft.city)}</select></label>
     <label>${storeLabel("Full name")}<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
-    <label>${storeLabel("Email")}<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}"><small class="muted">${storeLabel("No verification email is sent yet — email service coming. Your email is checked for format only.")}</small></label>
+    <label>${storeLabel("Email")}<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}" ${account ? "readonly" : ""}><small class="muted">${account ? t("This is your account email — the store is added to this account.", "এটি আপনার অ্যাকাউন্টের ইমেইল — দোকানটি এই অ্যাকাউন্টেই যোগ হবে।") : storeLabel("No verification email is sent yet — email service coming. Your email is checked for format only.")}</small></label>
     <label>${storeLabel("Phone (BD mobile)")}<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
-    <label>${storeLabel("Password")}<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">${storeLabel("At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.")}</small></label>
-    <label>${storeLabel("Confirm password")}<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">${storeLabel("Must match the password above.")}</small></label>
+    ${account ? `<p class="muted">${t("You’re already signed in, so no new password is needed — your account stays the same, it just gains a store.", "আপনি ইতিমধ্যে সাইন ইন করেছেন, তাই নতুন পাসওয়ার্ড লাগবে না — আপনার অ্যাকাউন্ট একই থাকবে, শুধু একটি দোকান যোগ হবে।")}</p>` : `<label>${storeLabel("Password")}<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">${storeLabel("At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.")}</small></label>
+    <label>${storeLabel("Confirm password")}<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">${storeLabel("Must match the password above.")}</small></label>`}
     <fieldset><legend>${storeLabel("Seller type")}</legend><label class="facet-check"><input type="radio" name="sellerType" value="Individual" style="width:24px;height:24px;flex:none" ${draft.sellerType !== "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display='none'"> ${storeLabel("Individual")}</label><label class="facet-check"><input type="radio" name="sellerType" value="Business" style="width:24px;height:24px;flex:none" ${draft.sellerType === "Business" ? "checked" : ""} onclick="document.getElementById('biz-fields').style.display=''"> ${storeLabel("Business")}</label></fieldset>
     <fieldset id="biz-fields" style="display:${draft.sellerType === "Business" ? "" : "none"}"><legend>${storeLabel("Business details (business sellers only)")}</legend>
     <p class="muted">${storeLabel("Business details are saved with your store on registration.")}</p>
@@ -2565,7 +2624,7 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Account name")}<input name="accountName" maxlength="80" value="${esc(draft.accountName ?? "")}"></label>
     <label>${storeLabel("Account number")}<input name="accountNumber" maxlength="17" value="${esc(draft.accountNumber ?? "")}"><small class="muted">${storeLabel("Required for bank transfer payout — 10–17 digits.")}</small></label></div>
     <p class="muted">${storeLabel("Payouts are not live yet — requesting a payout records a pending request, no real money moves.")}</p>
-    <label>${t("Account password", "অ্যাকাউন্টের পাসওয়ার্ড")}<input name="password" type="password" required minlength="8" maxlength="80" autocomplete="new-password"><small class="muted">${t("Re-enter the password from step 1 to open your store — for your security it is never saved in a draft.", "দোকান খুলতে ধাপ ১-এর পাসওয়ার্ডটি আবার দিন — নিরাপত্তার জন্য এটি খসড়ায় সংরক্ষণ করা হয় না।")}</small></label>
+    ${account ? `<p class="muted">${t("You’re signed in — no password needed. Opening the store adds it to your account.", "আপনি সাইন ইন করেছেন — পাসওয়ার্ড লাগবে না। দোকান খুললে তা আপনার অ্যাকাউন্টেই যোগ হবে।")}</p>` : `<label>${t("Account password", "অ্যাকাউন্টের পাসওয়ার্ড")}<input name="password" type="password" required minlength="8" maxlength="80" autocomplete="new-password"><small class="muted">${t("Re-enter the password from step 1 to open your store — for your security it is never saved in a draft.", "দোকান খুলতে ধাপ ১-এর পাসওয়ার্ডটি আবার দিন — নিরাপত্তার জন্য এটি খসড়ায় সংরক্ষণ করা হয় না।")}</small></label>`}
     <h3>${storeLabel("Shop setup checklist")}</h3>
     <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> ${storeLabel("Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)")}</label>
     <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> ${storeLabel("Turn on Nook Choice for eligible products")}</label>
@@ -4049,6 +4108,8 @@ function content(tab, params) {
   if (tab === "abandoned") return abandonedPage();
   if (tab === "returns") return returnsPage(params);
   if (tab === "products") return productsPage(params);
+  if (tab === "product-new") return productFormPage(null, params);
+  if (tab === "product-edit") return productFormPage(params.get("id") ?? "", params);
   if (tab === "inventory") return inventoryPage(params);
   if (tab === "messages") return messagesPage(params);
   if (tab === "customers") return customersPage(params);
@@ -4156,62 +4217,408 @@ window.nookVariantStocks = (input) => {
   const groups = [0, 1, 2].map((i) => ({ name: (form.querySelector(`[name="vname${i}"]`)?.value ?? "").trim(), options: (form.querySelector(`[name="vopts${i}"]`)?.value ?? "").split(",").map((o) => o.trim()).filter(Boolean), stocks: {}, deltas: {}, ids: {} })).filter((v) => v.name && v.options.length);
   box.innerHTML = groups.length ? variantStocksFieldset(groups, productExtrasFor(form.querySelector('[name="id"]')?.value ?? "")) : "";
 };
-function productEditModal(record) {
+/* Full-page Add/Edit product (owner order 2026-12-10): replaces the
+   right-sidebar drawer. Same field names + same sellerSubmit
+   "seller-product" handler, so payload/validation are unchanged;
+   everything is organised in section cards with a sticky save bar. */
+let productEditLoad = { id: null, state: "idle", error: "" };
+/* Products table under the form (owner layout 2026-12-10): form on
+   top, added products below, one page. Rows fetch directly and
+   patch only the table container so typed input is never wiped. */
+let productTableRows = null;
+function productTableHTML(rows) {
+  const list = rows ?? sellerListings();
+  if (!list.length)
+    return `<div class="seller-product-empty"><p><strong>${storeLabel("No products yet.")}</strong></p><p class="muted">${storeLabel("Products you add with the form above will appear here.")}</p></div>`;
+  const body = list.map((p) => `<tr${p.id === lastProductDetail?.id ? ' class="is-editing"' : ""}>
+    <td><div class="seller-product-cell"><span class="seller-product-thumb">${productThumb(p)}</span><span class="seller-product-cell-text"><strong>${esc(p.name)}</strong><small class="muted">${esc(categoryName(p))}${p.brand ? " · " + esc(p.brand) : ""}</small></span></div></td>
+    <td><span class="seller-badge ${p.published ? "is-active" : "is-draft"}">${storeLabel(p.published ? "Published" : "Draft")}</span></td>
+    <td class="seller-ops-num">${cash(p.price)}</td>
+    <td class="seller-ops-num">${displayNumber(p.stock ?? 0)}</td>
+    <td class="seller-ops-num">${displayNumber(p.sold ?? 0)}</td>
+    <td><span class="seller-ops-row-actions">${btn("Edit", "seller-product-edit", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span></td>
+  </tr>`).join("");
+  return `<div class="table-wrap seller-product-table-wrap"><table class="commerce-table seller-product-table">
+    <thead><tr><th>${storeLabel("Product")}</th><th>${storeLabel("Status")}</th><th class="seller-ops-num">${storeLabel("Price")}</th><th class="seller-ops-num">${storeLabel("Stock")}</th><th class="seller-ops-num">${storeLabel("Sold")}</th><th>${storeLabel("Actions")}</th></tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+}
+function refreshProductTable() {
+  api(`${SELLER_API}/products?per_page=20`, { auth: true })
+    .then((page) => {
+      productTableRows = (page?.items ?? []).map(mapApiProduct);
+      saveApiCache({ products: page?.items ?? [], productsTotal: page?.total ?? productTableRows.length });
+      const box = document.getElementById("seller-product-table");
+      if (box) box.innerHTML = productTableHTML(productTableRows);
+    })
+    .catch(() => { /* cached rows stay */ });
+}
+function productFormPage(id, params) {
+  void refreshKyc();
+  /* Paint preview/checklist/review from the loaded record once the
+     returned HTML is in the DOM (sync with the form itself does not
+     mark it dirty). */
+  queueMicrotask(() => {
+    const form = document.querySelector('form[data-form="seller-product"]');
+    if (form) window.nookProductSync(form);
+  });
+  if (id) {
+    if (lastProductDetail?.id !== id) {
+      if (productEditLoad.id !== id || productEditLoad.state === "idle") {
+        productEditLoad = { id, state: "loading", error: "" };
+        api(`${SELLER_API}/products/${encodeURIComponent(id)}`, { auth: true })
+          .then((detail) => { lastProductDetail = detail; productEditLoad = { id, state: "ready", error: "" }; repaintSeller(true); })
+          .catch((err) => { productEditLoad = { id, state: "error", error: apiErrMessage(err) }; repaintSeller(true); });
+      }
+      if (productEditLoad.state === "error")
+        return `<section class="surface pad seller-ops-card"><h2>${storeLabel("Edit product")}</h2><p class="muted">${esc(productEditLoad.error)}</p><p><a class="quiet" href="${route("products")}">${storeLabel("Back to products")}</a></p></section>`;
+      return `<section class="surface pad seller-ops-card" aria-busy="true"><h2>${storeLabel("Edit product")}</h2>${sellerSkelNotes("Loading product…", 4)}</section>`;
+    }
+    return productFormHTML(detailToModalRecord(lastProductDetail));
+  }
+  lastProductDetail = null;
+  return productFormHTML(null);
+}
+/* ---------- Add/Edit product: 5-step redesign (2026-12-11) ----------
+   Spec: NOOK_ADD_PRODUCT_REDESIGN_PACKAGE. One <form> holding every
+   existing field (same names, same sellerSubmit "seller-product"
+   handler, same payload/validation/KYC gate) grouped into five step
+   panels; only the current panel is visible, so back/forth never
+   loses values. Right rail = live preview + listing checklist,
+   both derived from the same field values the submit handler reads.
+   Fields with no server column (tiers, MOQ, weight/dimensions,
+   processing time, variant SKU/dims) stay browser-only and keep
+   their existing "kept in this browser only" labels — never
+   presented as saved product data. No product-level SKU and no
+   rich-text editor exist in the model, so neither is shown. */
+const PRODUCT_STEPS = ["Basic information", "Media & details", "Price & inventory", "Shipping", "Review & publish"];
+const productFieldVal = (form, name) => (form.querySelector(`[name="${name}"]`)?.value ?? "").trim();
+function productStepValid(form, step) {
+  if (step === 1) return Boolean(productFieldVal(form, "name")) && Object.hasOwn(departmentMap, productFieldVal(form, "category"));
+  if (step === 2) {
+    const url = productFieldVal(form, "photoUrl");
+    return !url || /^https?:\/\/\S+$/i.test(url);
+  }
+  if (step === 3) {
+    const price = Number(productFieldVal(form, "price"));
+    const units = Number(productFieldVal(form, "units") || "0");
+    const max = productFieldVal(form, "maxPerShopper");
+    const moq = productFieldVal(form, "moq");
+    if (!Number.isInteger(price) || price < 1 || price > 1000000) return false;
+    if (!Number.isInteger(units) || units < 0 || units > 999999) return false;
+    if (max && (!Number.isInteger(Number(max)) || Number(max) < 1 || Number(max) > 99)) return false;
+    if (moq && (!Number.isInteger(Number(moq)) || Number(moq) < 1 || Number(moq) > 99)) return false;
+    if (max && moq && Number(max) < Number(moq)) return false;
+    return true;
+  }
+  if (step === 4) {
+    const w = productFieldVal(form, "weightKg");
+    return !w || (Number(w) >= 0 && Number(w) <= 1000);
+  }
+  return [1, 2, 3, 4].every((s) => productStepValid(form, s));
+}
+function productFirstInvalidField(form, step) {
+  if (step === 1) return !productFieldVal(form, "name") ? form.querySelector('[name="name"]') : form.querySelector('[name="category"]');
+  if (step === 2) return form.querySelector('[name="photoUrl"]');
+  if (step === 3) {
+    const price = Number(productFieldVal(form, "price"));
+    if (!Number.isInteger(price) || price < 1 || price > 1000000) return form.querySelector('[name="price"]');
+    const max = productFieldVal(form, "maxPerShopper");
+    const moq = productFieldVal(form, "moq");
+    if (max && moq && Number(max) < Number(moq)) return form.querySelector('[name="maxPerShopper"]');
+    return form.querySelector('[name="units"]');
+  }
+  return form.querySelector('[name="weightKg"]');
+}
+function productGoStep(form, step, focusField = false) {
+  const current = Number(form.dataset.step || 1);
+  if (step > current) {
+    for (let s = 1; s < step; s++) {
+      if (!productStepValid(form, s)) {
+        productGoStep(form, s);
+        const field = productFirstInvalidField(form, s);
+        field?.focus({ preventScroll: false });
+        field?.reportValidity?.();
+        return false;
+      }
+    }
+  }
+  form.dataset.step = String(step);
+  form.querySelectorAll("[data-product-step]").forEach((panel) => {
+    panel.hidden = Number(panel.dataset.productStep) !== step;
+  });
+  form.querySelectorAll("[data-product-step-btn]").forEach((btn) => {
+    const n = Number(btn.dataset.productStepBtn);
+    btn.classList.toggle("is-current", n === step);
+    btn.classList.toggle("is-done", n < step && productStepValid(form, n));
+    if (n === step) btn.setAttribute("aria-current", "step"); else btn.removeAttribute("aria-current");
+  });
+  const progress = form.querySelector("[data-product-progress]");
+  if (progress) progress.textContent = t(`Step ${step} of 5 — ${PRODUCT_STEPS[step - 1]}`, `ধাপ ${bnDigits(step)} / ${bnDigits(5)} — ${storeLabel(PRODUCT_STEPS[step - 1])}`);
+  const bar = form.querySelector("[data-product-progress-bar]");
+  if (bar) bar.style.width = `${step * 20}%`;
+  const cont = form.querySelector("[data-product-continue]");
+  const publish = form.querySelector("[data-product-publish]");
+  if (cont) {
+    cont.hidden = step === 5;
+    cont.innerHTML = step === 4 ? `${storeLabel("Review product")} →` : `${storeLabel("Continue to next step")} →`;
+  }
+  if (publish) publish.hidden = step !== 5;
+  window.nookProductSync(form);
+  if (focusField) form.querySelector(`[data-product-step="${step}"] :is(input, select, textarea):not([type="hidden"])`)?.focus({ preventScroll: true });
+  form.querySelector(".seller-product-stepper")?.scrollIntoView({ block: "nearest" });
+  return true;
+}
+window.nookProductGoStep = (el, step) => {
+  const form = el?.closest?.('form[data-form="seller-product"]');
+  if (form) productGoStep(form, step);
+};
+window.nookProductContinue = (el) => {
+  const form = el?.closest?.('form[data-form="seller-product"]');
+  if (!form) return;
+  const step = Number(form.dataset.step || 1);
+  if (!productStepValid(form, step)) {
+    const field = productFirstInvalidField(form, step);
+    field?.focus({ preventScroll: false });
+    field?.reportValidity?.();
+    return;
+  }
+  productGoStep(form, Math.min(5, step + 1), true);
+};
+window.nookProductBack = (el) => {
+  const form = el?.closest?.('form[data-form="seller-product"]');
+  if (form) productGoStep(form, Math.max(1, Number(form.dataset.step || 1) - 1));
+};
+window.nookProductSaveDraft = (el) => {
+  const form = el?.closest?.('form[data-form="seller-product"]');
+  if (!form) return;
+  const status = form.querySelector('[name="published"]');
+  if (status) status.value = "no";
+  form.requestSubmit();
+};
+window.nookProductCancel = (el) => {
+  const form = el?.closest?.('form[data-form="seller-product"]');
+  if (form?.dataset.dirty === "1" && !window.confirm(t("Discard unsaved changes and go back to Products?", "অসংরক্ষিত পরিবর্তন বাদ দিয়ে পণ্যের তালিকায় ফিরবেন?"))) return;
+  history.pushState(null, "", route("products"));
+  repaintSeller(true);
+};
+window.nookProductKey = (event) => {
+  if (event.key !== "Enter") return;
+  const target = event.target;
+  if (!target || target.tagName === "TEXTAREA" || target.tagName === "BUTTON" || target.tagName === "SELECT") return;
+  const form = target.closest?.('form[data-form="seller-product"]');
+  if (!form || Number(form.dataset.step || 1) >= 5) return;
+  event.preventDefault();
+  window.nookProductContinue(target);
+};
+window.nookProductDrop = (event) => {
+  event.preventDefault();
+  const zone = event.currentTarget;
+  zone.classList.remove("is-drag");
+  const input = zone.querySelector('input[type="file"]');
+  const file = event.dataTransfer?.files?.[0];
+  if (!input || !file) return;
+  try {
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+  } catch { return; }
+  window.nookProductImageCheck(input);
+  window.nookProductSync(input);
+};
+let productPreviewObjectUrl = "";
+window.nookProductSync = (el) => {
+  const form = el?.closest?.('form[data-form="seller-product"]') ?? (el?.matches?.('form[data-form="seller-product"]') ? el : null);
+  if (!form) return;
+  if (el !== form) form.dataset.dirty = "1";
+  const val = (name) => productFieldVal(form, name);
+  const setText = (sel, text) => { const node = form.querySelector(sel); if (node) node.textContent = text; };
+  /* Title counter (Loop 28 localisation kept). */
+  const titleCount = form.querySelector("#title-count");
+  if (titleCount) titleCount.textContent = displayNumber(val("name").length) + "/" + displayNumber(120);
+  const descCount = form.querySelector("#desc-count");
+  if (descCount) descCount.textContent = displayNumber(val("description").length) + "/" + displayNumber(5000);
+  /* Live preview: real form values only, neutral placeholder else. */
+  setText("[data-preview-title]", val("name") || storeLabel("Product title"));
+  const dept = departments.find(([k]) => k === val("category"));
+  const deptLabel = dept ? departmentLabel(dept[1], departments.indexOf(dept)) : "";
+  setText("[data-preview-meta]", [val("brand"), deptLabel, val("subcategory") ? storeLabel(val("subcategory")) : ""].filter(Boolean).join(" · "));
+  const price = Number(val("price"));
+  setText("[data-preview-price]", Number.isInteger(price) && price > 0 ? cash(price) : "৳0.00");
+  const img = form.querySelector("[data-preview-img]");
+  const placeholder = form.querySelector("[data-preview-placeholder]");
+  const file = form.querySelector('[name="photoFile"]')?.files?.[0];
+  const removed = [...form.querySelectorAll('input[name^="rmimg"]:checked')].map((x) => x.value);
+  const existing = [...form.querySelectorAll("[data-existing-image]")].map((x) => x.dataset.existingImage).filter((u) => !removed.includes(u));
+  let src = existing[0] || (/^https?:\/\/\S+$/i.test(val("photoUrl")) ? val("photoUrl") : "");
+  if (file && ["image/jpeg", "image/png", "image/webp"].includes(file.type) && file.size <= 5 * 1024 * 1024) {
+    if (productPreviewObjectUrl) URL.revokeObjectURL(productPreviewObjectUrl);
+    productPreviewObjectUrl = URL.createObjectURL(file);
+    src = productPreviewObjectUrl;
+  }
+  if (img && placeholder) {
+    if (src) { img.src = src; img.hidden = false; placeholder.hidden = true; }
+    else { img.removeAttribute("src"); img.hidden = true; placeholder.hidden = false; }
+  }
+  setText("[data-photo-chosen]", file ? file.name : "");
+  /* Checklist: same rules as step validation; optional rows say so. */
+  const specsDone = [0, 1, 2, 3].some((i) => val("skey" + i) && val("sval" + i));
+  const checks = {
+    title: Boolean(val("name")),
+    category: Object.hasOwn(departmentMap, val("category")),
+    images: Boolean(src),
+    description: Boolean(val("description")),
+    specs: specsDone,
+    price: productStepValid(form, 3),
+    shipping: Boolean(val("weightKg") || val("dimensions")),
+  };
+  form.querySelectorAll("[data-check]").forEach((row) => {
+    const done = Boolean(checks[row.dataset.check]);
+    const optional = row.dataset.optional === "1";
+    row.classList.toggle("is-done", done);
+    const state = row.querySelector("[data-check-state]");
+    if (state) state.textContent = done ? storeLabel("Completed") : optional ? storeLabel("Optional") : storeLabel("Not completed");
+  });
+  /* Stepper done ticks follow validity, not just position. */
+  const step = Number(form.dataset.step || 1);
+  form.querySelectorAll("[data-product-step-btn]").forEach((btn) => {
+    const n = Number(btn.dataset.productStepBtn);
+    btn.classList.toggle("is-done", n !== step && n < 5 && productStepValid(form, n) && (n < step || checks.title));
+  });
+  /* Review summary (step 5) mirrors the form. */
+  const variantsText = [0, 1, 2].map((i) => {
+    const n = val("vname" + i);
+    const o = val("vopts" + i);
+    return n && o ? `${n}: ${o}` : "";
+  }).filter(Boolean).join(" · ");
+  const specsText = [0, 1, 2, 3].map((i) => (val("skey" + i) && val("sval" + i) ? `${val("skey" + i)}: ${val("sval" + i)}` : "")).filter(Boolean).join(" · ");
+  const review = {
+    basic: [val("name"), val("brand")].filter(Boolean).join(" · "),
+    category: [deptLabel, val("subcategory") ? storeLabel(val("subcategory")) : ""].filter(Boolean).join(" / "),
+    images: src ? t("Image added", "ছবি যোগ করা হয়েছে") : storeLabel("No image yet"),
+    description: [val("description") ? `${displayNumber(val("description").length)} ${storeLabel("characters")}` : "", specsText].filter(Boolean).join(" · "),
+    price: [Number.isInteger(price) && price > 0 ? cash(price) : "", val("units") !== "" ? `${storeLabel("Stock")}: ${displayNumber(Number(val("units")) || 0)}` : "", variantsText].filter(Boolean).join(" · "),
+    shipping: [businessDaysLabel(Number(val("processingDays") || 1)), val("weightKg") ? `${val("weightKg")} kg` : "", val("dimensions")].filter(Boolean).join(" · "),
+  };
+  Object.entries(review).forEach(([key, text]) => setText(`[data-review="${key}"]`, text || "—"));
+  /* Primary button on step 5 names the real action. */
+  const publish = form.querySelector("[data-product-publish]");
+  if (publish) {
+    const wantsPublish = val("published") === "yes";
+    publish.textContent = wantsPublish && kycApproved() ? storeLabel("Publish product") : storeLabel("Save product");
+  }
+};
+function productFormHTML(record) {
   const variants = record?.variantGroups ?? [];
   const specs = record?.specs ?? [];
   const images = record?.images ?? [];
   const ex = productExtrasFor(record?.id);
-  const tabs = [["basic", "1. Basic information"], ["price", "2. Price & dimensions"], ["logistics", "3. Logistics"], ["detail", "4. Detail page"], ["other", "5. Other settings"]];
-  const tabBtns = `<div class="pdp-shortcuts seller-ops-ptabs" role="tablist">${tabs.map(([v, l], i) => `<button class="quiet ${i === 0 ? "on" : ""}" type="button" role="tab" aria-selected="${i === 0 ? "true" : "false"}" data-ptab-btn="${v}" onclick="window.nookProductTab(this,'${v}')">${storeLabel(l)}</button>`).join("")}</div>`;
-  return `<form class="suite-form seller-product-form" data-form="seller-product">
+  const stepPanel = (n, title, body) => `<section class="surface pad seller-product-section" data-product-step="${n}" ${n === 1 ? "" : "hidden"}><h2><span class="seller-product-section-bar" aria-hidden="true"></span>${storeLabel(title)}</h2><div class="seller-product-grid">${body}</div></section>`;
+  const checkRow = (key, label, step, optional = false) => `<li><button type="button" class="seller-product-check" data-check="${key}" ${optional ? 'data-optional="1"' : ""} onclick="window.nookProductGoStep(this, ${step})"><span class="seller-product-check-dot" aria-hidden="true"></span><span class="seller-product-check-label">${storeLabel(label)}</span><span class="seller-product-check-state" data-check-state>${storeLabel(optional ? "Optional" : "Not completed")}</span></button></li>`;
+  const reviewRow = (key, label, step) => `<div class="seller-product-review-row"><div><strong>${storeLabel(label)}</strong><p class="muted" data-review="${key}">—</p></div><button type="button" class="quiet" onclick="window.nookProductGoStep(this, ${step})">${storeLabel("Edit")}</button></div>`;
+  return `<div class="seller-product-page">
+    <nav class="seller-product-breadcrumb" aria-label="${esc(storeLabel("Breadcrumb"))}"><a href="${route("products")}">${storeLabel("Products")}</a><span aria-hidden="true">›</span><span aria-current="page">${storeLabel(record ? "Edit product" : "Add product")}</span></nav>
+    <div class="seller-product-head">
+      <p class="muted">${record ? esc(record.name) : storeLabel("Create a new product and start selling on Nook.")}</p>
+      <span class="seller-product-head-actions"><button type="button" class="quiet" onclick="window.nookProductCancel(this)">${storeLabel("Back to products")}</button><a class="quiet" href="${route("products")}">${storeLabel("Manage all products")}</a></span>
+    </div>
+    <form class="suite-form seller-product-form" data-form="seller-product" data-step="1" oninput="window.nookProductSync(this)" onchange="window.nookProductSync(this)" onkeydown="window.nookProductKey(event)">
     <input type="hidden" name="id" value="${esc(record?.id ?? "")}">
-    ${tabBtns}
-    <div data-ptab-panel="basic">
-    <label>${storeLabel("Product name")}<input name="name" required maxlength="120" value="${esc(record?.name ?? "")}" oninput="window.nookTitleCount(this)"><small class="muted"><span id="title-count">${displayNumber((record?.name ?? "").length)}/${displayNumber(120)}</span> ${storeLabel("— aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing.")}</small></label>
+    <div class="seller-product-stepper-wrap">
+      <ol class="seller-product-stepper">${PRODUCT_STEPS.map((label, i) => `<li><button type="button" data-product-step-btn="${i + 1}" class="${i === 0 ? "is-current" : ""}" ${i === 0 ? 'aria-current="step"' : ""} onclick="window.nookProductGoStep(this, ${i + 1})"><span class="seller-product-step-num" aria-hidden="true">${displayNumber(i + 1)}</span><span class="seller-product-step-label">${storeLabel(label)}</span></button></li>`).join("")}</ol>
+      <p class="seller-product-progress muted" data-product-progress>${t("Step 1 of 5 — Basic information", `ধাপ ${bnDigits(1)} / ${bnDigits(5)} — ${storeLabel("Basic information")}`)}</p>
+      <div class="seller-product-progress-track" aria-hidden="true"><span data-product-progress-bar style="width:20%"></span></div>
+    </div>
+    <div class="seller-product-layout">
+    <div class="seller-product-steps">
+    ${stepPanel(1, "Basic information", `
+    <label class="seller-product-wide">${storeLabel("Product title")} <span class="seller-product-required" aria-hidden="true">*</span><input name="name" required maxlength="120" placeholder="${esc(storeLabel("Enter product title…"))}" value="${esc(record?.name ?? "")}"><small class="muted"><span id="title-count">${displayNumber((record?.name ?? "").length)}/${displayNumber(120)}</span> ${storeLabel("— aim for 79–120 characters: Brand + key feature + model/type. No “Hot Sale”, “Best Quality” or keyword stuffing.")}</small></label>
     <label>${storeLabel("Brand")}<input name="brand" maxlength="50" placeholder="${storeLabel("Brand name, or “No Brand”")}" value="${esc(record?.brand ?? "")}"><small class="muted">${storeLabel("Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed.")}</small></label>
-    <label>${storeLabel("Department")}<select name="category" onchange="window.nookProductCategory(this)"><option value="" ${record?.category ? "" : "selected"}>${storeLabel("Choose a department")}</option>${departments.map(([key, label], di) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(departmentLabel(label, di))}</option>`).join("")}</select></label>
+    <label>${storeLabel("Department / Category")} <span class="seller-product-required" aria-hidden="true">*</span><select name="category" required onchange="window.nookProductCategory(this)"><option value="" ${record?.category ? "" : "selected"}>${storeLabel("Choose a department")}</option>${departments.map(([key, label], di) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(departmentLabel(label, di))}</option>`).join("")}</select></label>
     <label>${storeLabel("Subcategory")}<select name="subcategory">${record?.category ? subOptionsHTML(subsFor(record.category), record?.subcategoryName ?? "") : `<option value="">${storeLabel("Choose a department first")}</option>`}</select></label>
-    <p><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">${storeLabel("Suggest category from title")}</button> <small class="muted" id="cat-suggest-note"></small></p>
-    <label>${storeLabel("Image URL")}<input name="photoUrl" maxlength="500" placeholder="https://…" value=""><small class="muted">${storeLabel("Added to the product’s images on save.")}</small></label>
-    <label>${storeLabel("Upload image")}<input type="file" name="photoFile" accept="image/*" onchange="window.nookProductImageCheck(this)"><small class="muted">${t("JPG/PNG/WebP, max 5 MB. Images are optional — listings without a photo show an “Image unavailable” placeholder; 1:1 or 3:4, minimum 800×800 recommended, no watermarks or promo text. The first image is the main image. The photo uploads after the product is saved.", "JPG/PNG/WebP, সর্বোচ্চ ৫ MB। ছবি ঐচ্ছিক — ছবি ছাড়া লিস্টিংয়ে “ছবি পাওয়া যাচ্ছে না” দেখাবে; ১:১ বা ৩:৪, কমপক্ষে ৮০০×৮০০ সুপারিশ করা হয়, কোনো ওয়াটারমার্ক বা প্রচারণার লেখা নয়। প্রথম ছবিটিই মূল ছবি। পণ্য সংরক্ষণের পর ছবিটি আপলোড হবে।")}</small></label><p class="field-error" data-photo-error role="alert" hidden></p>
-    ${images.length ? `<p class="seller-ops-existing-images">${images.map((u) => `<img src="${esc(u)}" alt="">`).join("")}</p><fieldset><legend>${storeLabel("Remove images")}</legend><p class="muted">${storeLabel("Tick an image to remove it on save.")}</p>${images.map((u, i) => `<label class="facet-check"><input type="checkbox" name="rmimg${i}" value="${esc(u)}">${removeImageLabel(i + 1)}</label>`).join("")}</fieldset>` : ""}
-    <p class="muted">${storeLabel("Marketing images (1:1 white-background + 3:4 scene) and product video are not supported yet.")}</p>
+    <p class="seller-product-wide"><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">${storeLabel("Suggest category from title")}</button> <small class="muted" id="cat-suggest-note"></small></p>`)}
+    ${stepPanel(2, "Media & details", `
+    <div class="seller-product-wide seller-product-media-grid">
+      <div>
+        <span class="seller-product-field-label">${storeLabel("Product images")}</span>
+        <label class="seller-product-dropzone" ondragover="event.preventDefault();this.classList.add('is-drag')" ondragleave="this.classList.remove('is-drag')" ondrop="window.nookProductDrop(event)">
+          <input type="file" name="photoFile" accept="image/jpeg,image/png,image/webp" onchange="window.nookProductImageCheck(this);window.nookProductSync(this)">
+          <span class="seller-product-dropzone-icon" aria-hidden="true">${sellerIcon(`<path d="M12 16V4m0 0 4 4m-4-4L8 8"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>`)}</span>
+          <span>${t("Drag & drop an image here, or", "এখানে ছবি টেনে ছাড়ুন, অথবা")} <strong>${storeLabel("browse files")}</strong></span>
+          <small class="muted" data-photo-chosen></small>
+        </label>
+        <small class="muted seller-product-help">${t("JPG/PNG/WebP, max 5 MB. Images are optional — listings without a photo show an “Image unavailable” placeholder; 1:1 or 3:4, minimum 800×800 recommended, no watermarks or promo text. The first image is the main image. The photo uploads after the product is saved.", "JPG/PNG/WebP, সর্বোচ্চ ৫ MB। ছবি ঐচ্ছিক — ছবি ছাড়া লিস্টিংয়ে “ছবি পাওয়া যাচ্ছে না” দেখাবে; ১:১ বা ৩:৪, কমপক্ষে ৮০০×৮০০ সুপারিশ করা হয়, কোনো ওয়াটারমার্ক বা প্রচারণার লেখা নয়। প্রথম ছবিটিই মূল ছবি। পণ্য সংরক্ষণের পর ছবিটি আপলোড হবে।")}</small>
+      </div>
+      <label>${storeLabel("Image URL")}<input name="photoUrl" maxlength="500" placeholder="https://…" value=""><small class="muted">${storeLabel("Added to the product’s images on save.")}</small></label>
     </div>
-    <div data-ptab-panel="price" style="display:none">
-    <label>${storeLabel("Price (BDT)")}<input name="price" type="number" required min="1" max="1000000" value="${esc(record?.price ?? "")}"></label>
-    <label>${storeLabel("Compare-at / original price (BDT)")}<input name="original" type="number" min="0" max="1000000" value="${esc(record?.original ?? "")}"></label>
-    <fieldset><legend>${storeLabel("Variants (up to 3 — e.g. Size: S, M, L)")}</legend>${[0, 1, 2].map((i) => `<label>${variantNameLabel(i + 1)}<input name="vname${i}" maxlength="30" oninput="window.nookVariantStocks(this)" value="${esc(variants[i]?.name ?? "")}"></label><label>${storeLabel("Options (comma-separated)")}<input name="vopts${i}" maxlength="120" oninput="window.nookVariantStocks(this)" value="${esc((variants[i]?.options ?? []).join(", "))}"></label>`).join("")}</fieldset>
-    <div id="variant-stocks">${variants.length ? variantStocksFieldset(variants, ex) : ""}</div>
-    <fieldset><legend>${storeLabel("Tiered pricing (bulk discounts)")}</legend><p class="muted">${storeLabel("Tiered pricing is kept in this browser only for now.")}</p>${[0, 1].map((i) => `<label>${tierLabel(i + 1 === 1 ? 3 : 5)}<input name="tier${i}" type="number" min="1" max="1000000" value="${esc(ex.tiers?.[i] ?? "")}"></label>`).join("")}</fieldset>
-    <label>${storeLabel("Minimum order quantity")}<input name="moq" type="number" min="1" max="99" value="${esc(ex.moq ?? "")}"><small class="muted">${storeLabel("Minimum order quantity is kept in this browser only for now.")}</small></label>
+    <p class="field-error seller-product-wide" data-photo-error role="alert" hidden></p>
+    ${images.length ? `<div class="seller-product-wide"><span class="seller-product-field-label">${storeLabel("Current images")}</span><div class="seller-product-thumbs">${images.map((u, i) => `<figure data-existing-image="${esc(u)}"><img src="${esc(u)}" alt="">${i === 0 ? `<figcaption>${storeLabel("Main image")}</figcaption>` : ""}<label class="facet-check"><input type="checkbox" name="rmimg${i}" value="${esc(u)}">${removeImageLabel(i + 1)}</label></figure>`).join("")}</div><p class="muted"><small>${storeLabel("Tick an image to remove it on save.")}</small></p></div>` : ""}
+    <p class="muted seller-product-wide">${storeLabel("Marketing images (1:1 white-background + 3:4 scene) and product video are not supported yet.")}</p>
+    <label class="seller-product-wide">${storeLabel("Product description")}<textarea name="description" rows="6" maxlength="5000" placeholder="${esc(storeLabel("Describe your product…"))}">${esc(record?.description ?? "")}</textarea><small class="muted"><span id="desc-count">${displayNumber((record?.description ?? "").length)}/${displayNumber(5000)}</span> · ${storeLabel("500–5,000 characters recommended. Plain text only — no rich text, images or external links in the description yet.")}</small></label>
+    <fieldset class="seller-product-wide"><legend>${storeLabel("Specifications (up to 4 rows)")}</legend>${[0, 1, 2, 3].map((i) => `<label>${specKeyLabel(i + 1)}<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>${storeLabel("Value")}<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
+    <p class="muted seller-product-wide">${storeLabel("Product instruction manuals cannot be attached yet.")}</p>`)}
+    ${stepPanel(3, "Price & inventory", `
+    <label>${storeLabel("Price (BDT)")} <span class="seller-product-required" aria-hidden="true">*</span><input name="price" type="number" required min="1" max="1000000" value="${esc(record?.price ?? "")}"></label>
+    <label>${storeLabel("Compare-at / original price (BDT)")}<input name="original" type="number" min="0" max="1000000" value="${esc(record?.original ?? "")}"><small class="muted">${storeLabel("The higher price shown crossed out — not the selling price. Leave empty if there is no discount.")}</small></label>
+    <label>${storeLabel("Available units")} <span class="seller-product-required" aria-hidden="true">*</span><input name="units" type="number" min="0" max="999999" value="${esc(record?.stock ?? 0)}" required><small class="muted">${storeLabel("Stock for this listing — saved to the server on both new and existing products.")}</small></label>
     <label>${storeLabel("Max per shopper")}<input name="maxPerShopper" type="number" min="1" max="99" value="${esc(record?.maxPerShopper ?? "")}"><small class="muted">${storeLabel("Saved to the server (1–99).")}</small></label>
-    <label>${storeLabel("Package weight (kg)")}<input name="weightKg" type="number" step="0.001" min="0" max="1000" value="${esc(ex.weightKg ?? "")}"><small class="muted">${storeLabel("Package weight is kept in this browser only for now.")}</small></label>
-    <label>${storeLabel("Package dimensions — L × W × H (cm)")}<input name="dimensions" maxlength="40" placeholder="${t("e.g. 30 × 20 × 10", "যেমন ৩০ × ২০ × ১০")}" value="${esc(ex.dimensions ?? "")}"><small class="muted">${storeLabel("Package dimensions are kept in this browser only for now.")}</small></label>
-    </div>
-    <div data-ptab-panel="logistics" style="display:none">
-    <p class="muted">${storeLabel("Shipping templates live on the Shipping & delivery tab (this browser only) and are not bound to listings yet. Declare shipment within 2 business days of payment.")}</p>
+    <fieldset class="seller-product-wide"><legend>${storeLabel("Variants (up to 3 — e.g. Size: S, M, L)")}</legend>${[0, 1, 2].map((i) => `<label>${variantNameLabel(i + 1)}<input name="vname${i}" maxlength="30" oninput="window.nookVariantStocks(this)" value="${esc(variants[i]?.name ?? "")}"></label><label>${storeLabel("Options (comma-separated)")}<input name="vopts${i}" maxlength="120" oninput="window.nookVariantStocks(this)" value="${esc((variants[i]?.options ?? []).join(", "))}"></label>`).join("")}</fieldset>
+    <div id="variant-stocks" class="seller-product-wide">${variants.length ? variantStocksFieldset(variants, ex) : ""}</div>
+    <fieldset class="seller-product-wide"><legend>${storeLabel("Tiered pricing (bulk discounts)")}</legend><p class="muted">${storeLabel("Tiered pricing is kept in this browser only for now.")}</p>${[0, 1].map((i) => `<label>${tierLabel(i + 1 === 1 ? 3 : 5)}<input name="tier${i}" type="number" min="1" max="1000000" value="${esc(ex.tiers?.[i] ?? "")}"></label>`).join("")}</fieldset>
+    <label>${storeLabel("Minimum order quantity")}<input name="moq" type="number" min="1" max="99" value="${esc(ex.moq ?? "")}"><small class="muted">${storeLabel("Minimum order quantity is kept in this browser only for now.")}</small></label>`)}
+    ${stepPanel(4, "Shipping", `
+    <p class="muted seller-product-wide">${storeLabel("Shipping templates live on the Shipping & delivery tab (this browser only) and are not bound to listings yet. Declare shipment within 2 business days of payment.")}</p>
     <label>${storeLabel("Processing / handling time")}<select name="processingDays">${["1", "2", "3", "5", "7"].map((d) => `<option value="${d}" ${String(ex.processingDays ?? "1") === d ? "selected" : ""}>${businessDaysLabel(Number(d))}</option>`).join("")}</select><small class="muted">${storeLabel("Kept in this browser only for now.")}</small></label>
-    <label>${storeLabel("Available units")}<input name="units" type="number" min="0" max="999999" value="${esc(record?.stock ?? 0)}" required><small class="muted">${storeLabel("Stock for this listing — saved to the server on both new and existing products.")}</small></label>
+    <label>${storeLabel("Package weight (kg)")}<input name="weightKg" type="number" step="0.001" min="0" max="1000" value="${esc(ex.weightKg ?? "")}"><small class="muted">${storeLabel("Package weight is kept in this browser only for now.")}</small></label>
+    <label>${storeLabel("Package dimensions — L × W × H (cm)")}<input name="dimensions" maxlength="40" placeholder="${t("e.g. 30 × 20 × 10", "যেমন ৩০ × ২০ × ১০")}" value="${esc(ex.dimensions ?? "")}"><small class="muted">${storeLabel("Package dimensions are kept in this browser only for now.")}</small></label>`)}
+    ${stepPanel(5, "Review & publish", `
+    <div class="seller-product-wide seller-product-review">
+      ${reviewRow("basic", "Basic information", 1)}
+      ${reviewRow("category", "Department / Category", 1)}
+      ${reviewRow("images", "Product images", 2)}
+      ${reviewRow("description", "Description & details", 2)}
+      ${reviewRow("price", "Price & inventory", 3)}
+      ${reviewRow("shipping", "Shipping", 4)}
     </div>
-    <div data-ptab-panel="detail" style="display:none">
-    <fieldset><legend>${storeLabel("Specifications (up to 4 rows)")}</legend>${[0, 1, 2, 3].map((i) => `<label>${specKeyLabel(i + 1)}<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>${storeLabel("Value")}<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
-    <label>${storeLabel("Description")}<textarea name="description" rows="5" maxlength="5000">${esc(record?.description ?? "")}</textarea><small class="muted">${storeLabel("500–5,000 characters recommended. Plain text only — no rich text, images or external links in the description yet.")}</small></label>
-    <p class="muted">${storeLabel("Product instruction manuals cannot be attached yet.")}</p>
-    </div>
-    <div data-ptab-panel="other" style="display:none">
     <label class="facet-check"><input type="checkbox" name="freeShipping" ${record?.freeShipping ? "checked" : ""}> ${storeLabel("Free shipping (orders over ৳1,500)")}</label>
     <label class="facet-check"><input type="checkbox" name="choice" ${record?.choice ? "checked" : ""}> ${storeLabel("Nook Choice badge (needs free shipping on)")}</label>
-    ${/* L4-B P3: for a KYC-approved seller a NEW product defaults to
-      Published (draft stays an explicit choice in the dropdown) —
-      the old form always opened on Draft, so approved sellers had
-      to flip it on every listing. Edits keep the listing's own
-      status; unapproved sellers still open on Draft. */
-      ""}
     <label>${storeLabel("Listing status")}<select name="published"><option value="no" ${record && !record.published ? "selected" : ""}>${storeLabel("Draft")}</option><option value="yes" ${!record ? (kycApproved() ? "selected" : "") : (record.published ? "selected" : "")}>${storeLabel("Published")}</option></select><small class="muted">${!cachedKyc() ? storeLabel("Loading…") : kycApproved() ? storeLabel("Publishing is available — your verification is approved.") : storeLabel("Publishing needs approved verification (KYC) — until then, save as Draft. Drafts can be prepared at once; publishing goes live after approval.")}</small></label>
-    ${record ? `<p class="muted">${storeLabel("Listing quality:")} <strong>${storeLabel(qualityScore(record).label)} ${qualityScore(record).score}/100</strong> — ${esc(storeLabel(qualityScore(record).hint))}</p>` : ""}
+    ${record ? `<p class="muted">${storeLabel("Listing quality:")} <strong>${storeLabel(qualityScore(record).label)} ${qualityScore(record).score}/100</strong> — ${esc(storeLabel(qualityScore(record).hint))}</p>` : ""}`)}
     </div>
-    <div class="seller-ops-drawer-footer"><button class="quiet" type="button" data-do="modal-close" data-value="">${storeLabel("Cancel")}</button><button class="solid">${storeLabel("Save product")}</button></div></form>`;
+    <aside class="seller-product-rail">
+      <section class="surface pad seller-product-section seller-product-preview-card">
+        <h2><span class="seller-product-section-bar" aria-hidden="true"></span>${storeLabel("Product preview")}</h2>
+        <div class="seller-product-preview-media">
+          <img data-preview-img alt="" ${images[0] ? `src="${esc(images[0])}"` : "hidden"}>
+          <span data-preview-placeholder ${images[0] ? "hidden" : ""} aria-hidden="true">${sellerIcon(`<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m5 19 5-5 3 3 3-3 3 3"/>`)}</span>
+        </div>
+        <p class="seller-product-preview-title" data-preview-title>${esc(record?.name || storeLabel("Product title"))}</p>
+        <p class="muted seller-product-preview-meta" data-preview-meta>${esc([record?.brand, record?.category ? departmentLabel(departments.find(([k]) => k === record.category)?.[1] ?? "", departments.findIndex(([k]) => k === record.category)) : ""].filter(Boolean).join(" · "))}</p>
+        <p class="seller-product-preview-price" data-preview-price>${record?.price ? cash(record.price) : "৳0.00"}</p>
+      </section>
+      <section class="surface pad seller-product-section seller-product-checklist-card">
+        <h2><span class="seller-product-section-bar" aria-hidden="true"></span>${storeLabel("Listing checklist")}</h2>
+        <ul class="seller-product-checklist">
+          ${checkRow("title", "Product title", 1)}
+          ${checkRow("category", "Category", 1)}
+          ${checkRow("images", "Images", 2, true)}
+          ${checkRow("description", "Description", 2, true)}
+          ${checkRow("specs", "Specifications", 2, true)}
+          ${checkRow("price", "Price & stock", 3)}
+          ${checkRow("shipping", "Shipping", 4, true)}
+        </ul>
+      </section>
+    </aside>
+    </div>
+    <div class="seller-product-savebar">
+      <button type="button" class="quiet" onclick="window.nookProductCancel(this)">${storeLabel("Cancel")}</button>
+      <span class="seller-product-savebar-spacer"></span>
+      <button type="button" class="quiet seller-product-draft" onclick="window.nookProductSaveDraft(this)">${storeLabel("Save as draft")}</button>
+      <button type="button" class="solid" data-product-continue onclick="window.nookProductContinue(this)">${storeLabel("Continue to next step")} →</button>
+      <button class="solid seller-product-save" data-product-publish hidden>${storeLabel("Save product")}</button>
+    </div>
+    </form></div>`;
 }
+
 /* Listing-form helpers (SE-18). The product modal calls these from inline
    onclick handlers, so they live on window. Tab switching only toggles the
    modal's own panels; category suggestion only matches the typed title
@@ -4277,27 +4684,18 @@ window.nookCouponProductSearch = (input) => {
     } catch { /* keep the current options; a failed search is not an error modal */ }
   }, 250);
 };
-window.nookProductTab = (btn, tab) => {
-  const form = btn?.closest("form");
-  if (!form) return;
-  form.querySelectorAll("[data-ptab-btn]").forEach((b) => { b.classList.toggle("on", b === btn); b.setAttribute("aria-selected", b === btn ? "true" : "false"); });
-  form.querySelectorAll("[data-ptab-panel]").forEach((p) => { p.style.display = p.dataset.ptabPanel === tab ? "" : "none"; });
-};
 /* Wave 2 (D3 §8): a required field on a hidden product tab used to
    block Save silently ("invalid form control not focusable"). Switch
    to the tab holding the first invalid field and focus it. */
 document.addEventListener("click", (event) => {
-  const submit = event.target?.closest?.('.seller-ops-drawer-footer .solid');
+  const submit = event.target?.closest?.('.seller-product-save');
   const form = submit?.closest?.('form[data-form="seller-product"]');
   if (!form || form.checkValidity()) return;
   event.preventDefault();
   const field = form.querySelector(":invalid");
   if (!field) return;
-  const panel = field.closest("[data-ptab-panel]");
-  if (panel && panel.style.display === "none") {
-    const btn = form.querySelector(`[data-ptab-btn="${panel.dataset.ptabPanel}"]`);
-    if (btn) window.nookProductTab(btn, panel.dataset.ptabPanel);
-  }
+  const stepPanel = field.closest("[data-product-step]");
+  if (stepPanel) productGoStep(form, Number(stepPanel.dataset.productStep));
   field.focus({ preventScroll: false });
   field.reportValidity();
 }, true);
@@ -4311,6 +4709,7 @@ window.nookProductCategory = (select) => {
   if (!form || !subSel) return;
   const subs = subsFor(select.value);
   subSel.innerHTML = subOptionsHTML(subs);
+  window.nookProductSync(select);
 };
 window.nookProductImageCheck = (input) => {
   /* Loop 25: the 5 MB limit used to fail only after save (raw API error
@@ -4364,6 +4763,7 @@ window.nookSuggestCategory = (btn) => {
     return word ? hasWord(word) : false;
   });
   if (subHit) subSel.value = subHit;
+  window.nookProductSync(btn);
   if (note) note.textContent = `${storeLabel("Suggested:")} ${departmentLabel(best.label, departments.findIndex(([k]) => k === best.key))}${subHit ? " / " + storeLabel(subHit) : ""} ${storeLabel("— check it fits, then save.")}`;
 };
 export function sellerEvent(action, value, { modal, notify, paint }) {
@@ -4459,7 +4859,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        the same type pre-checked. */
     const next = value === "Marketplace Store" ? "Marketplace Store" : "Nook Direct Store";
     landingStoreType = next;
-    const draft = read("seller-register-draft", {});
+    const draft = readRegisterDraft();
     writeRegisterDraft({ ...draft, storeType: next });
     document.querySelectorAll(".slr-type-card").forEach((card) => {
       const on = card.getAttribute("data-value") === next;
@@ -4472,7 +4872,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     /* SLR rebuild: every landing Register / Start-selling CTA carries
        the selected store type into registration via the draft, then
        navigates to the real register flow. */
-    const draft = read("seller-register-draft", {});
+    const draft = readRegisterDraft();
     writeRegisterDraft({ ...draft, storeType: landingStoreType });
     location.assign(url("seller-register"));
     return true;
@@ -4493,7 +4893,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        page merges the server draft over the local one, so clearing
        only the local copy would repopulate the field), then return
        to step 1 with the email field focused. */
-    const d = read("seller-register-draft", {});
+    const d = readRegisterDraft();
     const droppedEmail = d.email;
     delete d.email;
     writeRegisterDraft(d);
@@ -4510,7 +4910,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        If the row never landed, sync is restored and the banner clears;
        if the row exists under an unknown token the save 404s again
        and the soft banner stays — the local draft keeps working. */
-    const d = read("seller-register-draft", {});
+    const d = readRegisterDraft();
     const email = d?.email;
     const step = Math.min(5, Math.max(1, Number(new URLSearchParams(location.search).get("step") || 1) || 1));
     if (email) {
@@ -4529,7 +4929,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     /* FX1 (W12-05): the server draft is orphaned (token lost) — drop
        the local draft, the dead token and the cached server copy, and
        start a fresh registration from step 1. */
-    const d = read("seller-register-draft", {});
+    const d = readRegisterDraft();
     clearDraftToken(d.email);
     writeRegisterDraft({});
     try { localStorage.removeItem("nook-market-seller-register-draft-lost"); } catch { /* ignore */ }
@@ -4764,22 +5164,14 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const record = list(tab).find((x) => x.id === id) ?? (config.singleton ? list(tab)[0] : undefined) ?? {};
     modal(modalLabel(config.action), `<form class="suite-form" data-form="seller-record"><input type="hidden" name="tab" value="${tab}"><input type="hidden" name="id" value="${esc(record.id ?? "")}">${editFields(config.fields, record)}<button class="solid">${t("Save changes", "পরিবর্তন সংরক্ষণ করুন")}</button></form>`);
   } else if (action === "seller-product-edit") {
-    void refreshKyc(); /* so the publish-gate note in the modal is current */
-    if (!value) {
-      modal(storeLabel("Add product"), productEditModal(null));
-      return true;
-    }
-    /* Loop 5 G2: no local-cache gate — the detail is fetched from the
-       server either way, so this also works for rows the loaded page
-       never cached (e.g. Diagnosis rows past Products page 1). A
-       missing/foreign product surfaces as an honest error, never a
-       silent no-op. */
-    /* F100 L4 W1 (X1): skeleton bars while the single-product fetch is
-       in flight; the error/loaded paths below are untouched. */
-    modal(storeLabel("Edit product"), sellerSkelNotes("Loading product…", 4));
-    api(`${SELLER_API}/products/${encodeURIComponent(value)}`, { auth: true })
-      .then((detail) => { lastProductDetail = detail; modal(storeLabel("Edit product"), productEditModal(detailToModalRecord(detail))); })
-      .catch((err) => modal(storeLabel("Edit product"), `<p class="muted">${esc(apiErrMessage(err))}</p>`));
+    /* Full page, not a drawer (owner order 2026-12-10). */
+    void refreshKyc();
+    document.querySelector("dialog[open]")?.close();
+    const target = value ? route("product-edit", { id: value }) : route("product-new");
+    history.pushState(null, "", target);
+    window.scrollTo(0, 0);
+    repaintSeller(true);
+    return true;
   } else if (action === "seller-duplicate") {
     /* Loop 6 H2: no local-cache gate — the button only renders on
        displayed rows, so the cached row is the common case, but any
@@ -5354,8 +5746,12 @@ let sellerSupportBusy = false;
 export function sellerSubmit(type, data, { paint, notify, modal, form }) {
   if (type === "seller-register") {
     const step = Number(data.step || 1);
-    const draft = { ...read("seller-register-draft", {}), ...data };
+    const draft = { ...readRegisterDraft(), ...data };
     delete draft.step;
+    /* Signed-in upgrade: the store attaches to the current account —
+       email is always the account email, password fields don't exist. */
+    const account = signedInAccount();
+    if (account) draft.email = account.email;
     /* Tag picker (step 2, 2026-12-06): only SELECTED categories submit a
        hidden catplan_<key>="on", so a removed chip's key would otherwise
        keep a stale "on" from an earlier draft visit — normalise every
@@ -5386,13 +5782,15 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
       if (!draft.name?.trim()) errs.push(["name", t("Enter your full name.", "আপনার পুরো নাম লিখুন।")]);
       if (!/^\S+@\S+\.\S+$/.test(draft.email || "")) errs.push(["email", t("Enter a valid email address.", "একটি বৈধ ইমেইল ঠিকানা লিখুন।")]);
       if (!BD_PHONE.test(draft.phone || "")) errs.push(["phone", t("Enter a Bangladeshi mobile number, e.g. 01712345678.", "বাংলাদেশি মোবাইল নম্বর লিখুন, যেমন ০১৭১২৩৪৫৬৭৮।")]);
-      if ((draft.password || "").length < 8) errs.push(["password", t("Your password needs at least 8 characters.", "পাসওয়ার্ডে কমপক্ষে ৮টি অক্ষর থাকতে হবে।")]);
-      /* L2-FE4: empty confirm got no standalone "required" error —
-         both-empty counted as equal, so only the mismatch fired. */
-      if (!(draft.passwordConfirm || "").trim()) {
-        errs.push(["passwordConfirm", t("Confirm your password.", "আপনার পাসওয়ার্ড নিশ্চিত করুন।")]);
-      } else if (draft.password !== draft.passwordConfirm) {
-        errs.push(["passwordConfirm", t("The two passwords do not match — type the same password twice.", "দুটি পাসওয়ার্ড মিলছে না — একই পাসওয়ার্ড দুবার লিখুন।")]);
+      if (!account) {
+        if ((draft.password || "").length < 8) errs.push(["password", t("Your password needs at least 8 characters.", "পাসওয়ার্ডে কমপক্ষে ৮টি অক্ষর থাকতে হবে।")]);
+        /* L2-FE4: empty confirm got no standalone "required" error —
+           both-empty counted as equal, so only the mismatch fired. */
+        if (!(draft.passwordConfirm || "").trim()) {
+          errs.push(["passwordConfirm", t("Confirm your password.", "আপনার পাসওয়ার্ড নিশ্চিত করুন।")]);
+        } else if (draft.password !== draft.passwordConfirm) {
+          errs.push(["passwordConfirm", t("The two passwords do not match — type the same password twice.", "দুটি পাসওয়ার্ড মিলছে না — একই পাসওয়ার্ড দুবার লিখুন।")]);
+        }
       }
       if (!draft.country) {
         errs.push(["country", t("Choose your country — it cannot be changed after registration.", "আপনার দেশ বেছে নিন — নিবন্ধনের পর এটি বদলানো যাবে না।")]);
@@ -5475,7 +5873,7 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
         location.href = url("seller-register", { step: gotoStep });
         return false;
       }
-      if ((draft.password || "").length < 8) {
+      if (!account && (draft.password || "").length < 8) {
         return registerFieldError("password", t("Re-enter your account password (at least 8 characters) to open your store.", "দোকান খুলতে আপনার অ্যাকাউন্টের পাসওয়ার্ড আবার দিন (কমপক্ষে ৮টি অক্ষর)।"), notify);
       }
       /* Unchecked boxes are absent from the submission, so a stale "on" from
@@ -5503,7 +5901,7 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
          selected category — the backend accepts any number. */
       const categories = departments.map(([k]) => k).filter((k) => draft["catplan_" + k] === "on");
       const payload = {
-        account: { name: draft.name.trim(), email: draft.email.trim().toLowerCase(), password: draft.password, phone: draft.phone },
+        account: { name: draft.name.trim(), email: draft.email.trim().toLowerCase(), password: account ? "" : draft.password, phone: draft.phone },
         store_type: draft.storeType === "Nook Direct Store" ? "direct" : "marketplace",
         agreement_accepted: true,
         store: { name: draft.storeName.trim(), slug: draft.slug, description: (draft.description || "").trim() || undefined, phone: draft.phone, address: draft.city },
@@ -5537,7 +5935,7 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
       const submitBtn = document.querySelector('.seller-register form[data-form="seller-register"] button.solid');
       if (submitBtn) submitBtn.disabled = true;
       const doRegister = (async () => {
-        const res = await api("/api/v1/seller/register", { method: "POST", body: payload, auth: false });
+        const res = await api("/api/v1/seller/register", { method: "POST", body: payload, auth: Boolean(getToken()), authRequired: false });
         setToken(res.token);
         meRole = res.user?.role ?? "seller";
         saveApiCache({ me: res.user ? { id: res.user.id, email: res.user.email, name: res.user.name, role: res.user.role } : null, store: res.store ?? null });
@@ -5556,6 +5954,7 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
         write("seller-active-store", store.id);
         write("seller-register-draft", {});
         clearDraftToken(draft.email);
+        saveApiCache({ registerDraft: null });
         write("seller-welcome", true);
         if (draft.firstCoupon) {
           const expiry = new Date(Date.now() + 30 * 86400_000).toISOString();
@@ -5593,7 +5992,7 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
                 return;
               }
             } catch { /* genuinely taken — fall through to the dialog */ }
-            modal(storeLabel("An account with this email already exists"), `<p><strong>${esc(draft.email)}</strong> ${storeLabel("is already registered on Nook. Opening a store creates a new account, so it needs an email that isn’t registered yet — an existing buyer account can’t be turned into a seller account.")}</p><p class="muted">${storeLabel("Sign in to use the existing account, or go back and register with a different email.")}</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-register-conflict-signin" data-value="${esc(draft.email)}">${storeLabel("Sign in instead")}</button><button class="quiet" type="button" data-do="seller-register-conflict-new-email" data-value="${esc(draft.email)}">${storeLabel("Use a different email")}</button></div>`);
+            modal(storeLabel("An account with this email already exists"), `<p><strong>${esc(draft.email)}</strong> ${t("already has a Nook account. Sign in with that account first — opening a store then adds the store to the same account.", "ইতিমধ্যে একটি Nook অ্যাকাউন্ট আছে। আগে সেই অ্যাকাউন্টে সাইন ইন করুন — তারপর দোকান খুললে তা একই অ্যাকাউন্টেই যোগ হবে।")}</p><p class="muted">${t("Or go back and register with a different email.", "অথবা ফিরে গিয়ে অন্য ইমেইল দিয়ে নিবন্ধন করুন।")}</p><div class="pdp-shortcuts"><button class="solid" type="button" data-do="seller-register-conflict-signin" data-value="${esc(draft.email)}">${storeLabel("Sign in instead")}</button><button class="quiet" type="button" data-do="seller-register-conflict-new-email" data-value="${esc(draft.email)}">${storeLabel("Use a different email")}</button></div>`);
           })();
           return;
         }
@@ -5871,6 +6270,8 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
         write("seller-product-extras", extras);
       }
       lastProductDetail = null;
+      productEditLoad = { id: null, state: "idle", error: "" };
+      history.pushState(null, "", route("products")); productTableRows = null;
       lastFetch["tab:products"] = 0;
       lastFetch["tab:inventory"] = 0;
       await refreshSellerTab("products");
@@ -5894,6 +6295,7 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
     /* Soft delete via the API — 409 if a non-cancelled order references it. */
     const save = () => (async () => {
       await api(`${SELLER_API}/products/${encodeURIComponent(data.id)}`, { method: "DELETE", auth: true });
+      productTableRows = null;
       lastFetch["tab:products"] = 0;
       await refreshSellerTab("products");
       return t("Listing deleted.", "লিস্টিং মুছে ফেলা হয়েছে।");

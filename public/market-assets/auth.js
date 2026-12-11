@@ -8,7 +8,7 @@
 // the SAME shared dialog (#panel / #suite-dialog). All premium styling
 // lives in auth-modal.css, scoped to dialog.auth-premium, so every other
 // dialog use (cart, quick-view) still renders as the right-side drawer.
-// SOCIAL LOGIN (user order 2026-12-06 ~13:30, voice): Google/GitHub/Apple
+// SOCIAL LOGIN (user order 2026-12-06 ~13:30, voice): Google/Facebook/Apple
 // buttons ARE rendered, as coming-soon placeholders — OAuth is not wired
 // yet (testing phase, implement later). They never attempt auth: click
 // shows a small "Social login coming soon" note inside the modal plus
@@ -24,8 +24,42 @@
 // the modal is real login only. The backend demo accounts themselves are
 // untouched; only this modal stopped exposing them.
 
-import { isLoggedIn, login, register } from "./api.js";
+import { isLoggedIn, login, register, setToken } from "./api.js";
 import { label as local, storeLanguage, t } from "./store-language.js";
+
+/* Social OAuth return (2026-12-10): backend redirects to
+   /#auth_token=<jwt> on success or /#auth_error=<code> on failure.
+   Store the token via api.js setToken(), strip the fragment so the
+   token never sits in the URL/history, then reload so every header/
+   account surface re-renders signed-in. Errors toast after reload. */
+(function handleSocialReturn() {
+  const hash = window.location.hash || "";
+  const tokenMatch = hash.match(/[#&]auth_token=([^&]+)/);
+  const errorMatch = hash.match(/[#&]auth_error=([^&]+)/);
+  if (!tokenMatch && !errorMatch) {
+    try {
+      if (sessionStorage.getItem("nook-auth-error")) {
+        sessionStorage.removeItem("nook-auth-error");
+        window.addEventListener("DOMContentLoaded", () => {
+          const toast = document.getElementById("toast") ?? document.getElementById("suite-toast");
+          if (!toast) return;
+          toast.textContent = local("Social login failed. Please try again.");
+          toast.classList.add("visible");
+          setTimeout(() => toast.classList.remove("visible"), 3200);
+        });
+      }
+    } catch {}
+    return;
+  }
+  try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+  if (tokenMatch) {
+    try { setToken(decodeURIComponent(tokenMatch[1])); } catch {}
+  } else {
+    try { sessionStorage.setItem("nook-auth-error", "1"); } catch {}
+  }
+  window.location.reload();
+})();
+
 
 /* Council L19 FIX-FE3 (E7 P3): iOS focus zoom. Auth inputs are 15px
    (auth-modal.css dialog.auth-premium .suite-form input) — under 16px,
@@ -77,9 +111,9 @@ const ICON_SHIELD = IC(`<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C
 const ICON_HEADSET = IC(`<path d="M3 11h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-5Zm18 0h-3a2 2 0 0 0-2 2v3a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-5Z"/><path d="M21 11v-1a9 9 0 0 0-18 0v1"/><path d="M21 16v2a4 4 0 0 1-4 4h-5"/>`);
 
 /* Social brand marks (real brand SVGs, standard paths): Google "G"
-   (multicolour), GitHub octocat mark, Apple logo. Fill icons, not stroke. */
+   (multicolour), Facebook "f" mark, Apple logo. Fill icons, not stroke. */
 const ICON_GOOGLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"/></svg>`;
-const ICON_GITHUB = `<svg viewBox="0 0 24 24" fill="#181717" aria-hidden="true"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>`;
+const ICON_FACEBOOK = `<svg viewBox="0 0 24 24" fill="#1877F2" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>`;
 const ICON_APPLE = `<svg viewBox="0 0 24 24" fill="#000000" aria-hidden="true"><path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.74.78 0 2.24-.93 3.98-.79 1.71.14 2.9.83 3.71 2.11-3.3 1.96-2.76 6.23.5 7.44-.6 1.57-1.38 3.13-3.27 3.47ZM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25Z"/></svg>`;
 
 /* Left-panel illustration: flat premium white shopping bag with black
@@ -210,7 +244,7 @@ function visibleFocusTarget() {
   return null;
 }
 /* Council L1 F9: trap Tab inside the open auth dialog — the old code
-   let Tab walk out after the last focusable (Google → GitHub → Apple →
+   let Tab walk out after the last focusable (Google → Facebook → Apple →
    "Create an account" → BODY). Wraps first↔last; ignores keys when
    the dialog is not the open auth modal (the shared dialog also serves
    the cart drawer). */
@@ -361,8 +395,8 @@ function render(mode) {
       `<div class="auth-social">` +
         `<div class="auth-divider"><span></span>${local("or continue with")}<span></span></div>` +
         `<div class="auth-social-row">` +
-          `<button class="auth-social-btn" type="button" data-social="google" aria-label="${local("Continue with Google")} — ${local("Coming soon")}" title="${local("Continue with Google")} — ${local("Coming soon")}">${ICON_GOOGLE}</button>` +
-          `<button class="auth-social-btn" type="button" data-social="github" aria-label="${local("Continue with GitHub")} — ${local("Coming soon")}" title="${local("Continue with GitHub")} — ${local("Coming soon")}">${ICON_GITHUB}</button>` +
+          `<button class="auth-social-btn" type="button" data-social="google" aria-label="${local("Continue with Google")}" title="${local("Continue with Google")}">${ICON_GOOGLE}</button>` +
+          `<button class="auth-social-btn" type="button" data-social="facebook" aria-label="${local("Continue with Facebook")}" title="${local("Continue with Facebook")}">${ICON_FACEBOOK}</button>` +
           `<button class="auth-social-btn" type="button" data-social="apple" aria-label="${local("Continue with Apple")} — ${local("Coming soon")}" title="${local("Continue with Apple")} — ${local("Coming soon")}">${ICON_APPLE}</button>` +
         `</div>` +
         `<p class="auth-social-note" data-social-note hidden>${local("Social login coming soon")}</p>` +
@@ -443,6 +477,11 @@ function render(mode) {
   // not show the note); the title/tooltip + aria-label say "coming soon".
   body.querySelectorAll("[data-social]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      const provider = btn.getAttribute("data-social");
+      if (provider === "google" || provider === "facebook") {
+        window.location.href = `/api/v1/auth/${provider}`;
+        return;
+      }
       const note = body.querySelector("[data-social-note]");
       if (note) {
         note.hidden = false;

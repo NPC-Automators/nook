@@ -816,34 +816,67 @@ function searchIndex() {
   }));
 }
 
+/* Help Center redesign (2026-12-11, approved reference): visual
+   rebuild of the help home only. Every route, handler hook
+   (data-help-search-form, data-help-faq-*), article id and Eva
+   destination below is the pre-existing one — markup/CSS only.
+   Hero art is a restrained headset/chat line illustration, NOT the
+   reference draft's copyright shield (brief §2C). */
+const hlpIcon = (paths) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+const HLP_ICONS = {
+  track: '<path d="M12 3 4 7v10l8 4 8-4V7l-8-4Z"/><path d="m4 7 8 4 8-4"/><path d="M12 11v10"/>',
+  return: '<path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/>',
+  refund: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/>',
+  cancel: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/>',
+  "seller-nonresponse": '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>',
+  "product-issue": '<path d="M6 8h12l1 13H5L6 8Z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
+  "speed-packages": '<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/>',
+  "find-account": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.5 19c1.2-2 3.2-3 5.5-3s4.3 1 5.5 3"/>',
+};
+const hlpHeadsetArt = (cls) => `<svg class="${cls}" viewBox="0 0 220 170" fill="none" aria-hidden="true" focusable="false">
+  <circle cx="105" cy="88" r="72" fill="#FFE3D4" opacity=".55"/>
+  <circle cx="168" cy="42" r="26" fill="#FFE3D4" opacity=".7"/>
+  <path d="M55 118v-22a50 50 0 0 1 100 0v22" stroke="#F45116" stroke-width="7" stroke-linecap="round"/>
+  <rect x="42" y="104" width="26" height="44" rx="12" fill="#19191F"/>
+  <rect x="142" y="104" width="26" height="44" rx="12" fill="#19191F"/>
+  <path d="M155 148c0 10-12 16-30 16" stroke="#19191F" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="118" cy="164" r="6" fill="#F45116"/>
+  <g><rect x="150" y="18" width="58" height="36" rx="12" fill="#F45116"/><path d="m162 52-4 14 18-12" fill="#F45116"/><circle cx="166" cy="36" r="4" fill="#fff"/><circle cx="179" cy="36" r="4" fill="#fff"/><circle cx="192" cy="36" r="4" fill="#fff"/></g>
+</svg>`;
+
 function helpHomeHTML() {
-  return `<div class="help-root" data-help-root>
-  ${crumbHTML([])}
-  <section class="help-hero">
-    <h1>${local("Hi, how can we help you today?")}</h1>
-    <form class="help-search" data-help-search-form role="search">
-      <label class="sr-only" for="help-search">${local("Search help articles")}</label>
-      <input id="help-search" type="search" placeholder="${local("Search help articles…")}" autocomplete="off">
-      <button class="solid" type="submit">${local("Search")}</button>
-    </form>
-    <div class="help-search-results" id="help-search-results" hidden></div>
-    <p class="help-quick">${local("Quick links:")}
-      <span class="help-quick-item"><a href="${articleUrl("track")}">${local("I haven't received my goods")}</a> ·</span>
-      <span class="help-quick-item"><a href="${articleUrl("refund")}">${local("Refund issues")}</a> ·</span>
-      <span class="help-quick-item"><a href="${articleUrl("product-issue")}">${local("Not satisfied with the product")}</a></span>
-    </p>
+  return `<div class="help-root hlp-home" data-help-root>
+  <nav class="help-crumb hlp-crumb" aria-label="${local("Breadcrumb")}"><a href="/">${local("Home")}</a> <span aria-hidden="true">›</span> <span aria-current="page">${local("Help Center")}</span></nav>
+  <section class="help-hero hlp-hero">
+    <div class="hlp-hero-art">${hlpHeadsetArt("hlp-hero-svg")}</div>
+    <div class="hlp-hero-copy">
+      <h1>${local("Hi, how can we help you today?")}</h1>
+      <p class="hlp-hero-sub">${local("Search answers about orders, delivery, returns, refunds and your account.")}</p>
+      <form class="help-search hlp-search" data-help-search-form role="search">
+        <label class="sr-only" for="help-search">${local("Search help articles")}</label>
+        <input id="help-search" type="search" placeholder="${local("Search help articles…")}" autocomplete="off">
+        <button class="solid" type="submit">${local("Search")}</button>
+      </form>
+      <div class="help-search-results hlp-results" id="help-search-results" hidden aria-live="polite"></div>
+      <p class="help-quick hlp-quick">${local("Quick links:")}
+        <span class="help-quick-item"><a href="${articleUrl("track")}">${local("I haven't received my goods")}</a> ·</span>
+        <span class="help-quick-item"><a href="${articleUrl("refund")}">${local("Refund issues")}</a> ·</span>
+        <span class="help-quick-item"><a href="${articleUrl("product-issue")}">${local("Not satisfied with the product")}</a></span>
+      </p>
+    </div>
   </section>
-  <section class="help-section" aria-labelledby="help-popular">
-    <h2 id="help-popular">${local("Popular solutions")}</h2>
-    <div class="help-popular">${POPULAR.map(
-      (s) => `<a class="help-popular-btn" href="${articleUrl(s.id)}">${esc(local(s.label))}</a>`,
+  <section class="help-section hlp-section" aria-labelledby="help-popular">
+    <div class="hlp-section-head"><h2 id="help-popular">${local("Popular solutions")}</h2><a class="hlp-browse" href="${helpUrl({ section: "index" })}">${local("Browse all topics")} <span aria-hidden="true">→</span></a></div>
+    <div class="help-popular hlp-popular">${POPULAR.map(
+      (s) => `<a class="help-popular-btn hlp-tile" href="${articleUrl(s.id)}"><span class="hlp-tile-icon">${hlpIcon(HLP_ICONS[s.id] || "")}</span><span class="hlp-tile-label">${esc(local(s.label))}</span><span class="hlp-tile-chev" aria-hidden="true">›</span></a>`,
     ).join("")}</div>
   </section>
-  <section class="help-section" aria-labelledby="help-faq">
-    <div class="help-faq-head"><h2 id="help-faq">${local("FAQs")}</h2><a href="${helpUrl({ section: "index" })}">${local("More topics")}</a></div>
-    <div class="help-faqs">${FAQ_TOPICS.map(
-      ([topic, qs], i) => `<div class="help-faq-topic">
-        <button type="button" class="help-faq-topic-btn" data-help-faq-topic="${i}" aria-expanded="false">${esc(local(topic))} <span aria-hidden="true">›</span></button>
+  <section class="help-section hlp-section hlp-faq-card" aria-labelledby="help-faq">
+    <div class="help-faq-head hlp-faq-head"><div><h2 id="help-faq">${local("FAQs")}</h2><p class="hlp-faq-sub">${local("Find quick answers to common questions")}</p></div><a class="hlp-browse" href="${helpUrl({ section: "index" })}">${local("More topics")} <span aria-hidden="true">→</span></a></div>
+    <div class="help-faqs hlp-faqs">${FAQ_TOPICS.map(
+      ([topic, qs], i) => `<div class="help-faq-topic hlp-faq-topic">
+        <button type="button" class="help-faq-topic-btn hlp-faq-btn" data-help-faq-topic="${i}" aria-expanded="false" aria-controls="help-faq-topic-${i}"><span>${esc(local(topic))}</span> <span class="hlp-faq-chev" aria-hidden="true">›</span></button>
         <div class="help-faq-qs" id="help-faq-topic-${i}" hidden>
           ${qs
             .map(
@@ -858,11 +891,15 @@ function helpHomeHTML() {
       </div>`,
     ).join("")}</div>
   </section>
-  <section class="help-section help-more" aria-label="${local("Need more help?")}">
-    <h2>${local("Need more help?")}</h2>
-    <p><a class="solid" href="${helpUrl({ section: "eva" })}">${local("Ask Eva — automated help")}</a>
-    <a class="quiet" href="${helpUrl({ section: "records" })}">${local("Eva chat history")}</a></p>
-    <p class="muted">${local("Online Service is Eva, Nook's automated help assistant — not a human agent.")}</p>
+  <section class="help-section help-more hlp-more" aria-label="${local("Need more help?")}">
+    <div class="hlp-more-art">${hlpHeadsetArt("hlp-more-svg")}</div>
+    <div class="hlp-more-copy">
+      <h2>${local("Need more help?")}</h2>
+      <p class="hlp-more-sub">${local("Ask Eva, Nook's automated help assistant, about orders, refunds and returns.")}</p>
+      <p class="hlp-more-actions"><a class="solid" href="${helpUrl({ section: "eva" })}">${local("Ask Eva — automated help")}</a>
+      <a class="quiet hlp-history" href="${helpUrl({ section: "records" })}">${local("Eva chat history")}</a></p>
+    </div>
+    <p class="muted hlp-more-note">${local("Online Service is Eva, Nook's automated help assistant — not a human agent.")}</p>
   </section>
 </div>`;
 }

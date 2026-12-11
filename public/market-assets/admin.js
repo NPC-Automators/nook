@@ -43,8 +43,30 @@
 // Routes are hash-based: /admin.html#/orders/all?q=…
 // ============================================================
 
-import { api, isLoggedIn, logout, me as fetchMe, getToken } from "/market-assets/api.js";
+import { api, isLoggedIn, logout, me as fetchMe, getToken, setToken, clearToken } from "/market-assets/api.js";
 import { storeLanguage, updateLanguage } from "/market-assets/store-language.js";
+
+/* Google admin login return (2026-12-11): backend redirects to
+   <admin-origin>/#auth_token=... (next=admin state). Store the token
+   on THIS origin, strip the fragment, then boot() runs signed-in. */
+const ADMIN_OTP_PENDING_KEY = "nook-admin-otp-pending";
+(function handleAdminSocialReturn() {
+  const hash = window.location.hash || "";
+  const otp = hash.match(/[#&]admin_otp_pending=([^&]+)/);
+  if (otp) {
+    // OTP challenge: this is NOT a session token. Keep it only in
+    // sessionStorage for the verify call and drop any older full
+    // token so the two can never mix.
+    try { sessionStorage.setItem(ADMIN_OTP_PENDING_KEY, decodeURIComponent(otp[1])); } catch {}
+    try { clearToken(); } catch {}
+    try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+    return;
+  }
+  const m = hash.match(/[#&]auth_token=([^&]+)/);
+  if (!m) return;
+  try { setToken(decodeURIComponent(m[1])); } catch {}
+  try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+})();
 
 /* ---------------- helpers ---------------- */
 export const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -527,13 +549,127 @@ function gateHtml(kind) {
     <span class="adm-gate-mark">nook<span class="adm-dot">.</span></span>
     <span class="adm-gate-icon">${icon("shield", 27)}</span>
     <h1>${L("Admin sign-in required", "অ্যাডমিন সাইন-ইন প্রয়োজন")}</h1>
-    <p>${L("Sign in with an admin account to open the Nook Admin Dashboard.", "Nook অ্যাডমিন ড্যাশবোর্ড খুলতে অ্যাডমিন অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
-    <a class="adm-btn adm-btn-primary adm-btn-block" href="/commerce.html?view=account&next=${back}">${L("Sign in", "সাইন ইন")}${icon("arrow", 16)}</a>
+    <p>${L("Sign in with the admin Gmail account to open the Nook Admin Dashboard.", "Nook অ্যাডমিন ড্যাশবোর্ড খুলতে অ্যাডমিন Gmail অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
+    <a class="adm-btn adm-btn-primary adm-btn-block" href="/api/v1/auth/google?next=admin">${L("Continue with Google", "Google দিয়ে চালিয়ে যান")}${icon("arrow", 16)}</a>
+    <a class="adm-btn adm-btn-ghost" href="/commerce.html?view=account&next=${back}">${L("Sign in", "সাইন ইন")}</a>
     <a class="adm-btn adm-btn-ghost" href="/commerce.html">${L("Back to storefront", "স্টোরফ্রন্টে ফিরুন")}</a>
   </div></div>`;
 }
 
+
+/* ---------------- admin OTP gate (2026-12-11) ----------------
+   After the allowlisted Google login, when OTP is configured the
+   backend redirects here with a pending token instead of a
+   session; the 6-digit code was emailed to the admin's own email.
+   Verify exchanges pending + code for the full admin token. */
+function otpPendingToken() {
+  try { return sessionStorage.getItem(ADMIN_OTP_PENDING_KEY); } catch { return null; }
+}
+function clearOtpPending() {
+  try { sessionStorage.removeItem(ADMIN_OTP_PENDING_KEY); } catch {}
+}
+function otpErrorText(err) {
+  const msg = String(err?.message || "");
+  if (/expired/i.test(msg)) return L("That code has expired. Resend a new code.", "কোডটির মেয়াদ শেষ। নতুন কোড পাঠান।");
+  if (/too many/i.test(msg)) return L("Too many wrong attempts. Resend a new code.", "অনেকবার ভুল হয়েছে। নতুন কোড পাঠান।");
+  if (/cooldown/i.test(msg)) return L("Please wait before resending.", "আবার পাঠানোর আগে একটু অপেক্ষা করুন।");
+  if (/session/i.test(msg)) return L("This sign-in session has expired. Sign in with Google again.", "সাইন-ইন সেশনের মেয়াদ শেষ। আবার Google দিয়ে সাইন ইন করুন।");
+  if (/invalid otp/i.test(msg)) return L("Wrong code. Check the email and try again.", "ভুল কোড। ইমেইল দেখে আবার চেষ্টা করুন।");
+  return L("Could not verify the code. Try again.", "কোড যাচাই করা যায়নি। আবার চেষ্টা করুন।");
+}
+function renderOtpGate() {
+  root.innerHTML = `<div class="adm-gate"><div class="adm-gate-card">
+    <span class="adm-gate-mark">nook<span class="adm-dot">.</span></span>
+    <span class="adm-gate-icon">${icon("shield", 27)}</span>
+    <h1>${L("Enter admin login code", "অ্যাডমিন লগইন কোড দিন")}</h1>
+    <p>${L("A 6-digit code was sent to your email. It expires in 5 minutes.", "আপনার ইমেইলে ৬-সংখ্যার কোড পাঠানো হয়েছে। ৫ মিনিটে মেয়াদ শেষ হবে।")}</p>
+    <form id="adm-otp-form" class="adm-otp-form" autocomplete="off">
+      <input id="adm-otp-code" class="adm-input adm-otp-input" inputmode="numeric"
+        pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"
+        aria-label="${L("6-digit code", "৬-সংখ্যার কোড")}" placeholder="••••••">
+      <p class="adm-field-error" id="adm-otp-error" role="alert" hidden></p>
+      <button type="submit" class="adm-btn adm-btn-primary adm-btn-block" id="adm-otp-verify">${L("Verify and open dashboard", "যাচাই করে ড্যাশবোর্ড খুলুন")}</button>
+    </form>
+    <button type="button" class="adm-btn adm-btn-ghost" id="adm-otp-resend" disabled></button>
+    <a class="adm-btn adm-btn-ghost" href="/api/v1/auth/google?next=admin">${L("Sign in with Google again", "আবার Google দিয়ে সাইন ইন করুন")}</a>
+  </div></div>`;
+  const input = document.getElementById("adm-otp-code");
+  const errorEl = document.getElementById("adm-otp-error");
+  const verifyBtn = document.getElementById("adm-otp-verify");
+  const resendBtn = document.getElementById("adm-otp-resend");
+  input?.focus();
+  input?.addEventListener("input", () => {
+    input.value = input.value.replace(/\D/g, "").slice(0, 6);
+  });
+  let cooldown = 60;
+  const paintResend = () => {
+    resendBtn.disabled = cooldown > 0;
+    resendBtn.textContent = cooldown > 0
+      ? L(`Resend code (${cooldown}s)`, `কোড আবার পাঠান (${fmtNum(cooldown)}s)`)
+      : L("Resend code", "কোড আবার পাঠান");
+  };
+  paintResend();
+  const timer = setInterval(() => {
+    cooldown -= 1;
+    if (cooldown <= 0) { cooldown = 0; clearInterval(timer); }
+    if (document.getElementById("adm-otp-resend")) paintResend();
+    else clearInterval(timer);
+  }, 1000);
+  const showError = (err) => {
+    errorEl.textContent = otpErrorText(err);
+    errorEl.hidden = false;
+  };
+  document.getElementById("adm-otp-form")?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    errorEl.hidden = true;
+    verifyBtn.disabled = true;
+    try {
+      const res = await api("/api/v1/auth/admin-otp/verify", {
+        method: "POST",
+        auth: false,
+        authRequired: false,
+        body: { pending_token: otpPendingToken(), code: input.value },
+      });
+      if (!res?.token) throw new Error("invalid otp session");
+      clearInterval(timer);
+      clearOtpPending();
+      setToken(res.token);
+      boot();
+    } catch (err) {
+      showError(err);
+      verifyBtn.disabled = false;
+      input?.select();
+    }
+  });
+  resendBtn.addEventListener("click", async () => {
+    errorEl.hidden = true;
+    resendBtn.disabled = true;
+    try {
+      await api("/api/v1/auth/admin-otp/resend", {
+        method: "POST",
+        auth: false,
+        authRequired: false,
+        body: { pending_token: otpPendingToken() },
+      });
+      cooldown = 60;
+      paintResend();
+      const t2 = setInterval(() => {
+        cooldown -= 1;
+        if (cooldown <= 0) { cooldown = 0; clearInterval(t2); }
+        if (document.getElementById("adm-otp-resend")) paintResend();
+        else clearInterval(t2);
+      }, 1000);
+      input?.focus();
+    } catch (err) {
+      showError(err);
+      cooldown = 0;
+      paintResend();
+    }
+  });
+}
+
 async function boot() {
+  if (otpPendingToken()) { renderOtpGate(); return; }
   if (!isLoggedIn()) { root.innerHTML = gateHtml("signin"); return; }
   let user;
   try {

@@ -695,6 +695,8 @@ table.adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min
 .adm-gate-card h1 { font-size: 20px; font-weight: 800; }
 .adm-gate-card p { color: var(--muted); font-size: 13.5px; }
 .adm-gate-icon { width: 58px; height: 58px; border-radius: 50%; background: var(--red-soft); color: var(--red); display: grid; place-items: center; }
+.adm-otp-form { display: grid; gap: 10px; width: 100%; justify-items: stretch; }
+.adm-otp-input { text-align: center; font-size: 24px; font-weight: 800; letter-spacing: .45em; padding: 12px 10px 12px calc(10px + .45em); }
 
 /* ---------- responsive ---------- */
 @media (max-width: 1280px) {

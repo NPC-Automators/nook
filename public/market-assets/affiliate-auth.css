@@ -1,0 +1,101 @@
+/* Nook Affiliate Auth gate — split promo + tabbed auth card.
+   Reference: NOOK_AFFILIATE_AUTH_BUILD_PACKAGE (2026-12-11).
+   Tokens only from market.css; no gradients/glass. */
+.afa-page { min-height: 100dvh; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); animation: afa-in .22s ease-out; }
+@keyframes afa-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .afa-page { animation: none; } .afa-page * { transition: none !important; } }
+.afa-wrap { width: min(1280px, 100% - 48px); margin: 0 auto; }
+.afa-head { border-bottom: 1px solid var(--line); background: var(--surface); }
+.afa-head-in { display: flex; align-items: center; gap: 18px; min-height: 68px; }
+.afa-logo { font-size: 30px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
+.afa-divider { width: 1px; height: 28px; background: var(--line); }
+.afa-back { display: inline-flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; font-size: 14px; font-weight: 600; }
+.afa-back:hover { color: var(--red-text); }
+.afa-back svg { width: 18px; height: 18px; }
+.afa-head-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.afa-help { display: inline-flex; align-items: center; gap: 7px; background: var(--tile); border: 1px solid var(--line); color: var(--ink); text-decoration: none; font-size: 13.5px; font-weight: 700; padding: 9px 16px; border-radius: 999px; }
+.afa-help:hover { background: var(--red-soft); }
+.afa-help svg { width: 17px; height: 17px; }
+.afa-main { flex: 1; display: grid; grid-template-columns: 56fr 44fr; gap: 48px; align-items: center; padding: 40px 0 48px; position: relative; }
+.afa-promo { position: relative; min-width: 0; }
+.afa-badge { display: inline-flex; align-items: center; gap: 8px; background: var(--ax-cream); color: var(--ink); font-size: 13.5px; font-weight: 700; padding: 9px 16px; border-radius: 999px; }
+.afa-badge svg { width: 17px; height: 17px; color: var(--red); }
+.afa-promo h1 { font-size: clamp(38px, 4.4vw, 58px); line-height: 1.08; letter-spacing: -.025em; margin: 22px 0 16px; font-weight: 800; max-width: 560px; }
+.afa-promo h1 .afa-accent { color: var(--red); }
+.afa-lede { color: var(--muted); font-size: 16.5px; line-height: 1.55; margin: 0 0 30px; max-width: 440px; }
+.afa-benefits { display: grid; gap: 20px; position: relative; z-index: 1; }
+.afa-benefit { display: flex; gap: 16px; align-items: center; }
+.afa-benefit-ico { width: 52px; height: 52px; flex: none; border-radius: 14px; background: var(--red-soft); color: var(--red); display: grid; place-items: center; }
+.afa-benefit-ico svg { width: 24px; height: 24px; }
+.afa-benefit strong { display: block; font-size: 15.5px; }
+.afa-benefit span { color: var(--muted); font-size: 13.5px; }
+.afa-art { position: absolute; right: -46px; top: 54%; transform: translateY(-50%); width: min(300px, 38%); pointer-events: none; }
+.afa-card { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: 0 18px 44px rgba(25,25,31,.08); padding: 32px; min-width: 0; }
+.afa-card h2 { font-size: 24px; letter-spacing: -.015em; margin: 0 0 8px; line-height: 1.25; }
+.afa-card-sub { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 0 0 22px; }
+.afa-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 22px; }
+.afa-tab { border: 1px solid transparent; background: var(--tile); color: var(--ink); font: inherit; font-size: 14.5px; font-weight: 700; padding: 13px 10px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; min-height: 48px; }
+.afa-tab[aria-selected="true"] { background: var(--red); color: #fff; }
+.afa-tab:hover:not([aria-selected="true"]) { background: var(--red-soft); }
+.afa-panel { animation: afa-in .16s ease-out; }
+.afa-panel[hidden] { display: none; }
+.afa-form { display: grid; gap: 16px; }
+.afa-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.afa-field { display: grid; gap: 7px; font-size: 13.5px; font-weight: 700; min-width: 0; }
+.afa-input-wrap { position: relative; display: flex; align-items: center; }
+.afa-input-wrap > svg { position: absolute; left: 14px; width: 18px; height: 18px; color: var(--muted); pointer-events: none; }
+.afa-input { width: 100%; min-height: 50px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 44px 12px 42px; font: inherit; font-size: 14.5px; font-weight: 500; background: var(--surface); color: var(--ink); }
+.afa-input--plain { padding-left: 14px; }
+.afa-input:focus { outline: 2px solid var(--red); outline-offset: 1px; border-color: var(--red); }
+.afa-input[aria-invalid="true"] { border-color: var(--error); }
+.afa-pw-toggle { position: absolute; right: 6px; width: 38px; height: 38px; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; border-radius: 9px; }
+.afa-pw-toggle svg { width: 19px; height: 19px; }
+.afa-field-error { color: var(--error); font-size: 12.5px; font-weight: 600; }
+.afa-field-error[hidden] { display: none; }
+.afa-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13.5px; }
+.afa-forgot { color: var(--red-text); font-weight: 700; text-decoration: none; margin-left: auto; }
+.afa-forgot:hover { text-decoration: underline; }
+.afa-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--muted); line-height: 1.5; cursor: pointer; }
+.afa-check input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--red); flex: none; }
+.afa-check a { color: var(--red-text); font-weight: 700; }
+.afa-submit { width: 100%; min-height: 52px; border-radius: 12px; font-size: 15px; }
+.afa-spinner { width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; border-radius: 50%; animation: afa-spin .7s linear infinite; }
+@keyframes afa-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .afa-spinner { animation: none; } }
+.afa-or { display: flex; align-items: center; gap: 14px; color: var(--muted); font-size: 13px; margin: 2px 0; }
+.afa-or::before, .afa-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.afa-social { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.afa-social a { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); text-decoration: none; font-size: 13.5px; font-weight: 700; padding: 10px 8px; text-align: center; }
+.afa-social a:hover { background: var(--tile); }
+.afa-social svg { width: 19px; height: 19px; flex: none; }
+.afa-switch { text-align: center; color: var(--muted); font-size: 13.5px; margin: 4px 0 0; }
+.afa-switch button { border: 0; background: none; font: inherit; font-weight: 800; color: var(--red-text); cursor: pointer; padding: 4px 2px; }
+.afa-note { background: var(--ax-cream); border: 1px solid var(--peach-line); border-radius: 12px; padding: 11px 14px; font-size: 13px; line-height: 1.5; margin: 0; }
+.afa-foot { border-top: 1px solid var(--line); }
+.afa-foot-in { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 18px 0; font-size: 13px; color: var(--muted); }
+.afa-foot .afa-logo { font-size: 22px; }
+.afa-foot nav { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.afa-foot nav a { color: var(--muted); text-decoration: none; font-weight: 600; padding: 4px 6px; }
+.afa-foot nav a:hover { color: var(--red-text); }
+.afa-foot nav span { color: var(--line); }
+@media (max-width: 1100px) { .afa-art { display: none; } .afa-main { gap: 32px; } }
+@media (max-width: 900px) {
+  .afa-main { grid-template-columns: 1fr; gap: 28px; padding: 28px 0 36px; align-items: start; }
+  .afa-promo h1 { font-size: 34px; }
+  .afa-benefits { grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .afa-benefit { flex-direction: column; align-items: flex-start; gap: 9px; }
+}
+@media (max-width: 560px) {
+  .afa-wrap { width: calc(100% - 32px); }
+  .afa-head-in { min-height: 60px; gap: 12px; }
+  .afa-logo { font-size: 25px; }
+  .afa-help { padding: 8px 12px; }
+  .afa-help .afa-help-text { display: none; }
+  .afa-card { padding: 22px 18px; border-radius: 16px; }
+  .afa-grid2, .afa-social { grid-template-columns: 1fr; }
+  .afa-benefits { grid-template-columns: 1fr; gap: 14px; }
+  .afa-benefit { flex-direction: row; align-items: center; }
+  .afa-promo h1 { font-size: 30px; }
+  .afa-foot nav { margin-left: 0; }
+  .afa-input { font-size: 16px; }
+}

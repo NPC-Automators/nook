@@ -31,8 +31,23 @@
 //   Links+Earnings register from affiliate-links.js; Payments from affiliate-money.js
 //   (registerSection("earnings",…) and ("payments",…)).
 
-import { api, isLoggedIn, logout } from "/market-assets/api.js";
+import { api, isLoggedIn, login, logout, register, setToken } from "/market-assets/api.js";
 import { t, storeLanguage, updateLanguage, displayNumber, bnDigits } from "/market-assets/store-language.js";
+
+/* Social OAuth return: backend redirects to /#auth_token=... on this
+   origin when the flow started here (?next=affiliate). Store + strip
+   before boot so the dashboard renders signed-in; errors surface in
+   the auth card. */
+let socialAuthError = false;
+(function handleSocialReturn() {
+  const hash = window.location.hash || "";
+  const tokenMatch = hash.match(/[#&]auth_token=([^&]+)/);
+  const errorMatch = hash.match(/[#&]auth_error=([^&]+)/);
+  if (!tokenMatch && !errorMatch) return;
+  try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+  if (tokenMatch) { try { setToken(decodeURIComponent(tokenMatch[1])); } catch {} }
+  else socialAuthError = true;
+})();
 
 /* ---------------- helpers ---------------- */
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -66,6 +81,12 @@ const ICONS = {
   arrow: '<path d="M4 12h15m-6-7 7 7-7 7"/>',
   alert: '<path d="M12 3 2.5 20h19Z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.4" r=".6" fill="currentColor"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.3 2.9-5 6.5-5s6.5 1.7 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 6.1M18.5 15.4c1.8.7 3 2.2 3 4.6"/>',
+  bolt: '<path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5Z"/>',
+  shield: '<path d="M12 3l7 2.5V11c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V5.5Z"/><path d="m9 11.5 2.2 2.2L15.5 9.5"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
+  lock: '<rect x="4.5" y="11" width="15" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c6.5 0 10 6 10 6a17.6 17.6 0 0 1-3.2 3.5M6.6 6.9A16.9 16.9 0 0 0 2 12s3.5 6 10 6c1.5 0 2.9-.3 4.1-.9"/>',
 };
 export const icon = (name, cls = "af-ico") =>
   `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -237,14 +258,254 @@ const CHANNEL_BN = { "Influencer": "ইনফ্লুয়েন্সার",
 function gateHTML(inner) {
   return `<div class="af-gate"><div class="af-card">${inner}</div></div>`;
 }
+const GOOGLE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09C6.22 6.86 8.87 4.75 12 4.75z"/></svg>`;
+const FACEBOOK_SVG = `<svg viewBox="0 0 24 24" fill="#1877F2" aria-hidden="true"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>`;
+/* Flat affiliate visual: peach disc, link card with rising line,
+   megaphone, taka coins. Decorative only. */
+const AFA_ART = `<svg viewBox="0 0 340 340" aria-hidden="true" focusable="false">
+  <circle cx="205" cy="165" r="140" fill="var(--ax-cream)"/>
+  <circle cx="290" cy="300" r="52" fill="var(--red-soft)"/>
+  <g transform="rotate(-8 150 160)">
+    <rect x="70" y="80" width="165" height="165" rx="18" fill="#fff" stroke="var(--line)"/>
+    <text x="92" y="128" font-family="inherit" font-size="30" font-weight="800" fill="var(--ink)">nook<tspan fill="var(--red)">.</tspan></text>
+    <polyline points="92,205 128,178 152,190 196,140" fill="none" stroke="var(--red)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M182 138h16v16" fill="none" stroke="var(--red)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g>
+    <path d="M185 235 L285 190 v95 L185 268 Z" fill="#fff" stroke="var(--line)"/>
+    <ellipse cx="285" cy="237" rx="20" ry="48" fill="var(--red)"/>
+    <ellipse cx="285" cy="237" rx="10" ry="32" fill="var(--red-dark)"/>
+    <path d="M185 235 h-18 a10 10 0 0 0 0 33 h18 Z" fill="var(--red)"/>
+    <path d="M205 262 l14 52 a10 10 0 0 0 20-4 l-10-44 Z" fill="var(--red)"/>
+  </g>
+  <g font-family="inherit" font-weight="800" text-anchor="middle">
+    <circle cx="262" cy="82" r="30" fill="#F5B81E"/><circle cx="262" cy="82" r="23" fill="none" stroke="#D99A06" stroke-width="3"/>
+    <text x="262" y="93" font-size="26" fill="#8A5E00">৳</text>
+    <circle cx="52" cy="262" r="34" fill="#F5B81E"/><circle cx="52" cy="262" r="26" fill="none" stroke="#D99A06" stroke-width="3"/>
+    <text x="52" y="274" font-size="29" fill="#8A5E00">৳</text>
+  </g>
+</svg>`;
+
 function signedOutHTML() {
-  const back = encodeURIComponent(location.pathname + location.search);
-  return gateHTML(`
-    <h2>${t("Sign in to open the Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড খুলতে সাইন ইন করুন")}</h2>
-    <p>${t("The Affiliate Dashboard shows your own clicks, orders and earnings, so it needs your Nook account. Sign in, then come back to this page.", "অ্যাফিলিয়েট ড্যাশবোর্ডে আপনার নিজের ক্লিক, অর্ডার ও আয় দেখা যায়, তাই আপনার Nook অ্যাকাউন্ট দরকার। সাইন ইন করে আবার এই পাতায় ফিরুন।")}</p>
-    <p><a class="af-btn" href="/commerce.html?view=account&next=${back}">${t("Sign in", "সাইন ইন")}${icon("arrow")}</a>
-    <a class="af-btn af-btn-quiet" href="/commerce.html?view=affiliate">${t("About the programme", "প্রোগ্রাম সম্পর্কে")}</a></p>`);
+  const bn = storeLanguage() === "bn";
+  const benefit = (ic, title, sub) => `
+    <div class="afa-benefit"><span class="afa-benefit-ico">${icon(ic)}</span>
+      <div><strong>${title}</strong><span>${sub}</span></div></div>`;
+  const pwField = (id, label, autocomplete, placeholder) => `
+    <div class="afa-field"><label for="${id}">${label}</label>
+      <span class="afa-input-wrap">${icon("lock")}
+        <input class="afa-input" id="${id}" name="password" type="password" autocomplete="${autocomplete}" required maxlength="128" placeholder="${placeholder}" aria-describedby="${id}-error">
+        <button class="afa-pw-toggle" type="button" data-pw-toggle="${id}" aria-label="${t("Show password", "পাসওয়ার্ড দেখান")}" aria-pressed="false">${icon("eyeoff")}</button>
+      </span><span class="afa-field-error" id="${id}-error" hidden></span></div>`;
+  const emailField = (id) => `
+    <div class="afa-field"><label for="${id}">${t("Email Address", "ইমেইল ঠিকানা")}</label>
+      <span class="afa-input-wrap">${icon("mail")}
+        <input class="afa-input" id="${id}" name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com" aria-describedby="${id}-error">
+      </span><span class="afa-field-error" id="${id}-error" hidden></span></div>`;
+  const social = `
+    <div class="afa-or">${t("or", "অথবা")}</div>
+    <div class="afa-social">
+      <a href="/api/v1/auth/google?next=affiliate">${GOOGLE_SVG}${t("Continue with Google", "Google দিয়ে চালিয়ে যান")}</a>
+      <a href="/api/v1/auth/facebook?next=affiliate">${FACEBOOK_SVG}${t("Continue with Facebook", "Facebook দিয়ে চালিয়ে যান")}</a>
+    </div>`;
+  return `
+  <div class="afa-page">
+    <header class="afa-head"><div class="afa-wrap afa-head-in">
+      <a class="afa-logo" href="/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
+      <span class="afa-divider" aria-hidden="true"></span>
+      <a class="afa-back" href="/">${icon("home")}${t("Back to Nook", "Nook-এ ফিরুন")}</a>
+      <div class="afa-head-right">
+        <div class="af-lang" role="group" aria-label="${t("Language", "ভাষা")}">
+          <button type="button" data-afa-lang="en" aria-pressed="${!bn}">EN</button>
+          <button type="button" data-afa-lang="bn" aria-pressed="${bn}">বাংলা</button>
+        </div>
+        <a class="afa-help" href="/commerce.html?view=help">${icon("help")}<span class="afa-help-text">${t("Need Help?", "সহায়তা দরকার?")}</span></a>
+      </div>
+    </div></header>
+    <main class="afa-wrap afa-main">
+      <section class="afa-promo" aria-label="${t("Nook Affiliate Program", "Nook অ্যাফিলিয়েট প্রোগ্রাম")}">
+        <span class="afa-badge">${icon("users")}${t("Nook Affiliate Program", "Nook অ্যাফিলিয়েট প্রোগ্রাম")}</span>
+        <h1>${bn ? `Nook <span class="afa-accent">অ্যাফিলিয়েট</span> দিয়ে আরও আয় করুন` : `Earn More with<br>Nook <span class="afa-accent">Affiliate</span>`}</h1>
+        <p class="afa-lede">${t("Share Nook with your audience and earn commission on eligible successful purchases. Approval is manual and rates are set per campaign — no rate is promised here.", "আপনার দর্শকদের সঙ্গে Nook শেয়ার করুন এবং যোগ্য সফল কেনাকাটায় কমিশন পান। অনুমোদন ম্যানুয়াল এবং হার ক্যাম্পেইন অনুযায়ী ঠিক হয় — এখানে কোনো হারের প্রতিশ্রুতি দেওয়া হয় না।")}</p>
+        <div class="afa-benefits">
+          ${benefit("chart", t("Earn Commission", "কমিশন পান"), t("On eligible successful sales", "যোগ্য সফল বিক্রিতে"))}
+          ${benefit("bolt", t("Easy to Share", "সহজে শেয়ার করুন"), t("Get your unique affiliate links", "আপনার অনন্য অ্যাফিলিয়েট লিংক পান"))}
+          ${benefit("shield", t("Trusted Platform", "বিশ্বস্ত প্ল্যাটফর্ম"), t("Invite-only pilot, manual approval", "শুধু আমন্ত্রিতদের পরীক্ষামূলক, ম্যানুয়াল অনুমোদন"))}
+        </div>
+        <div class="afa-art" aria-hidden="true">${AFA_ART}</div>
+      </section>
+      <section class="afa-card" aria-labelledby="afa-card-title">
+        <h2 id="afa-card-title">${t("Sign in to open the Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড খুলতে সাইন ইন করুন")}</h2>
+        <p class="afa-card-sub">${t("Access your affiliate dashboard to track your own clicks, orders and earnings. It needs your Nook account.", "আপনার নিজের ক্লিক, অর্ডার ও আয় দেখতে অ্যাফিলিয়েট ড্যাশবোর্ডে যান। এর জন্য আপনার Nook অ্যাকাউন্ট দরকার।")}</p>
+        <div class="afa-tabs" role="tablist" aria-label="${t("Sign in or create account", "সাইন ইন বা অ্যাকাউন্ট তৈরি")}">
+          <button class="afa-tab" type="button" role="tab" id="afa-tab-signin" aria-controls="afa-panel-signin" aria-selected="true" data-afa-tab="signin">${t("Sign In", "সাইন ইন")}</button>
+          <button class="afa-tab" type="button" role="tab" id="afa-tab-create" aria-controls="afa-panel-create" aria-selected="false" tabindex="-1" data-afa-tab="create">${t("Create Account", "অ্যাকাউন্ট তৈরি")}</button>
+        </div>
+        <div class="afa-panel" role="tabpanel" id="afa-panel-signin" aria-labelledby="afa-tab-signin">
+          <form class="afa-form" id="afa-signin" novalidate>
+            ${emailField("afa-si-email")}
+            ${pwField("afa-si-password", t("Password", "পাসওয়ার্ড"), "current-password", t("Enter your password", "আপনার পাসওয়ার্ড লিখুন"))}
+            <div class="afa-row"><a class="afa-forgot" href="/commerce.html?view=help&article=acct-password">${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</a></div>
+            <p class="af-form-error" id="afa-si-error" role="alert" hidden></p>
+            <button class="af-btn afa-submit" type="submit">${icon("out")}${t("Sign In", "সাইন ইন")}</button>
+            ${social}
+            <p class="afa-switch">${t("Don't have an account?", "অ্যাকাউন্ট নেই?")} <button type="button" data-afa-goto="create">${t("Join Now", "এখনই যোগ দিন")} →</button></p>
+          </form>
+        </div>
+        <div class="afa-panel" role="tabpanel" id="afa-panel-create" aria-labelledby="afa-tab-create" hidden>
+          <form class="afa-form" id="afa-create" novalidate>
+            <div class="afa-grid2">
+              <div class="afa-field"><label for="afa-cr-name">${t("Full Name", "পুরো নাম")}</label>
+                <input class="afa-input afa-input--plain" id="afa-cr-name" name="name" type="text" autocomplete="name" required maxlength="70" placeholder="${t("Your name", "আপনার নাম")}" aria-describedby="afa-cr-name-error">
+                <span class="afa-field-error" id="afa-cr-name-error" hidden></span></div>
+              <div class="afa-field"><label for="afa-cr-phone">${t("Phone (optional)", "ফোন (ঐচ্ছিক)")}</label>
+                <input class="afa-input afa-input--plain" id="afa-cr-phone" name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX" aria-describedby="afa-cr-phone-error">
+                <span class="afa-field-error" id="afa-cr-phone-error" hidden></span></div>
+            </div>
+            ${emailField("afa-cr-email")}
+            <div class="afa-grid2">
+              ${pwField("afa-cr-password", t("Password", "পাসওয়ার্ড"), "new-password", t("At least 8 characters", "কমপক্ষে ৮ অক্ষর"))}
+              ${pwField("afa-cr-confirm", t("Confirm Password", "পাসওয়ার্ড নিশ্চিত করুন"), "new-password", t("Repeat password", "পাসওয়ার্ড আবার লিখুন"))}
+            </div>
+            <p class="afa-note">${t("Creating a Nook account does not by itself make you an affiliate — after sign-in you register your interest, and approval is manual.", "শুধু Nook অ্যাকাউন্ট তৈরি করলেই আপনি অ্যাফিলিয়েট হবেন না — সাইন ইন করার পর আগ্রহ নিবন্ধন করবেন, এবং অনুমোদন ম্যানুয়াল।")}</p>
+            <label class="afa-check"><input type="checkbox" id="afa-cr-terms">
+              <span>${t("I agree to the", "আমি সম্মত")} <a href="/terms.html" target="_blank" rel="noopener">${t("Terms of Service", "সেবার শর্তাবলি")}</a> ${t("and", "এবং")} <a href="/privacy.html" target="_blank" rel="noopener">${t("Privacy Policy", "গোপনীয়তা নীতি")}</a>.</span></label>
+            <span class="afa-field-error" id="afa-cr-terms-error" hidden></span>
+            <p class="af-form-error" id="afa-cr-error" role="alert" hidden></p>
+            <button class="af-btn afa-submit" type="submit">${t("Create Account", "অ্যাকাউন্ট তৈরি")}</button>
+            ${social}
+            <p class="afa-switch">${t("Already have an account?", "ইতিমধ্যে অ্যাকাউন্ট আছে?")} <button type="button" data-afa-goto="signin">${t("Sign In", "সাইন ইন")} →</button></p>
+          </form>
+        </div>
+      </section>
+    </main>
+    <footer class="afa-foot"><div class="afa-wrap afa-foot-in">
+      <a class="afa-logo" href="/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
+      <span>© ${new Date().getFullYear()} Nook. ${t("All rights reserved.", "সর্বস্বত্ব সংরক্ষিত।")}</span>
+      <nav aria-label="${t("Legal and help", "আইনি ও সহায়তা")}">
+        <a href="/privacy.html">${t("Privacy Policy", "গোপনীয়তা নীতি")}</a><span aria-hidden="true">|</span>
+        <a href="/terms.html">${t("Terms of Service", "সেবার শর্তাবলি")}</a><span aria-hidden="true">|</span>
+        <a href="/commerce.html?view=help">${t("Help Center", "হেল্প সেন্টার")}</a>
+      </nav>
+    </div></footer>
+  </div>`;
 }
+
+function bindAuthGate() {
+  const tabs = [...document.querySelectorAll("[data-afa-tab]")];
+  const activate = (name, focusTab = false) => {
+    tabs.forEach((tab) => {
+      const on = tab.dataset.afaTab === name;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !on;
+      if (on && focusTab) tab.focus();
+    });
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => activate(tab.dataset.afaTab));
+    tab.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      activate(next.dataset.afaTab, true);
+    });
+  });
+  document.querySelectorAll("[data-afa-goto]").forEach((b) =>
+    b.addEventListener("click", () => activate(b.dataset.afaGoto)));
+  document.querySelectorAll("[data-afa-lang]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (b.dataset.afaLang === storeLanguage()) return;
+      updateLanguage(b.dataset.afaLang);
+      boot();
+    }));
+  document.querySelectorAll("[data-pw-toggle]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const input = document.getElementById(btn.dataset.pwToggle);
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.setAttribute("aria-pressed", String(show));
+      btn.setAttribute("aria-label", show ? t("Hide password", "পাসওয়ার্ড লুকান") : t("Show password", "পাসওয়ার্ড দেখান"));
+      btn.innerHTML = icon(show ? "eye" : "eyeoff");
+      input.focus();
+    }));
+
+  const fieldError = (id, msg) => {
+    const input = document.getElementById(id);
+    const err = document.getElementById(`${id}-error`);
+    if (err) { err.textContent = msg || ""; err.hidden = !msg; }
+    if (input) input.setAttribute("aria-invalid", msg ? "true" : "false");
+    return !msg;
+  };
+  const validEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+  const busy = (form, on, label) => {
+    const btn = form.querySelector("button[type=submit]");
+    if (on) { btn.dataset.html = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="afa-spinner" aria-hidden="true"></span>${label}`; }
+    else { btn.disabled = false; if (btn.dataset.html) btn.innerHTML = btn.dataset.html; }
+  };
+  if (socialAuthError) {
+    const err = document.getElementById("afa-si-error");
+    err.textContent = t("Social login failed. Please try again.", "সোশ্যাল লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।");
+    err.hidden = false;
+    socialAuthError = false;
+  }
+
+  document.getElementById("afa-signin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const err = document.getElementById("afa-si-error");
+    const email = document.getElementById("afa-si-email").value.trim();
+    const password = document.getElementById("afa-si-password").value;
+    let ok = fieldError("afa-si-email", validEmail(email) ? "" : t("Enter a valid email address, e.g. you@example.com.", "সঠিক ইমেইল ঠিকানা লিখুন, যেমন you@example.com।"));
+    ok = fieldError("afa-si-password", password ? "" : t("Enter your password.", "আপনার পাসওয়ার্ড লিখুন।")) && ok;
+    if (!ok) return;
+    err.hidden = true;
+    busy(form, true, t("Signing in…", "সাইন ইন হচ্ছে…"));
+    try {
+      await login(email, password);
+      await boot();
+    } catch (ex) {
+      busy(form, false);
+      err.textContent = ex?.status === 401
+        ? t("Invalid email or password.", "ভুল ইমেইল বা পাসওয়ার্ড।")
+        : (ex?.message || t("Could not sign in right now. Please try again.", "এখন সাইন ইন করা যায়নি। আবার চেষ্টা করুন।"));
+      err.hidden = false;
+    }
+  });
+
+  document.getElementById("afa-create").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const err = document.getElementById("afa-cr-error");
+    const name = document.getElementById("afa-cr-name").value.trim();
+    const phone = document.getElementById("afa-cr-phone").value.trim();
+    const email = document.getElementById("afa-cr-email").value.trim();
+    const password = document.getElementById("afa-cr-password").value;
+    const confirm = document.getElementById("afa-cr-confirm").value;
+    const terms = document.getElementById("afa-cr-terms").checked;
+    let ok = fieldError("afa-cr-name", name ? "" : t("Enter your full name.", "আপনার পুরো নাম লিখুন।"));
+    ok = fieldError("afa-cr-phone", !phone || /^01[3-9]\d{8}$/.test(phone) ? "" : t("Phone must be a BD mobile number, e.g. 01712345678.", "ফোন বাংলাদেশি মোবাইল নম্বর হতে হবে, যেমন 01712345678।")) && ok;
+    ok = fieldError("afa-cr-email", validEmail(email) ? "" : t("Enter a valid email address, e.g. you@example.com.", "সঠিক ইমেইল ঠিকানা লিখুন, যেমন you@example.com।")) && ok;
+    ok = fieldError("afa-cr-password", password.length >= 8 && password.length <= 128 ? "" : t("Password must be 8–128 characters.", "পাসওয়ার্ড ৮–১২৮ অক্ষরের হতে হবে।")) && ok;
+    ok = fieldError("afa-cr-confirm", confirm === password ? "" : t("Passwords do not match.", "পাসওয়ার্ড দুটি মিলছে না।")) && ok;
+    const termsErr = document.getElementById("afa-cr-terms-error");
+    termsErr.textContent = terms ? "" : t("Please accept the Terms of Service and Privacy Policy.", "অনুগ্রহ করে সেবার শর্তাবলি ও গোপনীয়তা নীতি মেনে নিন।");
+    termsErr.hidden = terms;
+    if (!ok || !terms) return;
+    err.hidden = true;
+    busy(form, true, t("Creating account…", "অ্যাকাউন্ট তৈরি হচ্ছে…"));
+    try {
+      await register({ email, password, name, phone: phone || undefined });
+      toast(t("Nook account created — now register your affiliate interest.", "Nook অ্যাকাউন্ট তৈরি হয়েছে — এখন অ্যাফিলিয়েট আগ্রহ নিবন্ধন করুন।"));
+      await boot();
+    } catch (ex) {
+      busy(form, false);
+      err.textContent = ex?.message || t("Could not create the account right now. Please try again.", "এখন অ্যাকাউন্ট তৈরি করা যায়নি। আবার চেষ্টা করুন।");
+      err.hidden = false;
+    }
+  });
+}
+
 function applyHTML() {
   return gateHTML(`
     <h2>${t("Join the Nook Affiliate Programme", "Nook অ্যাফিলিয়েট প্রোগ্রামে যোগ দিন")}</h2>
@@ -554,13 +815,14 @@ async function boot(fetchIdentity = true) {
   if (fetchIdentity) {
     if (!isLoggedIn()) {
       state.user = null; state.me = null;
-      root.innerHTML = `<div class="af-shell" style="grid-template-columns:1fr"><main class="af-content">${signedOutHTML()}</main></div>`;
+      root.innerHTML = signedOutHTML();
+      bindAuthGate();
       return;
     }
     try {
       state.user = await api("/api/v1/auth/me");
     } catch (ex) {
-      if (ex?.status === 401) { state.user = null; root.innerHTML = `<div class="af-shell" style="grid-template-columns:1fr"><main class="af-content">${signedOutHTML()}</main></div>`; return; }
+      if (ex?.status === 401) { state.user = null; root.innerHTML = signedOutHTML(); bindAuthGate(); return; }
       root.innerHTML = gateHTML(`<h2>${t("Could not load your account", "আপনার অ্যাকাউন্ট লোড করা যায়নি")}</h2>
         <p>${esc(ex?.message || t("Please try again.", "আবার চেষ্টা করুন।"))}</p>
         <button class="af-btn" onclick="location.reload()">${t("Try again", "আবার চেষ্টা করুন")}</button>`);
