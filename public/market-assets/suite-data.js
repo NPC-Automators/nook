@@ -820,6 +820,14 @@ export async function getOrders(params) {
 export async function getOrder(id) {
   return api(`${API}/orders/${encodeURIComponent(id)}`);
 }
+/* GET /orders/details?ids=a,b — flat detail rows (items + history +
+   store name) for several own orders in one call. suite.js
+   hydrateOrderDetails() has called store.getOrderDetails since
+   Council L4, but the export was missing, so hydration silently
+   no-oped and order items never rendered on orders/confirmation. */
+export async function getOrderDetails(ids) {
+  return api(`${API}/orders/details${qs({ ids: (ids ?? []).join(",") })}`);
+}
 /* DELETE /orders/:id — buyer soft-delete (slice B2). The order is
    hidden from the normal list and shown only under
    GET /orders?deleted=true. Already-deleted → 409. */

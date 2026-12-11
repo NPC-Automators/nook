@@ -23,10 +23,8 @@
      live count of 24 — one tile is unrecorded, not invented.
    - Automotive: "Automotive Sensors, Gauges & Monitors" is read as ONE
      tile (the source lists 25 names against a live count of 24).
-   - Beauty: the verbatim 24 include Sex Toys, Safer Sex Products,
-     BDSM Gear & Apparel and Adult Incontinence (report 26 L-BH2) —
-     a parent content decision (PHASE2-PLAN §5), recorded verbatim here
-     per the PK-C brief; strike them if the parent says so.
+   - Beauty: adult subcategories removed 2026-12-10 at owner
+     order — Nook carries no adult categories anywhere.
    - Tools & Home Improvement: UNVISITED live (24 of 25 landings
      visited); its 7 subs below are the pre-existing Nook list.
    - aeBrands: the live brand-logo rows per landing (verbatim; brand
@@ -37,7 +35,7 @@ export const departments = [
   [
     "women",
     "Women’s Fashion",
-    "Casual & Day Dresses|Blouses & Shirts|Jeans|Tanks, Camis & Bodysuits|T-Shirts & Polos|Bras & Bralettes|Matching Sets|Bikinis & Tankinis|Formal & Evening Gowns|Lingerie Sets|Pajamas & Robes|Leggings|Panties & Briefs|Women's Shorts|Socks & Hosiery|Hoodies & Sweatshirts|Pants & Trousers|Sweaters & Pullovers|Skirts|Jackets & Vests|Wool & Trench Coats|Prom, Pageant & Special Occasion|Jumpsuits & Rompers|Leather & Fur Coats",
+    "Casual & Day Dresses|Blouses & Shirts|Jeans|Tanks, Camis & Bodysuits|T-Shirts & Polos|Bras & Bralettes|Matching Sets|Bikinis & Tankinis|Formal & Evening Gowns|Pajamas & Robes|Leggings|Panties & Briefs|Women's Shorts|Socks & Hosiery|Hoodies & Sweatshirts|Pants & Trousers|Sweaters & Pullovers|Skirts|Jackets & Vests|Wool & Trench Coats|Prom, Pageant & Special Occasion|Jumpsuits & Rompers|Leather & Fur Coats",
   ],
   [
     "men",
@@ -99,7 +97,7 @@ export const departments = [
   [
     "beauty",
     "Beauty & Personal Care",
-    "Sex Toys|Safer Sex Products|Deodorants & Antiperspirants|Perfumes & Colognes|Face Makeup|BDSM Gear & Apparel|Makeup Tools & Brushes|Makeup Sets & Kits|Hair & Scalp Treatments|Aromatherapy & Home Scents|Eye Makeup|Shampoo & Conditioner|Lip Makeup|Adult Incontinence|Electric Massagers|Manual Massage Tools|Manual Skincare Tools|Home Use Devices|Mirrors & Accessories|Teeth Whitening|Nail Tools & Equipment|Makeup Removers|Nail Art & Stickers|Physical Therapy Equipment",
+    "Deodorants & Antiperspirants|Perfumes & Colognes|Face Makeup|Makeup Tools & Brushes|Makeup Sets & Kits|Hair & Scalp Treatments|Aromatherapy & Home Scents|Eye Makeup|Shampoo & Conditioner|Lip Makeup|Adult Incontinence|Electric Massagers|Manual Massage Tools|Manual Skincare Tools|Home Use Devices|Mirrors & Accessories|Teeth Whitening|Nail Tools & Equipment|Makeup Removers|Nail Art & Stickers|Physical Therapy Equipment",
   ],
   [
     "health",

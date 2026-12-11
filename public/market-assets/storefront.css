@@ -2700,8 +2700,7 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 .utility-right a:hover { color: var(--red); }
 .utility-item svg { width: 14px; height: 14px; }
 .utility-div { width: 1px; height: 14px; background: #E5C9B8; margin: 0 4px; flex: none; }
-.utility-caret,
-.account-caret { font-size: 11px; line-height: 1; color: var(--muted); }
+.utility-caret { font-size: 11px; line-height: 1; color: var(--muted); }
 .utility-seller { color: var(--red); font-weight: 800; }
 .utility-seller svg { width: 15px; height: 15px; }
 
@@ -2744,7 +2743,6 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
   .home-header-main .market-account-wrap { grid-column: 4; grid-row: 1; }
   .home-header-main .market-wishlist { grid-column: 5; grid-row: 1; }
   .home-header-main .market-cart { grid-column: 6; grid-row: 1; }
-  .home-header-main .market-account > .account-caret { display: inline; }
 }
 
 /* Phones (≤760px): two-row home header — logo + icon-only actions,
@@ -3028,4 +3026,34 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 .account-register { min-height: 44px; }
 @media (max-width: 650px) {
   .account-menu { max-height: min(calc(100dvh - 76px), 560px); overflow-y: auto; }
+}
+
+/* Signed-in profile picture in the header Account button
+   (2026-12-10 user order): signed in, ONLY the profile pic shows —
+   no person icon, no name, no dropdown caret ever. The avatar is
+   the provider picture when present, else an orange initial
+   circle. Signed out keeps icon + "Account" (home) / two-line
+   text (commerce), minus the caret. */
+.market-account .account-avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--red, #F45116); color: #fff;
+  font-size: 14px; font-weight: 700; line-height: 1; flex: none;
+  overflow: hidden;
+}
+.market-account .account-avatar[hidden] { display: none; }
+.market-account .account-avatar img {
+  width: 100%; height: 100%; border-radius: 50%;
+  object-fit: cover; display: block;
+}
+.market-account-wrap.authed .market-account > svg,
+.market-account-wrap.authed .market-account > [data-account-label],
+.market-account-wrap.authed .market-account > [data-account-text] {
+  display: none !important;
+}
+/* Phone home header hides account spans; the pic must survive. */
+@media (max-width: 760px) {
+  .home-header-main .market-account > span.account-avatar:not([hidden]) {
+    display: inline-flex;
+  }
 }

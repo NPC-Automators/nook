@@ -685,7 +685,7 @@ function paintSaveButtons(productId, isSaved) {
   /* Council L3: the PDP wishlist button carries a heart icon — set
      innerHTML (icon + label), not textContent, or the icon is wiped
      on every toggle. */
-  document.querySelectorAll(`[data-do="save"][data-value="${CSS.escape(productId)}"]`).forEach((b) => { b.innerHTML = `${ico("heart")} ${esc(local(isSaved ? "Saved to wishlist" : "Save to wishlist"))}`; b.setAttribute("aria-pressed", String(isSaved)); });
+  document.querySelectorAll(`[data-do="save"][data-value="${CSS.escape(productId)}"]`).forEach((b) => { if (b.classList.contains("pdpx-card-heart")) { b.innerHTML = ico("heart"); b.setAttribute("aria-label", local(isSaved ? "Saved to wishlist" : "Save to wishlist")); } else b.innerHTML = `${ico("heart")} ${esc(local(isSaved ? "Saved to wishlist" : "Save to wishlist"))}`; b.setAttribute("aria-pressed", String(isSaved)); });
   document.querySelectorAll(`[data-do="qv-save"][data-value="${CSS.escape(productId)}"]`).forEach((b) => { b.textContent = isSaved ? "♥ " + local("Saved") : "♡ " + local("Save"); });
 }
 /* FX1 (P2-29): quick-view generation counter — two rapid "See
@@ -1849,6 +1849,7 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
          orders by number — nothing is trusted from the URL alone. */
       serverPlacedOrders = [];
       serverOrderDetails = {};
+      serverPlacedItemImages = {};
       const wanted = (p.get("placed") || "").split(",").map((x) => x.trim()).filter(Boolean);
       if (wanted.length && typeof s.getOrders === "function") {
         try {
@@ -1856,6 +1857,14 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
           const all = pg?.items ?? pg ?? [];
           serverPlacedOrders = all.filter((o) => wanted.includes(o.order_number) || wanted.includes(o.id));
           await hydrateOrderDetails(s, serverPlacedOrders.map((o) => o.id));
+          /* Confirmation redesign: order items carry no image in the
+             API, so thumbnails come from the public product detail
+             (active products only; draft/deleted keep the icon
+             fallback). Capped + parallel; failures are silent. */
+          const pids = [...new Set(serverPlacedOrders.flatMap((o) => (serverOrderDetails[o.id]?.items ?? []).map((it) => it.product_id).filter(Boolean)))].slice(0, 12);
+          await Promise.all(pids.map(async (pid) => {
+            try { const r = await fetchProductDetail(pid); if (r?.ok && r.item) serverPlacedItemImages[pid] = r.item; } catch { /* fallback tile */ }
+          }));
         } catch { serverPlacedOrders = []; }
       }
     } else if (view === "wholesale") {
@@ -2437,7 +2446,7 @@ function protectionNoteText(prot) {
   }
   return note || local("Not covered.");
 }
-function protectionBox(compact = false) {
+function protectionBox(compact = false, strip = false) {
   /* Slice B2 (X-09): Buyer Protection is 15 days for general issues
      and 90 days for non-receipt after delivery — the same windows
      the server reports per order (GET /orders/:id/protection).
@@ -2445,6 +2454,8 @@ function protectionBox(compact = false) {
      above the list — compact one-line variant there. */
   if (compact)
     return `<aside class="surface pad protection-box"><p><strong>${local("Buyer Protection")}</strong> · ${local("Full refund if your order doesn’t arrive or isn’t as described — 15 days after delivery for general issues, 90 days for non-receipt.")} ${textLink("Read buyer protection", url("protection"))}</p></aside>`;
+  if (strip)
+    return `<aside class="surface protection-box pdpx-protection"><span class="pdpx-shield" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span><div class="pdpx-protection-copy"><h2>${local("Buyer Protection")}</h2><p>${local("Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook.")}</p></div><a class="pdpx-learn" href="${url("protection")}">${t("Learn more", "আরও জানুন")} <span aria-hidden="true">→</span></a></aside>`;
   return `<aside class="surface pad protection-box"><h2>${local("Buyer Protection")}</h2><p class="muted">${local("Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook.")}</p>${link("Read buyer protection", url("protection"), "quiet")}</aside>`;
 }
 
@@ -3163,13 +3174,13 @@ function errorState(title, note, cta = "", h1 = false, alert = false) {
   const tag = h1 ? "h1" : "h2";
   return `<div class="surface empty-suite error-card"${alert ? ' role="alert"' : ""}><${tag}>${esc(local(title))}</${tag}><p>${esc(local(note))}</p>${cta}</div>`;
 }
-function card(entry, wholesale = false, wishlist = false, sample = false) {
+function card(entry, wholesale = false, wishlist = false, sample = false, heart = false) {
   /* D2-15: samples are single-unit requests — no MOQ 20 line (the
      20-unit minimum is the real bulk rule, so wholesale keeps it). */
-  return `<article class="mini-card"><a href="${url("product", { id: entry.id, ...(wholesale && !sample ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, entry.name, 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${superDealBadge(entry)}${wholesale && !sample ? `${money(bulkUnitPrice(entry, 50))}<small>${t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি")}</small>` : `<span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span> ${showStruck(entry, entry.price) ? `<s>${cash(entry.original)}</s>` : ""}${sample ? `<small>${t("Sample available", "নমুনা পাওয়া যাবে")}</small>` : ""}`}</div></a>${wishlist ? `<div class="pdp-shortcuts wishlist-actions"><button type="button" class="quiet" data-do="add-quick" data-value="${esc(entry.id)}">${local("Add to cart")}</button><button type="button" class="quiet" data-do="unsave" data-value="${esc(entry.id)}">${local("Remove")}</button></div>` : ""}</article>`;
+  return `<article class="mini-card">${heart ? `<button type="button" class="pdpx-card-heart" data-do="save" data-value="${esc(entry.id)}" aria-pressed="${saved.has(entry.id)}" aria-label="${esc(local(saved.has(entry.id) ? "Saved to wishlist" : "Save to wishlist"))}">${ico("heart")}</button>` : ""}<a href="${url("product", { id: entry.id, ...(wholesale && !sample ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, entry.name, 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${superDealBadge(entry)}${wholesale && !sample ? `${money(bulkUnitPrice(entry, 50))}<small>${t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি")}</small>` : `<span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span> ${showStruck(entry, entry.price) ? `<s>${cash(entry.original)}</s>` : ""}${sample ? `<small>${t("Sample available", "নমুনা পাওয়া যাবে")}</small>` : ""}`}</div></a>${wishlist ? `<div class="pdp-shortcuts wishlist-actions"><button type="button" class="quiet" data-do="add-quick" data-value="${esc(entry.id)}">${local("Add to cart")}</button><button type="button" class="quiet" data-do="unsave" data-value="${esc(entry.id)}">${local("Remove")}</button></div>` : ""}</article>`;
 }
-function tiles(entries, wholesale = false, wishlist = false, sample = false) {
-  return `<div class="suite-grid">${entries.map((entry) => card(entry, wholesale, wishlist, sample)).join("")}</div>`;
+function tiles(entries, wholesale = false, wishlist = false, sample = false, heart = false) {
+  return `<div class="suite-grid">${entries.map((entry) => card(entry, wholesale, wishlist, sample, heart)).join("")}</div>`;
 }
 function notify(message) {
   const toast = $("suite-toast");
@@ -3599,7 +3610,7 @@ function productPage() {
       <div id="pdp-main-media">${mainMediaHTML(item)}</div>` : `<div class="pdp-photo pdp-no-photo">${productImage(item)}</div>`}
     </div>
     <div class="pdp-info">
-      <div class="meta-row">${badge(categoryName(item))}${link(store.name, url("store", { id: store.id }))}</div>
+      <div class="meta-row pdpx-meta">${link(store.name, url("store", { id: store.id }))}<span aria-hidden="true">›</span>${link(categoryName(item), home(item.category))}</div>
       <h1>${esc(item.name)}</h1>
       <div class="review-link">${pdpRating > 0 ? `<span class="stars" aria-label="${t(`${pdpRating.toFixed(1)} out of 5 stars`, `${bnDigits(pdpRating.toFixed(1))} এর মধ্যে ৫ তারকা`)}">${stars(pdpRating)}</span><strong>${t(pdpRating.toFixed(1), bnDigits(pdpRating.toFixed(1)))}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewsLabel(reviewCount)}</a>` : `<span class="muted">${local("Not rated")}</span><a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>`}<span class="muted">· ${soldLabel(salesFor(item))}</span></div>
       <div class="pdp-price-box">
@@ -3619,11 +3630,11 @@ function productPage() {
       })}
       <div class="pdp-divider"></div>
       <p class="choice-heading">${local(variantDimension)} <strong id="selected-variant">${esc(local(chosen))}</strong>${variantDimension === "Size" ? ` <button type="button" class="quiet size-guide-link" data-do="size-guide" style="margin-left:8px">${local("Size guide")}</button>` : ""}</p>
-      <div class="variant-row" aria-label="${local("Product variants")}">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${esc(local(opt.name))}${variantDeltaLabel(opt)}${opt.stock === 0 ? " — " + local("sold out") : ""}</button>`).join("")}</div>
+      <div class="variant-row" aria-label="${local("Product variants")}">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${image(item) ? `<span class="pdpx-variant-thumb"><img src="${esc(image(item))}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(opt.name))}${variantDeltaLabel(opt)}${opt.stock === 0 ? " — " + local("sold out") : ""}</span></button>`).join("")}</div>
       ${variantOptions.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">${local("View More")}</button>` : ""}
       <p class="choice-heading">${local("Product details")}</p>
       <p class="muted">${stripProvenance(item.description) ? esc(stripProvenance(item.description)) : local("Compare delivery, returns and bulk options.")}</p>
-      <div class="pdp-shortcuts">${button("See specifications", "product-tab", "specs")}<button type="button" class="quiet pdp-wishlist-btn" data-do="save" data-value="${esc(item.id)}" aria-pressed="${saved.has(item.id)}">${ico("heart")} ${esc(local(saved.has(item.id) ? "Saved to wishlist" : "Save to wishlist"))}</button>${button(compared.has(item.id) ? "Remove from comparison" : "Compare product", "compare", item.id)}${link(t("View comparison", "তুলনা দেখুন"), url("compare"), "quiet")}${button("Share", "share-sns", item.id)}${button("Copy product link", "share")}<button type="button" class="quiet" data-do="report-fraud" data-value="${esc(item.id)}">${local("Report this item")}</button></div>
+      <div class="pdp-shortcuts pdpx-actions">${button("See specifications", "product-tab", "specs")}<button type="button" class="quiet pdp-wishlist-btn" data-do="save" data-value="${esc(item.id)}" aria-pressed="${saved.has(item.id)}">${ico("heart")} ${esc(local(saved.has(item.id) ? "Saved to wishlist" : "Save to wishlist"))}</button>${button(compared.has(item.id) ? "Remove from comparison" : "Compare product", "compare", item.id)}${link(t("View comparison", "তুলনা দেখুন"), url("compare"), "quiet")}${button("Share", "share-sns", item.id)}${button("Copy product link", "share")}<button type="button" class="quiet" data-do="report-fraud" data-value="${esc(item.id)}">${local("Report this item")}</button></div>
     </div>
     <aside class="surface buy-box" aria-label="${local("Purchase options")}">
       <div class="choice-toggle">${["retail", "bulk"].map((mode) => `<button type="button" data-do="buy-mode" data-value="${mode}" aria-pressed="${mode === buyMode}">${local(mode === "bulk" ? "Wholesale" : "Retail")}</button>`).join("")}</div>
@@ -3632,10 +3643,9 @@ function productPage() {
       <div class="buy-service"><strong>${t("Sold by", "বিক্রেতা")} ${link(store.name === "Store" ? local("Store") : store.name, url("store", { id: store.id }))}</strong><small>${t("Ships from", "পাঠানো হবে")} ${store.city ? esc(local(cityOnly(store.city))) : t("Not listed", "উল্লেখ নেই")}</small></div>
     </aside>
   </div>
-  ${protectionBox()}
+  ${protectionBox(false, true)}
   ${pdpBuybar(item)}
-  ${storeCard(item)}
-  ${fbtHTML(item)}
+  <div class="pdpx-store-fbt">${storeCard(item)}${fbtHTML(item)}</div>
   <section class="surface pdp-tabs" id="product-tabs">
     <div class="section-tabs" aria-label="${local("Product information")}">${pdpTabEntries()
       .map(
@@ -3645,12 +3655,11 @@ function productPage() {
       .join("")}</div>
     <div class="tab-content" id="product-tab-content">${productTab(currentProductTab)}</div>
   </section>
-  ${guidesSection(item)}
   ${peopleSearched(item)}
-  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link("Browse category", home(item.category))}</div><div class="pdp-rail-wrap"><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="-1" aria-label="${local("Previous items")}">‹</button><div class="pdp-rail">${alsoLikePending ? pdpRailSkeleton(6, true) : alsoLike.map((entry) => card(entry)).join("")}</div><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="1" aria-label="${local("Next items")}">›</button></div></section>
-  <section class="suite-block"><div class="small-heading"><h2>${local("Customers also viewed")}</h2>${link("Browse category", home(item.category))}</div>${catalogPending && !alsoViewed.length ? pdpTilesSkeleton(6) : tiles(alsoViewed)}</section>
-  ${sameStore.length || catalogPending ? `<section class="suite-block"><div class="small-heading"><h2>${local("More from this store")}</h2>${link("Visit store", url("store", { id: store.id }))}</div>${sameStore.length ? tiles(sameStore) : pdpTilesSkeleton(6)}</section>` : ""}
-  <section class="suite-block"><div class="small-heading"><h2>${local("More to love")}</h2>${link("Browse products", "/")}</div>${moreToLove.length ? tiles(moreToLove) : catalogPending ? pdpTilesSkeleton(12) : `<p class="muted">${local("More recommendations will appear once sellers list products.")}</p>`}</section>
+  <section class="suite-block"><div class="small-heading"><h2>${local("You may also like")}</h2>${link(t("View all →", "সব দেখুন →"), home(item.category))}</div><div class="pdp-rail-wrap"><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="-1" aria-label="${local("Previous items")}">‹</button><div class="pdp-rail">${alsoLikePending ? pdpRailSkeleton(6, true) : alsoLike.map((entry) => card(entry, false, false, false, true)).join("")}</div><button type="button" class="rail-arrow" data-do="rail-scroll" data-value="1" aria-label="${local("Next items")}">›</button></div></section>
+  ${alsoViewed.length || catalogPending ? `<section class="suite-block"><div class="small-heading"><h2>${local("Customers also viewed")}</h2>${link(t("View all →", "সব দেখুন →"), home(item.category))}</div>${catalogPending && !alsoViewed.length ? pdpTilesSkeleton(6) : tiles(alsoViewed, false, false, false, true)}</section>` : ""}
+  ${sameStore.length || catalogPending ? `<section class="suite-block"><div class="small-heading"><h2>${local("More from this store")}</h2>${link("Visit store", url("store", { id: store.id }))}</div>${sameStore.length ? tiles(sameStore, false, false, false, true) : pdpTilesSkeleton(6)}</section>` : ""}
+  <section class="suite-block"><div class="small-heading"><h2>${local("More to love")}</h2>${link(t("View all →", "সব দেখুন →"), "/")}</div>${moreToLove.length ? tiles(moreToLove, false, false, false, true) : catalogPending ? pdpTilesSkeleton(12) : `<p class="muted">${local("More recommendations will appear once sellers list products.")}</p>`}</section>
   <p class="pdp-belongs">${t("This product belongs to ", "এই পণ্যটি ")}${link(categoryName(item), home(item.category))}${item.sub ? ` › ${link(subDisplayLabel(item), url("search", { department: item.category, sub: item.sub }))}` : ""}</p>`
   );
 }
@@ -3854,7 +3863,7 @@ function fbtHTML(entry) {
       : `<section class="surface fbt-block fbt-reserve" aria-hidden="true"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span></section>`;
   const all = [entry, ...companions];
   const total = all.reduce((s, x) => s + (x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1)), 0);
-  return `<section class="surface fbt-block"><h2>${local("Frequently bought together")}</h2><div class="fbt-items">${all.map((x, i) => `${i ? `<span class="fbt-plus" aria-hidden="true">+</span>` : ""}<a class="fbt-item" href="${url("product", { id: x.id })}" title="${esc(x.name)}"><span class="fbt-thumb">${productImage(x, x.name, 'loading="lazy" decoding="async" fetchpriority="low"')}</span><span>${esc(x.name)}</span><strong>${cash(x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1))}</strong></a>`).join("")}</div><p class="fbt-total">${t(`Total for ${all.length} items: `, `${bnDigits(all.length)}টি পণ্যের মোট: `)}<strong>${cash(total)}</strong></p><button type="button" class="solid" data-do="fbt-add-all" data-value="${esc(entry.id)}">${local("Add all to cart")}</button></section>`;
+  return `<section class="surface fbt-block"><h2>${local("Frequently bought together")}</h2><div class="fbt-items">${all.map((x, i) => `${i ? `<span class="fbt-plus" aria-hidden="true">+</span>` : ""}<a class="fbt-item" href="${url("product", { id: x.id })}" title="${esc(x.name)}"><span class="fbt-thumb">${productImage(x, x.name, 'loading="lazy" decoding="async" fetchpriority="low"')}</span><span>${esc(x.name)}</span><strong>${cash(x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1))}</strong></a>`).join("")}</div><div class="pdpx-fbt-side"><p class="fbt-total">${t(`Total for ${all.length} items: `, `${bnDigits(all.length)}টি পণ্যের মোট: `)}<strong>${cash(total)}</strong></p><button type="button" class="solid" data-do="fbt-add-all" data-value="${esc(entry.id)}">${local("Add all to cart")}</button></div></section>`;
 }
 /* L38 FE-2 (F2-1): on a reviews-load failure the count comes from
    the catalogue/detail summary (liveResolved=false), never a fake
@@ -3931,7 +3940,9 @@ function guidesSection(entry) {
      manufacturer PDF to link (Phase 3). The .txt downloads below are
      honest documents generated from the listing — labelled as
      generated on this device, never presented as the manufacturer's manual. */
-  return `<section class="surface guides-section"><h2>${local("Item guides & documents")}</h2><p class="muted">${local("User manual (PDF) — No manufacturer manual on file for this product.")}</p><p class="muted">${local("Documents generated from this listing — download a copy for your records.")}</p><div class="pdp-shortcuts">${button("Download user manual (.txt)", "manual", entry.id, "quiet")}${button("Download specifications (.txt)", "specsheet", entry.id, "quiet")}</div></section>`;
+  const dlIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M5 20h14"/></svg>`;
+  const docIcon = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/></svg>`;
+  return `<section class="guides-section pdpx-docs"><h2>${local("Item guides & documents")}</h2><p class="muted">${local("User manual (PDF) — No manufacturer manual on file for this product.")}</p><p class="muted">${local("Documents generated from this listing — download a copy for your records.")}</p><button type="button" class="pdpx-doc-row" data-do="manual" data-value="${esc(entry.id)}"><span class="pdpx-doc-ico">${docIcon}</span><span class="pdpx-doc-copy"><strong>${local("Download user manual (.txt)")}</strong><small>${t("Generated from this listing", "এই তালিকা থেকে তৈরি")}</small></span><span class="pdpx-doc-dl">${dlIcon}</span></button><button type="button" class="pdpx-doc-row" data-do="specsheet" data-value="${esc(entry.id)}"><span class="pdpx-doc-ico">${docIcon}</span><span class="pdpx-doc-copy"><strong>${local("Download specifications (.txt)")}</strong><small>${t("Generated from this listing", "এই তালিকা থেকে তৈরি")}</small></span><span class="pdpx-doc-dl">${dlIcon}</span></button></section>`;
 }
 /* Council L10 FE-2 (P3-7): raw subcategory slug flash on the PDP
    ("appliances-laundry" visible pre-settle in BN). resolveSubName
@@ -3998,7 +4009,7 @@ function buyContent() {
      threshold. */
   /* D3: price lives in the info price box; the buy box shows the
      subtotal only (same figure was printed 3x in one viewport). */
-  return `<p class="in-stock">${local("In stock")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">${t(`Only ${stock} left — order soon`, `মাত্র ${bnDigits(stock)}টি বাকি — শীঘ্রই অর্ডার করুন`)}</p>` : ""}${item.maxPerShopper ? `<p class="muted">${t(`Max ${item.maxPerShopper} pc/shopper at this price`, `এই দামে প্রতি ক্রেতার সর্বোচ্চ ${bnDigits(item.maxPerShopper)}টি`)}</p>` : ""}${chosenVariant && chosenVariant.stock != null ? `<p class="muted">${availableForLabel(stock, chosenVariant.name)}</p>` : ""}${activeBundle(item) ? `<p class="bundle-tag">Bundle: buy ${activeBundle(item).qty} for ${cash(activeBundle(item).unit)} each${amount >= activeBundle(item).qty ? " — bundle price applied" : ` — add ${activeBundle(item).qty - amount} more to unlock`}</p>` : ""}${shipOptionsHTML(item)}${quantity()}<p class="muted" id="buy-subtotal">${t("Subtotal: ", "উপমোট: ")}${cash(unit * amount)}</p>${button("Buy now", "buy-now", "", "solid block")}${button("Add to cart", "add-detail", "", "quiet block")}`;
+  return `<p class="in-stock"><span class="pdpx-stock-dot" aria-hidden="true"></span>${local("In stock")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">${t(`Only ${stock} left — order soon`, `মাত্র ${bnDigits(stock)}টি বাকি — শীঘ্রই অর্ডার করুন`)}</p>` : ""}${item.maxPerShopper ? `<p class="muted">${t(`Max ${item.maxPerShopper} pc/shopper at this price`, `এই দামে প্রতি ক্রেতার সর্বোচ্চ ${bnDigits(item.maxPerShopper)}টি`)}</p>` : ""}${chosenVariant && chosenVariant.stock != null ? `<p class="muted">${availableForLabel(stock, chosenVariant.name)}</p>` : ""}${activeBundle(item) ? `<p class="bundle-tag">Bundle: buy ${activeBundle(item).qty} for ${cash(activeBundle(item).unit)} each${amount >= activeBundle(item).qty ? " — bundle price applied" : ` — add ${activeBundle(item).qty - amount} more to unlock`}</p>` : ""}${shipOptionsHTML(item)}${quantity()}<p class="pdpx-subtotal" id="buy-subtotal"><span>${t("Subtotal", "উপমোট")}</span><strong>${cash(unit * amount)}</strong></p>${button("Buy now", "buy-now", "", "solid block")}${button("Add to cart", "add-detail", "", "quiet block")}`;
 }
 /* L37 FE-2 (F2-2): type=number can only display Latin digits, so BN
    PDP qty read "1" amid Bangla. BN renders a text input carrying
@@ -4030,7 +4041,7 @@ function shipOptionsHTML(entry) {
   /* D3: the fee line under the option cards repeated the cards'
      fee + ETA a third time — dropped; the free-shipping threshold
      stays as one muted note when the fee is paid. */
-  return `<div class="ship-options" role="group" aria-label="${local("Delivery options")}">${opts.map((o) => `<button type="button" class="ship-option${o.id === shipOption ? " selected" : ""}" data-do="ship-option" data-value="${o.id}"><strong>${local(o.name)}</strong><span>${o.fee ? cash(o.fee) : local("Free")} · ${bnEta(o.eta)}</span><small>${t(`Get it by <span class="nowrap">${esc(o.range)}</span>`, `<span class="nowrap">${bnDateLabel(o.range)}</span> এর মধ্যে পাবেন`)}</small></button>`).join("")}</div>${free ? "" : `<p class="muted ship-fee-line" id="pdp-ship-fee"><small>${local(freeShipKey)}</small></p>`}`;
+  return `<div class="ship-options" role="group" aria-label="${local("Delivery options")}">${opts.map((o) => `<button type="button" class="ship-option${o.id === shipOption ? " selected" : ""}" data-do="ship-option" data-value="${o.id}" aria-pressed="${o.id === shipOption}"><span class="pdpx-radio" aria-hidden="true"></span><span class="pdpx-ship-main"><strong>${local(o.name)}</strong><small>${bnEta(o.eta)} · ${t(`Get it by <span class="nowrap">${esc(o.range)}</span>`, `<span class="nowrap">${bnDateLabel(o.range)}</span> এর মধ্যে পাবেন`)}</small></span><span class="pdpx-ship-fee">${o.fee ? cash(o.fee) : local("Free")}</span></button>`).join("")}</div>${free ? "" : `<p class="muted ship-fee-line" id="pdp-ship-fee"><small>${local(freeShipKey)}</small></p>`}`;
 }
 /* L41 FE-2 (E2 P2): ONE re-render path for every delivery-city /
    qty change — ship-option cards, fee line, service-commitment and
@@ -4103,7 +4114,7 @@ function productTab(which) {
   /* Description tab: the seller's full description, not the one-line
      summary under the buy box. Split on line breaks into paragraphs. */
   const descParas = String(stripProvenance(item.description ?? "")).split(/\n+/).map((s) => s.trim()).filter(Boolean);
-  return `<h2>${local("About this item")}</h2>${descParas.length ? descParas.map((para) => `<p>${esc(para)}</p>`).join("") : `<p class="muted">${t(`${esc(item.name)} is listed in ${esc(categoryName(item))} by ${esc(store.name)}. Select your option above or request a quote for bulk pricing.`, `${esc(item.name)} ${esc(categoryName(item))} বিভাগে ${esc(store.name)} দোকানের পণ্য। উপরে আপনার ধরন বেছে নিন অথবা পাইকারি দরপত্র চান।`)}</p>`}<dl class="facts"><div><dt>${local("Availability")}</dt><dd>${local("Retail and wholesale")}</dd></div><div><dt>${local("Purchase options")}</dt><dd>${local("Single item, bulk quote, or sample request")}</dd></div><div><dt>${local("Current offer")}</dt><dd id="current-offer">${currentOfferText(item)}</dd></div></dl>`;
+  return `<div class="pdpx-overview"><div class="pdpx-overview-main"><h2>${local("About this item")}</h2>${descParas.length ? descParas.map((para) => `<p>${esc(para)}</p>`).join("") : `<p class="muted">${t(`${esc(item.name)} is listed in ${esc(categoryName(item))} by ${esc(store.name)}. Select your option above or request a quote for bulk pricing.`, `${esc(item.name)} ${esc(categoryName(item))} বিভাগে ${esc(store.name)} দোকানের পণ্য। উপরে আপনার ধরন বেছে নিন অথবা পাইকারি দরপত্র চান।`)}</p>`}<dl class="facts"><div><dt>${local("Availability")}</dt><dd>${local("Retail and wholesale")}</dd></div><div><dt>${local("Purchase options")}</dt><dd>${local("Single item, bulk quote, or sample request")}</dd></div><div><dt>${local("Current offer")}</dt><dd id="current-offer">${currentOfferText(item)}</dd></div></dl></div>${guidesSection(item)}</div>`;
 }
 
 function allReviews() {
@@ -5961,29 +5972,161 @@ function justPlacedBanner() {
   return `<p class="demo-note">${t(`Order ${esc(placed)} placed — no payment was taken. It appears below.`, `অর্ডার ${esc(placed)} দেওয়া হয়েছে — কোনো পেমেন্ট নেওয়া হয়নি। নিচে দেখা যাচ্ছে।`)}</p>`;
 }
 
-/* PK-E (§2 #11): order confirmation — re-reads the just-placed orders
-   by number; nothing is trusted from the URL alone. */
+/* Order confirmation redesign (2026-12-11, user package): reference
+   layout — hero, 3-column summary, payment notice, 5-step timeline,
+   items + Buyer Protection side by side, CTA row, app banner.
+   Data: serverPlacedOrders (GET /orders, matched by placed numbers —
+   nothing trusted from the URL) + serverOrderDetails (items/history)
+   + serverPlacedItemImages (public product detail thumbnails, only
+   while the product is still active; otherwise an icon fallback).
+   No payment_status exists in the API and Nook takes no real
+   payments, so the notice never claims payment received. Backend
+   statuses placed/confirmed/shipped/delivered/completed/cancelled
+   map onto Placed/Processing/Shipped/Out for Delivery/Delivered;
+   there is no out-for-delivery status, so that step is never marked
+   complete from data we do not have. */
+let serverPlacedItemImages = {};
+const ocIcon = (paths, size = 20) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const OC_SHIELD = '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>';
+const OC_COPY = '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>';
+const OC_CHECK = '<path d="M4 12.5l5 5L20 6.5"/>';
+const OC_HEADSET = '<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="6" rx="2"/><rect x="17" y="13" width="4" height="6" rx="2"/><path d="M19 19a3 3 0 0 1-3 3h-3"/>';
+const OC_BAG = '<path d="M5 8h14l-1 12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z"/><path d="M8.5 10V6a3.5 3.5 0 0 1 7 0v4"/>';
+
+function ocArtwork(cancelled) {
+  /* Document + check + Nook bag, pure CSS/SVG (reference motif). */
+  return `<div class="oc-art${cancelled ? " oc-art-cancelled" : ""}" aria-hidden="true"><span class="oc-art-blob"></span><span class="oc-art-doc"><span class="oc-art-line"></span><span class="oc-art-line short"></span><span class="oc-art-line"></span><span class="oc-art-check">${ocIcon(cancelled ? '<path d="M6 6l12 12M18 6L6 18"/>' : OC_CHECK, 26)}</span></span><span class="oc-art-bag"><span class="oc-art-bag-handle"></span><strong>nook.</strong></span>${cancelled ? "" : '<span class="oc-spark s1"></span><span class="oc-spark s2"></span><span class="oc-spark s3"></span><span class="oc-spark s4"></span>'}</div>`;
+}
+
+function ocPaymentNotice(o) {
+  const method = String(o.payment_method ?? "").toLowerCase();
+  const body =
+    method === "cod"
+      ? t("Cash on delivery — no payment was taken. Pay the courier when your order arrives.", "ক্যাশ অন ডেলিভারি — কোনো পেমেন্ট নেওয়া হয়নি। অর্ডার পৌঁছালে কুরিয়ারকে টাকা দিন।")
+      : method
+        ? t(`${esc(paymentMethodLabel(o.payment_method))} selected — no real payment was taken. Nook payments are not live yet.`, `${esc(paymentMethodLabel(o.payment_method))} বেছে নেওয়া হয়েছে — কোনো আসল পেমেন্ট নেওয়া হয়নি। নুকের পেমেন্ট এখনো চালু হয়নি।`)
+        : t("No payment was taken.", "কোনো পেমেন্ট নেওয়া হয়নি।");
+  return `<p class="oc-pay-note">${ocIcon(OC_SHIELD, 18)}<span>${body}</span></p>`;
+}
+
+function ocTimeline(o, detail) {
+  if (o.status === "cancelled")
+    return `<section class="surface oc-card oc-cancelled-note"><h2>${t("Order cancelled", "অর্ডার বাতিল হয়েছে")}</h2><p class="muted">${t("This order was cancelled, so it will not be delivered and Buyer Protection coverage does not apply.", "এই অর্ডারটি বাতিল করা হয়েছে, তাই এটি ডেলিভারি হবে না এবং ক্রেতা সুরক্ষা প্রযোজ্য নয়।")}</p></section>`;
+  const steps = [
+    ["placed", "Order Placed", "অর্ডার দেওয়া হয়েছে"],
+    ["confirmed", "Processing", "প্রসেসিং চলছে"],
+    ["shipped", "Shipped", "পাঠানো হয়েছে"],
+    ["out_for_delivery", "Out for Delivery", "ডেলিভারির জন্য বের হয়েছে"],
+    ["delivered", "Delivered", "ডেলিভারি হয়েছে"],
+  ];
+  const rank = { placed: 0, confirmed: 1, shipped: 2, delivered: 4, completed: 4 }[o.status] ?? 0;
+  const at = {};
+  for (const h of detail?.history ?? []) if (!at[h.status]) at[h.status] = h.at;
+  if (at.completed && !at.delivered) at.delivered = at.completed;
+  const eta = orderEta(o);
+  return `<section class="surface oc-card oc-timeline-card"><h2 class="oc-sr-only">${t("Delivery progress", "ডেলিভারির অগ্রগতি")}</h2><ol class="oc-timeline" style="--oc-progress:${(rank / 4) * 100}%">${steps
+    .map(([key, en, bn], i) => {
+      const state = o.status === "completed" || i < rank ? "done" : i === rank ? "current" : "todo";
+      const when = at[key] ? fmtOrderDate(new Date(at[key])) : i === 4 && eta && rank < 4 ? t(`Get it by ${esc(eta)}`, `${bnDateLabel(eta)} এর মধ্যে পাবেন`) : "";
+      return `<li class="oc-step ${state}"${state === "current" ? ' aria-current="step"' : ""}><span class="oc-step-dot">${state === "done" || (state === "current" && at[key]) ? ocIcon(OC_CHECK, 15) : t(String(i + 1), bnDigits(i + 1))}</span><span class="oc-step-label">${t(en, bn)}</span>${when ? `<span class="oc-step-when">${when}</span>` : ""}<span class="oc-sr-only">${state === "done" ? t("(completed)", "(সম্পন্ন)") : state === "current" ? t("(current status)", "(বর্তমান অবস্থা)") : t("(upcoming)", "(আসছে)")}</span></li>`;
+    })
+    .join("")}</ol>${(() => { const line = orderEtaLine(o); return line.includes("delayed") || line.includes("দেরি") ? `<div class="oc-eta">${line}</div>` : ""; })()}</section>`;
+}
+
+function ocOrderBlock(o) {
+  const detail = serverOrderDetails[o.id];
+  const items = detail?.items ?? null;
+  const cancelled = o.status === "cancelled";
+  const statusNote = {
+    placed: t("We've received your order.", "আমরা আপনার অর্ডার পেয়েছি।"),
+    confirmed: t("The seller confirmed your order and is preparing it.", "বিক্রেতা আপনার অর্ডার নিশ্চিত করেছেন এবং প্রস্তুত করছেন।"),
+    shipped: t("Your order is on its way.", "আপনার অর্ডার পথে আছে।"),
+    delivered: t("Your order was delivered.", "আপনার অর্ডার ডেলিভারি হয়েছে।"),
+    completed: t("Your order is complete.", "আপনার অর্ডার সম্পন্ন হয়েছে।"),
+    cancelled: t("This order was cancelled.", "এই অর্ডারটি বাতিল করা হয়েছে।"),
+  }[o.status] ?? "";
+  const itemRows = items
+    ? items
+        .map((it) => {
+          const entry = it.product_id ? serverPlacedItemImages[it.product_id] : null;
+          const thumb = entry ? productImage(entry, it.name, 'loading="lazy"') : `<span class="oc-item-fallback" aria-hidden="true">${ico("package")}</span>`;
+          const name = it.product_id && entry ? `<a href="${url("product", { id: it.product_id })}">${esc(it.name)}</a>` : esc(it.name);
+          return `<li class="oc-item"><span class="oc-item-thumb">${thumb}</span><span class="oc-item-copy"><strong>${name}</strong><small>${it.variant_name ? esc(it.variant_name) + " · " : ""}${t(`Qty: ${it.qty}`, `পরিমাণ: ${bnDigits(it.qty)}`)} · ${cash(it.unit_price)} ${t("each", "প্রতিটি")}</small></span><strong class="oc-item-total">${money(it.line_total)}</strong></li>`;
+        })
+        .join("")
+    : "";
+  return `<div class="oc-order">
+    <section class="surface oc-card oc-summary" aria-label="${t("Order summary", "অর্ডারের সারসংক্ষেপ")}">
+      <div class="oc-summary-col">
+        <span class="oc-summary-label">${t("Order Number", "অর্ডার নম্বর")}</span>
+        <span class="oc-order-number"><strong>${esc(o.order_number)}</strong><button type="button" class="oc-copy" data-do="copy-order-number" data-value="${esc(o.order_number)}" aria-label="${t(`Copy order number ${esc(o.order_number)}`, `অর্ডার নম্বর ${esc(o.order_number)} কপি করুন`)}">${ocIcon(OC_COPY, 16)}<span class="oc-copy-text">${t("Copy", "কপি")}</span></button></span>
+        <span class="oc-summary-sub">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) : ""}${o.city ? ` · ${esc(local(cityOnly(o.city)))}` : ""}${detail?.store_name ? ` · ${esc(displayStoreName(detail.store_name))}` : ""}</span>
+      </div>
+      <div class="oc-summary-col">
+        <span class="oc-summary-label">${t("Total Amount", "মোট পরিমাণ")}</span>
+        <strong class="oc-total">${money(o.total)}</strong>
+        <span class="oc-summary-sub">${esc(paymentMethodLabel(o.payment_method))}${o.shipping_fee ? ` · ${t("Delivery", "ডেলিভারি")} ${cash(o.shipping_fee)}` : ""}</span>
+      </div>
+      <div class="oc-summary-col oc-summary-status">
+        <span class="oc-status-chip${cancelled ? " cancelled" : ""}"><span class="oc-status-dot" aria-hidden="true"></span>${esc(orderStatusLabel(o.status))}</span>
+        ${statusNote ? `<span class="oc-summary-sub">${statusNote}</span>` : ""}
+      </div>
+    </section>
+    ${cancelled ? "" : ocPaymentNotice(o)}
+    ${ocTimeline(o, detail)}
+    <div class="oc-detail-grid">
+      <section class="surface oc-card">
+        <h2 class="oc-card-title"><span class="oc-title-icon">${ico("package")}</span>${items ? t(`Order Items (${items.length})`, `অর্ডারের পণ্য (${bnDigits(items.length)})`) : t("Order Items", "অর্ডারের পণ্য")}</h2>
+        ${items ? (items.length ? `<ul class="oc-items">${itemRows}</ul>` : `<p class="muted">${local("No items recorded for this order.")}</p>`) : `<p class="muted">${local("Items couldn't be loaded for this order.")}</p>`}
+      </section>
+      <section class="surface oc-card oc-protection">
+        <h2 class="oc-card-title"><span class="oc-title-icon">${ocIcon(OC_SHIELD, 20)}</span>${local("Buyer Protection")}</h2>
+        <div class="oc-protection-body"><span class="oc-protection-shield" aria-hidden="true">${ocIcon(OC_SHIELD, 44)}</span><p class="muted">${cancelled ? t("This order was cancelled, so Buyer Protection coverage does not apply.", "এই অর্ডারটি বাতিল করা হয়েছে, তাই ক্রেতা সুরক্ষা প্রযোজ্য নয়।") : local("Full refund if your order doesn’t arrive or isn’t as described. Coverage lasts 15 days after delivery for general issues, and 90 days for non-receipt. No real payment is taken on Nook.")}</p></div>
+        <p class="oc-protection-action"><a class="quiet" href="${url("protection")}">${t("Learn More", "আরও জানুন")} <span aria-hidden="true">→</span></a></p>
+      </section>
+    </div>
+    <nav class="oc-actions" aria-label="${t("Order actions", "অর্ডারের অ্যাকশন")}">
+      <button type="button" class="solid oc-action-primary" data-do="track" data-value="${esc(o.id)}">${ocIcon(OC_BAG, 18)}${t("Track Your Order", "অর্ডার ট্র্যাক করুন")}<span aria-hidden="true">→</span></button>
+      <a class="quiet" href="/">${ico("house")}${local("Continue shopping")}</a>
+      <a class="quiet" href="${url("contact")}">${ocIcon(OC_HEADSET, 18)}${t("Contact Support", "সাপোর্টে যোগাযোগ করুন")}</a>
+    </nav>
+  </div>`;
+}
+
 function confirmationPage() {
   if (!authedNow) return signInEmpty("Order confirmation", "Sign in to see your order confirmation.");
   const placed = serverPlacedOrders ?? [];
   if (!placed.length)
     return (
-      crumb("Order confirmation") +
+      crumb(["Orders", url("orders")], "Order confirmation") +
       empty(
         "Order not found",
         "This confirmation link has no orders attached, or the orders couldn't be loaded.",
-        actionLink("View orders", url("orders")),
+        actionLink("View orders", url("orders")) + link("Continue shopping", "/", "quiet"),
       )
     );
+  const allCancelled = placed.every((o) => o.status === "cancelled");
   return (
     crumb(["Orders", url("orders")], "Order confirmation") +
-    heading("Order confirmed", "Thank you — your order is placed. No payment was taken.") +
-    placed.map((o) => {
-      const detail = serverOrderDetails[o.id];
-      const eta = orderEta(o);
-      return `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.order_number)}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(local(cityOnly(o.city ?? "")))} · ${esc(paymentMethodLabel(o.payment_method))}</p></div>${badge(orderStatusLabel(o.status))}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} ${t(`× ${it.qty}`, `× ${bnDigits(it.qty)}`)} — ${money(it.line_total)}</p>`).join("") : ""}${orderEtaLine(o)}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${actionLink("View orders", url("orders"))}${link("Continue shopping", "/", "quiet")}</div></article>`;
-    }).join("") +
-    protectionBox()
+    `<div class="oc-page">
+      <section class="oc-hero">
+        ${ocArtwork(allCancelled)}
+        <div class="oc-hero-copy">
+          <h1>${allCancelled ? t("Order Cancelled", "অর্ডার বাতিল হয়েছে") : t("Order Confirmed!", "অর্ডার নিশ্চিত হয়েছে!")}</h1>
+          <p>${allCancelled ? t("This order was cancelled. No payment was taken.", "এই অর্ডারটি বাতিল করা হয়েছে। কোনো পেমেন্ট নেওয়া হয়নি।") : t("Thank you for shopping with Nook. Your order has been placed successfully. No payment was taken.", "নুকে কেনাকাটার জন্য ধন্যবাদ। আপনার অর্ডার সফলভাবে দেওয়া হয়েছে। কোনো পেমেন্ট নেওয়া হয়নি।")}</p>
+        </div>
+      </section>
+      ${placed.map(ocOrderBlock).join("")}
+      <section class="oc-app-banner" aria-label="${t("Nook app", "নুক অ্যাপ")}">
+        <span class="oc-app-phone" aria-hidden="true"><span class="oc-app-screen"><strong>nook.</strong><span></span><span></span><span class="short"></span></span></span>
+        <div class="oc-app-copy">
+          <h2>${t("Shop on the Go!", "চলতে চলতে কেনাকাটা!")}</h2>
+          <p>${t("The Nook app is coming soon — shop on the website for now.", "নুক অ্যাপ শীঘ্রই আসছে — আপাতত ওয়েবসাইটে কেনাকাটা করুন।")}</p>
+        </div>
+        <div class="oc-app-badges"><span>${local("App Store — coming soon")}</span><span>${local("Google Play — coming soon")}</span></div>
+      </section>
+    </div>`
   );
 }
 
@@ -6929,8 +7072,10 @@ async function paint({ bootRepaint = false } = {}) {
     help: () => supportPage(false),
     protection: () => supportPage(true),
     contact: async () => (await loadContact()).contactPage(),
-    seller: async () => (await loadSeller()).sellerPage(p),
-    "seller-register": async () => (await loadSeller()).sellerRegisterPage(p),
+    /* Fresh params: in-page pushState (product form) must win over
+       load-time p when paint() runs after a mutation. */
+    seller: async () => (await loadSeller()).sellerPage(new URLSearchParams(location.search)),
+    "seller-register": async () => (await loadSeller()).sellerRegisterPage(new URLSearchParams(location.search)),
   };
   main.classList.toggle("seller-main", view === "seller" || view === "seller-register");
   /* D2-01: market.css hides #result-count unless body.search-view
@@ -7334,8 +7479,8 @@ function updateAmount(input) {
   /* F2-04: retail live subtotal + unit price follow the bundle
      threshold — and the selected variant price. */
   if ($("buy-subtotal")) {
-    $("buy-subtotal").textContent =
-      t("Subtotal: ", "উপমোট: ") + cash(pdpUnitPrice(item, amount) * amount);
+    $("buy-subtotal").innerHTML =
+      `<span>${t("Subtotal", "উপমোট")}</span><strong>${cash(pdpUnitPrice(item, amount) * amount)}</strong>`;
     const pp = document.querySelector(".purchase-price .money");
     if (pp) pp.textContent = cash(pdpUnitPrice(item, amount));
   }
@@ -8618,6 +8763,15 @@ document.addEventListener("click", (event) => {
       const api = await import("./api.js");
       if (typeof api.logout === "function") { await api.logout(); location.href = action === "account-sign-out" ? "/" : url("orders"); }
       else notify(t("Sign-out isn't available right now.", "এখন সাইন আউট করা যাচ্ছে না।"));
+    })();
+  } else if (action === "copy-order-number") {
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        const label = control.querySelector(".oc-copy-text");
+        if (label) { label.textContent = t("Copied", "কপি হয়েছে"); setTimeout(() => { if (label.isConnected) label.textContent = t("Copy", "কপি"); }, 2000); }
+        notify(t("Order number copied", "অর্ডার নম্বর কপি হয়েছে"));
+      } catch { notify(t("Copy this order number: " + value, "এই অর্ডার নম্বরটি কপি করুন: " + value)); }
     })();
   } else if (action === "copy-tracking") {
     void (async () => {
@@ -10301,7 +10455,7 @@ function iprStatusMeaning(status) {
 function pkfIprMineHTML(reports, legacy) {
   const rows = (reports ?? []).map(
     (d) =>
-      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.right_type)} · ${esc(d.holder_name)} · ${esc(String(d.created_at ?? "").slice(0, 10))} · ${t("status:", "অবস্থা:")} <strong>${esc(d.status)}</strong></li>`,
+      `<li><strong>${esc(d.ref)}</strong> — ${esc(d.right_type)} · ${esc(d.holder_name)} · ${esc(String(d.created_at ?? "").slice(0, 10))} · ${t("status:", "অবস্থা:")} <strong class="ipr-status">${esc(d.status)}</strong></li>`,
   );
   const legacyRows = (legacy ?? []).map(
     (d) =>
@@ -10309,7 +10463,7 @@ function pkfIprMineHTML(reports, legacy) {
   );
   if (!rows.length && !legacyRows.length)
     return `<p class="muted">${t("No IPR reports yet.", "এখনো কোনো আইপিআর প্রতিবেদন নেই।")}</p>`;
-  return `<ul class="pkf-list">${rows.join("")}${legacyRows.join("")}</ul>`;
+  return `<ul class="pkf-list ipr-report-list">${rows.join("")}${legacyRows.join("")}</ul>`;
 }
 async function iprPage() {
   pkfDeferBind("ipr");
@@ -10335,17 +10489,16 @@ async function iprPage() {
   refocusLiveField('form[data-pkf-form="ipr-lookup"]', lookupSnap.focus);
   const iprRightType = ["trademark", "copyright", "patent"].includes(iprSnap.values.right_type) ? iprSnap.values.right_type : "trademark";
   return (
-    pkfCrumb(t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান")) +
-    pkfHeading(
-      t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান"),
-      t("If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6.", "নুকে কোনো পণ্য আপনার ট্রেডমার্ক, কপিরাইট বা পেটেন্ট লঙ্ঘন করলে এখানে জানান। নিয়ম ভাঙা পণ্য নুক সরিয়ে দেয় — ব্যবহারের শর্তাবলি §6 দেখুন।"),
-    ) +
-    `<div class="policy-body">` +
-    `<section class="surface pad"><h2>${t("How reporting works — 4 steps", "অভিযোগ যেভাবে কাজ করে — ৪ ধাপ")}</h2><p class="muted">${t("Nook follows the same four steps as the live IPP platform:", "নুক লাইভ IPP প্ল্যাটফর্মের একই চার ধাপ অনুসরণ করে:")}</p><ol class="pkf-steps"><li><strong>${t("1. Account Registration", "১. অ্যাকাউন্ট নিবন্ধন")}</strong><span>${t("Sign in to your Nook account — reports are filed under your account.", "আপনার নুক অ্যাকাউন্টে সাইন ইন করুন — প্রতিবেদন আপনার অ্যাকাউন্টে জমা হয়।")}</span></li><li><strong>${t("2. IPR Authentication", "২. আইপিআর যাচাইকরণ")}</strong><span>${t("Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links.", "প্রমাণ করুন অধিকার আপনার: নিচে অধিকারীর নাম দিন ও প্রমাণের লিংক দিন (নিবন্ধন, লাইসেন্স বা প্রকাশনার প্রমাণ) — সর্বোচ্চ ৫টি লিংক।")}</span></li><li><strong>${t("3. Notice Submission", "৩. বিজ্ঞপ্তি জমা")}</strong><span>${t("Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it.", "এই ফর্ম দিয়ে বিজ্ঞপ্তি জমা দিন। এটি নুকে পাঠানো হবে এবং আপনি NK-IPR-… দিয়ে শুরু হওয়া একটি রেফারেন্স নম্বর পাবেন। এটি রাখুন।")}</span></li><li><strong>${t("4. Status Check", "৪. অবস্থা যাচাই")}</strong><span>${t("Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”.", "নিচের অনুসন্ধান দিয়ে আপনার রেফারেন্স নম্বর দিয়ে আবার দেখুন। আপনার জমা দেওয়া প্রতিবেদন “আমার প্রতিবেদন”-এ তালিকাভুক্ত থাকে।")}</span></li></ol></section>` +
-    `<section class="surface pad"><h2>${t("Submit a notice", "বিজ্ঞপ্তি জমা দিন")}</h2><div id="pkf-ipr-form-wrap"><form class="suite-form" data-pkf-form="ipr" novalidate><label>${t("IPR type", "আইপিআর ধরন")}<select name="right_type" required><option value="trademark"${iprRightType === "trademark" ? " selected" : ""}>${t("Trademark", "ট্রেডমার্ক")}</option><option value="copyright"${iprRightType === "copyright" ? " selected" : ""}>${t("Copyright", "কপিরাইট")}</option><option value="patent"${iprRightType === "patent" ? " selected" : ""}>${t("Patent", "পেটেন্ট")}</option></select></label><label>${t("Rights-holder name", "অধিকারীর নাম")}<input name="holder_name" required maxlength="200" placeholder="${t("Person or company that owns the right", "যে ব্যক্তি বা প্রতিষ্ঠান অধিকারের মালিক")}" value="${esc(iprSnap.values.holder_name ?? "")}"></label><label>${t("Contact email", "যোগাযোগের ইমেইল")}<input name="contact_email" type="email" required maxlength="200" placeholder="you@example.com" value="${esc(iprSnap.values.contact_email ?? "")}"></label><label>${t("Listing URL or product", "পণ্যের URL বা পণ্য")}<input name="listing" required maxlength="500" placeholder="${t("Paste the Nook listing link, or the product name / ID", "নুক পণ্যের লিংক, অথবা পণ্যের নাম / ID পেস্ট করুন")}" value="${esc(iprSnap.values.listing ?? "")}"></label><label>${t("Description", "বিবরণ")}<textarea name="description" required rows="4" maxlength="2000" placeholder="${t("What is infringed, and how? At least 20 characters.", "কী লঙ্ঘন হয়েছে, কীভাবে? অন্তত ২০ অক্ষর।")}">${esc(iprSnap.values.description ?? "")}</textarea></label><label>${t("Evidence links (optional)", "প্রমাণের লিংক (ঐচ্ছিক)")}<textarea name="evidence_urls" rows="3" maxlength="2500" placeholder="${t("One http(s) link per line, up to 5 — e.g. your registration or publication page", "প্রতি লাইনে একটি http(s) লিংক, সর্বোচ্চ ৫টি — যেমন আপনার নিবন্ধন বা প্রকাশনার পাতা")}">${esc(iprSnap.values.evidence_urls ?? "")}</textarea><small class="muted">${t("Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs.", "প্রমাণ শুধু লিংক — নুক এখানে কোনো ফাইল আপলোড নেয় না। সর্বোচ্চ ৫টি http(s) URL।")}</small></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">${t("Submit IPR notice", "আইপিআর বিজ্ঞপ্তি জমা দিন")}</button><p class="muted"><small>${t("Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not.", "আপনার নুক অ্যাকাউন্টে জমা হবে। আপনাকে সাইন ইন থাকতে হবে — সাইন ইন না থাকলে ফর্ম সাইন ইন করতে বলবে।")}</small></p></form></div></section>` +
-    `<section class="surface pad"><h2>${t("Check a report's status", "প্রতিবেদনের অবস্থা দেখুন")}</h2><form class="suite-form" data-pkf-form="ipr-lookup" novalidate><label>${t("Reference number", "রেফারেন্স নম্বর")}<input name="ref" required maxlength="40" placeholder="NK-IPR-XXXXXXXX" value="${esc(lookupSnap.values.ref ?? "")}"></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid" type="submit">${t("Check status", "অবস্থা দেখুন")}</button></form><div id="pkf-ipr-lookup-result"></div><p class="muted"><small>${t("Only the reporter (and Nook admins) can read a report — any other reference shows “not found”.", "শুধু অভিযোগকারী (এবং নুকের অ্যাডমিন) প্রতিবেদন পড়তে পারেন — অন্য কোনো রেফারেন্সে “পাওয়া যায়নি” দেখাবে।")}</small></p></section>` +
-    `<section class="surface pad"><h2>${t("My reports", "আমার প্রতিবেদন")}</h2><p class="muted">${t("Status meanings: received — filed, waiting for review · under review — an admin is checking it · action taken — claim upheld, listing actioned · rejected — claim did not hold · closed — closed without action. A resolved report (action taken, rejected or closed) is final and cannot change again.", "অবস্থার অর্থ: প্রাপ্ত — জমা হয়েছে, পর্যালোচনার অপেক্ষায় · পর্যালোচনাধীন — অ্যাডমিন যাচাই করছেন · ব্যবস্থা নেওয়া হয়েছে — অভিযোগ সত্য প্রমাণিত, পণ্যের বিরুদ্ধে ব্যবস্থা নেওয়া হয়েছে · খারিজ — অভিযোগ টেকেনি · বন্ধ — ব্যবস্থা ছাড়াই বন্ধ। সমাধান হওয়া প্রতিবেদন (ব্যবস্থা নেওয়া, খারিজ বা বন্ধ) চূড়ান্ত এবং আর বদলাবে না।")}</p><div id="pkf-ipr-mine">${reports === null ? `<p class="muted">${t("Sign in to see the reports filed under your account.", "আপনার অ্যাকাউন্টে জমা দেওয়া প্রতিবেদন দেখতে সাইন ইন করুন।")}</p>` : pkfIprMineHTML(reports, legacy)}</div></section>` +
-    `<section class="surface pad"><h2>${t("What happens next", "এরপর কী হবে")}</h2><p>${t("Your notice is filed with status <strong>received</strong>. A Nook admin reviews it through the IPR review queue (received → under review → action taken, rejected or closed) — the listing is actioned only if the claim is upheld. There is no promised review time: Nook publishes no 24–72 hour turnaround, and there is no admin review dashboard yet — admins review reports through the review API, and a dashboard for that queue is still to be decided. Check your report's status any time with the lookup above or under “My reports”.", "আপনার বিজ্ঞপ্তি <strong>প্রাপ্ত</strong> অবস্থায় জমা হবে। নুকের অ্যাডমিন আইপিআর পর্যালোচনা সারিতে এটি দেখবেন (প্রাপ্ত → পর্যালোচনাধীন → ব্যবস্থা নেওয়া, খারিজ বা বন্ধ) — অভিযোগ সত্য প্রমাণিত হলেই পণ্যের বিরুদ্ধে ব্যবস্থা নেওয়া হবে। কোনো নির্দিষ্ট পর্যালোচনার সময় দেওয়া হয় না: নুক ২৪–৭২ ঘণ্টার সময়সীমা দেয় না, এবং অ্যাডমিন পর্যালোচনার ড্যাশবোর্ড এখনো নেই — অ্যাডমিনরা পর্যালোচনা API দিয়ে প্রতিবেদন দেখেন, আর সেই সারির ড্যাশবোর্ড এখনো সিদ্ধান্ত হয়নি। উপরের অনুসন্ধান বা “আমার প্রতিবেদন” দিয়ে যেকোনো সময় আপনার প্রতিবেদনের অবস্থা দেখুন।")} ${t("You can also raise the same issue through the ", "একই বিষয় আপনি এখান দিয়েও জানাতে পারেন: ")}<a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a> ${t("or open a dispute from an order at ", "অথবা অর্ডার থেকে বিরোধ খুলুন: ")}<a class="quiet" href="/commerce.html?view=disputes-reports">${t("Disputes & Reports", "বিরোধ ও প্রতিবেদন")}</a>.</p></section></div>`
+    `<nav class="crumb" aria-label="${local("Breadcrumb")}"><a href="/">${esc(local("Home"))}</a><span aria-hidden="true">›</span><a href="/commerce.html?view=help">${esc(local("Help Center"))}</a><span aria-hidden="true">›</span><span>${esc(t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান"))}</span></nav>` +
+    `<section class="ipr-hero"><div class="ipr-hero-copy"><h1>${t("Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান")}</h1><p>${t("If a listing on Nook infringes your trademark, copyright or patent, tell us here. Nook removes listings that break the rules — see Terms of Use §6.", "নুকে কোনো পণ্য আপনার ট্রেডমার্ক, কপিরাইট বা পেটেন্ট লঙ্ঘন করলে এখানে জানান। নিয়ম ভাঙা পণ্য নুক সরিয়ে দেয় — ব্যবহারের শর্তাবলি §6 দেখুন।")}</p></div><div class="ipr-hero-art" aria-hidden="true"><svg class="ipr-hero-svg" viewBox="0 0 300 190" aria-hidden="true" focusable="false"><ellipse cx="205" cy="150" rx="120" ry="52" fill="#FFE3D4"/><g transform="rotate(-10 78 82)"><rect x="38" y="28" width="80" height="108" rx="8" fill="#fff" stroke="#F3D9CB"/><rect x="52" y="44" width="52" height="34" rx="4" fill="#EDEDF0"/><circle cx="66" cy="56" r="6" fill="#C9C9D1"/><path d="M52 78l16-14 12 10 10-8 14 12z" fill="#C9C9D1"/><rect x="52" y="92" width="52" height="6" rx="3" fill="#E3E3E8"/><rect x="52" y="104" width="40" height="6" rx="3" fill="#E3E3E8"/></g><g transform="rotate(9 238 74)"><rect x="202" y="22" width="72" height="98" rx="8" fill="#fff" stroke="#F3D9CB"/><rect x="215" y="36" width="46" height="30" rx="4" fill="#EDEDF0"/><circle cx="227" cy="47" r="5" fill="#C9C9D1"/><path d="M215 66l14-12 10 8 9-7 13 11z" fill="#C9C9D1"/><rect x="215" y="78" width="46" height="6" rx="3" fill="#E3E3E8"/><rect x="215" y="90" width="34" height="6" rx="3" fill="#E3E3E8"/></g><path d="M160 18l52 18v46c0 38-22 62-52 76-30-14-52-38-52-76V36z" fill="#FFF1E9" stroke="#F45116" stroke-width="9" stroke-linejoin="round"/><circle cx="160" cy="86" r="27" fill="none" stroke="#F45116" stroke-width="7"/><text x="160" y="99" text-anchor="middle" font-family="Jakarta,system-ui,sans-serif" font-size="34" font-weight="800" fill="#F45116">C</text></svg></div></section>` +
+    `<div class="ipr-layout">` +
+    `<section class="surface pad ipr-steps-card"><h2>${t("How reporting works — 4 steps", "অভিযোগ যেভাবে কাজ করে — ৪ ধাপ")}</h2><p class="muted">${t("Nook follows the same four steps as the live IPP platform:", "নুক লাইভ IPP প্ল্যাটফর্মের একই চার ধাপ অনুসরণ করে:")}</p><ol class="ipr-steps"><li><span class="ipr-step-num" aria-hidden="true">1</span><div><strong>${t("Account Registration", "অ্যাকাউন্ট নিবন্ধন")}</strong><span>${t("Sign in to your Nook account — reports are filed under your account.", "আপনার নুক অ্যাকাউন্টে সাইন ইন করুন — প্রতিবেদন আপনার অ্যাকাউন্টে জমা হয়।")}</span></div></li><li><span class="ipr-step-num" aria-hidden="true">2</span><div><strong>${t("IPR Authentication", "আইপিআর যাচাইকরণ")}</strong><span>${t("Show you hold the right: give the rights-holder name below and link evidence (registration, licence or publication proof) — up to 5 links.", "প্রমাণ করুন অধিকার আপনার: নিচে অধিকারীর নাম দিন ও প্রমাণের লিংক দিন (নিবন্ধন, লাইসেন্স বা প্রকাশনার প্রমাণ) — সর্বোচ্চ ৫টি লিংক।")}</span></div></li><li><span class="ipr-step-num" aria-hidden="true">3</span><div><strong>${t("Notice Submission", "বিজ্ঞপ্তি জমা")}</strong><span>${t("Submit the notice with this form. It is sent to Nook and you get a reference number starting NK-IPR-… Keep it.", "এই ফর্ম দিয়ে বিজ্ঞপ্তি জমা দিন। এটি নুকে পাঠানো হবে এবং আপনি NK-IPR-… দিয়ে শুরু হওয়া একটি রেফারেন্স নম্বর পাবেন। এটি রাখুন।")}</span></div></li><li><span class="ipr-step-num" aria-hidden="true">4</span><div><strong>${t("Status Check", "অবস্থা যাচাই")}</strong><span>${t("Check back with your reference number using the lookup below. Your submitted reports are listed under “My reports”.", "নিচের অনুসন্ধান দিয়ে আপনার রেফারেন্স নম্বর দিয়ে আবার দেখুন। আপনার জমা দেওয়া প্রতিবেদন “আমার প্রতিবেদন”-এ তালিকাভুক্ত থাকে।")}</span></div></li></ol><div class="ipr-commit"><svg class="ipr-commit-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l7 2.5V11c0 4.6-3 7.7-7 9.5C8 18.7 5 15.6 5 11V5.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m9 11.5 2 2 4-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><div><strong>${t("Our Commitment", "আমাদের অঙ্গীকার")}</strong><p>${t("We take intellectual property rights seriously and are committed to protecting creators, brands and rights owners.", "আমরা মেধাস্বত্বকে গুরুত্ব দিই এবং স্রষ্টা, ব্র্যান্ড ও অধিকারীদের সুরক্ষায় প্রতিশ্রুতিবদ্ধ।")}</p></div></div></section>` +
+    `<section class="surface pad ipr-form-card"><h2>${t("Submit a notice", "বিজ্ঞপ্তি জমা দিন")}</h2><p class="muted ipr-form-sub">${t("Please provide the required information to report intellectual property infringement.", "মেধাস্বত্ব লঙ্ঘনের অভিযোগ জানাতে প্রয়োজনীয় তথ্য দিন।")}</p><div id="pkf-ipr-form-wrap"><form class="suite-form ipr-form" data-pkf-form="ipr" novalidate><div class="ipr-row"><label><span class="ipr-label-text">${t("IPR type", "আইপিআর ধরন")} <span class="ipr-req" aria-hidden="true">*</span></span><select name="right_type" required><option value="trademark"${iprRightType === "trademark" ? " selected" : ""}>${t("Trademark", "ট্রেডমার্ক")}</option><option value="copyright"${iprRightType === "copyright" ? " selected" : ""}>${t("Copyright", "কপিরাইট")}</option><option value="patent"${iprRightType === "patent" ? " selected" : ""}>${t("Patent", "পেটেন্ট")}</option></select></label><label><span class="ipr-label-text">${t("Rights-holder name", "অধিকারীর নাম")} <span class="ipr-req" aria-hidden="true">*</span></span><input name="holder_name" required maxlength="200" placeholder="${t("Person or company that owns the right", "যে ব্যক্তি বা প্রতিষ্ঠান অধিকারের মালিক")}" value="${esc(iprSnap.values.holder_name ?? "")}"></label></div><div class="ipr-row"><label><span class="ipr-label-text">${t("Contact email", "যোগাযোগের ইমেইল")} <span class="ipr-req" aria-hidden="true">*</span></span><input name="contact_email" type="email" required maxlength="200" placeholder="you@example.com" value="${esc(iprSnap.values.contact_email ?? "")}"></label><label><span class="ipr-label-text">${t("Listing URL or product", "পণ্যের URL বা পণ্য")} <span class="ipr-req" aria-hidden="true">*</span></span><input name="listing" required maxlength="500" placeholder="${t("Paste the Nook listing link, or the product name / ID", "নুক পণ্যের লিংক, অথবা পণ্যের নাম / ID পেস্ট করুন")}" value="${esc(iprSnap.values.listing ?? "")}"></label></div><label><span class="ipr-label-text">${t("Description", "বিবরণ")} <span class="ipr-req" aria-hidden="true">*</span></span><textarea name="description" required rows="4" maxlength="2000" placeholder="${t("What is infringed, and how? At least 20 characters.", "কী লঙ্ঘন হয়েছে, কীভাবে? অন্তত ২০ অক্ষর।")}">${esc(iprSnap.values.description ?? "")}</textarea></label><label><span class="ipr-label-text">${t("Evidence links (optional)", "প্রমাণের লিংক (ঐচ্ছিক)")}</span><textarea name="evidence_urls" rows="3" maxlength="2500" placeholder="${t("One http(s) link per line, up to 5 — e.g. your registration or publication page", "প্রতি লাইনে একটি http(s) লিংক, সর্বোচ্চ ৫টি — যেমন আপনার নিবন্ধন বা প্রকাশনার পাতা")}">${esc(iprSnap.values.evidence_urls ?? "")}</textarea><small class="muted">${t("Evidence is links only — Nook takes no file uploads here. Up to 5 http(s) URLs.", "প্রমাণ শুধু লিংক — নুক এখানে কোনো ফাইল আপলোড নেয় না। সর্বোচ্চ ৫টি http(s) URL।")}</small></label><p class="pkf-error" data-pkf-error role="alert" hidden></p><button class="solid ipr-submit" type="submit">${t("Submit IPR notice", "আইপিআর বিজ্ঞপ্তি জমা দিন")}</button><p class="muted ipr-form-note"><small>${t("Filed under your Nook account. You need to be signed in — the form asks you to sign in if you are not.", "আপনার নুক অ্যাকাউন্টে জমা হবে। আপনাকে সাইন ইন থাকতে হবে — সাইন ইন না থাকলে ফর্ম সাইন ইন করতে বলবে।")}</small></p></form></div></section>` +
+    `</div>` +
+    `<div class="ipr-below">` +
+    `<section class="surface pad ipr-card"><h2>${t("Check a report's status", "প্রতিবেদনের অবস্থা দেখুন")}</h2><form class="suite-form ipr-lookup-form" data-pkf-form="ipr-lookup" novalidate><label><span class="ipr-label-text">${t("Reference number", "রেফারেন্স নম্বর")} <span class="ipr-req" aria-hidden="true">*</span></span><input name="ref" required maxlength="40" placeholder="NK-IPR-XXXXXXXX" value="${esc(lookupSnap.values.ref ?? "")}"></label><button class="solid ipr-check-btn" type="submit">${t("Check status", "অবস্থা দেখুন")}</button><p class="pkf-error" data-pkf-error role="alert" hidden></p></form><div id="pkf-ipr-lookup-result" aria-live="polite"></div><p class="muted"><small>${t("Only the reporter (and Nook admins) can read a report — any other reference shows “not found”.", "শুধু অভিযোগকারী (এবং নুকের অ্যাডমিন) প্রতিবেদন পড়তে পারেন — অন্য কোনো রেফারেন্সে “পাওয়া যায়নি” দেখাবে।")}</small></p></section>` +
+    `<section class="surface pad ipr-card"><h2>${t("My reports", "আমার প্রতিবেদন")}</h2><p class="muted">${t("Status meanings: received — filed, waiting for review · under review — an admin is checking it · action taken — claim upheld, listing actioned · rejected — claim did not hold · closed — closed without action. A resolved report (action taken, rejected or closed) is final and cannot change again.", "অবস্থার অর্থ: প্রাপ্ত — জমা হয়েছে, পর্যালোচনার অপেক্ষায় · পর্যালোচনাধীন — অ্যাডমিন যাচাই করছেন · ব্যবস্থা নেওয়া হয়েছে — অভিযোগ সত্য প্রমাণিত, পণ্যের বিরুদ্ধে ব্যবস্থা নেওয়া হয়েছে · খারিজ — অভিযোগ টেকেনি · বন্ধ — ব্যবস্থা ছাড়াই বন্ধ। সমাধান হওয়া প্রতিবেদন (ব্যবস্থা নেওয়া, খারিজ বা বন্ধ) চূড়ান্ত এবং আর বদলাবে না।")}</p><div id="pkf-ipr-mine">${reports === null ? `<p class="muted">${t("Sign in to see the reports filed under your account.", "আপনার অ্যাকাউন্টে জমা দেওয়া প্রতিবেদন দেখতে সাইন ইন করুন।")}</p>` : pkfIprMineHTML(reports, legacy)}</div></section>` +
+    `<section class="surface pad ipr-card"><h2>${t("What happens next", "এরপর কী হবে")}</h2><p>${t("Your notice is filed with status <strong>received</strong>. A Nook admin reviews it through the IPR review queue (received → under review → action taken, rejected or closed) — the listing is actioned only if the claim is upheld. There is no promised review time: Nook publishes no 24–72 hour turnaround, and there is no admin review dashboard yet — admins review reports through the review API, and a dashboard for that queue is still to be decided. Check your report's status any time with the lookup above or under “My reports”.", "আপনার বিজ্ঞপ্তি <strong>প্রাপ্ত</strong> অবস্থায় জমা হবে। নুকের অ্যাডমিন আইপিআর পর্যালোচনা সারিতে এটি দেখবেন (প্রাপ্ত → পর্যালোচনাধীন → ব্যবস্থা নেওয়া, খারিজ বা বন্ধ) — অভিযোগ সত্য প্রমাণিত হলেই পণ্যের বিরুদ্ধে ব্যবস্থা নেওয়া হবে। কোনো নির্দিষ্ট পর্যালোচনার সময় দেওয়া হয় না: নুক ২৪–৭২ ঘণ্টার সময়সীমা দেয় না, এবং অ্যাডমিন পর্যালোচনার ড্যাশবোর্ড এখনো নেই — অ্যাডমিনরা পর্যালোচনা API দিয়ে প্রতিবেদন দেখেন, আর সেই সারির ড্যাশবোর্ড এখনো সিদ্ধান্ত হয়নি। উপরের অনুসন্ধান বা “আমার প্রতিবেদন” দিয়ে যেকোনো সময় আপনার প্রতিবেদনের অবস্থা দেখুন।")} ${t("You can also raise the same issue through the ", "একই বিষয় আপনি এখান দিয়েও জানাতে পারেন: ")}<a class="quiet" href="/commerce.html?view=help">${local("Help Center")}</a> ${t("or open a dispute from an order at ", "অথবা অর্ডার থেকে বিরোধ খুলুন: ")}<a class="quiet" href="/commerce.html?view=disputes-reports">${t("Disputes & Reports", "বিরোধ ও প্রতিবেদন")}</a>.</p></section></div>`
   );
 }
 async function pkfSubmitIpr(form) {
@@ -10414,7 +10567,7 @@ async function pkfLookupIpr(form) {
   try {
     const report = await c.store.getIpr(ref);
     if (slot)
-      slot.innerHTML = `<p><strong>${esc(report.ref)}</strong> — ${esc(report.right_type)} · ${esc(report.holder_name)} · ${t("filed", "জমা")} ${esc(String(report.created_at ?? "").slice(0, 10))} · ${t("status:", "অবস্থা:")} <strong>${esc(iprStatusMeaning(report.status))}</strong></p>`;
+      slot.innerHTML = `<p class="ipr-lookup-result"><strong>${esc(report.ref)}</strong> — ${esc(report.right_type)} · ${esc(report.holder_name)} · ${t("filed", "জমা")} ${esc(String(report.created_at ?? "").slice(0, 10))} · ${t("status:", "অবস্থা:")} <strong>${esc(iprStatusMeaning(report.status))}</strong></p>`;
   } catch (e) {
     if (slot) slot.innerHTML = `<p class="muted">${esc(apiErrorStatus(e) === 404 ? t("No report with that reference number (or it belongs to another account).", "এই রেফারেন্স নম্বরে কোনো প্রতিবেদন নেই (অথবা এটি অন্য অ্যাকাউন্টের)।") : apiErrorMessage(e))}</p>`;
   }

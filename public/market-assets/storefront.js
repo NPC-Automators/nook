@@ -259,7 +259,7 @@ const flyoutGroups = {
     ["Dresses & Occasionwear", ["Dresses"]],
     ["Tops", ["Tops"]],
     ["Bottoms", ["Bottoms"]],
-    ["Lingerie & Sleepwear", ["Lingerie & Sleepwear"]],
+    ["Sleepwear", ["Pajamas & Robes"]],
     ["Swimwear", ["Swimwear"]],
     ["More women's fashion", ["Clothing", "Sarees & Kurtas", "Outerwear", "Shoes", "Handbags"]],
   ],
@@ -327,6 +327,15 @@ let headerDeliveryCallback = null;
    `moreLinks` above (X-14, Loop 1 W4) — no duplicates of the bar, and
    every link goes through departmentLabel() like the bar links. */
 
+export function cachedIsSeller() {
+  try {
+    const me = read("seller-api-cache", {})?.me;
+    if (!me) return false;
+    if (Array.isArray(me.roles) && me.roles.some((r) => ["seller", "admin"].includes(r))) return true;
+    return ["seller", "admin"].includes(me.account_type) || ["seller", "admin"].includes(me.role);
+  } catch { return false; }
+}
+
 export function storefrontHeader(container, { count = 0, home = false, department = "all" } = {}) {
   container.classList.add("market-header");
   document.documentElement.lang = storeLanguage();
@@ -341,7 +350,13 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   /* Seller role from the Seller Center's cached profile (seller.js
      caches GET /auth/me in "seller-api-cache"): only a signed-in
      seller/admin sees "Seller Center" instead of "Seller Log In". */
-  const isSeller = (() => { try { return ["seller", "admin"].includes(read("seller-api-cache", {})?.me?.role); } catch { return false; } })();
+  /* User rule 2026-12-11: an account that is already a seller never
+     sees "Become a Seller" / "Sell on Nook" again — those entries
+     read "Seller" (সেলার) and go to the Seller dashboard. Seller
+     state from cached /auth/me: roles[] (new account model) with
+     account_type/role fallbacks, painted from cache at first render
+     so there is no flash of the wrong label. */
+  const isSeller = (() => { try { return cachedIsSeller(); } catch { return false; } })();
   /* F100-L7 W1: compare count for the account-menu entry — read from
      storage (the source of truth, same key syncCompared() derives
      from); shown only when > 0 so an empty set reads as plain
@@ -380,7 +395,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <div class="utility-right">
         <a href="${url("orders")}"><span class="u-full">${label("Track Order")}</span><span class="u-short">${t("Track", "ট্র্যাক")}</span></a>
         <a href="${url("help")}">${label("Help")}</a>
-        <a href="${url("seller")}" class="utility-seller">${icon("storefront")}<span class="u-full">${label("Become a Seller")}</span><span class="u-short">${t("Sell", "বিক্রি")}</span></a>
+        <a href="${url("seller")}" class="utility-seller" data-seller-cta>${icon("storefront")}<span class="u-full" data-seller-cta-full>${isSeller ? t("Seller", "সেলার") : label("Become a Seller")}</span><span class="u-short" data-seller-cta-short>${isSeller ? t("Seller", "সেলার") : t("Sell", "বিক্রি")}</span></a>
       </div>
     </div>` : "";
   const homeNavHTML = `
@@ -463,7 +478,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         </div>
       </div>
       <div class="market-account-wrap${loggedIn ? " authed" : ""}">
-        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false" aria-label="${label("Account")}">${userSvg}${homeHeader ? `<span>${label("Account")}</span><span class="account-caret" aria-hidden="true">⌄</span>` : `<span><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
+        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false" aria-label="${label("Account")}">${userSvg}<span class="account-avatar" data-account-avatar hidden aria-hidden="true"></span>${homeHeader ? `<span data-account-label>${label("Account")}</span>` : `<span data-account-text><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
         <div class="account-menu" hidden>
           <div class="account-auth">
             <button type="button" class="account-signin" data-account="sign-in">${label("Sign in")}</button>
@@ -511,7 +526,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <a href="${url("wholesale")}">${label("Nook Business")}</a>
       ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${homeUrl(id)}">${esc(departmentLabel(aeMenuLabel(id), departments.findIndex(([key]) => key === id)))}</a>`).join("")}
       <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
-      <a href="${url("seller")}" class="market-sell">${label("Sell on Nook")}</a>
+      <a href="${url("seller")}" class="market-sell" data-seller-nav>${isSeller ? t("Seller", "সেলার") : label("Sell on Nook")}</a>
       <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`}`;
   /* Loop 18 FE-1: fit the placeholder to the squeezed commerce
@@ -1146,6 +1161,37 @@ export function bindStorefrontHeader(container, onDelivery) {
      did nothing on commerce pages. */
   /* Account trigger follows login state (H-01): "Welcome / Sign in /
      Register" signed out, "Welcome back / My Account" signed in. */
+  /* Signed-in profile paint (2026-12-10 user order, revised same
+     night): signed in, the header Account button shows ONLY the
+     profile picture — avatar_url image when the cached /auth/me
+     has one, else an orange circle with the initial. No name, no
+     person icon, and never a dropdown caret (CSS hides the icon +
+     label under .authed). Signed out: person icon + "Account". */
+  const paintAccountProfile = () => {
+    const authed = (() => { try { return isLoggedIn(); } catch { return false; } })();
+    const me = authed
+      ? (() => { try { return read("seller-api-cache", {})?.me; } catch { return undefined; } })()
+      : undefined;
+    const name = typeof me?.name === "string" ? me.name.trim() : "";
+    const avatarEl = container.querySelector("[data-account-avatar]");
+    if (avatarEl) {
+      avatarEl.hidden = !authed;
+      const pic = typeof me?.avatar_url === "string" ? me.avatar_url.trim() : "";
+      if (authed && /^(https?:\/\/|\/)/.test(pic)) {
+        const img = document.createElement("img");
+        img.src = pic;
+        img.alt = "";
+        img.referrerPolicy = "no-referrer";
+        /* Broken/blocked provider pic: fall back to the initial. */
+        img.addEventListener("error", () => {
+          avatarEl.textContent = name ? name[0].toUpperCase() : "✓";
+        }, { once: true });
+        avatarEl.replaceChildren(img);
+      } else {
+        avatarEl.textContent = authed ? (name ? name[0].toUpperCase() : "✓") : "";
+      }
+    }
+  };
   const syncAccountTrigger = () => {
     const authed = (() => { try { return isLoggedIn(); } catch { return false; } })();
     /* Loop 8 (J2): the wrap was captured at bind time (before the first
@@ -1156,8 +1202,10 @@ export function bindStorefrontHeader(container, onDelivery) {
     const strong = container.querySelector("[data-account-strong]");
     if (small) small.textContent = authed ? label("Welcome back") : label("Welcome");
     if (strong) strong.textContent = authed ? label("My Account") : label("Sign in / Register");
+    paintAccountProfile();
   };
   window.addEventListener("nook:auth-changed", syncAccountTrigger);
+  syncAccountTrigger();
   /* Loop 14 (L14-A P3): the seller link above is painted from the
      cached role in "seller-api-cache" — but that cache was only
      invalidated by seller.js, which loads on seller pages. On every
@@ -1175,10 +1223,23 @@ export function bindStorefrontHeader(container, onDelivery) {
     try { write("seller-api-cache", { ...read("seller-api-cache", {}), me: meValue }); } catch { /* storage unavailable — link just keeps the painted value */ }
   };
   const syncSellerLink = () => {
+    const seller = cachedIsSeller();
     const span = container.querySelector("[data-seller-link]");
-    if (!span) return;
-    const role = (() => { try { return read("seller-api-cache", {})?.me?.role; } catch { return undefined; } })();
-    span.textContent = label(["seller", "admin"].includes(role) ? "Seller Center" : "Seller Log In");
+    if (span) span.textContent = label(seller ? "Seller Center" : "Seller Log In");
+    /* Become-a-Seller entries (utility bar, commerce nav, footer):
+       seller -> "Seller" to the dashboard; anyone else unchanged. */
+    const full = container.querySelector("[data-seller-cta-full]");
+    if (full) full.textContent = seller ? t("Seller", "সেলার") : label("Become a Seller");
+    const short = container.querySelector("[data-seller-cta-short]");
+    if (short) short.textContent = seller ? t("Seller", "সেলার") : t("Sell", "বিক্রি");
+    const nav = container.querySelector("[data-seller-nav]");
+    if (nav) nav.textContent = seller ? t("Seller", "সেলার") : label("Sell on Nook");
+    const footer = document.querySelector("[data-seller-footer]");
+    if (footer) {
+      footer.textContent = seller ? t("Seller", "সেলার") : label("Sell on Nook");
+      footer.setAttribute("href", seller ? "/commerce.html?view=seller" : "/commerce.html?view=seller-register");
+      footer.removeAttribute("data-i18n");
+    }
   };
   let headerMeValidated = false;
   let headerMeLoading = false;
@@ -1188,7 +1249,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     headerMeLoading = true;
     try {
       const user = await api("/api/v1/auth/me", { authRequired: false });
-      saveSellerMe(user ? { id: user.id, email: user.email, name: user.name, role: user.role } : null);
+      saveSellerMe(user ? { id: user.id, email: user.email, name: user.name, role: user.role, account_type: user.account_type || user.role, roles: Array.isArray(user.roles) ? user.roles : [user.role], avatar_url: user.avatar_url || null } : null);
       headerMeValidated = true;
     } catch (err) {
       // 401 (expired token): clear the stale role so the link falls
@@ -1201,6 +1262,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     } finally {
       headerMeLoading = false;
       syncSellerLink();
+      paintAccountProfile();
     }
   };
   window.addEventListener("nook:auth-changed", () => {
@@ -1211,6 +1273,7 @@ export function bindStorefrontHeader(container, onDelivery) {
     syncSellerLink();
     void revalidateHeaderRole();
   });
+  syncSellerLink();
   void revalidateHeaderRole();
   /* Council Loop 4 (SFE1, deals-header parity): the search department
      <select> is painted at boot from the static taxonomy (42 rows),
