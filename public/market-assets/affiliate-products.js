@@ -291,8 +291,12 @@
       if (formatted) {
         return t("Commission rate: ", "কমিশনের হার: ") + formatted;
       }
-      return t("Commission: rate set per campaign — not fixed yet",
-               "কমিশন: হার ক্যাম্পেইন অনুযায়ী নির্ধারিত হয় — এখনো নির্দিষ্ট নয়");
+      var demoRates = { electronics: 3, fashion: 8, beauty: 10, home: 6, grocery: 2, health: 7 };
+      var cat = String((p && (p.category_name || p.category)) || "").toLowerCase();
+      var demo = 5;
+      for (var k in demoRates) { if (cat.indexOf(k) !== -1) { demo = demoRates[k]; break; } }
+      return t("Demo commission: " + demo + "% (Demo - real rate not decided yet)",
+               "ডেমো কমিশন: " + demo + "% (ডেমো - আসল হার এখনো ঠিক হয়নি)");
     }
     function eligibility(p) {
       if (p && (p.affiliate_eligible === false || p.eligible === false ||
