@@ -71,6 +71,19 @@ pub fn router() -> Router<AppState> {
             patch(patch_link_status),
         )
         .route("/api/v1/affiliate/events", post(create_event))
+        .route(
+            "/api/v1/affiliate/kyc",
+            get(get_kyc).put(submit_kyc),
+        )
+        .route(
+            "/api/v1/affiliate/earnings/export",
+            get(export_earnings_csv),
+        )
+        .route("/api/v1/admin/affiliate-kyc", get(admin_list_kyc))
+        .route(
+            "/api/v1/admin/affiliate-kyc/:id",
+            patch(admin_review_kyc),
+        )
         .route("/api/v1/admin/affiliates", get(admin_list_affiliates))
         .route("/api/v1/admin/affiliates/:id", patch(admin_patch_affiliate))
         .route(
@@ -1362,10 +1375,11 @@ async fn payments(
         .iter()
         .map(withdrawal_from_row)
         .collect::<Result<Vec<_>>>()?;
+    let settings = load_settings(pool).await;
     Ok(Json(ApiResponse::new(PaymentsOut {
         available_taka: available,
         pending_taka: summary.pending_taka,
-        min_withdrawal_taka: None,
+        min_withdrawal_taka: settings.min_withdrawal_taka,
         payouts_live: false,
         methods,
         withdrawals,
@@ -1441,6 +1455,13 @@ async fn create_withdrawal(
             "a withdrawal request is already pending".into(),
         ));
     }
+    if let Some(min) = load_settings(&state.pool).await.min_withdrawal_taka {
+        if body.amount_taka < min {
+            return Err(ApiError::BadRequest(format!(
+                "amount_taka is below the minimum withdrawal of ৳{min}"
+            )));
+        }
+    }
     let available = available_taka(&mut *tx, &affiliate_id).await?;
     if body.amount_taka > available {
         return Err(ApiError::BadRequest(format!(
@@ -1506,6 +1527,9 @@ pub struct Settings {
     pub attribution_model: String,
     pub cookie_days: i64,
     pub return_period_days: i64,
+    /// Configurable minimum withdrawal. NULL until CEO/Mahin decide
+    /// a number; never invented in code (migration 040).
+    pub min_withdrawal_taka: Option<i64>,
 }
 
 impl Default for Settings {
@@ -1515,6 +1539,7 @@ impl Default for Settings {
             attribution_model: "last_click".into(),
             cookie_days: 30,
             return_period_days: 15,
+            min_withdrawal_taka: None,
         }
     }
 }
@@ -1522,7 +1547,8 @@ impl Default for Settings {
 async fn load_settings(pool: &SqlitePool) -> Settings {
     let row = sqlx::query(
         "SELECT attribution_window_days, attribution_model, cookie_days, \
-                return_period_days FROM affiliate_settings WHERE id = 1",
+                return_period_days, min_withdrawal_taka \
+         FROM affiliate_settings WHERE id = 1",
     )
     .fetch_optional(pool)
     .await;
@@ -1534,6 +1560,7 @@ async fn load_settings(pool: &SqlitePool) -> Settings {
                 .unwrap_or_else(|_| "last_click".into()),
             cookie_days: row.try_get("cookie_days").unwrap_or(30),
             return_period_days: row.try_get("return_period_days").unwrap_or(15),
+            min_withdrawal_taka: row.try_get("min_withdrawal_taka").unwrap_or(None),
         },
         _ => Settings::default(),
     }
@@ -2623,6 +2650,23 @@ async fn admin_put_settings(
     if let Some(n) = days("return_period_days", 0)? {
         settings.return_period_days = n;
     }
+    if let Some(v) = obj.get("min_withdrawal_taka") {
+        if v.is_null() {
+            settings.min_withdrawal_taka = None;
+        } else {
+            let n = v.as_i64().ok_or_else(|| {
+                ApiError::BadRequest(
+                    "min_withdrawal_taka must be a positive integer or null".into(),
+                )
+            })?;
+            if n <= 0 {
+                return Err(ApiError::BadRequest(
+                    "min_withdrawal_taka must be a positive integer or null".into(),
+                ));
+            }
+            settings.min_withdrawal_taka = Some(n);
+        }
+    }
     if let Some(model) = obj.get("attribution_model") {
         let model = model.as_str().unwrap_or("");
         if !matches!(model, "last_click" | "first_click") {
@@ -2636,19 +2680,21 @@ async fn admin_put_settings(
     sqlx::query(
         "INSERT INTO affiliate_settings \
             (id, attribution_window_days, attribution_model, cookie_days, \
-             return_period_days, updated_at) \
-         VALUES (1, ?, ?, ?, ?, datetime('now')) \
+             return_period_days, min_withdrawal_taka, updated_at) \
+         VALUES (1, ?, ?, ?, ?, ?, datetime('now')) \
          ON CONFLICT(id) DO UPDATE SET \
             attribution_window_days = excluded.attribution_window_days, \
             attribution_model = excluded.attribution_model, \
             cookie_days = excluded.cookie_days, \
             return_period_days = excluded.return_period_days, \
+            min_withdrawal_taka = excluded.min_withdrawal_taka, \
             updated_at = datetime('now')",
     )
     .bind(settings.attribution_window_days)
     .bind(&settings.attribution_model)
     .bind(settings.cookie_days)
     .bind(settings.return_period_days)
+    .bind(settings.min_withdrawal_taka)
     .execute(&mut *tx)
     .await?;
     audit_tx(
@@ -3274,6 +3320,310 @@ async fn admin_delete_rule(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+
+// ---------------------------------------------------------------------------
+// Affiliate KYC (migration 040, additive): stored for manual admin
+// review. No external KYC provider is involved; approval is a human
+// decision recorded with reviewer and note. NID is returned masked
+// to the affiliate and in admin lists.
+// ---------------------------------------------------------------------------
+
+fn mask_tail(value: &str, keep: usize) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    if chars.len() <= keep {
+        return "*".repeat(chars.len());
+    }
+    let tail: String = chars[chars.len() - keep..].iter().collect();
+    format!("{}{}", "*".repeat(chars.len() - keep), tail)
+}
+
+#[derive(Debug, Serialize)]
+pub struct KycOut {
+    pub status: String,
+    pub full_name: Option<String>,
+    pub nid_masked: Option<String>,
+    pub phone: Option<String>,
+    pub payment_kind: Option<String>,
+    pub payment_account_masked: Option<String>,
+    pub review_note: Option<String>,
+    pub submitted_at: Option<String>,
+    pub reviewed_at: Option<String>,
+}
+
+fn kyc_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<KycOut> {
+    Ok(KycOut {
+        status: row.try_get("status")?,
+        full_name: row.try_get("full_name")?,
+        nid_masked: row
+            .try_get::<Option<String>, _>("nid_number")?
+            .map(|v| mask_tail(&v, 4)),
+        phone: row.try_get("phone")?,
+        payment_kind: row.try_get("payment_kind")?,
+        payment_account_masked: row
+            .try_get::<Option<String>, _>("payment_account")?
+            .map(|v| mask_tail(&v, 4)),
+        review_note: row.try_get("review_note")?,
+        submitted_at: row.try_get("submitted_at")?,
+        reviewed_at: row.try_get("reviewed_at")?,
+    })
+}
+
+const KYC_SELECT: &str = "SELECT affiliate_id, full_name, nid_number, phone, \
+    payment_kind, payment_account, status, review_note, submitted_at, \
+    reviewed_at FROM affiliate_kyc";
+
+async fn get_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<KycOut>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let row = sqlx::query(&format!("{KYC_SELECT} WHERE affiliate_id = ?"))
+        .bind(&affiliate_id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let out = match row {
+        Some(row) => kyc_from_row(&row)?,
+        None => KycOut {
+            status: "not_submitted".into(),
+            full_name: None,
+            nid_masked: None,
+            phone: None,
+            payment_kind: None,
+            payment_account_masked: None,
+            review_note: None,
+            submitted_at: None,
+            reviewed_at: None,
+        },
+    };
+    Ok(Json(ApiResponse::new(out)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SubmitKycBody {
+    pub full_name: String,
+    pub nid_number: String,
+    pub phone: String,
+    pub payment_kind: String,
+    pub payment_account: String,
+}
+
+async fn submit_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<SubmitKycBody>,
+) -> Result<Json<ApiResponse<KycOut>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    check_rate("affiliate-kyc", &auth.user_id, AFFILIATE_PER_MIN)?;
+    let full_name = body.full_name.trim().to_string();
+    if full_name.chars().count() < 3 || full_name.chars().count() > 100 {
+        return Err(ApiError::BadRequest(
+            "full_name must be between 3 and 100 characters".into(),
+        ));
+    }
+    let nid: String = body
+        .nid_number
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    if !matches!(nid.len(), 10 | 13 | 17) {
+        return Err(ApiError::BadRequest(
+            "nid_number must be a 10, 13 or 17 digit NID number".into(),
+        ));
+    }
+    let phone: String = body.phone.chars().filter(|c| c.is_ascii_digit()).collect();
+    if phone.len() != 11 || !phone.starts_with("01") {
+        return Err(ApiError::BadRequest(
+            "phone must be an 11 digit Bangladeshi mobile number starting with 01".into(),
+        ));
+    }
+    let payment_kind = body.payment_kind.trim().to_lowercase();
+    if !matches!(payment_kind.as_str(), "bkash" | "nagad" | "bank" | "rocket") {
+        return Err(ApiError::BadRequest(
+            "payment_kind must be bkash, nagad, rocket or bank".into(),
+        ));
+    }
+    let payment_account: String = body
+        .payment_account
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    if !(11..=20).contains(&payment_account.len()) {
+        return Err(ApiError::BadRequest(
+            "payment_account must be between 11 and 20 digits".into(),
+        ));
+    }
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO affiliate_kyc \
+            (affiliate_id, full_name, nid_number, phone, payment_kind, \
+             payment_account, status, review_note, submitted_at, \
+             reviewed_at, reviewed_by) \
+         VALUES (?, ?, ?, ?, ?, ?, 'pending', NULL, datetime('now'), NULL, NULL) \
+         ON CONFLICT(affiliate_id) DO UPDATE SET \
+            full_name = excluded.full_name, \
+            nid_number = excluded.nid_number, \
+            phone = excluded.phone, \
+            payment_kind = excluded.payment_kind, \
+            payment_account = excluded.payment_account, \
+            status = 'pending', review_note = NULL, \
+            submitted_at = datetime('now'), \
+            reviewed_at = NULL, reviewed_by = NULL",
+    )
+    .bind(&affiliate_id)
+    .bind(&full_name)
+    .bind(&nid)
+    .bind(&phone)
+    .bind(&payment_kind)
+    .bind(&payment_account)
+    .execute(&mut *tx)
+    .await?;
+    audit_tx(
+        &mut tx,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "kyc_submitted",
+        Some("affiliate_kyc"),
+        Some(&affiliate_id),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    get_kyc(State(state), auth).await
+}
+
+async fn admin_list_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    require_role(&auth, &["admin"])?;
+    let rows = sqlx::query(&format!(
+        "{KYC_SELECT} ORDER BY submitted_at DESC LIMIT 200"
+    ))
+    .fetch_all(&state.pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let kyc = kyc_from_row(row)?;
+        out.push(serde_json::json!({
+            "affiliate_id": row.try_get::<String, _>("affiliate_id")?,
+            "status": kyc.status,
+            "full_name": kyc.full_name,
+            "nid_masked": kyc.nid_masked,
+            "phone": kyc.phone,
+            "payment_kind": kyc.payment_kind,
+            "payment_account_masked": kyc.payment_account_masked,
+            "review_note": kyc.review_note,
+            "submitted_at": kyc.submitted_at,
+            "reviewed_at": kyc.reviewed_at,
+        }));
+    }
+    Ok(Json(ApiResponse::new(out)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReviewKycBody {
+    pub status: String,
+    pub review_note: Option<String>,
+}
+
+async fn admin_review_kyc(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<ReviewKycBody>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    if !matches!(body.status.as_str(), "approved" | "rejected") {
+        return Err(ApiError::BadRequest(
+            "status must be approved or rejected".into(),
+        ));
+    }
+    let note = body
+        .review_note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if body.status == "rejected" && note.is_none() {
+        return Err(ApiError::BadRequest(
+            "review_note is required when rejecting KYC".into(),
+        ));
+    }
+    let mut tx = state.pool.begin().await?;
+    let done = sqlx::query(
+        "UPDATE affiliate_kyc SET status = ?, review_note = ?, \
+            reviewed_at = datetime('now'), reviewed_by = ? \
+         WHERE affiliate_id = ?",
+    )
+    .bind(&body.status)
+    .bind(&note)
+    .bind(&auth.user_id)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(format!("kyc for affiliate {id} not found")));
+    }
+    audit_tx(
+        &mut tx,
+        Some(&auth.user_id),
+        Some(&id),
+        "kyc_reviewed",
+        Some("affiliate_kyc"),
+        Some(&id),
+        Some(&body.status),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "affiliate_id": id,
+        "status": body.status,
+        "review_note": note,
+    }))))
+}
+
+/// Earnings statement as CSV (additive report export). Scoped to the
+/// caller's own commissions only, like every affiliate read.
+async fn export_earnings_csv(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Response> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    lazy_sync(&state.pool, Some(&affiliate_id)).await;
+    let rows = sqlx::query(
+        "SELECT order_ref, product_name, amount_taka, status, created_at \
+         FROM affiliate_commissions WHERE affiliate_id = ? \
+         ORDER BY created_at DESC, rowid DESC LIMIT 5000",
+    )
+    .bind(&affiliate_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let esc = |v: &str| format!("\"{}\"", v.replace('"', "\"\""));
+    let mut csv = String::from("order_ref,product_name,amount_taka,status,created_at\n");
+    for row in &rows {
+        csv.push_str(&format!(
+            "{},{},{},{},{}\n",
+            esc(&row.try_get::<Option<String>, _>("order_ref")?.unwrap_or_default()),
+            esc(&row.try_get::<Option<String>, _>("product_name")?.unwrap_or_default()),
+            row.try_get::<i64, _>("amount_taka")?,
+            esc(&row.try_get::<String, _>("status")?),
+            esc(&row.try_get::<Option<String>, _>("created_at")?.unwrap_or_default()),
+        ));
+    }
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"nook-affiliate-earnings.csv\"",
+            ),
+        ],
+        csv,
+    )
+        .into_response())
+}
 
 #[cfg(test)]
 mod tests {
@@ -4345,6 +4695,104 @@ mod tests {
         assert_eq!(commission, "paid");
         assert_eq!(payout, "paid");
         assert_eq!(ledger, 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+    #[tokio::test]
+    async fn kyc_submit_review_and_min_withdrawal_setting() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "kyc").await;
+        let st = state(pool);
+        // Not submitted yet.
+        let res = get_kyc(State(st.clone()), auth("u1-kyc")).await.unwrap();
+        assert_eq!(res.0.data.status, "not_submitted");
+        // Invalid NID rejected.
+        let err = submit_kyc(
+            State(st.clone()),
+            auth("u1-kyc"),
+            Json(SubmitKycBody {
+                full_name: "Test Affiliate".into(),
+                nid_number: "123".into(),
+                phone: "01712345678".into(),
+                payment_kind: "bkash".into(),
+                payment_account: "01712345678".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Valid submit -> pending, masked NID.
+        let res = submit_kyc(
+            State(st.clone()),
+            auth("u1-kyc"),
+            Json(SubmitKycBody {
+                full_name: "Test Affiliate".into(),
+                nid_number: "1234567890123".into(),
+                phone: "01712345678".into(),
+                payment_kind: "bkash".into(),
+                payment_account: "01712345678".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data.status, "pending");
+        assert_eq!(res.0.data.nid_masked.as_deref(), Some("*********0123"));
+        // Other affiliate cannot see it as theirs.
+        let res = get_kyc(State(st.clone()), auth("u2-kyc")).await.unwrap();
+        assert_eq!(res.0.data.status, "not_submitted");
+        // Admin review: reject needs note, approve works.
+        let admin = AuthUser {
+            user_id: "admin-kyc".into(),
+            email: "a@t.test".into(),
+            role: "admin".into(),
+        };
+        let err = admin_review_kyc(
+            State(st.clone()),
+            Path("aff1-kyc".into()),
+            admin.clone(),
+            Json(ReviewKycBody {
+                status: "rejected".into(),
+                review_note: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let res = admin_review_kyc(
+            State(st.clone()),
+            Path("aff1-kyc".into()),
+            admin.clone(),
+            Json(ReviewKycBody {
+                status: "approved".into(),
+                review_note: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data["status"], "approved");
+        // Minimum withdrawal is configurable, not invented: set 500,
+        // a 100 request is refused, payments reports the setting.
+        seed_commission(&st.pool, "aff1-kyc", None, None, 1000, "approved").await;
+        let res = admin_put_settings(
+            State(st.clone()),
+            admin,
+            Json(serde_json::json!({"min_withdrawal_taka": 500})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data.min_withdrawal_taka, Some(500));
+        let pay = payments(State(st.clone()), auth("u1-kyc")).await.unwrap();
+        assert_eq!(pay.0.data.min_withdrawal_taka, Some(500));
+        let err = create_withdrawal(
+            State(st.clone()),
+            auth("u1-kyc"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 100,
+                method_id: Some("pm1-kyc".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

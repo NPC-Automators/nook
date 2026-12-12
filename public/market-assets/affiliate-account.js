@@ -19,8 +19,9 @@
                     (contact.js pattern; topics order|return|payment|account|
                     selling|other; message >= 20 chars). Success only after
                     the server accepts it. Help: /commerce.html?view=help.
-   KYC: there is no affiliate KYC backend. Seller KYC is a different flow
-   and is NOT presented as affiliate KYC; no status is invented. */
+   KYC: GET/PUT /api/v1/affiliate/kyc (migration 040). Stored for
+   manual admin review; no external KYC provider. Seller KYC stays a
+   separate seller-only flow. */
 (function () {
   "use strict";
 
@@ -55,6 +56,7 @@
     var dirty = false;
     var notif = { items: null, filter: "all", error: "", busy: false };
     var support = { sending: false, status: "", kind: "" };
+    var kyc = { data: null, error: "", busy: false, loaded: false };
 
     function fmtDate(v) {
       if (!v) return "—";
@@ -74,6 +76,7 @@
         "আপনার প্রোফাইলে সংরক্ষণ না করা পরিবর্তন আছে। সংরক্ষণ না করে যাবেন?"))) return;
       dirty = false;
       sub = next;
+      if (next === "kyc" && !kyc.loaded) loadKyc();
       /* Deep link without guessing the shell's navigate() signature:
          keep ?section=account&sub=… in the URL, render locally. */
       try {
@@ -161,20 +164,55 @@
       return html + "</section>";
     }
 
-    /* ---------- KYC (honest unavailable) ---------- */
+    /* ---------- KYC (manual admin review, no external provider) ---------- */
     function kycHTML() {
-      return '<section class="affm-card" aria-labelledby="affm-kyc-h"><h3 id="affm-kyc-h">' +
+      var d = kyc.data || {};
+      var statusText = {
+        not_submitted: t("Not submitted yet. Fill the form below so Nook can verify who payout money belongs to.",
+          "এখনো জমা দেওয়া হয়নি। পেমেন্টের টাকা কার, তা যাচাই করতে নিচের ফর্মটি পূরণ করুন।"),
+        pending: t("Submitted. Nook admin is reviewing it. You will see the result here.",
+          "জমা দেওয়া হয়েছে। Nook admin যাচাই করছে। ফলাফল এখানেই দেখতে পাবেন।"),
+        approved: t("Approved. Your identity is verified for affiliate payout.",
+          "অনুমোদিত। অ্যাফিলিয়েট পেমেন্টের জন্য আপনার পরিচয় যাচাই হয়েছে।"),
+        rejected: t("Rejected. Read the note below, fix the information and submit again.",
+          "প্রত্যাখ্যাত। নিচের নোট পড়ে তথ্য ঠিক করে আবার জমা দিন।"),
+      }[d.status || "not_submitted"] || "";
+      var html = '<section class="affm-card" aria-labelledby="affm-kyc-h"><h3 id="affm-kyc-h">' +
         esc(t("KYC verification", "KYC যাচাই")) + "</h3>" +
-        '<div class="affm-empty"><strong>' + esc(t(
-          "Affiliate KYC is not available yet", "অ্যাফিলিয়েট KYC এখনো উপলব্ধ নয়")) + "</strong>" +
-        '<p class="affm-muted">' + esc(t(
-          "Nook does not have an affiliate KYC check yet, so there is no KYC status to show and no documents to upload here. Seller KYC is a separate seller-only flow and does not count as affiliate verification.",
-          "Nook-এ এখনো অ্যাফিলিয়েট KYC যাচাই নেই, তাই দেখানোর মতো কোনো KYC অবস্থা নেই এবং এখানে কোনো নথি আপলোড করারও সুযোগ নেই। বিক্রেতা KYC আলাদা বিক্রেতা-ভিত্তিক প্রক্রিয়া, তা অ্যাফিলিয়েট যাচাই হিসেবে গণ্য হয় না।")) + "</p>" +
-        '<p class="affm-muted">' + esc(t(
-          "If affiliate verification becomes required, it will appear here with the exact documents needed. Do not send identity documents through the support form.",
-          "অ্যাফিলিয়েট যাচাই প্রয়োজন হলে, ঠিক কোন নথি লাগবে তা এখানেই জানানো হবে। সাপোর্ট ফর্মের মাধ্যমে পরিচয়পত্রের নথি পাঠাবেন না।")) + "</p>" +
-        '<button type="button" class="affm-btn affm-btn-quiet" data-affm-sub="support">' +
-          esc(t("Ask support", "সাপোর্টে জিজ্ঞেস করুন")) + "</button></div></section>";
+        '<p class="affm-muted">' + esc(statusText) + "</p>";
+      if (kyc.error) html += '<div class="affm-status" data-kind="error" role="alert">' + esc(kyc.error) + "</div>";
+      if (d.review_note) html += '<p class="affm-muted">' + esc(t("Admin note: ", "Admin নোট: ")) + esc(d.review_note) + "</p>";
+      if (d.nid_masked) html += '<p class="affm-muted">NID: ' + esc(d.nid_masked) + "</p>";
+      html += '<form class="affm-form" data-affm-kyc novalidate><div class="affm-grid">' +
+        '<div class="affm-field"><label for="affm-kyc-name">' + esc(t("Full name (as on NID)", "পুরো নাম (NID অনুযায়ী)")) + '</label>' +
+          '<input id="affm-kyc-name" name="full_name" maxlength="100" autocomplete="name" value="' + esc(d.full_name || "") + '"></div>' +
+        '<div class="affm-field"><label for="affm-kyc-nid">' + esc(t("NID number (10, 13 or 17 digits)", "NID নম্বর (১০, ১৩ বা ১৭ অঙ্ক)")) + '</label>' +
+          '<input id="affm-kyc-nid" name="nid_number" inputmode="numeric" maxlength="17" placeholder="1234567890123"></div>' +
+        '<div class="affm-field"><label for="affm-kyc-phone">' + esc(t("Mobile number (01XXXXXXXXX)", "মোবাইল নম্বর (01XXXXXXXXX)")) + '</label>' +
+          '<input id="affm-kyc-phone" name="phone" inputmode="tel" maxlength="11" value="' + esc(d.phone || "") + '"></div>' +
+        '<div class="affm-field"><label for="affm-kyc-kind">' + esc(t("Payout method", "পেমেন্ট পদ্ধতি")) + '</label>' +
+          '<select id="affm-kyc-kind" name="payment_kind">' +
+            ["bkash", "nagad", "rocket", "bank"].map(function (k) {
+              return '<option value="' + k + '"' + (d.payment_kind === k ? " selected" : "") + ">" + k + "</option>";
+            }).join("") + "</select></div>" +
+        '<div class="affm-field"><label for="affm-kyc-account">' + esc(t("Payout account number", "পেমেন্ট অ্যাকাউন্ট নম্বর")) + '</label>' +
+          '<input id="affm-kyc-account" name="payment_account" inputmode="numeric" maxlength="20"></div>' +
+        '</div><span class="affm-error" data-affm-kyc-error hidden></span>' +
+        '<div class="affm-row"><button type="submit" class="affm-btn" ' + (kyc.busy ? "disabled" : "") + ">" +
+          esc(kyc.busy ? t("Sending…", "পাঠানো হচ্ছে…") : t("Submit for review", "যাচাইয়ের জন্য জমা দিন")) +
+          "</button></div></form>" +
+        '<p class="affm-muted">' + esc(t("Do not send identity documents through the support form.",
+          "সাপোর্ট ফর্মের মাধ্যমে পরিচয়পত্রের নথি পাঠাবেন না।")) + "</p></section>";
+      return html;
+    }
+    function loadKyc() {
+      return api("/api/v1/affiliate/kyc").then(function (data) {
+        kyc.data = data || { status: "not_submitted" }; kyc.loaded = true; kyc.error = ""; render();
+      }).catch(function (err) {
+        kyc.loaded = true;
+        kyc.error = (err && err.message) || t("KYC status could not be loaded.", "KYC অবস্থা লোড করা যায়নি।");
+        render();
+      });
     }
 
     /* ---------- Notifications ---------- */
@@ -370,6 +408,35 @@
         });
       });
 
+      var kycForm = container.querySelector("[data-affm-kyc]");
+      if (kycForm) kycForm.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        if (kyc.busy) return;
+        var errEl = kycForm.querySelector("[data-affm-kyc-error]");
+        var body = {
+          full_name: kycForm.elements.full_name.value.trim(),
+          nid_number: kycForm.elements.nid_number.value.trim(),
+          phone: kycForm.elements.phone.value.trim(),
+          payment_kind: kycForm.elements.payment_kind.value,
+          payment_account: kycForm.elements.payment_account.value.trim(),
+        };
+        var problem = body.full_name.length < 3 ? t("Enter your full name as on your NID.", "NID অনুযায়ী পুরো নাম লিখুন।")
+          : ![10, 13, 17].includes(body.nid_number.replace(/\D/g, "").length) ? t("NID number must be 10, 13 or 17 digits.", "NID নম্বর ১০, ১৩ বা ১৭ অঙ্কের হতে হবে।")
+          : !/^01\d{9}$/.test(body.phone) ? t("Mobile number must be 01XXXXXXXXX.", "মোবাইল নম্বর 01XXXXXXXXX হতে হবে।")
+          : body.payment_account.replace(/\D/g, "").length < 11 ? t("Enter your payout account number.", "পেমেন্ট অ্যাকাউন্ট নম্বর লিখুন।") : "";
+        if (problem) { errEl.textContent = problem; errEl.hidden = false; return; }
+        errEl.hidden = true; kyc.busy = true; render();
+        api("/api/v1/affiliate/kyc", { method: "PUT", body: body }).then(function (data) {
+          kyc.busy = false; kyc.data = data;
+          toast(t("KYC submitted for review.", "KYC যাচাইয়ের জন্য জমা হয়েছে।"));
+          render();
+        }).catch(function (err) {
+          kyc.busy = false;
+          kyc.error = (err && err.message) || t("KYC could not be submitted. Please try again.", "KYC জমা দেওয়া যায়নি। আবার চেষ্টা করুন।");
+          render();
+        });
+      });
+
       var sup = container.querySelector("[data-affm-support]");
       if (sup) sup.addEventListener("submit", function (ev) {
         ev.preventDefault();
@@ -440,6 +507,7 @@
     render();
     loadProfile();
     if (sub === "notifications") loadNotifications();
+    if (sub === "kyc") loadKyc();
     return function cleanup() {
       alive = false;
       window.removeEventListener("beforeunload", onBeforeUnload);
