@@ -70,7 +70,10 @@
       closed: ['Closed', 'বন্ধ'],
       return: ['Return', 'ফেরত'], refund: ['Refund', 'রিফান্ড'],
       not_received: ['Not received', 'পৌঁছায়নি'], damaged: ['Damaged', 'ক্ষতিগ্রস্ত'],
-      cod: ['Cash on delivery', 'ক্যাশ অন ডেলিভারি']
+      cod: ['Cash on delivery', 'ক্যাশ অন ডেলিভারি'],
+      on_time: ['On time', 'সময়মতো'], at_risk: ['At risk', 'ঝুঁকিতে'],
+      breached: ['SLA breached', 'SLA ভঙ্গ'], late: ['Late', 'দেরি'],
+      overdue: ['Overdue', 'মেয়াদোত্তীর্ণ'], within_sla: ['Within SLA', 'SLA-এর মধ্যে']
     };
     var m = map[s];
     return m ? L(m[0], m[1]) : String(s || '').replace(/_/g, ' ');
@@ -392,7 +395,11 @@
       '<td class="adm-num" style="text-align:right">' + esc(count != null ? fmtNum(count) : '—') + '</td>' +
       '<td class="adm-num" style="text-align:right;white-space:nowrap">' + esc(fmtTk(pick(o, ['total', 'grand_total']) || 0)) + '</td>' +
       '<td>' + esc(orderPayment(o)) + '</td>' +
-      '<td>' + badgeHtml(o.status) + '</td>' +
+      '<td>' + badgeHtml(o.status) +
+      (o.sla_status ? '<div style="margin-top:4px">' + badgeHtml(o.sla_status) +
+        (o.age_hours != null ? ' <span class="adm-muted" style="font-size:12px">' +
+          esc(fmtNum(Math.round(Number(o.age_hours) * 10) / 10)) + ' ' + esc(L('hrs old', 'ঘণ্টা পুরনো')) + '</span>' : '') +
+        '</div>' : '') + '</td>' +
       (extraCells || '') +
       '<td style="white-space:nowrap">' + esc(fmtDate(orderDate(o))) + '</td>' +
       '<td><div class="adm-actions" style="display:flex;gap:6px;flex-wrap:wrap">' + actionsHtml + '</div></td></tr>';
@@ -413,12 +420,13 @@
   }
 
   function setOrderStatus(order, nextStatus, reason) {
+    if (!reason) return Promise.reject(new Error(L('A reason is required.', 'কারণ দেওয়া আবশ্যক।')));
     return apiCall('/orders/' + encodeURIComponent(order.id) + '/status', {
-      method: 'PATCH', body: { status: nextStatus, reason: reason || '' }
+      method: 'PATCH', body: { status: nextStatus, reason: reason }
     });
   }
-  /* Status transition dialog. Cancel is destructive: danger + required
-     reason. Other transitions: optional reason, recorded in history. */
+  /* Status transition dialog. The backend requires a reason for EVERY
+     transition; it is recorded in the order status history. */
   function orderStatusDialog(order, nextStatus, onDone) {
     var isCancel = nextStatus === 'cancelled';
     formModal({
@@ -431,9 +439,9 @@
           : L('The buyer and seller will see the new status.', 'ক্রেতা ও সেলার নতুন অবস্থা দেখতে পাবেন।')),
       danger: isCancel,
       confirmLabel: isCancel ? L('Cancel order', 'অর্ডার বাতিল করুন') : L('Mark as', 'হিসেবে চিহ্নিত করুন') + ' ' + statusLabel(nextStatus),
-      fieldsHtml: reasonField(isCancel),
+      fieldsHtml: reasonField(true),
       onSubmit: function (root) {
-        var reason = readReason(root, isCancel);
+        var reason = readReason(root, true);
         return setOrderStatus(order, nextStatus, reason).then(function () {
           toast(L('Order is now', 'অর্ডার এখন') + ' ' + statusLabel(nextStatus) + '.', 'success');
           if (onDone) onDone();
@@ -477,7 +485,7 @@
         res = res || {};
         var o = res.order || res;
         var items = res.items || o.items || [];
-        var history = res.history || res.order_status_history || o.history || [];
+        var history = res.status_history || o.status_history || res.history || res.order_status_history || o.history || [];
         var dispute = res.dispute || o.dispute || null;
         var buyer = res.buyer || o.buyer || {};
         ov.setTitle(L('Order', 'অর্ডার') + ' ' + (pick(o, ['order_number']) || o.id || ''));
@@ -487,7 +495,10 @@
           [L('Store', 'স্টোর'), orderStore(o), esc(orderStore(o))],
           [L('Payment', 'পেমেন্ট'), orderPayment(o), esc(orderPayment(o))],
           [L('Placed', 'অর্ডারের সময়'), orderDate(o), esc(fmtDate(orderDate(o)))],
-          [L('Ship by', 'পাঠানোর শেষ তারিখ'), pick(o, ['ship_by']), esc(fmtDate(pick(o, ['ship_by'])))]
+          [L('Ship by', 'পাঠানোর শেষ তারিখ'), pick(o, ['ship_by']), esc(fmtDate(pick(o, ['ship_by'])))],
+          [L('SLA', 'SLA'), pick(o, ['sla_status']),
+            badgeHtml(o.sla_status) + (o.age_hours != null
+              ? ' <span class="adm-muted">' + esc(fmtNum(Math.round(Number(o.age_hours) * 10) / 10)) + ' ' + esc(L('hrs old', 'ঘণ্টা পুরনো')) + '</span>' : '')]
         ]);
         /* Delivery address — phone masked by default. */
         var address = pick(o, ['address']) || pick(buyer, ['address']);
@@ -545,8 +556,12 @@
             (dispute.id ? '<button type="button" class="adm-btn adm-btn-ghost" data-role="open-dispute">' +
               esc(L('Open dispute', 'বিরোধ খুলুন')) + '</button>' : '');
         }
-        if (Array.isArray(history) && history.length) {
-          html += sectionTitle(L('History', 'হিস্ট্রি')) +
+        html += sectionTitle(L('Status history', 'অবস্থার হিস্ট্রি'));
+        if (!Array.isArray(history) || !history.length) {
+          html += '<p class="adm-muted" style="margin:0">' +
+            esc(L('No status history recorded for this order yet.', 'এই অর্ডারের জন্য এখনো কোনো অবস্থার হিস্ট্রি রেকর্ড হয়নি।')) + '</p>';
+        } else {
+          html += 
             '<ol style="margin:0;padding-left:18px">' + history.map(function (h) {
               return '<li style="margin-bottom:8px">' + badgeHtml(h.status) +
                 ' <span class="adm-muted" style="font-size:12px">' + esc(fmtDate(pick(h, ['at', 'created_at']))) + '</span>' +
@@ -624,6 +639,7 @@
           [L('Type', 'ধরন'), d.type, esc(statusLabel(d.type || ''))],
           [L('Order', 'অর্ডার'), pick(d, ['order_number', 'order_id']), esc(pick(d, ['order_number', 'order_id']) || '')],
           [L('Buyer', 'ক্রেতা'), pick(d, ['buyer_name', 'user_name']), esc(pick(d, ['buyer_name', 'user_name']) || '')],
+          [L('Buyer email', 'ক্রেতার ইমেইল'), pick(d, ['buyer_email']), esc(pick(d, ['buyer_email']) || '')],
           [L('Store', 'স্টোর'), pick(d, ['store_name', 'store_id']), esc(pick(d, ['store_name', 'store_id']) || '')],
           [L('Refund recorded', 'রেকর্ড করা রিফান্ড'), pick(d, ['refund_amount']),
             esc(pick(d, ['refund_amount']) != null ? fmtTk(d.refund_amount) : '—')],
@@ -635,22 +651,58 @@
           '<p class="adm-muted" style="margin:0;white-space:pre-wrap">' + esc(d.seller_reply) + '</p>';
         if (pick(d, ['resolution_note', 'resolution'])) html += sectionTitle(L('Resolution', 'সমাধান')) +
           '<p class="adm-muted" style="margin:0;white-space:pre-wrap">' + esc(pick(d, ['resolution_note', 'resolution'])) + '</p>';
+        var evidence = Array.isArray(d.evidence_urls) ? d.evidence_urls : [];
+        if (evidence.length) {
+          html += sectionTitle(L('Evidence', 'প্রমাণ')) + '<ul style="margin:0;padding-left:18px">' +
+            evidence.map(function (u, i) {
+              var url = typeof u === 'string' ? u : pick(u, ['url', 'path']);
+              var safe = url && (/^https?:\/\//i.test(url) || url.charAt(0) === '/');
+              return '<li style="margin-bottom:6px">' + (safe
+                ? '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' +
+                  esc(L('Evidence', 'প্রমাণ')) + ' ' + esc(fmtNum(i + 1)) + '</a>'
+                : esc(url || '—')) + '</li>';
+            }).join('') + '</ul>';
+        }
+        var messages = Array.isArray(d.messages) ? d.messages : [];
+        html += sectionTitle(L('Messages', 'বার্তা'));
+        html += messages.length
+          ? messages.map(function (m) {
+              var who = pick(m, ['sender_role', 'author_role', 'sender', 'author', 'sender_name', 'from']) || '—';
+              return '<div class="adm-panel" style="padding:12px 14px;margin-bottom:10px">' +
+                '<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">' +
+                '<strong>' + esc(statusLabel(String(who))) + '</strong>' +
+                '<span class="adm-muted" style="font-size:12px">' + esc(fmtDate(pick(m, ['created_at', 'at']))) + '</span></div>' +
+                '<p class="adm-muted" style="margin:6px 0 0;white-space:pre-wrap">' +
+                esc(pick(m, ['body', 'message', 'text']) || '') + '</p></div>';
+            }).join('')
+          : '<p class="adm-muted" style="margin:0">' + esc(L('No messages on this dispute yet.', 'এই বিরোধে এখনো কোনো বার্তা নেই।')) + '</p>';
+        if (!terminal) {
+          html += '<label style="display:block;font-size:13px;font-weight:600;margin:14px 0 6px">' +
+            esc(L('Admin reply', 'অ্যাডমিন উত্তর')) + '</label>' +
+            '<textarea class="adm-input" data-role="admin-reply" rows="3" style="width:100%;box-sizing:border-box" placeholder="' +
+            esc(L('Write to the buyer/seller on this dispute…', 'এই বিরোধে ক্রেতা/সেলারকে লিখুন…')) + '"></textarea>' +
+            '<div class="adm-actions" style="display:flex;justify-content:flex-end;margin-top:10px">' +
+            '<button type="button" class="adm-btn adm-btn-primary" data-role="send-reply">' +
+            esc(L('Send reply', 'উত্তর পাঠান')) + '</button></div>';
+        }
         if (terminal) {
           html += '<p class="adm-muted" style="margin:20px 0 0">' +
             esc(L('This dispute is closed/resolved and cannot be changed here.',
                   'এই বিরোধ বন্ধ/সমাধান হয়েছে, এখানে বদলানো যাবে না।')) + '</p>';
         } else {
+          var decisions = d.status === 'escalated' ? ['resolved', 'closed']
+            : ['resolved', 'escalated', 'closed'];
           html += sectionTitle(L('Resolve dispute', 'বিরোধ সমাধান করুন')) +
             '<label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">' + esc(L('Decision', 'সিদ্ধান্ত')) + '</label>' +
             '<select class="adm-select" data-role="next-status" style="width:100%;box-sizing:border-box;margin-bottom:14px">' +
-            '<option value="resolved">' + esc(statusLabel('resolved')) + '</option>' +
-            '<option value="escalated">' + esc(statusLabel('escalated')) + '</option>' +
-            '<option value="closed">' + esc(statusLabel('closed')) + '</option></select>' +
-            '<label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">' +
+            decisions.map(function (v) {
+              return '<option value="' + v + '">' + esc(statusLabel(v)) + '</option>';
+            }).join('') + '</select>' +
+            '<div data-role="refund-wrap"><label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">' +
             esc(L('Refund amount to record (৳)', 'রেকর্ড করার রিফান্ডের পরিমাণ (৳)')) + '</label>' +
             '<input type="number" min="0" step="1" class="adm-input" data-role="refund-amount" value="' +
             esc(pick(d, ['refund_amount']) != null ? d.refund_amount : '') +
-            '" style="width:100%;box-sizing:border-box;margin-bottom:14px">' +
+            '" style="width:100%;box-sizing:border-box;margin-bottom:14px"></div>' +
             '<label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">' +
             esc(L('Resolution note', 'সমাধানের নোট')) + ' *</label>' +
             '<textarea class="adm-input" data-role="resolution-note" rows="3" style="width:100%;box-sizing:border-box" placeholder="' +
@@ -661,11 +713,32 @@
             esc(L('Save decision', 'সিদ্ধান্ত সংরক্ষণ করুন')) + '</button></div>';
         }
         ov.body.innerHTML = html;
+        var replyBtn = ov.body.querySelector('[data-role="send-reply"]');
+        if (replyBtn) replyBtn.addEventListener('click', function () {
+          var text = ov.body.querySelector('[data-role="admin-reply"]').value.trim();
+          if (!text) { toast(L('Write a reply first.', 'আগে উত্তর লিখুন।'), 'error'); return; }
+          setPending(replyBtn, true);
+          apiCall('/disputes/' + encodeURIComponent(id) + '/messages', {
+            method: 'POST', body: { body: text }
+          }).then(function () {
+            toast(L('Reply sent on this dispute.', 'এই বিরোধে উত্তর পাঠানো হয়েছে।'), 'success');
+            load();
+            if (onChanged) onChanged();
+          }).catch(function (err) { setPending(replyBtn, false); toast(errMsg(err), 'error'); });
+        });
+        var nextSel = ov.body.querySelector('[data-role="next-status"]');
+        var refundWrap = ov.body.querySelector('[data-role="refund-wrap"]');
+        if (nextSel && refundWrap) {
+          var syncRefund = function () { refundWrap.style.display = nextSel.value === 'resolved' ? '' : 'none'; };
+          nextSel.addEventListener('change', syncRefund);
+          syncRefund();
+        }
         var applyBtn = ov.body.querySelector('[data-role="apply"]');
         if (applyBtn) applyBtn.addEventListener('click', function () {
           var next = ov.body.querySelector('[data-role="next-status"]').value;
           var note = ov.body.querySelector('[data-role="resolution-note"]').value.trim();
-          var amountRaw = ov.body.querySelector('[data-role="refund-amount"]').value.trim();
+          var amountRaw = next === 'resolved'
+            ? ov.body.querySelector('[data-role="refund-amount"]').value.trim() : '';
           var amount = amountRaw === '' ? null : Number(amountRaw);
           if (!note) { toast(L('A resolution note is required.', 'সমাধানের নোট আবশ্যক।'), 'error'); return; }
           if (amount != null && (isNaN(amount) || amount < 0)) {
@@ -815,16 +888,25 @@
           var rows = data.items.map(function (r) {
             var storeId = pick(r, ['store_id', 'id']);
             var name = pick(r, ['store_name', 'name', 'seller_name']) || storeId || '—';
-            var orders = pick(r, ['order_count', 'orders_count', 'orders', 'total_orders']);
-            var gross = pick(r, ['gross_total', 'total_sales', 'revenue', 'total', 'sales_total']);
-            var cancelled = pick(r, ['cancelled_count', 'cancelled_orders']);
+            var orders = pick(r, ['orders', 'order_count', 'orders_count', 'total_orders']);
+            var gross = pick(r, ['sales', 'gross_total', 'total_sales', 'revenue', 'total', 'sales_total']);
+            var commission = pick(r, ['commission']);
+            var cancelled = pick(r, ['cancelled_orders', 'cancelled_count']);
+            var late = pick(r, ['late_orders']);
+            var cancelRate = pick(r, ['cancel_rate']);
             var last = pick(r, ['last_order_at', 'latest_order_at']);
             if (orders != null) pageOrders += Number(orders) || 0;
             if (gross != null) pageGross += Number(gross) || 0;
-            return '<tr><td style="font-weight:600;min-width:160px">' + esc(name) + '</td>' +
+            var ratePct = cancelRate == null ? null
+              : (Number(cancelRate) <= 1 ? Number(cancelRate) * 100 : Number(cancelRate));
+            return '<tr><td style="font-weight:600;min-width:160px">' + esc(name) +
+              (r.store_status ? '<div style="margin-top:4px">' + badgeHtml(r.store_status) + '</div>' : '') + '</td>' +
               '<td class="adm-num" style="text-align:right">' + esc(orders != null ? fmtNum(orders) : '—') + '</td>' +
               '<td class="adm-num" style="text-align:right;white-space:nowrap">' + esc(gross != null ? fmtTk(gross) : '—') + '</td>' +
+              '<td class="adm-num" style="text-align:right;white-space:nowrap">' + esc(commission != null ? fmtTk(commission) : '—') + '</td>' +
               '<td class="adm-num" style="text-align:right">' + esc(cancelled != null ? fmtNum(cancelled) : '—') + '</td>' +
+              '<td class="adm-num" style="text-align:right">' + esc(ratePct != null && isFinite(ratePct) ? (Math.round(ratePct * 10) / 10) + '%' : '—') + '</td>' +
+              '<td class="adm-num" style="text-align:right">' + esc(late != null ? fmtNum(late) : '—') + '</td>' +
               '<td style="white-space:nowrap">' + esc(last ? fmtDate(last) : '—') + '</td>' +
               '<td>' + (storeId
                 ? '<button type="button" class="adm-btn adm-btn-ghost" data-action="store-orders" data-id="' + esc(storeId) + '">' +
@@ -834,11 +916,14 @@
           rows += '<tr><td style="font-weight:600">' + esc(L('This page', 'এই পৃষ্ঠা')) + '</td>' +
             '<td class="adm-num" style="text-align:right;font-weight:600">' + esc(fmtNum(pageOrders)) + '</td>' +
             '<td class="adm-num" style="text-align:right;font-weight:600">' + esc(fmtTk(pageGross)) + '</td>' +
-            '<td colspan="3"></td></tr>';
+            '<td colspan="6"></td></tr>';
           listEl.innerHTML = tableHtml([
             { label: L('Store', 'স্টোর') }, { label: L('Orders', 'অর্ডার'), num: true },
-            { label: L('Gross total', 'মোট বিক্রি'), num: true },
+            { label: L('Sales', 'বিক্রি'), num: true },
+            { label: L('Commission', 'কমিশন'), num: true },
             { label: L('Cancelled', 'বাতিল'), num: true },
+            { label: L('Cancel rate', 'বাতিলের হার'), num: true },
+            { label: L('Late orders', 'দেরি অর্ডার'), num: true },
             { label: L('Last order', 'শেষ অর্ডার') }, { label: L('Actions', 'কাজ') }
           ], rows);
           showPager(pagerEl, data.page, data.perPage, data.total, function (pg) { state.page = pg; load(); });

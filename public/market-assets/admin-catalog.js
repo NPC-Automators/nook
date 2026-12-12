@@ -363,7 +363,9 @@
       '<td>' + esc(productCategory(p)) + '</td>' +
       '<td class="adm-num" style="text-align:right;white-space:nowrap">' + esc(fmtTk(pick(p, ['price']) || 0)) + '</td>' +
       '<td class="adm-num" style="text-align:right">' + esc(fmtNum(pick(p, ['stock', 'inventory']) || 0)) + '</td>' +
-      '<td>' + badgeHtml(p.status) + '</td>' +
+      '<td>' + badgeHtml(p.status) +
+      (p.moderation_reason ? '<div class="adm-muted" style="font-size:12px;max-width:220px">' +
+        esc(L('Moderation:', 'মডারেশন:')) + ' ' + esc(p.moderation_reason) + '</div>' : '') + '</td>' +
       '<td style="white-space:nowrap">' + esc(fmtDate(pick(p, ['created_at', 'created']))) + '</td>' +
       '<td><div class="adm-actions" style="display:flex;gap:6px;flex-wrap:wrap">' + actionsHtml + '</div></td></tr>';
   }
@@ -377,27 +379,42 @@
   };
 
   function setProductStatus(product, nextStatus, reason) {
+    if (!reason) return Promise.reject(new Error(L('A reason is required.', 'কারণ দেওয়া আবশ্যক।')));
     return apiCall('/products/' + encodeURIComponent(product.id) + '/status', {
-      method: 'PATCH', body: { status: nextStatus, reason: reason || '' }
+      method: 'PATCH', body: { status: nextStatus, reason: reason }
     });
   }
-  /* Status change with reason. Moving to draft (hiding a live listing)
-     requires a reason; publishing asks for confirmation + optional reason. */
-  function productStatusDialog(product, nextStatus, onDone) {
+  /* Status change: the backend requires a reason for EVERY transition,
+     including approve (draft->active) and reject (draft->draft, which
+     records the rejection decision and keeps the listing unpublished). */
+  function productStatusDialog(product, nextStatus, onDone, mode) {
     var toDraft = nextStatus === 'draft';
+    var isReject = mode === 'reject';
+    var isApprove = mode === 'approve';
     formModal({
-      title: toDraft ? L('Move product to draft', 'পণ্য ড্রাফটে নিন') : L('Publish product', 'পণ্য প্রকাশ করুন'),
-      bodyText: (pick(product, ['name', 'title']) || '') + ' — ' + (toDraft
+      title: isReject ? L('Reject — keep in draft', 'প্রত্যাখ্যান — ড্রাফটে রাখুন')
+        : isApprove ? L('Approve and publish', 'অনুমোদন করে প্রকাশ করুন')
+        : toDraft ? L('Move product to draft', 'পণ্য ড্রাফটে নিন') : L('Publish product', 'পণ্য প্রকাশ করুন'),
+      bodyText: (pick(product, ['name', 'title']) || '') + ' — ' + (isReject
+        ? L('The listing stays unpublished (draft). Your reason is recorded as the moderation decision.',
+            'লিস্টিং অপ্রকাশিত (ড্রাফট) থাকবে। আপনার কারণ মডারেশন সিদ্ধান্ত হিসেবে রেকর্ড হবে।')
+        : toDraft
         ? L('The listing will no longer be visible on the storefront.', 'লিস্টিংটি স্টোরফ্রন্টে আর দেখা যাবে না।')
-        : L('The listing will become visible on the storefront.', 'লিস্টিংটি স্টোরফ্রন্টে দেখা যাবে।')),
+        : L('The listing will become visible on the storefront immediately.', 'লিস্টিংটি সঙ্গে সঙ্গে স্টোরফ্রন্টে দেখা যাবে।')),
       danger: toDraft,
-      confirmLabel: toDraft ? L('Move to draft', 'ড্রাফটে নিন') : L('Publish', 'প্রকাশ করুন'),
-      fieldsHtml: reasonField(toDraft),
+      confirmLabel: isReject ? L('Reject (keep draft)', 'প্রত্যাখ্যান (ড্রাফটে রাখুন)')
+        : isApprove ? L('Approve', 'অনুমোদন করুন')
+        : toDraft ? L('Move to draft', 'ড্রাফটে নিন') : L('Publish', 'প্রকাশ করুন'),
+      fieldsHtml: reasonField(true, isReject
+        ? L('Why is this not ready to publish?', 'কেন এটি প্রকাশের জন্য প্রস্তুত নয়?')
+        : L('Recorded with this moderation decision.', 'এই মডারেশন সিদ্ধান্তের সাথে রেকর্ড হবে।')),
       onSubmit: function (root) {
-        var reason = readReason(root, toDraft);
+        var reason = readReason(root, true);
         return setProductStatus(product, nextStatus, reason).then(function () {
-          toast(toDraft ? L('Product moved to draft.', 'পণ্য ড্রাফটে নেওয়া হয়েছে।')
-                        : L('Product published.', 'পণ্য প্রকাশিত হয়েছে।'), 'success');
+          toast(isReject ? L('Rejected — kept in draft. Reason recorded.', 'প্রত্যাখ্যাত — ড্রাফটে রাখা হয়েছে। কারণ রেকর্ড হয়েছে।')
+            : isApprove ? L('Product approved and published.', 'পণ্য অনুমোদিত ও প্রকাশিত হয়েছে।')
+            : toDraft ? L('Product moved to draft.', 'পণ্য ড্রাফটে নেওয়া হয়েছে।')
+            : L('Product published.', 'পণ্য প্রকাশিত হয়েছে।'), 'success');
           if (onDone) onDone();
         });
       }
@@ -427,7 +444,9 @@
           [L('Sold', 'বিক্রি'), pick(p, ['sold', 'sold_count']), esc(fmtNum(pick(p, ['sold', 'sold_count']) || 0))],
           [L('Rating', 'রেটিং'), pick(p, ['rating']), esc(pick(p, ['rating']) != null ? String(p.rating) : '')],
           [L('Created', 'তৈরি'), pick(p, ['created_at']), esc(fmtDate(pick(p, ['created_at'])))],
-          [L('Updated', 'হালনাগাদ'), pick(p, ['updated_at']), esc(fmtDate(pick(p, ['updated_at'])))]
+          [L('Updated', 'হালনাগাদ'), pick(p, ['updated_at']), esc(fmtDate(pick(p, ['updated_at'])))],
+          [L('Moderation reason', 'মডারেশনের কারণ'), pick(p, ['moderation_reason']), esc(pick(p, ['moderation_reason']) || '')],
+          [L('Moderated at', 'মডারেশন হয়েছে'), pick(p, ['moderated_at']), esc(fmtDate(pick(p, ['moderated_at'])))]
         ]);
         var desc = pick(p, ['description', 'details']);
         if (desc) html += '<h4 style="margin:0 0 6px">' + esc(L('Description', 'বর্ণনা')) + '</h4>' +
@@ -449,7 +468,7 @@
         html += extraFields(p, ['id', 'name', 'title', 'status', 'store_name', 'seller_name', 'store', 'category',
           'category_name', 'sub', 'subcategory', 'brand', 'brand_name', 'sku', 'price', 'original', 'original_price',
           'stock', 'sold', 'sold_count', 'rating', 'created_at', 'updated_at', 'description', 'details',
-          'image_path', 'image_url', 'image', 'images', 'variants', 'store_id']);
+          'image_path', 'image_url', 'image', 'images', 'variants', 'store_id', 'moderation_reason', 'moderated_at']);
         var next = p.status === 'active' ? 'draft' : 'active';
         html += '<div class="adm-actions" style="display:flex;gap:10px;flex-wrap:wrap;border-top:1px solid #eee5e0;padding-top:16px">' +
           '<button type="button" class="adm-btn ' + (next === 'draft' ? 'adm-btn-danger' : 'adm-btn-primary') + '" data-role="toggle-status">' +
@@ -574,7 +593,7 @@
             return productRow(p,
               '<button type="button" class="adm-btn adm-btn-ghost" data-action="view" data-id="' + esc(p.id) + '">' + esc(L('View', 'দেখুন')) + '</button>' +
               '<button type="button" class="adm-btn adm-btn-primary" data-action="approve" data-id="' + esc(p.id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
-              '<button type="button" class="adm-btn adm-btn-ghost" data-action="keep" data-id="' + esc(p.id) + '">' + esc(L('Keep draft', 'ড্রাফটে রাখুন')) + '</button>');
+              '<button type="button" class="adm-btn adm-btn-danger" data-action="keep" data-id="' + esc(p.id) + '">' + esc(L('Reject (keep draft)', 'প্রত্যাখ্যান (ড্রাফটে রাখুন)')) + '</button>');
           }).join(''));
           showPager(pagerEl, data.page, data.perPage, data.total, function (pg) { state.page = pg; load(); });
         }).catch(function (err) { if (s.alive()) showError(listEl, err, load); });
@@ -590,37 +609,11 @@
       if (!p) return;
       if (btn.dataset.action === 'view') { openProductDrawer(p.id, load); return; }
       if (btn.dataset.action === 'approve') {
-        confirmDlg({
-          title: L('Approve and publish?', 'অনুমোদন করে প্রকাশ করবেন?'),
-          body: (pick(p, ['name', 'title']) || '') + ' — ' + productStore(p) + '. ' +
-            L('The listing becomes visible on the storefront immediately.', 'লিস্টিংটি সঙ্গে সঙ্গে স্টোরফ্রন্টে দেখা যাবে।'),
-          confirmLabel: L('Approve', 'অনুমোদন করুন'), danger: false
-        }).then(function (ok) {
-          if (!ok) return;
-          setPending(btn, true);
-          setProductStatus(p, 'active', '')
-            .then(function () { toast(L('Product approved and published.', 'পণ্য অনুমোদিত ও প্রকাশিত হয়েছে।'), 'success'); load(); })
-            .catch(function (err) { setPending(btn, false); toast(errMsg(err), 'error'); });
-        });
+        productStatusDialog(p, 'active', load, 'approve');
         return;
       }
       if (btn.dataset.action === 'keep') {
-        formModal({
-          title: L('Keep in draft', 'ড্রাফটে রাখুন'),
-          bodyText: (pick(p, ['name', 'title']) || '') + ' — ' + productStore(p) + '. ' +
-            L('The listing stays unpublished. Your reason is recorded for the seller/audit.',
-              'লিস্টিং অপ্রকাশিত থাকবে। আপনার কারণ সেলার/অডিটের জন্য সংরক্ষিত হবে।'),
-          danger: true,
-          confirmLabel: L('Keep draft', 'ড্রাফটে রাখুন'),
-          fieldsHtml: reasonField(true, L('Why is this not ready to publish?', 'কেন এটি প্রকাশের জন্য প্রস্তুত নয়?')),
-          onSubmit: function (root) {
-            var reason = readReason(root, true);
-            return setProductStatus(p, 'draft', reason).then(function () {
-              toast(L('Kept in draft. Reason recorded.', 'ড্রাফটে রাখা হয়েছে। কারণ সংরক্ষিত।'), 'success');
-              load();
-            });
-          }
-        });
+        productStatusDialog(p, 'draft', load, 'reject');
       }
     });
     load();
@@ -805,16 +798,20 @@
       L('Brands & Product Attributes', 'ব্র্যান্ড ও পণ্যের অ্যাট্রিবিউট'),
       L('Brands used by listings, and the attribute keys/values in use.',
         'লিস্টিংয়ে ব্যবহৃত ব্র্যান্ড এবং ব্যবহৃত অ্যাট্রিবিউট কী/মান।'));
-    var state = { q: '', page: 1 };
+    var state = { q: '', page: 1, attrPage: 1 };
+    var byName = {};
     s.body.innerHTML =
       '<h3 style="margin:0 0 12px;font-size:16px">' + esc(L('Brands', 'ব্র্যান্ড')) + '</h3>' +
-      filterBarHtml(searchInput(L('Search brands…', 'ব্র্যান্ড খুঁজুন…'), '') + resetBtn()) +
+      filterBarHtml(searchInput(L('Search brands…', 'ব্র্যান্ড খুঁজুন…'), '') + resetBtn() +
+        '<button type="button" class="adm-btn adm-btn-primary" data-role="add-brand">' +
+        esc(L('Add brand', 'ব্র্যান্ড যোগ করুন')) + '</button>') +
       '<div data-role="brands"></div><div data-role="pager"></div>' +
       '<h3 style="margin:26px 0 12px;font-size:16px">' + esc(L('Attributes', 'অ্যাট্রিবিউট')) + '</h3>' +
-      '<div data-role="attrs"></div>';
+      '<div data-role="attrs"></div><div data-role="attr-pager"></div>';
     var brandsEl = s.body.querySelector('[data-role="brands"]');
     var pagerEl = s.body.querySelector('[data-role="pager"]');
     var attrsEl = s.body.querySelector('[data-role="attrs"]');
+    var attrPagerEl = s.body.querySelector('[data-role="attr-pager"]');
     var qEl = s.body.querySelector('[data-role="q"]');
 
     function loadBrands() {
@@ -824,32 +821,54 @@
         .then(function (res) {
           if (!s.alive()) return;
           var data = listOf(res, state.page, PER_PAGE);
+          byName = {};
+          data.items.forEach(function (b) {
+            var n = typeof b === 'string' ? b : pick(b, ['name', 'brand', 'title']);
+            if (n) byName[n] = b;
+          });
           if (!data.items.length) {
             showEmpty(brandsEl, L('No brands found.', 'কোনো ব্র্যান্ড পাওয়া যায়নি।'));
             return;
           }
           brandsEl.innerHTML = tableHtml([
             { label: L('Brand', 'ব্র্যান্ড') }, { label: L('Products', 'পণ্য'), num: true },
-            { label: L('Stores', 'স্টোর'), num: true }, { label: L('Status', 'অবস্থা') }
+            { label: L('Active products', 'সক্রিয় পণ্য'), num: true },
+            { label: L('Stores', 'স্টোর'), num: true }, { label: L('Status', 'অবস্থা') },
+            { label: L('Actions', 'কাজ') }
           ], data.items.map(function (b) {
             var name = typeof b === 'string' ? b : (pick(b, ['name', 'brand', 'title']) || '—');
             var count = typeof b === 'string' ? null : pick(b, ['product_count', 'products_count', 'count', 'usage_count']);
+            var activeCount = typeof b === 'string' ? null : pick(b, ['active_count']);
             var stores = typeof b === 'string' ? null : pick(b, ['store_count', 'stores_count']);
-            var status = typeof b === 'string' ? null : pick(b, ['status']);
+            var registered = typeof b === 'string' ? null : b.registered;
+            var statusHtml = registered === true
+              ? badgeHtml(Number(activeCount) > 0 ? 'active' : 'registered')
+              : (Number(count) > 0
+                  ? '<span class="adm-badge">' + esc(L('In use (unregistered)', 'ব্যবহৃত (নিবন্ধিত নয়)')) + '</span>'
+                  : '<span class="adm-muted">—</span>');
+            if (registered === true && !(Number(activeCount) > 0)) {
+              statusHtml = '<span class="adm-badge">' + esc(L('Registered', 'নিবন্ধিত')) + '</span>';
+            }
             return '<tr><td style="font-weight:600">' + esc(name) + '</td>' +
               '<td class="adm-num" style="text-align:right">' + esc(count != null ? fmtNum(count) : '—') + '</td>' +
+              '<td class="adm-num" style="text-align:right">' + esc(activeCount != null ? fmtNum(activeCount) : '—') + '</td>' +
               '<td class="adm-num" style="text-align:right">' + esc(stores != null ? fmtNum(stores) : '—') + '</td>' +
-              '<td>' + (status ? badgeHtml(status) : '<span class="adm-muted">—</span>') + '</td></tr>';
+              '<td>' + statusHtml + '</td>' +
+              '<td><div class="adm-actions" style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="adm-btn adm-btn-ghost" data-brand-action="rename" data-name="' + esc(name) + '">' + esc(L('Rename', 'নাম বদলান')) + '</button>' +
+              '<button type="button" class="adm-btn adm-btn-danger" data-brand-action="delete" data-name="' + esc(name) + '">' + esc(L('Delete', 'মুছুন')) + '</button>' +
+              '</div></td></tr>';
           }).join(''));
           showPager(pagerEl, data.page, data.perPage, data.total, function (pg) { state.page = pg; loadBrands(); });
         }).catch(function (err) { if (s.alive()) showError(brandsEl, err, loadBrands); });
     }
     function loadAttrs() {
       if (!s.alive()) return;
-      showSkeleton(attrsEl);
-      apiCall('/attributes').then(function (res) {
+      showSkeleton(attrsEl); attrPagerEl.innerHTML = '';
+      apiCall('/attributes' + qs({ page: state.attrPage, per_page: 100 })).then(function (res) {
         if (!s.alive()) return;
-        var items = listOf(res, 1, 500).items;
+        var attrData = listOf(res, state.attrPage, 100);
+        var items = attrData.items;
         /* Also accept an object map {key: [values]}. */
         if (!items.length && res && typeof res === 'object' && !Array.isArray(res)) {
           items = Object.keys(res).filter(function (k) { return Array.isArray(res[k]); })
@@ -861,12 +880,14 @@
         }
         attrsEl.innerHTML = tableHtml([
           { label: L('Attribute', 'অ্যাট্রিবিউট') }, { label: L('Values', 'মানসমূহ') },
+          { label: L('Distinct values', 'ভিন্ন মান'), num: true },
           { label: L('Used by products', 'ব্যবহারকারী পণ্য'), num: true }
         ], items.map(function (a) {
           var key = typeof a === 'string' ? a : (pick(a, ['key', 'name', 'attribute']) || '—');
           var values = typeof a === 'string' ? [] : (a.values || a.options || []);
           if (typeof values === 'string') values = values.split(',').map(function (v) { return v.trim(); }).filter(Boolean);
-          var usage = typeof a === 'string' ? null : pick(a, ['usage_count', 'product_count', 'count', 'used_by']);
+          var usage = typeof a === 'string' ? null : pick(a, ['usage', 'usage_count', 'product_count', 'count', 'used_by']);
+          var distinct = typeof a === 'string' ? null : pick(a, ['distinct_values']);
           var chips = (Array.isArray(values) ? values : []).map(function (v) {
             var label = typeof v === 'string' ? v : (pick(v, ['value', 'name', 'label']) || String(v));
             var vc = typeof v === 'object' && v ? pick(v, ['count', 'usage_count']) : null;
@@ -875,13 +896,62 @@
           }).join('');
           return '<tr><td style="font-weight:600">' + esc(key) + '</td>' +
             '<td>' + (chips || '<span class="adm-muted">—</span>') + '</td>' +
+            '<td class="adm-num" style="text-align:right">' + esc(distinct != null ? fmtNum(distinct) : '—') + '</td>' +
             '<td class="adm-num" style="text-align:right">' + esc(usage != null ? fmtNum(usage) : '—') + '</td></tr>';
         }).join(''));
+        showPager(attrPagerEl, attrData.page, 100, attrData.total, function (pg) { state.attrPage = pg; loadAttrs(); });
       }).catch(function (err) { if (s.alive()) showError(attrsEl, err, loadAttrs); });
     }
     qEl.addEventListener('input', debounce(function () { state.q = qEl.value.trim(); state.page = 1; loadBrands(); }, 300));
     s.body.querySelector('[data-role="reset"]').addEventListener('click', function () {
-      state = { q: '', page: 1 }; qEl.value = ''; loadBrands();
+      state.q = ''; state.page = 1; qEl.value = ''; loadBrands();
+    });
+    function brandForm(title, oldName) {
+      formModal({
+        title: title,
+        confirmLabel: oldName ? L('Rename brand', 'ব্র্যান্ডের নাম বদলান') : L('Add brand', 'ব্র্যান্ড যোগ করুন'),
+        fieldsHtml:
+          '<label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px">' + esc(L('Brand name', 'ব্র্যান্ডের নাম')) + ' *</label>' +
+          '<input type="text" class="adm-input" data-role="brand-name" value="' + esc(oldName || '') +
+          '" style="width:100%;box-sizing:border-box" maxlength="120">',
+        onSubmit: function (root) {
+          var name = root.querySelector('[data-role="brand-name"]').value.trim();
+          if (!name) throw { validation: L('Brand name is required.', 'ব্র্যান্ডের নাম আবশ্যক।') };
+          var req = oldName
+            ? apiCall('/brands/rename', { method: 'POST', body: { old_name: oldName, new_name: name } })
+            : apiCall('/brands', { method: 'POST', body: { name: name } });
+          return req.then(function () {
+            toast(oldName ? L('Brand renamed.', 'ব্র্যান্ডের নাম বদলানো হয়েছে।')
+                          : L('Brand added.', 'ব্র্যান্ড যোগ হয়েছে।'), 'success');
+            loadBrands();
+          });
+        }
+      });
+    }
+    s.body.querySelector('[data-role="add-brand"]').addEventListener('click', function () {
+      brandForm(L('Add brand', 'ব্র্যান্ড যোগ করুন'), null);
+    });
+    brandsEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-brand-action]');
+      if (!btn) return;
+      var name = btn.dataset.name;
+      if (btn.dataset.brandAction === 'rename') { brandForm(L('Rename brand', 'ব্র্যান্ডের নাম বদলান'), name); return; }
+      var b = byName[name] || {};
+      var count = Number(pick(b, ['product_count', 'count']) || 0);
+      confirmDlg({
+        title: L('Delete brand?', 'ব্র্যান্ড মুছে ফেলবেন?'),
+        body: name + '. ' + (count > 0
+          ? L('It is used by ' + fmtNum(count) + ' product(s); the server may refuse deletion while it is in use.',
+              'এটি ' + fmtNum(count) + 'টি পণ্যে ব্যবহৃত; ব্যবহৃত থাকলে সার্ভার মুছতে অস্বীকার করতে পারে।')
+          : L('This cannot be undone.', 'এটি ফেরানো যাবে না।')),
+        confirmLabel: L('Delete', 'মুছুন'), danger: true
+      }).then(function (ok) {
+        if (!ok) return;
+        setPending(btn, true);
+        apiCall('/brands' + qs({ name: name }), { method: 'DELETE' })
+          .then(function () { toast(L('Brand deleted.', 'ব্র্যান্ড মুছে ফেলা হয়েছে।'), 'success'); loadBrands(); })
+          .catch(function (err) { setPending(btn, false); toast(errMsg(err), 'error'); });
+      });
     });
     loadBrands();
     loadAttrs();

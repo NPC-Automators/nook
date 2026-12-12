@@ -4,7 +4,8 @@
    market.js), so those views are explicit gap screens — no fake campaigns,
    metrics, or uploads. Platform coupons were switched OFF by the owner
    (NOOKBF500 / NOOKBF370 expired Dec 2026, no replacement); only real
-   seller/product coupons from the API are shown and toggled. */
+   seller/product coupons are managed here; sitewide create/reactivate
+   is gated behind an explicit owner-decision warning. */
 (function () {
   "use strict";
   const A = () => window.NookAdmin;
@@ -87,155 +88,313 @@
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
     header(page, L("Coupon & Discount Management", "কুপন ও ডিসকাউন্ট ব্যবস্থাপনা"),
-      L("Real seller/product coupons from the database. Platform coupons are off — see the status panel below.",
-        "ডেটাবেস থেকে আসল সেলার/প্রোডাক্ট কুপন। প্ল্যাটফর্ম কুপন বন্ধ আছে — নিচের স্ট্যাটাস প্যানেল দেখুন।"));
+      L("Seller/product coupons from the database. Platform (sitewide) coupons are OFF by owner decision — see the status panel below.",
+        "ডেটাবেস থেকে সেলার/প্রোডাক্ট কুপন। মালিকের সিদ্ধান্তে প্ল্যাটফর্ম (সাইটজুড়ে) কুপন বন্ধ — নিচের স্ট্যাটাস প্যানেল দেখুন।"));
     const body = document.createElement("div"); page.appendChild(body);
-    mount(body, A().skeleton());
+    const PER_PAGE = 20;
+    let coupons = [], platformCoupons = [], total = 0, pageNo = 1, q = "", statusFilter = "";
 
-    let coupons = [], platform = null;
     async function load() {
       body.innerHTML = ""; mount(body, A().skeleton());
       try {
-        const resp = unwrap(await A().api("/api/v1/admin/coupons"));
-        if (Array.isArray(resp)) { coupons = resp; platform = null; }
+        const qs = new URLSearchParams({ page: String(pageNo), per_page: String(PER_PAGE) });
+        if (q) qs.set("q", q);
+        const resp = unwrap(await A().api(`/api/v1/admin/coupons?${qs}`));
+        if (Array.isArray(resp)) { coupons = resp; platformCoupons = []; total = resp.length; }
         else {
-          coupons = resp?.product_coupons || resp?.coupons || resp?.items || [];
-          platform = resp?.platform ?? resp?.platform_coupons ?? null;
+          coupons = Array.isArray(resp?.product_coupons) ? resp.product_coupons : [];
+          platformCoupons = Array.isArray(resp?.platform_coupons) ? resp.platform_coupons : [];
+          total = Number(resp?.total ?? (coupons.length + platformCoupons.length)) || 0;
         }
-        if (!Array.isArray(coupons)) coupons = [];
         draw();
       } catch (err) { showError(body, err, load); }
     }
 
+    function couponRows(list) {
+      const rows = list.filter((c) => {
+        if (statusFilter === "active") return isActive(c) && !isExpired(c);
+        if (statusFilter === "inactive") return !isActive(c);
+        if (statusFilter === "expired") return isExpired(c);
+        return true;
+      });
+      if (!rows.length) return "";
+      const hasUsage = rows.some((c) => c.used_count != null || c.usage_count != null || c.redemptions != null || c.times_used != null);
+      return `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
+        <th>${esc(L("Code", "কোড"))}</th><th>${esc(L("Store / scope", "স্টোর / স্কোপ"))}</th>
+        <th>${esc(L("Kind", "ধরন"))}</th><th class="adm-num">${esc(L("Value", "মান"))}</th>
+        <th class="adm-num">${esc(L("Min. spend", "সর্বনিম্ন কেনাকাটা"))}</th>
+        <th class="adm-num">${esc(L("Max discount", "সর্বোচ্চ ছাড়"))}</th>
+        ${hasUsage ? `<th class="adm-num">${esc(L("Used", "ব্যবহৃত"))}</th>` : ""}
+        <th>${esc(L("Expiry", "মেয়াদ"))}</th><th>${esc(L("Status", "স্ট্যাটাস"))}</th><th>${esc(L("Actions", "অ্যাকশন"))}</th>
+        </tr></thead><tbody>${rows.map((c) => {
+          const exp = isExpired(c), act = isActive(c);
+          const usage = c.used_count ?? c.usage_count ?? c.redemptions ?? c.times_used;
+          const idx = `${c.scope === "sitewide" ? "p" : "s"}:${c.id ?? c.code}`;
+          return `<tr>
+            <td><strong>${esc(c.code || "—")}</strong></td>
+            <td>${esc(c.store_name || c.store_id || c.scope || "—")}${c.product_id ? `<br><span class="adm-muted">${esc(L("Product", "প্রোডাক্ট"))}: ${esc(c.product_id)}</span>` : ""}</td>
+            <td>${esc(c.kind || c.type || c.stacking_type || "—")}</td>
+            <td class="adm-num">${esc(couponValue(c))}</td>
+            <td class="adm-num">${esc(c.min_spend != null ? A().fmtTk(c.min_spend) : "—")}</td>
+            <td class="adm-num">${esc(c.max_discount != null ? A().fmtTk(c.max_discount) : "—")}</td>
+            ${hasUsage ? `<td class="adm-num">${esc(usage != null ? A().fmtNum(usage) : "—")}</td>` : ""}
+            <td>${esc((c.expires_at || c.expiry) ? A().fmtDate(c.expires_at || c.expiry) : L("No expiry", "মেয়াদ নেই"))}</td>
+            <td>${A().badge(exp ? "expired" : act ? "active" : "inactive")}</td>
+            <td><div class="adm-actions">
+              <button type="button" class="adm-btn adm-btn-ghost" data-edit="${esc(idx)}">${esc(L("Edit", "সম্পাদনা"))}</button>
+              <button type="button" class="adm-btn ${act ? "adm-btn-danger" : "adm-btn-primary"}" data-toggle="${esc(idx)}">
+                ${esc(act ? L("Deactivate", "নিষ্ক্রিয় করুন") : L("Activate", "সক্রিয় করুন"))}</button>
+              <button type="button" class="adm-btn adm-btn-danger" data-delete="${esc(idx)}">${esc(L("Delete", "মুছুন"))}</button>
+            </div></td></tr>`;
+        }).join("")}</tbody></table></div>`;
+    }
+    function findCoupon(idx) {
+      const [kind, id] = [idx.slice(0, 1), idx.slice(2)];
+      const list = kind === "p" ? platformCoupons : coupons;
+      return list.find((c) => String(c.id ?? c.code) === id)
+        || [...coupons, ...platformCoupons].find((c) => String(c.id ?? c.code) === id);
+    }
+
     function platformPanel() {
-      let detail = "";
-      if (platform && typeof platform === "object") {
-        const codes = platform.codes || platform.coupons || platform.items;
-        if (Array.isArray(codes) && codes.length) {
-          detail = `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
-            <th>${esc(L("Code", "কোড"))}</th><th>${esc(L("Status", "স্ট্যাটাস"))}</th><th>${esc(L("Expired / expires", "মেয়াদ শেষ / শেষ হবে"))}</th>
-            </tr></thead><tbody>${codes.map((c) => `<tr><td>${esc(c.code || c.id || "—")}</td>
-            <td>${A().badge(c.status || (isActive(c) ? "active" : "inactive"))}</td>
-            <td>${esc(c.expires_at ? A().fmtDate(c.expires_at) : "—")}</td></tr>`).join("")}</tbody></table></div>`;
-        } else if (platform.status || platform.enabled != null || platform.active != null) {
-          detail = `<p>${esc(L("API status:", "API স্ট্যাটাস:"))} ${A().badge(platform.status || ((platform.enabled || platform.active) ? "active" : "off"))}</p>`;
-        }
-      }
+      const table = couponRows(platformCoupons);
       return `<section class="adm-panel">
         <h3>${esc(L("Platform coupons — OFF", "প্ল্যাটফর্ম কুপন — বন্ধ"))}</h3>
         <div class="adm-banner" role="note"><p>${esc(L(
-          "Platform-wide coupons were switched off by the owner's decision. NOOKBF500 and NOOKBF370 were left to expire in December 2026 with no extension and no replacement, and the homepage no longer advertises coupon codes. This screen deliberately has no button to resurrect them — turning platform coupons back on is an owner decision plus a backend change, not an admin toggle.",
-          "মালিকের সিদ্ধান্তে প্ল্যাটফর্ম-জুড়ে কুপন বন্ধ করা হয়েছে। NOOKBF500 ও NOOKBF370 ডিসেম্বর ২০২৬-এ মেয়াদ শেষ হতে দেওয়া হয়েছে, বাড়ানো বা বদলি করা হয়নি, এবং হোমপেজে আর কুপন কোড দেখানো হয় না। এই স্ক্রিনে ইচ্ছাকৃতভাবেই সেগুলো ফিরিয়ে আনার কোনো বাটন নেই — প্ল্যাটফর্ম কুপন আবার চালু করা মালিকের সিদ্ধান্ত ও ব্যাকএন্ড পরিবর্তনের বিষয়, অ্যাডমিন টগল নয়।"))}</p></div>
-        ${detail}</section>`;
+          "Platform-wide coupons were switched off by the owner's decision. NOOKBF500 and NOOKBF370 were left to expire in December 2026 with no extension and no replacement, and the homepage no longer advertises coupon codes. Existing sitewide records are listed below for housekeeping only — do not create or reactivate a sitewide promo without the owner's explicit decision.",
+          "মালিকের সিদ্ধান্তে প্ল্যাটফর্ম-জুড়ে কুপন বন্ধ করা হয়েছে। NOOKBF500 ও NOOKBF370 ডিসেম্বর ২০২৬-এ মেয়াদ শেষ হতে দেওয়া হয়েছে, বাড়ানো বা বদলি করা হয়নি, এবং হোমপেজে আর কুপন কোড দেখানো হয় না। বিদ্যমান সাইটজুড়ে রেকর্ড শুধু গৃহস্থালির জন্য নিচে আছে — মালিকের স্পষ্ট সিদ্ধান্ত ছাড়া সাইটজুড়ে প্রোমো তৈরি বা আবার চালু করবেন না।"))}</p></div>
+        ${table || `<p class="adm-muted">${esc(L("No platform coupons on this page.", "এই পৃষ্ঠায় কোনো প্ল্যাটফর্ম কুপন নেই।"))}</p>`}
+      </section>`;
     }
 
     function draw() {
-      const activeCount = coupons.filter((c) => isActive(c) && !isExpired(c)).length;
-      const expiredCount = coupons.filter(isExpired).length;
+      const loaded = [...coupons, ...platformCoupons];
+      const activeCount = loaded.filter((c) => isActive(c) && !isExpired(c)).length;
+      const expiredCount = loaded.filter(isExpired).length;
+      const pages = Math.max(1, Math.ceil(total / PER_PAGE));
       body.innerHTML = `
         <div class="adm-grid">
-          <div class="adm-kpi"><span class="adm-muted">${esc(L("Product/store coupons", "প্রোডাক্ট/স্টোর কুপন"))}</span><strong class="adm-num">${esc(A().fmtNum(coupons.length))}</strong></div>
-          <div class="adm-kpi"><span class="adm-muted">${esc(L("Active now", "এখন সক্রিয়"))}</span><strong class="adm-num">${esc(A().fmtNum(activeCount))}</strong></div>
-          <div class="adm-kpi"><span class="adm-muted">${esc(L("Expired", "মেয়াদ শেষ"))}</span><strong class="adm-num">${esc(A().fmtNum(expiredCount))}</strong></div>
+          <div class="adm-kpi"><span class="adm-muted">${esc(L("Coupons (all pages)", "কুপন (সব পৃষ্ঠা)"))}</span><strong class="adm-num">${esc(A().fmtNum(total))}</strong></div>
+          <div class="adm-kpi"><span class="adm-muted">${esc(L("Active on this page", "এই পৃষ্ঠায় সক্রিয়"))}</span><strong class="adm-num">${esc(A().fmtNum(activeCount))}</strong></div>
+          <div class="adm-kpi"><span class="adm-muted">${esc(L("Expired on this page", "এই পৃষ্ঠায় মেয়াদ শেষ"))}</span><strong class="adm-num">${esc(A().fmtNum(expiredCount))}</strong></div>
           <div class="adm-kpi"><span class="adm-muted">${esc(L("Platform coupons", "প্ল্যাটফর্ম কুপন"))}</span><strong>${esc(L("OFF", "বন্ধ"))}</strong></div>
         </div>
         ${platformPanel()}
         <section class="adm-panel">
           <h3>${esc(L("Seller / product coupons", "সেলার / প্রোডাক্ট কুপন"))}</h3>
-          <p class="adm-muted">${esc(L("Created by sellers for their own store or products. Deactivating stops new redemptions; it does not change orders already placed.",
-            "সেলাররা নিজের স্টোর বা প্রোডাক্টের জন্য তৈরি করেছেন। নিষ্ক্রিয় করলে নতুন ব্যবহার বন্ধ হবে; আগের অর্ডার বদলাবে না।"))}</p>
+          <p class="adm-muted">${esc(L("Created by sellers for their own store or products, or by an admin below (product scope by default). Deactivating stops new redemptions; it does not change orders already placed.",
+            "সেলাররা নিজের স্টোর বা প্রোডাক্টের জন্য তৈরি করেছেন, অথবা নিচে অ্যাডমিন তৈরি করতে পারেন (ডিফল্ট প্রোডাক্ট স্কোপ)। নিষ্ক্রিয় করলে নতুন ব্যবহার বন্ধ হবে; আগের অর্ডার বদলাবে না।"))}</p>
           <div class="adm-filterbar">
-            <input class="adm-input" type="search" data-q placeholder="${esc(L("Search code or store…", "কোড বা স্টোর খুঁজুন…"))}" aria-label="${esc(L("Search coupons", "কুপন খুঁজুন"))}">
-            <select class="adm-select" data-status aria-label="${esc(L("Filter by status", "স্ট্যাটাস অনুযায়ী ফিল্টার"))}">
-              <option value="">${esc(L("All statuses", "সব স্ট্যাটাস"))}</option>
+            <input class="adm-input" type="search" data-q value="${esc(q)}" placeholder="${esc(L("Search code or store…", "কোড বা স্টোর খুঁজুন…"))}" aria-label="${esc(L("Search coupons", "কুপন খুঁজুন"))}">
+            <select class="adm-select" data-status aria-label="${esc(L("Filter by status (loaded page)", "স্ট্যাটাস অনুযায়ী ফিল্টার (লোড করা পৃষ্ঠা)"))}">
+              <option value="">${esc(L("All statuses (this page)", "সব স্ট্যাটাস (এই পৃষ্ঠা)"))}</option>
               <option value="active">${esc(L("Active", "সক্রিয়"))}</option>
               <option value="inactive">${esc(L("Inactive", "নিষ্ক্রিয়"))}</option>
               <option value="expired">${esc(L("Expired", "মেয়াদ শেষ"))}</option>
             </select>
+            <button type="button" class="adm-btn adm-btn-primary" data-create>${esc(L("Create coupon", "কুপন তৈরি করুন"))}</button>
           </div>
           <div data-table></div>
+          <div class="adm-pagination">
+            <span class="adm-muted">${esc(L(`Page ${A().fmtNum(pageNo)} of ${A().fmtNum(pages)} · ${A().fmtNum(total)} coupon(s)`,
+              `পৃষ্ঠা ${A().fmtNum(pageNo)} / ${A().fmtNum(pages)} · ${A().fmtNum(total)}টি কুপন`))}</span>
+            <button type="button" class="adm-btn adm-btn-ghost" data-page="prev" ${pageNo <= 1 ? "disabled" : ""}>${esc(L("Previous", "আগের"))}</button>
+            <button type="button" class="adm-btn adm-btn-ghost" data-page="next" ${pageNo >= pages ? "disabled" : ""}>${esc(L("Next", "পরের"))}</button>
+          </div>
         </section>`;
-      const qEl = body.querySelector("[data-q]");
-      const stEl = body.querySelector("[data-status]");
       const tableHost = body.querySelector("[data-table]");
-      const renderTable = () => {
-        const q = qEl.value.trim().toLowerCase(), st = stEl.value;
-        const rows = coupons.filter((c) => {
-          if (st === "active" && !(isActive(c) && !isExpired(c))) return false;
-          if (st === "inactive" && isActive(c)) return false;
-          if (st === "expired" && !isExpired(c)) return false;
-          if (!q) return true;
-          return [c.code, c.store_name, c.store_id, c.scope].join(" ").toLowerCase().includes(q);
-        });
-        if (!rows.length) {
-          tableHost.innerHTML = "";
-          mount(tableHost, A().emptyState(
-            coupons.length ? L("No coupons match this filter.", "এই ফিল্টারে কোনো কুপন মিলছে না।")
-                           : L("No seller/product coupons exist yet. Sellers create these from their own store tools.",
-                               "এখনো কোনো সেলার/প্রোডাক্ট কুপন নেই। সেলাররা নিজের স্টোর টুল থেকে এগুলো তৈরি করেন।")));
-          return;
-        }
-        const hasUsage = rows.some((c) => c.used_count != null || c.usage_count != null || c.redemptions != null || c.times_used != null);
-        tableHost.innerHTML = `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
-          <th>${esc(L("Code", "কোড"))}</th><th>${esc(L("Store / scope", "স্টোর / স্কোপ"))}</th>
-          <th>${esc(L("Kind", "ধরন"))}</th><th class="adm-num">${esc(L("Value", "মান"))}</th>
-          <th class="adm-num">${esc(L("Min. spend", "সর্বনিম্ন কেনাকাটা"))}</th>
-          <th class="adm-num">${esc(L("Max discount", "সর্বোচ্চ ছাড়"))}</th>
-          ${hasUsage ? `<th class="adm-num">${esc(L("Used", "ব্যবহৃত"))}</th>` : ""}
-          <th>${esc(L("Expiry", "মেয়াদ"))}</th><th>${esc(L("Status", "স্ট্যাটাস"))}</th><th>${esc(L("Action", "অ্যাকশন"))}</th>
-          </tr></thead><tbody>${rows.map((c) => {
-            const exp = isExpired(c), act = isActive(c);
-            const usage = c.used_count ?? c.usage_count ?? c.redemptions ?? c.times_used;
-            return `<tr>
-              <td><strong>${esc(c.code || "—")}</strong></td>
-              <td>${esc(c.store_name || c.store_id || c.scope || "—")}</td>
-              <td>${esc(c.kind || c.type || c.stacking_type || "—")}</td>
-              <td class="adm-num">${esc(couponValue(c))}</td>
-              <td class="adm-num">${esc(c.min_spend != null ? A().fmtTk(c.min_spend) : "—")}</td>
-              <td class="adm-num">${esc(c.max_discount != null ? A().fmtTk(c.max_discount) : "—")}</td>
-              ${hasUsage ? `<td class="adm-num">${esc(usage != null ? A().fmtNum(usage) : "—")}</td>` : ""}
-              <td>${esc((c.expires_at || c.expiry) ? A().fmtDate(c.expires_at || c.expiry) : L("No expiry", "মেয়াদ নেই"))}</td>
-              <td>${A().badge(exp ? "expired" : act ? "active" : "inactive")}</td>
-              <td><div class="adm-actions"><button type="button" class="adm-btn ${act ? "adm-btn-danger" : "adm-btn-primary"}"
-                data-toggle="${esc(c.id || c.code)}" data-active="${act ? "1" : "0"}" data-code="${esc(c.code || "")}">
-                ${esc(act ? L("Deactivate", "নিষ্ক্রিয় করুন") : L("Activate", "সক্রিয় করুন"))}</button></div></td></tr>`;
-          }).join("")}</tbody></table></div>`;
-        tableHost.querySelectorAll("[data-toggle]").forEach((btn) =>
-          btn.addEventListener("click", () => toggle(btn)));
-      };
-      qEl.addEventListener("input", A().debounce(renderTable, 250));
-      stEl.addEventListener("change", renderTable);
-      renderTable();
+      const rowsHtml = couponRows(coupons);
+      if (rowsHtml) tableHost.innerHTML = rowsHtml;
+      else mount(tableHost, A().emptyState(coupons.length || q
+        ? L("No seller/product coupons match this filter.", "এই ফিল্টারে কোনো সেলার/প্রোডাক্ট কুপন মিলছে না।")
+        : L("No seller/product coupons exist yet. Sellers create these from their own store tools, or create one above.",
+            "এখনো কোনো সেলার/প্রোডাক্ট কুপন নেই। সেলাররা নিজের স্টোর টুল থেকে তৈরি করেন, অথবা উপরে একটি তৈরি করুন।")));
+      const qEl = body.querySelector("[data-q]");
+      qEl.addEventListener("input", A().debounce(() => { q = qEl.value.trim(); pageNo = 1; load(); }, 350));
+      const stEl = body.querySelector("[data-status]");
+      stEl.value = statusFilter;
+      stEl.addEventListener("change", () => { statusFilter = stEl.value; draw(); });
+      body.querySelector("[data-create]").addEventListener("click", () => couponForm(null));
+      body.querySelectorAll("[data-page]").forEach((btn) => btn.addEventListener("click", () => {
+        pageNo += btn.getAttribute("data-page") === "next" ? 1 : -1;
+        load();
+      }));
+      body.querySelectorAll("[data-toggle]").forEach((btn) =>
+        btn.addEventListener("click", () => toggle(findCoupon(btn.getAttribute("data-toggle")), btn)));
+      body.querySelectorAll("[data-edit]").forEach((btn) =>
+        btn.addEventListener("click", () => couponForm(findCoupon(btn.getAttribute("data-edit")))));
+      body.querySelectorAll("[data-delete]").forEach((btn) =>
+        btn.addEventListener("click", () => deleteCoupon(findCoupon(btn.getAttribute("data-delete")), btn)));
     }
 
-    async function toggle(btn) {
-      const id = btn.getAttribute("data-toggle");
-      const nowActive = btn.getAttribute("data-active") === "1";
-      const code = btn.getAttribute("data-code");
+    function couponForm(existing) {
+      const c = existing || {};
+      const isEdit = !!existing;
+      document.querySelectorAll(".adm-modal-overlay").forEach((n) => n.remove());
+      const overlay = document.createElement("div");
+      overlay.className = "adm-modal-overlay";
+      const scope = c.scope || "product";
+      const kind = (c.kind || c.type || (Number(c.percent) > 0 ? "percent" : "flat")).toLowerCase();
+      overlay.innerHTML = `<div class="adm-modal" role="dialog" aria-modal="true"
+          aria-label="${esc(isEdit ? L("Edit coupon", "কুপন সম্পাদনা") : L("Create coupon", "কুপন তৈরি করুন"))}">
+        <h3>${esc(isEdit ? L("Edit coupon", "কুপন সম্পাদনা") : L("Create coupon", "কুপন তৈরি করুন"))}</h3>
+        <div style="display:grid;gap:12px">
+          <label>${esc(L("Code", "কোড"))} *
+            <input class="adm-input" type="text" data-f="code" value="${esc(c.code || "")}" ${isEdit ? "disabled" : ""} style="width:100%"></label>
+          <label>${esc(L("Scope", "স্কোপ"))}
+            <select class="adm-select" data-f="scope" style="width:100%">
+              <option value="product" ${scope === "product" ? "selected" : ""}>${esc(L("Product", "প্রোডাক্ট"))}</option>
+              <option value="store" ${scope === "store" ? "selected" : ""}>${esc(L("Store", "স্টোর"))}</option>
+              <option value="sitewide" ${scope === "sitewide" ? "selected" : ""}>${esc(L("Sitewide (platform) — OFF by owner decision", "সাইটজুড়ে (প্ল্যাটফর্ম) — মালিকের সিদ্ধান্তে বন্ধ"))}</option>
+            </select></label>
+          <div class="adm-banner" role="alert" data-sitewide-warn hidden><p>${esc(L(
+            "Warning: sitewide/platform coupons are OFF by the owner's decision. Only continue if the owner has explicitly decided to turn them back on.",
+            "সতর্কবার্তা: মালিকের সিদ্ধান্তে সাইটজুড়ে/প্ল্যাটফর্ম কুপন বন্ধ আছে। মালিক স্পষ্টভাবে আবার চালু করার সিদ্ধান্ত দিলেই কেবল এগিয়ে যান।"))}</p></div>
+          <label data-product-wrap>${esc(L("Product ID", "প্রোডাক্ট আইডি"))}
+            <input class="adm-input" type="text" data-f="product_id" value="${esc(c.product_id || "")}" style="width:100%"></label>
+          <label data-store-wrap>${esc(L("Store ID", "স্টোর আইডি"))}
+            <input class="adm-input" type="text" data-f="store_id" value="${esc(c.store_id || "")}" style="width:100%"></label>
+          <label>${esc(L("Kind", "ধরন"))}
+            <select class="adm-select" data-f="kind" style="width:100%">
+              <option value="percent" ${kind === "percent" ? "selected" : ""}>${esc(L("Percent off", "শতাংশ ছাড়"))}</option>
+              <option value="flat" ${kind === "flat" ? "selected" : ""}>${esc(L("Flat amount off (৳)", "নির্দিষ্ট পরিমাণ ছাড় (৳)"))}</option>
+            </select></label>
+          <label>${esc(L("Percent off", "শতাংশ ছাড়"))}
+            <input class="adm-input" type="number" min="0" max="100" step="0.01" data-f="percent" value="${esc(c.percent ?? "")}" style="width:100%"></label>
+          <label>${esc(L("Flat amount off (৳)", "নির্দিষ্ট পরিমাণ ছাড় (৳)"))}
+            <input class="adm-input" type="number" min="0" step="1" data-f="off" value="${esc(c.off ?? c.amount ?? "")}" style="width:100%"></label>
+          <label>${esc(L("Minimum spend (৳)", "সর্বনিম্ন কেনাকাটা (৳)"))}
+            <input class="adm-input" type="number" min="0" step="1" data-f="min_spend" value="${esc(c.min_spend ?? 0)}" style="width:100%"></label>
+          <label>${esc(L("Max discount (৳, 0 = no cap)", "সর্বোচ্চ ছাড় (৳, ০ = সীমা নেই)"))}
+            <input class="adm-input" type="number" min="0" step="1" data-f="max_discount" value="${esc(c.max_discount ?? 0)}" style="width:100%"></label>
+          <label>${esc(L("Expires at (optional)", "মেয়াদ শেষ (ঐচ্ছিক)"))}
+            <input class="adm-input" type="date" data-f="expires_at" value="${esc(String(c.expires_at || c.expiry || "").slice(0, 10))}" style="width:100%"></label>
+          <label style="display:flex;gap:8px;align-items:center">
+            <input type="checkbox" data-f="active" ${!isEdit || isActive(c) ? "checked" : ""}>
+            ${esc(L("Active", "সক্রিয়"))}</label>
+          <p class="adm-error" data-err hidden></p>
+          <div class="adm-actions">
+            <button type="button" class="adm-btn adm-btn-ghost" data-cancel>${esc(L("Cancel", "বাতিল"))}</button>
+            <button type="button" class="adm-btn adm-btn-primary" data-save>${esc(isEdit ? L("Save coupon", "কুপন সংরক্ষণ করুন") : L("Create coupon", "কুপন তৈরি করুন"))}</button>
+          </div>
+        </div></div>`;
+      document.body.appendChild(overlay);
+      const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+      const onKey = (e) => { if (e.key === "Escape") close(); };
+      document.addEventListener("keydown", onKey);
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+      overlay.querySelector("[data-cancel]").addEventListener("click", close);
+      const scopeEl = overlay.querySelector('[data-f="scope"]');
+      const syncScope = () => {
+        overlay.querySelector("[data-sitewide-warn]").hidden = scopeEl.value !== "sitewide";
+        overlay.querySelector("[data-product-wrap]").hidden = scopeEl.value !== "product";
+        overlay.querySelector("[data-store-wrap]").hidden = scopeEl.value !== "store";
+      };
+      scopeEl.addEventListener("change", syncScope);
+      syncScope();
+      overlay.querySelector("[data-save]").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const val = (name) => overlay.querySelector(`[data-f="${name}"]`).value.trim();
+        const errEl = overlay.querySelector("[data-err]");
+        const fail = (msg) => { errEl.hidden = false; errEl.textContent = msg; };
+        const code = val("code");
+        const scopeVal = scopeEl.value;
+        const kindVal = val("kind");
+        const percent = Number(val("percent") || 0);
+        const off = Number(val("off") || 0);
+        if (!isEdit && !code) return fail(L("A coupon code is required.", "কুপন কোড আবশ্যক।"));
+        if (scopeVal === "product" && !val("product_id"))
+          return fail(L("Product scope needs a product ID.", "প্রোডাক্ট স্কোপে প্রোডাক্ট আইডি লাগবে।"));
+        if (scopeVal === "store" && !val("store_id"))
+          return fail(L("Store scope needs a store ID.", "স্টোর স্কোপে স্টোর আইডি লাগবে।"));
+        if (kindVal === "percent" && !(percent > 0 && percent <= 100))
+          return fail(L("Percent must be between 1 and 100.", "শতাংশ ১ থেকে ১০০-এর মধ্যে হতে হবে।"));
+        if (kindVal === "flat" && !(off > 0))
+          return fail(L("Flat amount must be more than 0.", "নির্দিষ্ট পরিমাণ ০-এর বেশি হতে হবে।"));
+        if (scopeVal === "sitewide") {
+          const ok = await A().confirmDialog({
+            title: L("Sitewide coupon — owner decision required", "সাইটজুড়ে কুপন — মালিকের সিদ্ধান্ত প্রয়োজন"),
+            body: L("Platform coupons are OFF by the owner's decision. Continue only if the owner has explicitly decided to turn them back on.",
+              "মালিকের সিদ্ধান্তে প্ল্যাটফর্ম কুপন বন্ধ আছে। মালিক স্পষ্টভাবে আবার চালু করার সিদ্ধান্ত দিলেই কেবল এগিয়ে যান।"),
+            confirmLabel: L("Owner approved — continue", "মালিক অনুমোদন দিয়েছেন — এগিয়ে যান"), danger: true,
+          });
+          if (!ok) return;
+        }
+        const payload = {
+          scope: scopeVal, kind: kindVal,
+          percent: kindVal === "percent" ? percent : 0,
+          off: kindVal === "flat" ? off : 0,
+          min_spend: Number(val("min_spend") || 0),
+          max_discount: Number(val("max_discount") || 0),
+          active: overlay.querySelector('[data-f="active"]').checked,
+          ...(scopeVal === "product" ? { product_id: val("product_id") } : {}),
+          ...(scopeVal === "store" ? { store_id: val("store_id") } : {}),
+          ...(val("expires_at") ? { expires_at: val("expires_at") } : {}),
+        };
+        btn.disabled = true;
+        try {
+          if (isEdit) {
+            await A().api(`/api/v1/admin/coupons/${encodeURIComponent(c.id ?? c.code)}`,
+              { method: "PATCH", body: payload });
+            toastOk(L("Coupon saved.", "কুপন সংরক্ষিত হয়েছে।"));
+          } else {
+            await A().api("/api/v1/admin/coupons", { method: "POST", body: { code, ...payload } });
+            toastOk(L("Coupon created.", "কুপন তৈরি হয়েছে।"));
+          }
+          close(); await load();
+        } catch (err) { btn.disabled = false; fail(err.message || L("Could not save the coupon.", "কুপন সংরক্ষণ করা যায়নি।")); }
+      });
+      overlay.querySelector('[data-f="code"]').focus();
+    }
+
+    async function toggle(c, btn) {
+      if (!c) return;
+      const nowActive = isActive(c);
+      if (!nowActive && c.scope === "sitewide") {
+        const okSite = await A().confirmDialog({
+          title: L("Reactivate a sitewide coupon?", "সাইটজুড়ে কুপন আবার চালু করবেন?"),
+          body: L("Platform coupons are OFF by the owner's decision. Continue only if the owner has explicitly decided to turn them back on.",
+            "মালিকের সিদ্ধান্তে প্ল্যাটফর্ম কুপন বন্ধ আছে। মালিক স্পষ্টভাবে আবার চালু করার সিদ্ধান্ত দিলেই কেবল এগিয়ে যান।"),
+          confirmLabel: L("Owner approved — continue", "মালিক অনুমোদন দিয়েছেন — এগিয়ে যান"), danger: true,
+        });
+        if (!okSite) return;
+      }
       const ok = await A().confirmDialog({
         title: nowActive ? L("Deactivate this coupon?", "এই কুপন নিষ্ক্রিয় করবেন?")
                          : L("Activate this coupon?", "এই কুপন সক্রিয় করবেন?"),
         body: nowActive
-          ? L(`Coupon ${code} will stop working for new orders immediately. Orders already placed keep their discount.`,
-              `${code} কুপনটি নতুন অর্ডারের জন্য এখনই বন্ধ হয়ে যাবে। আগের অর্ডারের ছাড় থাকবে।`)
-          : L(`Coupon ${code} will start working for new orders again, if it has not expired.`,
-              `${code} কুপনটি মেয়াদ শেষ না হয়ে থাকলে নতুন অর্ডারে আবার কাজ করবে।`),
+          ? L(`Coupon ${c.code} will stop working for new orders immediately. Orders already placed keep their discount.`,
+              `${c.code} কুপনটি নতুন অর্ডারের জন্য এখনই বন্ধ হয়ে যাবে। আগের অর্ডারের ছাড় থাকবে।`)
+          : L(`Coupon ${c.code} will start working for new orders again, if it has not expired.`,
+              `${c.code} কুপনটি মেয়াদ শেষ না হয়ে থাকলে নতুন অর্ডারে আবার কাজ করবে।`),
         confirmLabel: nowActive ? L("Deactivate", "নিষ্ক্রিয় করুন") : L("Activate", "সক্রিয় করুন"),
         danger: nowActive,
       });
       if (!ok) return;
       btn.disabled = true;
-      const old = btn.textContent;
-      btn.textContent = L("Saving…", "সংরক্ষণ হচ্ছে…");
       try {
-        await A().api(`/api/v1/admin/coupons/${encodeURIComponent(id)}`,
+        await A().api(`/api/v1/admin/coupons/${encodeURIComponent(c.id ?? c.code)}`,
           { method: "PATCH", body: { active: !nowActive } });
         toastOk(nowActive ? L("Coupon deactivated.", "কুপন নিষ্ক্রিয় করা হয়েছে।")
                           : L("Coupon activated.", "কুপন সক্রিয় করা হয়েছে।"));
         await load();
-      } catch (err) {
-        btn.disabled = false; btn.textContent = old; toastErr(err);
-      }
+      } catch (err) { btn.disabled = false; toastErr(err); }
+    }
+
+    async function deleteCoupon(c, btn) {
+      if (!c) return;
+      const ok = await A().confirmDialog({
+        title: L("Delete this coupon?", "এই কুপন মুছে ফেলবেন?"),
+        body: L(`Coupon ${c.code} will be deleted permanently. Orders already placed keep their discount. Deactivating is the reversible option.`,
+          `${c.code} কুপনটি স্থায়ীভাবে মুছে যাবে। আগের অর্ডারের ছাড় থাকবে। নিষ্ক্রিয় করা ফিরিয়ে আনার মতো বিকল্প।`),
+        confirmLabel: L("Delete permanently", "স্থায়ীভাবে মুছুন"), danger: true,
+      });
+      if (!ok) return;
+      btn.disabled = true;
+      try {
+        await A().api(`/api/v1/admin/coupons/${encodeURIComponent(c.id ?? c.code)}`, { method: "DELETE" });
+        toastOk(L("Coupon deleted.", "কুপন মুছে ফেলা হয়েছে।"));
+        await load();
+      } catch (err) { btn.disabled = false; toastErr(err); }
     }
     await load();
   }

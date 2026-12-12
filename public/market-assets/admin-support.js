@@ -1,13 +1,13 @@
 /* Nook Admin — Support & Settings.
-   Honesty rules (verified against the codebase):
-   - No ticket system: the support inbox IS contact_messages (contact.rs),
-     statuses new|read|resolved. No assignment/priority/threading/replies.
-   - Reviews have no moderation state (reviews table: rating/title/body);
-     the only moderation action is delete-with-reason.
-   - Notifications are system-generated per user; no templates, no mass-send.
-   - Settings are read-only config; there is no editable settings backend.
+   - Support inbox = contact_messages (new|read|resolved) with priority,
+     assignment and admin reply (email_sent reported honestly).
+   - Reviews can be hidden/restored with a reason, or deleted with one.
+   - Notifications: recent list + kind counts + broadcast form.
+   - Platform settings are editable (commission %, free-shipping
+     threshold, buyer-protection / non-receipt days) via PUT.
    - Roles are exactly buyer/seller/admin — no granular RBAC.
-   - No automated backup service is exposed; no fake trigger/restore. */
+   - Backup: status / create / download via the admin backup API.
+     Restore stays a manual server operation (no fake button). */
 (function () {
   "use strict";
   const A = () => window.NookAdmin;
@@ -28,7 +28,7 @@
   function paged(resp) {
     const d = unwrap(resp);
     if (Array.isArray(d)) return { items: d, total: d.length, page: 1, perPage: d.length || PER_PAGE };
-    const items = d?.items || d?.results || d?.rows || [];
+    const items = d?.items || d?.recent || d?.results || d?.rows || [];
     return {
       items: Array.isArray(items) ? items : [],
       total: Number(d?.total ?? d?.count ?? items.length) || 0,
@@ -98,8 +98,8 @@
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
     header(page, L("Customer & Seller Support", "ক্রেতা ও সেলার সাপোর্ট"),
-      L("Support inbox: messages from the public contact form. Nook has no ticket system yet — no assignment, priority, threading or in-system replies; reply by email from the message detail.",
-        "সাপোর্ট ইনবক্স: পাবলিক কন্টাক্ট ফর্মের বার্তা। Nook-এ এখনো টিকিট ব্যবস্থা নেই — অ্যাসাইনমেন্ট, অগ্রাধিকার, থ্রেডিং বা সিস্টেমের ভেতরে উত্তর নেই; বার্তার বিস্তারিতে ইমেইলে উত্তর দিন।"));
+      L("Support inbox: messages from the public contact form. Open one to set priority, assign it, or reply — the reply is emailed when the mail service accepts it.",
+        "সাপোর্ট ইনবক্স: পাবলিক কন্টাক্ট ফর্মের বার্তা। অগ্রাধিকার ঠিক করতে, অ্যাসাইন করতে বা উত্তর দিতে একটি খুলুন — মেইল সেবা গ্রহণ করলে উত্তর ইমেইলে যাবে।"));
     const disputeHost = document.createElement("div"); page.appendChild(disputeHost);
     const body = document.createElement("div"); page.appendChild(body);
 
@@ -123,7 +123,7 @@
     async function load() {
       body.innerHTML = ""; mount(body, A().skeleton());
       try {
-        const qs = new URLSearchParams({ limit: String(PER_PAGE), offset: String((pageNo - 1) * PER_PAGE) }); // backend: limit/offset only, page/per_page -> 400
+        const qs = new URLSearchParams({ page: String(pageNo), per_page: String(PER_PAGE) });
         if (status) qs.set("status", status);
         const data = paged(await A().api(`/api/v1/admin/contact-messages?${qs}`));
         draw(data);
@@ -153,12 +153,15 @@
         host.innerHTML = `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
           <th>${esc(L("From", "প্রেরক"))}</th><th>${esc(L("Topic", "বিষয়"))}</th>
           <th>${esc(L("Order", "অর্ডার"))}</th><th>${esc(L("Message", "বার্তা"))}</th>
+          <th>${esc(L("Priority", "অগ্রাধিকার"))}</th><th>${esc(L("Assigned", "অ্যাসাইন করা"))}</th>
           <th>${esc(L("Status", "স্ট্যাটাস"))}</th><th>${esc(L("Date", "তারিখ"))}</th><th>${esc(L("Action", "অ্যাকশন"))}</th>
           </tr></thead><tbody>${data.items.map((m, i) => `<tr>
             <td><strong>${esc(m.name || "—")}</strong><br><span class="adm-muted">${esc(m.email || "")}</span></td>
             <td>${esc(topicLabel(m.topic))}</td>
             <td>${esc(m.order_number || "—")}</td>
             <td>${esc(trunc(m.message, 90))}</td>
+            <td>${m.priority ? A().badge(m.priority) : "—"}</td>
+            <td>${esc(m.assigned_to || "—")}</td>
             <td>${A().badge(m.status || "new")}</td>
             <td>${esc(m.created_at ? A().fmtDate(m.created_at) : "—")}</td>
             <td><div class="adm-actions"><button type="button" class="adm-btn" data-view="${i}">${esc(L("View", "দেখুন"))}</button></div></td>
@@ -182,10 +185,28 @@
         <p class="adm-muted">${esc(m.email || "")} · ${esc(topicLabel(m.topic))}
           ${m.order_number ? `· ${esc(L("Order", "অর্ডার"))} ${esc(m.order_number)}` : ""}
           · ${esc(m.created_at ? A().fmtDate(m.created_at) : "")}</p>
-        <p>${A().badge(m.status || "new")}</p>
+        <p>${A().badge(m.status || "new")} ${m.priority ? A().badge(m.priority) : ""}
+          ${m.assigned_to ? `<span class="adm-muted">${esc(L("Assigned to", "অ্যাসাইন করা হয়েছে"))} ${esc(m.assigned_to)}</span>` : ""}</p>
         <div class="adm-panel"><p style="white-space:pre-wrap">${esc(m.message || "")}</p></div>
-        <p class="adm-muted">${esc(L("There is no in-system reply. Answer from your own mailbox so the sender gets a real email.",
-          "সিস্টেমের ভেতরে উত্তর দেওয়ার ব্যবস্থা নেই। নিজের মেইলবক্স থেকে উত্তর দিন যাতে প্রেরক আসল ইমেইল পান।"))}</p>
+        ${m.admin_reply ? `<div class="adm-panel"><strong>${esc(L("Admin reply", "অ্যাডমিন উত্তর"))}</strong>
+          <p style="white-space:pre-wrap">${esc(m.admin_reply)}</p></div>` : ""}
+        <div style="display:grid;gap:12px">
+          <label>${esc(L("Priority", "অগ্রাধিকার"))}
+            <select class="adm-select" data-priority style="width:100%">
+              ${["low", "normal", "high", "urgent"].map((v) =>
+                `<option value="${v}" ${v === (m.priority || "normal") ? "selected" : ""}>${esc(L(v[0].toUpperCase() + v.slice(1), { low: "কম", normal: "সাধারণ", high: "বেশি", urgent: "জরুরি" }[v]))}</option>`).join("")}
+            </select></label>
+          <label>${esc(L("Assign to (name or email)", "অ্যাসাইন করুন (নাম বা ইমেইল)"))}
+            <input class="adm-input" type="text" data-assigned value="${esc(m.assigned_to || "")}" style="width:100%"></label>
+          <label>${esc(L("Reply to sender", "প্রেরককে উত্তর"))}
+            <textarea class="adm-input" data-reply rows="4" style="width:100%"
+              placeholder="${esc(L("Saved as the admin reply and emailed to the sender when the mail service accepts it…",
+                "অ্যাডমিন উত্তর হিসেবে সংরক্ষিত হবে এবং মেইল সেবা গ্রহণ করলে প্রেরককে ইমেইল যাবে…"))}"></textarea></label>
+          <p class="adm-muted" data-save-note hidden></p>
+          <div class="adm-actions">
+            <button type="button" class="adm-btn adm-btn-primary" data-save-ticket>${esc(L("Save / send reply", "সংরক্ষণ / উত্তর পাঠান"))}</button>
+          </div>
+        </div>
         <div class="adm-actions">
           ${m.email ? `<a class="adm-btn" href="mailto:${esc(m.email)}?subject=${encodeURIComponent("Re: Nook support — " + topicLabel(m.topic))}">${esc(L("Reply by email", "ইমেইলে উত্তর দিন"))}</a>` : ""}
           ${m.status === "new" ? `<button type="button" class="adm-btn" data-set="read">${esc(L("Mark read", "পড়া হয়েছে করুন"))}</button>` : ""}
@@ -197,6 +218,31 @@
       document.addEventListener("keydown", onKey);
       overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
       overlay.querySelector("[data-close]").addEventListener("click", close);
+      overlay.querySelector("[data-save-ticket]").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const reply = overlay.querySelector("[data-reply]").value.trim();
+        const body = {
+          priority: overlay.querySelector("[data-priority]").value,
+          assigned_to: overlay.querySelector("[data-assigned]").value.trim() || null,
+          ...(reply ? { admin_reply: reply } : {}),
+        };
+        btn.disabled = true;
+        const old = btn.textContent; btn.textContent = L("Saving…", "সংরক্ষণ হচ্ছে…");
+        try {
+          const res = unwrap(await A().api(`/api/v1/admin/contact-messages/${encodeURIComponent(m.id)}`,
+            { method: "PATCH", body }));
+          const emailed = res && (res.email_sent === true || res.item?.email_sent === true);
+          if (reply) {
+            toastOk(emailed
+              ? L("Reply saved and emailed to the sender.", "উত্তর সংরক্ষিত হয়েছে এবং প্রেরককে ইমেইল গেছে।")
+              : L("Reply saved, but the email was NOT sent — answer from your own mailbox too.",
+                  "উত্তর সংরক্ষিত হয়েছে, কিন্তু ইমেইল পাঠানো হয়নি — নিজের মেইলবক্স থেকেও উত্তর দিন।"));
+          } else {
+            toastOk(L("Ticket updated.", "টিকিট আপডেট হয়েছে।"));
+          }
+          close(); await load();
+        } catch (err) { btn.disabled = false; btn.textContent = old; toastErr(err); }
+      });
       overlay.querySelectorAll("[data-set]").forEach((btn) =>
         btn.addEventListener("click", async () => {
           const next = btn.getAttribute("data-set");
@@ -228,8 +274,8 @@
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
     header(page, L("Review & Rating Moderation", "রিভিউ ও রেটিং মডারেশন"),
-      L("Real product reviews. Reviews have no approve/hide state in Nook today — the only moderation action is permanent deletion with a recorded reason.",
-        "আসল প্রোডাক্ট রিভিউ। Nook-এ আজ রিভিউ অনুমোদন/লুকানোর অবস্থা নেই — একমাত্র মডারেশন অ্যাকশন কারণ লিখে স্থায়ীভাবে মুছে ফেলা।"));
+      L("Real product reviews. Hide a review to remove it from the storefront (restorable), or delete it permanently — both need a recorded reason.",
+        "আসল প্রোডাক্ট রিভিউ। স্টোরফ্রন্ট থেকে সরাতে রিভিউ লুকান (ফিরিয়ে আনা যায়), অথবা স্থায়ীভাবে মুছুন — দুটোতেই কারণ লিখতে হবে।"));
     const body = document.createElement("div"); page.appendChild(body);
     let q = "", pageNo = 1;
     async function load() {
@@ -264,17 +310,70 @@
               <td>${esc(r.reviewer_name || r.user_name || r.reviewer || "—")}
                 ${seeded ? `<br><span class="adm-muted">${esc(L("Seeded/imported sample", "সিড/আমদানি করা নমুনা"))}</span>` : ""}</td>
               <td aria-label="${esc(L(`Rated ${rating} of 5`, `৫-এর মধ্যে ${rating}`))}">${"★".repeat(rating)}${"☆".repeat(5 - rating)} <span class="adm-num">${esc(A().fmtNum(rating))}</span></td>
-              <td>${r.title ? `<strong>${esc(trunc(r.title, 80))}</strong><br>` : ""}<span class="adm-muted">${esc(trunc(r.body, 140))}</span></td>
+              <td>${r.title ? `<strong>${esc(trunc(r.title, 80))}</strong><br>` : ""}<span class="adm-muted">${esc(trunc(r.body, 140))}</span>
+                ${r.hidden ? `<br>${A().badge("hidden")}` : ""}</td>
               <td>${esc(r.created_at ? A().fmtDate(r.created_at) : "—")}</td>
-              <td><div class="adm-actions"><button type="button" class="adm-btn adm-btn-danger" data-del="${i}">${esc(L("Delete", "মুছুন"))}</button></div></td>
+              <td><div class="adm-actions">
+                <button type="button" class="adm-btn ${r.hidden ? "adm-btn-primary" : "adm-btn-ghost"}" data-hide="${i}">${esc(r.hidden ? L("Restore", "ফিরিয়ে আনুন") : L("Hide", "লুকান"))}</button>
+                <button type="button" class="adm-btn adm-btn-danger" data-del="${i}">${esc(L("Delete", "মুছুন"))}</button></div></td>
             </tr>`; }).join("")}</tbody></table></div>`;
           host.querySelectorAll("[data-del]").forEach((b) =>
             b.addEventListener("click", () => deleteReview(data.items[Number(b.getAttribute("data-del"))])));
+          host.querySelectorAll("[data-hide]").forEach((b) =>
+            b.addEventListener("click", () => toggleHidden(data.items[Number(b.getAttribute("data-hide"))])));
         }
         mountPagination(body.querySelector("[data-pager]"),
           { page: pageNo, perPage: PER_PAGE, total: data.total },
           (p) => { pageNo = p; load(); });
       } catch (err) { showError(body, err, load); }
+    }
+    function toggleHidden(r) {
+      const hide = !r.hidden;
+      document.querySelectorAll(".adm-modal-overlay").forEach((n) => n.remove());
+      const overlay = document.createElement("div");
+      overlay.className = "adm-modal-overlay";
+      overlay.innerHTML = `<div class="adm-modal" role="dialog" aria-modal="true"
+          aria-label="${esc(hide ? L("Hide review", "রিভিউ লুকান") : L("Restore review", "রিভিউ ফিরিয়ে আনুন"))}">
+        <h3>${esc(hide ? L("Hide this review?", "এই রিভিউ লুকাবেন?") : L("Restore this review?", "এই রিভিউ ফিরিয়ে আনবেন?"))}</h3>
+        <p class="adm-muted">${esc(hide
+          ? L("It disappears from the storefront but is not deleted — you can restore it later. A reason is required and recorded.",
+              "এটি স্টোরফ্রন্ট থেকে অদৃশ্য হবে কিন্তু মুছে যাবে না — পরে ফিরিয়ে আনা যাবে। কারণ দেওয়া বাধ্যতামূলক এবং তা রেকর্ড থাকবে।")
+          : L("It becomes visible on the storefront again. A reason is required and recorded.",
+              "এটি আবার স্টোরফ্রন্টে দেখা যাবে। কারণ দেওয়া বাধ্যতামূলক এবং তা রেকর্ড থাকবে।"))}</p>
+        <div class="adm-panel"><strong>${esc(r.title || L("(no title)", "(শিরোনাম নেই)"))}</strong>
+          <p style="white-space:pre-wrap">${esc(r.body || "")}</p></div>
+        <label>${esc(L("Reason (required)", "কারণ (বাধ্যতামূলক)"))}
+          <textarea class="adm-input" data-reason rows="3"></textarea></label>
+        <p class="adm-error" data-err hidden></p>
+        <div class="adm-actions">
+          <button type="button" class="adm-btn adm-btn-ghost" data-cancel>${esc(L("Cancel", "বাতিল"))}</button>
+          <button type="button" class="adm-btn ${hide ? "adm-btn-danger" : "adm-btn-primary"}" data-confirm>${esc(hide ? L("Hide review", "রিভিউ লুকান") : L("Restore review", "রিভিউ ফিরিয়ে আনুন"))}</button>
+        </div></div>`;
+      document.body.appendChild(overlay);
+      const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+      const onKey = (e) => { if (e.key === "Escape") close(); };
+      document.addEventListener("keydown", onKey);
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+      overlay.querySelector("[data-cancel]").addEventListener("click", close);
+      const reasonEl = overlay.querySelector("[data-reason]");
+      reasonEl.focus();
+      overlay.querySelector("[data-confirm]").addEventListener("click", async (ev) => {
+        const reason = reasonEl.value.trim();
+        const errEl = overlay.querySelector("[data-err]");
+        if (!reason) {
+          errEl.hidden = false;
+          errEl.textContent = L("A reason is required.", "কারণ দেওয়া বাধ্যতামূলক।");
+          reasonEl.focus(); return;
+        }
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        try {
+          await A().api(`/api/v1/admin/reviews/${encodeURIComponent(r.id)}`,
+            { method: "PATCH", body: { hidden: hide, reason } });
+          toastOk(hide ? L("Review hidden.", "রিভিউ লুকানো হয়েছে।") : L("Review restored.", "রিভিউ ফিরিয়ে আনা হয়েছে।"));
+          close(); await load();
+        } catch (err) { btn.disabled = false; toastErr(err); }
+      });
     }
     function deleteReview(r) {
       document.querySelectorAll(".adm-modal-overlay").forEach((n) => n.remove());
@@ -283,8 +382,8 @@
       overlay.innerHTML = `<div class="adm-modal" role="dialog" aria-modal="true"
           aria-label="${esc(L("Delete review", "রিভিউ মুছুন"))}">
         <h3>${esc(L("Delete this review permanently?", "এই রিভিউ স্থায়ীভাবে মুছবেন?"))}</h3>
-        <p class="adm-muted">${esc(L("There is no hide/undo. The product rating is recalculated without this review. A reason is required and recorded.",
-          "লুকানো/ফিরিয়ে আনা যায় না। এই রিভিউ ছাড়াই প্রোডাক্ট রেটিং আবার হিসাব হবে। কারণ দেওয়া বাধ্যতামূলক এবং তা রেকর্ড থাকবে।"))}</p>
+        <p class="adm-muted">${esc(L("Deletion cannot be undone — hiding is the reversible option. The product rating is recalculated without this review. A reason is required and recorded.",
+          "মুছে ফেলা ফেরানো যায় না — লুকানোই ফিরিয়ে আনার মতো বিকল্প। এই রিভিউ ছাড়াই প্রোডাক্ট রেটিং আবার হিসাব হবে। কারণ দেওয়া বাধ্যতামূলক এবং তা রেকর্ড থাকবে।"))}</p>
         <div class="adm-panel"><strong>${esc(r.title || L("(no title)", "(শিরোনাম নেই)"))}</strong>
           <p style="white-space:pre-wrap">${esc(r.body || "")}</p>
           <p class="adm-muted">${esc(r.reviewer_name || r.user_name || "")} · ${esc(r.product_name || r.product_title || r.product_id || "")}</p></div>
@@ -329,8 +428,8 @@
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
     header(page, L("Notification Management", "নোটিফিকেশন ব্যবস্থাপনা"),
-      L("Recent system notifications sent to users. There are no editable templates and no mass-send/broadcast in Nook today.",
-        "ব্যবহারকারীদের পাঠানো সাম্প্রতিক সিস্টেম নোটিফিকেশন। Nook-এ আজ সম্পাদনাযোগ্য টেমপ্লেট বা মাস-সেন্ড/ব্রডকাস্ট নেই।"));
+      L("Recent in-app notifications, counts by kind, and a broadcast form. System wording is generated by backend events — there are no editable templates.",
+        "সাম্প্রতিক ইন-অ্যাপ নোটিফিকেশন, ধরন অনুযায়ী সংখ্যা ও ব্রডকাস্ট ফর্ম। সিস্টেমের লেখা ব্যাকএন্ড ইভেন্ট থেকে তৈরি হয় — সম্পাদনাযোগ্য টেমপ্লেট নেই।"));
     const body = document.createElement("div"); page.appendChild(body);
     let pageNo = 1;
     async function load() {
@@ -339,30 +438,45 @@
         const resp = unwrap(await A().api(
           `/api/v1/admin/notifications/recent?page=${pageNo}&per_page=${PER_PAGE}`));
         const data = paged(resp);
-        const counts = (resp && typeof resp === "object" && !Array.isArray(resp))
-          ? (resp.kind_counts || resp.counts_by_kind || null) : null;
+        const counts = (resp && Array.isArray(resp.kind_counts)) ? resp.kind_counts : [];
         draw(data, counts);
       } catch (err) { showError(body, err, load); }
     }
     function draw(data, counts) {
-      let countHtml = "";
-      if (counts && typeof counts === "object") {
-        countHtml = `<div class="adm-grid">${Object.entries(counts).map(([k, v]) =>
-          `<div class="adm-kpi"><span class="adm-muted">${esc(k)}</span><strong class="adm-num">${esc(A().fmtNum(v))}</strong></div>`).join("")}</div>`;
-      } else if (data.items.length) {
-        const byKind = {};
-        data.items.forEach((n) => { const k = n.kind || "—"; byKind[k] = (byKind[k] || 0) + 1; });
-        countHtml = `<p class="adm-muted">${esc(L("Kinds on this page: ", "এই পৃষ্ঠায় ধরন: "))}${
-          Object.entries(byKind).map(([k, v]) => `${esc(k)} (${esc(A().fmtNum(v))})`).join(" · ")}</p>`;
-      }
-      body.innerHTML = `<section class="adm-panel">${countHtml}<div data-table></div><div data-pager></div></section>
-        <section class="adm-panel"><h3>${esc(L("What does not exist yet", "যা এখনো নেই"))}</h3>
-        ${gapList([
-          L("No notification templates to edit — wording is generated by backend events (orders, disputes, account).", "সম্পাদনার মতো নোটিফিকেশন টেমপ্লেট নেই — লেখা ব্যাকএন্ড ইভেন্ট (অর্ডার, বিরোধ, অ্যাকাউন্ট) থেকে তৈরি হয়।"),
-          L("No mass-send or marketing broadcast, so there is no way to message all users from admin — deliberately, until preferences and consent exist.", "মাস-সেন্ড বা মার্কেটিং ব্রডকাস্ট নেই, তাই অ্যাডমিন থেকে সব ব্যবহারকারীকে বার্তা পাঠানোর উপায় নেই — পছন্দ ও সম্মতির ব্যবস্থা না আসা পর্যন্ত ইচ্ছাকৃতভাবেই।"),
-          L("Notifications go only to the user involved in the event. Any future broadcast must respect user notification preferences and opt-outs before it ships.", "নোটিফিকেশন শুধু সংশ্লিষ্ট ব্যবহারকারীর কাছেই যায়। ভবিষ্যতের যেকোনো ব্রডকাস্ট চালুর আগে ব্যবহারকারীর নোটিফিকেশন পছন্দ ও অপ্ট-আউট মানতে হবে।"),
-          L("No delivery analytics (push/email open rates) — this list is the in-app notification record.", "ডেলিভারি অ্যানালিটিক্স (পুশ/ইমেইল ওপেন রেট) নেই — এই তালিকা ইন-অ্যাপ নোটিফিকেশনের রেকর্ড।"),
-        ])}</section>`;
+      const countHtml = counts.length
+        ? `<div class="adm-grid">${counts.map((c) =>
+            `<div class="adm-kpi"><span class="adm-muted">${esc(c.kind || "—")}</span>
+              <strong class="adm-num">${esc(A().fmtNum(c.count || 0))}</strong>
+              <span class="adm-muted">${esc(L(`${A().fmtNum(c.unread || 0)} unread`, `${A().fmtNum(c.unread || 0)} অপঠিত`))}</span></div>`).join("")}</div>`
+        : "";
+      body.innerHTML = `
+        <section class="adm-panel"><h3>${esc(L("Send a broadcast", "ব্রডকাস্ট পাঠান"))}</h3>
+          <p class="adm-muted">${esc(L("Creates an in-app notification for the chosen audience. It does not send email, SMS or push.",
+            "নির্বাচিত দর্শকদের জন্য ইন-অ্যাপ নোটিফিকেশন তৈরি করে। ইমেইল, SMS বা পুশ পাঠায় না।"))}</p>
+          <div style="display:grid;gap:12px">
+            <label>${esc(L("Audience", "দর্শক"))}
+              <select class="adm-select" data-audience style="width:100%">
+                <option value="all">${esc(L("All users", "সব ব্যবহারকারী"))}</option>
+                <option value="buyers">${esc(L("Buyers", "ক্রেতা"))}</option>
+                <option value="sellers">${esc(L("Sellers", "সেলার"))}</option>
+                <option value="affiliates">${esc(L("Affiliates", "অ্যাফিলিয়েট"))}</option>
+                <option value="user">${esc(L("One user (by ID)", "একজন ব্যবহারকারী (আইডি দিয়ে)"))}</option>
+              </select></label>
+            <label data-user-wrap hidden>${esc(L("User ID", "ব্যবহারকারী আইডি"))}
+              <input class="adm-input" type="text" data-user-id style="width:100%"></label>
+            <label>${esc(L("Title", "শিরোনাম"))}
+              <input class="adm-input" type="text" data-title maxlength="160" style="width:100%"></label>
+            <label>${esc(L("Message", "বার্তা"))}
+              <textarea class="adm-input" data-body rows="4" maxlength="1000" style="width:100%"></textarea></label>
+            <div class="adm-actions">
+              <button type="button" class="adm-btn adm-btn-primary" data-broadcast>${esc(L("Send broadcast", "ব্রডকাস্ট পাঠান"))}</button>
+            </div>
+          </div>
+        </section>
+        <section class="adm-panel">${countHtml}<div data-table></div><div data-pager></div>
+          <p class="adm-muted">${esc(L("No delivery analytics (push/email open rates) — this list is the in-app notification record.",
+            "ডেলিভারি অ্যানালিটিক্স (পুশ/ইমেইল ওপেন রেট) নেই — এই তালিকা ইন-অ্যাপ নোটিফিকেশনের রেকর্ড।"))}</p>
+        </section>`;
       const host = body.querySelector("[data-table]");
       if (!data.items.length) {
         mount(host, A().emptyState(L("No notifications have been sent yet.", "এখনো কোনো নোটিফিকেশন পাঠানো হয়নি।")));
@@ -374,18 +488,53 @@
             <td>${A().badge(n.kind || "—")}</td>
             <td><strong>${esc(trunc(n.title, 80))}</strong><br><span class="adm-muted">${esc(trunc(n.body, 140))}</span></td>
             <td>${esc(n.user_name || n.recipient_name || n.user_email || n.email || n.user_id || "—")}</td>
-            <td>${A().badge(n.read ? "read" : "unread")}</td>
+            <td>${A().badge(n.read || n.read_at ? "read" : "unread")}</td>
             <td>${esc(n.created_at ? A().fmtDate(n.created_at) : "—")}</td>
           </tr>`).join("")}</tbody></table></div>`;
       }
       mountPagination(body.querySelector("[data-pager]"),
         { page: pageNo, perPage: PER_PAGE, total: data.total },
         (p) => { pageNo = p; load(); });
+      const audEl = body.querySelector("[data-audience]");
+      const userWrap = body.querySelector("[data-user-wrap]");
+      audEl.addEventListener("change", () => { userWrap.hidden = audEl.value !== "user"; });
+      body.querySelector("[data-broadcast]").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const audience = audEl.value;
+        const userId = body.querySelector("[data-user-id]").value.trim();
+        const title = body.querySelector("[data-title]").value.trim();
+        const text = body.querySelector("[data-body]").value.trim();
+        if (!title || !text || (audience === "user" && !userId)) {
+          toastErr(new Error(L("Audience, title and message are required (plus user ID for one user).",
+            "দর্শক, শিরোনাম ও বার্তা আবশ্যক (একজন ব্যবহারকারীর জন্য আইডিও)।")));
+          return;
+        }
+        const ok = await A().confirmDialog({
+          title: L("Send this broadcast?", "এই ব্রডকাস্ট পাঠাবেন?"),
+          body: L(`Audience: ${audience}${audience === "user" ? ` (${userId})` : ""}. “${title}” — this creates in-app notifications immediately and cannot be unsent.`,
+            `দর্শক: ${audience}${audience === "user" ? ` (${userId})` : ""}। “${title}” — এটি এখনই ইন-অ্যাপ নোটিফিকেশন তৈরি করবে এবং ফেরানো যাবে না।`),
+          confirmLabel: L("Send broadcast", "ব্রডকাস্ট পাঠান"), danger: audience === "all",
+        });
+        if (!ok) return;
+        btn.disabled = true;
+        const old = btn.textContent; btn.textContent = L("Sending…", "পাঠানো হচ্ছে…");
+        try {
+          const res = unwrap(await A().api("/api/v1/admin/notifications/broadcast", {
+            method: "POST",
+            body: { audience, ...(audience === "user" ? { user_id: userId } : {}), title, body: text },
+          }));
+          const sent = res?.sent_count;
+          toastOk(sent != null
+            ? L(`Broadcast sent to ${A().fmtNum(sent)} user(s).`, `${A().fmtNum(sent)} জন ব্যবহারকারীকে ব্রডকাস্ট পাঠানো হয়েছে।`)
+            : L("Broadcast sent.", "ব্রডকাস্ট পাঠানো হয়েছে।"));
+          pageNo = 1; await load();
+        } catch (err) { btn.disabled = false; btn.textContent = old; toastErr(err); }
+      });
     }
     await load();
   }
 
-  /* ---------------- Settings (read-only) ---------------- */
+  /* ---------------- Settings (editable) ---------------- */
   async function fetchSettings() {
     return unwrap(await A().api("/api/v1/admin/settings"));
   }
@@ -399,7 +548,7 @@
     if (v === null || v === undefined || v === "") return L("Not configured", "কনফিগার করা নেই");
     if (typeof v === "boolean") return v ? L("Yes", "হ্যাঁ") : L("No", "না");
     if (/percent|rate|commission/i.test(key) && typeof v === "number")
-      return v <= 1 ? `${A().fmtNum(v * 100)}%` : `${A().fmtNum(v)}%`;
+      return `${A().fmtNum(v)}%`; // percent value (5 = 5%), never rescaled
     if (/tk|amount|threshold|fee|price/i.test(key) && typeof v === "number") return A().fmtTk(v);
     return String(v);
   }
@@ -408,8 +557,8 @@
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
     header(page, L("Website & Platform Settings", "ওয়েবসাইট ও প্ল্যাটফর্ম সেটিংস"),
-      L("Read-only view of live platform configuration. There is no editable settings backend yet, so there is deliberately no Save button.",
-        "লাইভ প্ল্যাটফর্ম কনফিগারেশনের শুধু-পড়ার ভিউ। সম্পাদনাযোগ্য সেটিংস ব্যাকএন্ড এখনো নেই, তাই ইচ্ছাকৃতভাবেই কোনো সংরক্ষণ বাটন নেই।"));
+      L("Live platform settings. Commission changes apply to new calculations only — existing orders and records keep the rate they were calculated with.",
+        "লাইভ প্ল্যাটফর্ম সেটিংস। কমিশন পরিবর্তন শুধু নতুন হিসেবে প্রযোজ্য — আগের অর্ডার ও রেকর্ডে তাদের হিসাবের হারই থাকবে।"));
     const body = document.createElement("div"); page.appendChild(body);
     async function load() {
       body.innerHTML = ""; mount(body, A().skeleton());
@@ -419,36 +568,83 @@
       } catch (err) { showError(body, err, load); }
     }
     function draw(s) {
-      const commission = s.commission_rate ?? s.commission_percent ?? s.commission ?? s.seller_commission_rate;
-      const currency = s.currency ?? s.currency_code;
-      const gateway = s.payment_gateway ?? s.gateway ?? s.payment_provider;
-      const known = [
-        [L("Seller commission", "সেলার কমিশন"), commission != null ? fmtSetting("commission", commission) : L("Not reported by API", "API জানায়নি")],
-        [L("Currency", "মুদ্রা"), currency || L("Not reported by API", "API জানায়নি")],
-        [L("Payment gateway", "পেমেন্ট গেটওয়ে"), gateway || L("None connected — no live gateway is configured", "কোনোটিই সংযুক্ত নেই — লাইভ গেটওয়ে কনফিগার করা নেই")],
+      const commission = s.seller_commission_percent ?? s.commission_rate ?? s.commission_percent;
+      const fields = [
+        ["seller_commission_percent", L("Seller commission (%)", "সেলার কমিশন (%)"), commission, "0.01",
+          L("Percent of eligible sales kept by Nook on NEW calculations.", "নতুন হিসেবে যোগ্য বিক্রির যে শতাংশ Nook রাখবে।")],
+        ["free_shipping_threshold", L("Free-shipping threshold (৳)", "বিনামূল্যে ডেলিভারির সীমা (৳)"), s.free_shipping_threshold, "1",
+          L("Order subtotal at or above which shipping is free.", "অর্ডার সাবটোটাল এই পরিমাণ বা বেশি হলে ডেলিভারি বিনামূল্যে।")],
+        ["buyer_protection_days", L("Buyer protection (days)", "ক্রেতা সুরক্ষা (দিন)"), s.buyer_protection_days, "1",
+          L("How long buyer protection covers a delivered order.", "ডেলিভারি হওয়া অর্ডারে ক্রেতা সুরক্ষা কতদিন থাকবে।")],
+        ["non_receipt_days", L("Non-receipt claim window (days)", "না-পাওয়ার দাবির সময়সীমা (দিন)"), s.non_receipt_days, "1",
+          L("Days a buyer has to report an order never arrived.", "অর্ডার পৌঁছায়নি জানাতে ক্রেতা কতদিন পাবেন।")],
       ];
-      const extra = scalarRows(s, ["commission_rate", "commission_percent", "commission",
-        "seller_commission_rate", "currency", "currency_code", "payment_gateway", "gateway",
-        "payment_provider", "backup"]);
-      const gaps = Array.isArray(s.gaps) ? s.gaps.map(String) : [];
+      const knownKeys = ["seller_commission_percent", "commission_rate", "commission_percent",
+        "free_shipping_threshold", "buyer_protection_days", "non_receipt_days", "backup", "gaps"];
+      const extra = scalarRows(s, knownKeys);
       body.innerHTML = `
-        <section class="adm-panel"><h3>${esc(L("Live configuration (read-only)", "লাইভ কনফিগারেশন (শুধু পড়া যাবে)"))}</h3>
+        <section class="adm-panel"><h3>${esc(L("Platform settings", "প্ল্যাটফর্ম সেটিংস"))}</h3>
+          <div style="display:grid;gap:14px">
+            ${fields.map(([key, label, value, step, help]) => `
+              <label style="display:grid;gap:6px"><span><strong>${esc(label)}</strong>
+                <span class="adm-muted"> — ${esc(help)}</span></span>
+                <input class="adm-input" type="number" min="0" step="${step}" data-setting="${key}"
+                  value="${esc(value == null ? "" : value)}" style="max-width:280px"></label>`).join("")}
+            <label style="display:grid;gap:6px"><span><strong>${esc(L("Reason for change (optional)", "পরিবর্তনের কারণ (ঐচ্ছিক)"))}</strong>
+              <span class="adm-muted"> — ${esc(L("Recorded with the change.", "পরিবর্তনের সাথে রেকর্ড হবে।"))}</span></span>
+              <input class="adm-input" type="text" data-setting-reason maxlength="500" style="max-width:520px"></label>
+            <div class="adm-banner" role="note"><p>${esc(L(
+              "Commission applies to new calculations only. The free-shipping threshold is read by checkout from these settings; storefront labels that still print the old ৳1,500 figure in code will lag until they are updated.",
+              "কমিশন শুধু নতুন হিসেবে প্রযোজ্য। চেকআউট বিনামূল্যে ডেলিভারির সীমা এই সেটিংস থেকে পড়ে; কোডে এখনো পুরনো ৳১,৫০০ লেখা স্টোরফ্রন্ট লেবেল হালনাগাদ না হওয়া পর্যন্ত পিছিয়ে থাকবে।"))}</p></div>
+            <div class="adm-actions">
+              <button type="button" class="adm-btn adm-btn-primary" data-save-settings>${esc(L("Save settings", "সেটিংস সংরক্ষণ করুন"))}</button>
+            </div>
+          </div>
+        </section>
+        ${extra.length ? `<section class="adm-panel"><h3>${esc(L("Other reported configuration (read-only)", "অন্যান্য জানানো কনফিগারেশন (শুধু পড়া যাবে)"))}</h3>
           <div class="adm-table-wrap"><table class="adm-table"><tbody>
-          ${known.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}
           ${extra.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(fmtSetting(k, v))}</td></tr>`).join("")}
           </tbody></table></div>
-          ${extra.length ? "" : `<p class="adm-muted">${esc(L("The API returned no further settings.", "API আর কোনো সেটিংস দেয়নি।"))}</p>`}
-        </section>
-        <section class="adm-panel"><h3>${esc(L("Why nothing here is editable", "এখানে কিছু সম্পাদনা করা যায় না কেন"))}</h3>
-          <div class="adm-banner" role="note"><p>${esc(L(
-            "These values live in backend code/configuration. Changing commission, currency or payment settings affects every order and payout, so it must never be a casual form save: it needs a validated settings backend, confirmation, an audit entry with old/new values, and ideally a second approver. Until that exists, changes are made by a developer deploy — this page only reports the truth.",
-            "এই মানগুলো ব্যাকএন্ড কোড/কনফিগারেশনে থাকে। কমিশন, মুদ্রা বা পেমেন্ট সেটিংস বদলালে প্রতিটি অর্ডার ও পেআউটে প্রভাব পড়ে, তাই এটি কখনোই সাধারণ ফর্ম সংরক্ষণ হতে পারে না: যাচাই করা সেটিংস ব্যাকএন্ড, নিশ্চিতকরণ, পুরনো/নতুন মানসহ অডিট এন্ট্রি এবং সম্ভব হলে দ্বিতীয় অনুমোদনকারী লাগবে। তা না আসা পর্যন্ত পরিবর্তন ডেভেলপার ডিপ্লয়ে হয় — এই পেজ শুধু সত্যটা জানায়।"))}</p></div>
-          ${gapList(gaps.length ? gaps : [
-            L("No editable platform-settings store or validation rules.", "সম্পাদনাযোগ্য প্ল্যাটফর্ম-সেটিংস স্টোর বা যাচাইয়ের নিয়ম নেই।"),
-            L("No secrets are shown here, and none should ever be returned to the browser.", "এখানে কোনো গোপন তথ্য দেখানো হয় না, এবং ব্রাউজারে কখনোই পাঠানো উচিত নয়।"),
-            L("Shipping, refund and retention rules are likewise code/config today, not admin-editable policy.", "শিপিং, রিফান্ড ও রিটেনশন নিয়মও আজ কোড/কনফিগ, অ্যাডমিন-সম্পাদনাযোগ্য নীতি নয়।"),
-          ])}
-        </section>`;
+          <p class="adm-muted">${esc(L("No secrets are shown here, and none should ever be returned to the browser.",
+            "এখানে কোনো গোপন তথ্য দেখানো হয় না, এবং ব্রাউজারে কখনোই পাঠানো উচিত নয়।"))}</p>
+        </section>` : ""}`;
+      body.querySelector("[data-save-settings]").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const payload = {};
+        const summary = [];
+        for (const [key, label] of fields) {
+          const raw = body.querySelector(`[data-setting="${key}"]`).value.trim();
+          if (raw === "") continue;
+          const value = Number(raw);
+          if (!isFinite(value) || value < 0 || (key === "seller_commission_percent" && value > 100)) {
+            toastErr(new Error(L(`Enter a valid value for ${label}.`, `${label}-এর জন্য বৈধ মান দিন।`)));
+            return;
+          }
+          payload[key] = value;
+          summary.push(`${label}: ${key === "seller_commission_percent" ? `${value}%`
+            : key === "free_shipping_threshold" ? A().fmtTk(value) : A().fmtNum(value)}`);
+        }
+        if (!Object.keys(payload).length) {
+          toastErr(new Error(L("Nothing to save — all fields are empty.", "সংরক্ষণের কিছু নেই — সব ঘর খালি।")));
+          return;
+        }
+        const reason = body.querySelector("[data-setting-reason]").value.trim();
+        if (reason) payload.reason = reason;
+        const ok = await A().confirmDialog({
+          title: L("Save platform settings?", "প্ল্যাটফর্ম সেটিংস সংরক্ষণ করবেন?"),
+          body: summary.join(" · ") + ". " + L("Commission applies to new calculations only.",
+            "কমিশন শুধু নতুন হিসেবে প্রযোজ্য হবে।"),
+          confirmLabel: L("Save settings", "সেটিংস সংরক্ষণ করুন"), danger: false,
+        });
+        if (!ok) return;
+        btn.disabled = true;
+        const old = btn.textContent; btn.textContent = L("Saving…", "সংরক্ষণ হচ্ছে…");
+        try {
+          await A().api("/api/v1/admin/settings", { method: "PUT", body: payload });
+          toastOk(L("Platform settings saved.", "প্ল্যাটফর্ম সেটিংস সংরক্ষিত হয়েছে।"));
+          await load();
+        } catch (err) { btn.disabled = false; btn.textContent = old; toastErr(err); }
+      });
     }
     await load();
   }
@@ -461,17 +657,19 @@
       L("Nook has exactly three roles today — buyer, seller, admin. There is one admin role with full access; granular permissions do not exist yet.",
         "Nook-এ আজ ঠিক তিনটি রোল আছে — ক্রেতা, সেলার, অ্যাডমিন। পূর্ণ অ্যাক্সেসসহ একটিই অ্যাডমিন রোল; সূক্ষ্ম অনুমতি এখনো নেই।"));
     const body = document.createElement("div"); page.appendChild(body);
+    let pageNo = 1;
     async function load() {
       body.innerHTML = ""; mount(body, A().skeleton());
       try {
-        const data = paged(await A().api("/api/v1/admin/admins"));
-        draw(data.items);
+        const data = paged(await A().api(`/api/v1/admin/admins?page=${pageNo}&per_page=${PER_PAGE}`));
+        draw(data);
       } catch (err) { showError(body, err, load); }
     }
-    function draw(admins) {
+    function draw(data) {
+      const admins = data.items;
       body.innerHTML = `
         <section class="adm-panel"><h3>${esc(L("Admin accounts", "অ্যাডমিন অ্যাকাউন্ট"))}</h3>
-        <div data-table></div></section>
+        <div data-table></div><div data-pager></div></section>
         <section class="adm-panel"><h3>${esc(L("Role model — the truth today", "রোল মডেল — আজকের সত্য"))}</h3>
           <div class="adm-table-wrap"><table class="adm-table"><thead><tr>
             <th>${esc(L("Role", "রোল"))}</th><th>${esc(L("Can do", "কী করতে পারে"))}</th></tr></thead><tbody>
@@ -500,14 +698,16 @@
       } else {
         host.innerHTML = `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
           <th>${esc(L("Admin", "অ্যাডমিন"))}</th><th>${esc(L("Role", "রোল"))}</th>
-          <th>${esc(L("Joined", "যোগ দিয়েছেন"))}</th><th>${esc(L("Last login", "শেষ লগইন"))}</th>
+          <th>${esc(L("Joined", "যোগ দিয়েছেন"))}</th>
           </tr></thead><tbody>${admins.map((u) => `<tr>
             <td><strong>${esc(u.name || "—")}</strong><br><span class="adm-muted">${esc(u.email || u.id || "")}</span></td>
             <td>${A().badge(u.role || "admin")}</td>
             <td>${esc(u.created_at ? A().fmtDate(u.created_at) : "—")}</td>
-            <td>${esc(u.last_login_at ? A().fmtDate(u.last_login_at) : "—")}</td>
           </tr>`).join("")}</tbody></table></div>`;
       }
+      mountPagination(body.querySelector("[data-pager]"),
+        { page: pageNo, perPage: PER_PAGE, total: data.total },
+        (p) => { pageNo = p; load(); });
       body.querySelector("[data-go-users]").addEventListener("click", () => A().navigate("users/permissions"));
       body.querySelector("[data-go-logs]").addEventListener("click", () => A().navigate("support/logs"));
     }
@@ -522,25 +722,25 @@
       L("Append-only record of admin actions. The log starts when admin actions are recorded — actions from before the audit log existed will not appear here.",
         "অ্যাডমিন কাজের শুধু-যোগ-হওয়া রেকর্ড। অ্যাডমিন কাজ রেকর্ড হওয়া শুরু হলেই লগ শুরু — অডিট লগ থাকার আগের কাজ এখানে আসবে না।"));
     const body = document.createElement("div"); page.appendChild(body);
-    let action = "", pageNo = 1;
+    let q = "", pageNo = 1;
     async function load() {
       body.innerHTML = `<section class="adm-panel">
-        <div class="adm-filterbar"><input class="adm-input" type="search" data-action value="${esc(action)}"
-          placeholder="${esc(L("Filter by action, e.g. coupon.update…", "অ্যাকশন অনুযায়ী ফিল্টার, যেমন coupon.update…"))}"
-          aria-label="${esc(L("Filter by action", "অ্যাকশন অনুযায়ী ফিল্টার"))}"></div>
+        <div class="adm-filterbar"><input class="adm-input" type="search" data-q value="${esc(q)}"
+          placeholder="${esc(L("Search actor, action, target or reason…", "অভিনেতা, অ্যাকশন, লক্ষ্য বা কারণ খুঁজুন…"))}"
+          aria-label="${esc(L("Search activity log", "কার্যকলাপ লগ খুঁজুন"))}"></div>
         <div data-table></div><div data-pager></div></section>`;
-      const input = body.querySelector("[data-action]");
-      input.addEventListener("input", A().debounce(() => { action = input.value.trim(); pageNo = 1; load(); }, 350));
+      const input = body.querySelector("[data-q]");
+      input.addEventListener("input", A().debounce(() => { q = input.value.trim(); pageNo = 1; load(); }, 350));
       const host = body.querySelector("[data-table]");
       mount(host, A().skeleton());
       try {
         const qs = new URLSearchParams({ page: String(pageNo), per_page: String(PER_PAGE) });
-        if (action) qs.set("action", action);
+        if (q) qs.set("q", q);
         const data = paged(await A().api(`/api/v1/admin/audit-log?${qs}`));
         if (!data.items.length) {
           host.innerHTML = "";
-          mount(host, A().emptyState(action
-            ? L("No log entries match this action filter.", "এই অ্যাকশন ফিল্টারে কোনো লগ এন্ট্রি মিলছে না।")
+          mount(host, A().emptyState(q
+            ? L("No log entries match this search.", "এই খোঁজে কোনো লগ এন্ট্রি মিলছে না।")
             : L("No admin actions recorded yet. Entries appear here as admins act; nothing before the audit log existed can be shown.",
                 "এখনো কোনো অ্যাডমিন কাজ রেকর্ড হয়নি। অ্যাডমিনরা কাজ করলে এন্ট্রি এখানে আসবে; অডিট লগের আগের কিছু দেখানো যায় না।")));
         } else {
@@ -552,15 +752,16 @@
           host.innerHTML = `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
             <th>${esc(L("Time", "সময়"))}</th><th>${esc(L("Actor", "অভিনেতা"))}</th>
             <th>${esc(L("Action", "অ্যাকশন"))}</th><th>${esc(L("Target", "লক্ষ্য"))}</th>
-            <th>${esc(L("Before → after", "আগে → পরে"))}</th>
+            <th>${esc(L("Before → after", "আগে → পরে"))}</th><th>${esc(L("Reason", "কারণ"))}</th>
             </tr></thead><tbody>${data.items.map((e) => `<tr>
               <td>${esc(e.created_at || e.timestamp ? A().fmtDate(e.created_at || e.timestamp) : "—")}</td>
-              <td>${esc(e.actor_name || e.actor_email || e.actor_id || e.admin_name || e.user_id || "—")}</td>
+              <td>${esc(e.actor_email || e.actor_name || e.actor_id || e.admin_name || e.user_id || "—")}</td>
               <td>${A().badge(e.action || "—")}</td>
               <td>${esc([e.target_type || e.entity_type, e.target_id || e.entity_id].filter(Boolean).join(" · ") || "—")}</td>
-              <td><span class="adm-muted" title="${esc(fmtVal(e.before ?? e.old_value))}">${esc(fmtVal(e.before ?? e.old_value))}</span>
-                  → <span title="${esc(fmtVal(e.after ?? e.new_value))}">${esc(fmtVal(e.after ?? e.new_value))}</span>
-                  ${e.reason ? `<br><span class="adm-muted">${esc(L("Reason:", "কারণ:"))} ${esc(trunc(e.reason, 100))}</span>` : ""}</td>
+              <td>${e.before_status || e.after_status
+                  ? `${e.before_status ? A().badge(e.before_status) : "—"} → ${e.after_status ? A().badge(e.after_status) : "—"}`
+                  : `<span class="adm-muted">${esc(fmtVal(e.before ?? e.old_value))}</span> → <span>${esc(fmtVal(e.after ?? e.new_value))}</span>`}</td>
+              <td>${esc(e.reason ? trunc(e.reason, 140) : "—")}</td>
             </tr>`).join("")}</tbody></table></div>
             <p class="adm-muted">${esc(L("Passwords, tokens and secret keys are never written to this log.",
               "পাসওয়ার্ড, টোকেন ও গোপন কী কখনোই এই লগে লেখা হয় না।"))}</p>`;
@@ -578,63 +779,103 @@
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
     header(page, L("Database & Backup Management", "ডেটাবেস ও ব্যাকআপ ব্যবস্থাপনা"),
-      L("Backup status as reported by the backend. There is no automated backup service exposed to admin today, so there are no trigger or restore buttons to fake.",
-        "ব্যাকএন্ডের জানানো ব্যাকআপ স্ট্যাটাস। আজ অ্যাডমিনের জন্য কোনো স্বয়ংক্রিয় ব্যাকআপ সেবা উন্মুক্ত নেই, তাই ভুয়া ট্রিগার বা রিস্টোর বাটনও নেই।"));
+      L("Backup status from the backend, create a backup, and download existing ones. Restoring stays a manual server operation — there is deliberately no restore button.",
+        "ব্যাকএন্ড থেকে ব্যাকআপ স্ট্যাটাস, ব্যাকআপ তৈরি ও বিদ্যমান ব্যাকআপ ডাউনলোড। রিস্টোর ম্যানুয়াল সার্ভার কাজই থাকবে — ইচ্ছাকৃতভাবেই কোনো রিস্টোর বাটন নেই।"));
     const body = document.createElement("div"); page.appendChild(body);
     async function load() {
       body.innerHTML = ""; mount(body, A().skeleton());
-      let backup = null, settingsErr = null;
       try {
-        const s = await fetchSettings();
-        backup = (s && typeof s === "object") ? (s.backup ?? null) : null;
-      } catch (err) {
-        if (is403(err)) { showError(body, err, load); return; }
-        settingsErr = err;
-      }
-      draw(backup, settingsErr);
+        const status = unwrap(await A().api("/api/v1/admin/backup/status"));
+        draw(status && typeof status === "object" ? status : {});
+      } catch (err) { showError(body, err, load); }
     }
-    function draw(backup, settingsErr) {
-      let statusHtml;
-      if (backup && typeof backup === "object" && Object.keys(backup).length) {
-        const rows = [
-          [L("Status", "স্ট্যাটাস"), backup.status || "—"],
-          [L("Last successful backup", "শেষ সফল ব্যাকআপ"),
-            (backup.last_backup_at || backup.last_success_at) ? A().fmtDate(backup.last_backup_at || backup.last_success_at) : L("Not reported", "জানানো হয়নি")],
-          [L("Schedule", "সময়সূচি"), backup.schedule || L("Not reported", "জানানো হয়নি")],
-          [L("Retention", "সংরক্ষণের মেয়াদ"), backup.retention || L("Not reported", "জানানো হয়নি")],
-          [L("Storage", "স্টোরেজ"), backup.destination || backup.storage || L("Not reported", "জানানো হয়নি")],
-          [L("Size", "আকার"), backup.size != null ? String(backup.size) : L("Not reported", "জানানো হয়নি")],
-        ];
-        statusHtml = `<section class="adm-panel"><h3>${esc(L("Backup status (from API)", "ব্যাকআপ স্ট্যাটাস (API থেকে)"))}</h3>
-          <div class="adm-table-wrap"><table class="adm-table"><tbody>
-          ${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}
-          </tbody></table></div></section>`;
-      } else {
-        statusHtml = `<section class="adm-panel"><h3>${esc(L("Backup status", "ব্যাকআপ স্ট্যাটাস"))}</h3>
-          <div class="adm-banner" role="note"><p>${esc(settingsErr
-            ? L("The settings API did not answer, so backup status cannot be confirmed from here. Treat backup state as unknown — not as healthy.",
-                "সেটিংস API উত্তর দেয়নি, তাই এখান থেকে ব্যাকআপ স্ট্যাটাস নিশ্চিত করা যায় না। ব্যাকআপের অবস্থা অজানা ধরুন — সুস্থ নয়।")
-            : L("The backend reports no automated backup service: no schedule, retention policy or last-backup record is exposed. Backups today are a manual, server-side operation, so this page cannot confirm when the last one ran.",
-                "ব্যাকএন্ড কোনো স্বয়ংক্রিয় ব্যাকআপ সেবার কথা জানায় না: সময়সূচি, সংরক্ষণ নীতি বা শেষ ব্যাকআপের রেকর্ড উন্মুক্ত নেই। আজ ব্যাকআপ ম্যানুয়াল, সার্ভার-পক্ষের কাজ, তাই শেষ ব্যাকআপ কখন হয়েছে এই পেজ নিশ্চিত করতে পারে না।"))}</p></div>
-          ${settingsErr ? `<div class="adm-actions"><button type="button" class="adm-btn" data-retry>${esc(L("Retry", "আবার চেষ্টা করুন"))}</button></div>` : ""}
-        </section>`;
-      }
-      body.innerHTML = `${statusHtml}
+    function fmtSize(v) {
+      const n = Number(v);
+      if (!isFinite(n)) return String(v ?? "—");
+      if (n >= 1048576) return `${A().fmtNum(Math.round(n / 104857.6) / 10)} MB`;
+      if (n >= 1024) return `${A().fmtNum(Math.round(n / 102.4) / 10)} KB`;
+      return `${A().fmtNum(n)} B`;
+    }
+    function draw(status) {
+      const files = status.backups || status.files || status.items || status.available || [];
+      const rows = scalarRows(status, ["backups", "files", "items", "available"]);
+      body.innerHTML = `
+        <section class="adm-panel"><h3>${esc(L("Backup status (from API)", "ব্যাকআপ স্ট্যাটাস (API থেকে)"))}</h3>
+          ${rows.length ? `<div class="adm-table-wrap"><table class="adm-table"><tbody>
+            ${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(
+              /_at$|date|time/i.test(k) && v ? A().fmtDate(v)
+              : /size|bytes/i.test(k) && typeof v === "number" ? fmtSize(v)
+              : fmtSetting(k, v))}</td></tr>`).join("")}
+            </tbody></table></div>`
+          : `<p class="adm-muted">${esc(L("The backup API returned no status fields.", "ব্যাকআপ API কোনো স্ট্যাটাস তথ্য দেয়নি।"))}</p>`}
+          <div class="adm-actions">
+            <button type="button" class="adm-btn adm-btn-primary" data-create-backup>${esc(L("Create backup now", "এখন ব্যাকআপ তৈরি করুন"))}</button>
+            <button type="button" class="adm-btn adm-btn-ghost" data-refresh-backup>${esc(L("Refresh status", "স্ট্যাটাস হালনাগাদ করুন"))}</button>
+          </div>
+        </section>
+        <section class="adm-panel"><h3>${esc(L("Available backups", "উপলব্ধ ব্যাকআপ"))}</h3>
+          <div data-backup-list></div>
+        </section>
         <section class="adm-panel"><h3>${esc(L("Restore — read this first", "রিস্টোর — আগে এটি পড়ুন"))}</h3>
           <div class="adm-banner" role="alert"><p>${esc(L(
             "Restoring a backup overwrites the live database and uploads. It is destructive, needs downtime, and must be verified afterwards. It is a manual server operation by whoever runs the infrastructure — never a one-click admin button, and never with database credentials in the browser.",
             "ব্যাকআপ রিস্টোর করলে লাইভ ডেটাবেস ও আপলোড ওভাররাইট হয়। এটি ধ্বংসাত্মক, ডাউনটাইম লাগে, এবং পরে যাচাই করতে হয়। এটি অবকাঠামো পরিচালনাকারীর ম্যানুয়াল সার্ভার কাজ — কখনোই এক-ক্লিক অ্যাডমিন বাটন নয়, এবং ব্রাউজারে ডেটাবেস ক্রেডেনশিয়াল দিয়ে কখনোই নয়।"))}</p></div>
-        </section>
-        <section class="adm-panel"><h3>${esc(L("Backend needed for real backup management", "আসল ব্যাকআপ ব্যবস্থাপনার জন্য যে ব্যাকএন্ড লাগবে"))}</h3>
-          ${gapList([
-            L("Scheduled automated backups (database + uploads) with success/failure records.", "সফলতা/ব্যর্থতার রেকর্ডসহ নির্ধারিত স্বয়ংক্রিয় ব্যাকআপ (ডেটাবেস + আপলোড)।"),
-            L("A defined retention policy and off-server storage destination.", "নির্ধারিত সংরক্ষণ নীতি ও সার্ভারের বাইরে স্টোরেজ গন্তব্য।"),
-            L("Status reporting to this page (last success, size, next run) from the backup service itself.", "ব্যাকআপ সেবা থেকেই এই পেজে স্ট্যাটাস রিপোর্ট (শেষ সফলতা, আকার, পরের রান)।"),
-            L("Restore only as an elevated, confirmed, audited operation — and only once the service confirms completion.", "রিস্টোর শুধু উচ্চ-অধিকার, নিশ্চিতকরণ ও অডিটসহ — এবং সেবা সম্পন্ন নিশ্চিত করার পরই।"),
-          ])}
         </section>`;
-      const retry = body.querySelector("[data-retry]");
-      if (retry) retry.addEventListener("click", load);
+      const listHost = body.querySelector("[data-backup-list]");
+      if (!Array.isArray(files) || !files.length) {
+        mount(listHost, A().emptyState(L("No backups listed yet. Create the first one above.",
+          "এখনো কোনো ব্যাকআপ তালিকায় নেই। উপরে প্রথমটি তৈরি করুন।")));
+      } else {
+        listHost.innerHTML = `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
+          <th>${esc(L("Name", "নাম"))}</th><th class="adm-num">${esc(L("Size", "আকার"))}</th>
+          <th>${esc(L("Created", "তৈরি হয়েছে"))}</th><th>${esc(L("Action", "অ্যাকশন"))}</th>
+          </tr></thead><tbody>${files.map((f) => {
+            const name = typeof f === "string" ? f : (f.name || f.file_name || f.filename || "—");
+            return `<tr><td>${esc(name)}</td>
+              <td class="adm-num">${esc(typeof f === "object" && f.size != null ? fmtSize(f.size) : "—")}</td>
+              <td>${esc(typeof f === "object" && (f.created_at || f.at) ? A().fmtDate(f.created_at || f.at) : "—")}</td>
+              <td><div class="adm-actions"><button type="button" class="adm-btn" data-download="${esc(name)}">${esc(L("Download", "ডাউনলোড"))}</button></div></td></tr>`;
+          }).join("")}</tbody></table></div>`;
+        listHost.querySelectorAll("[data-download]").forEach((btn) =>
+          btn.addEventListener("click", () => downloadBackup(btn.getAttribute("data-download"), btn)));
+      }
+      body.querySelector("[data-refresh-backup]").addEventListener("click", load);
+      body.querySelector("[data-create-backup]").addEventListener("click", async (ev) => {
+        const btn = ev.currentTarget;
+        const ok = await A().confirmDialog({
+          title: L("Create a backup now?", "এখন ব্যাকআপ তৈরি করবেন?"),
+          body: L("The backend will snapshot the database. This does not change or restore anything live.",
+            "ব্যাকএন্ড ডেটাবেসের স্ন্যাপশট নেবে। এটি লাইভ কিছু বদলাবে বা রিস্টোর করবে না।"),
+          confirmLabel: L("Create backup", "ব্যাকআপ তৈরি করুন"), danger: false,
+        });
+        if (!ok) return;
+        btn.disabled = true;
+        const old = btn.textContent; btn.textContent = L("Creating…", "তৈরি হচ্ছে…");
+        try {
+          const res = unwrap(await A().api("/api/v1/admin/backup", { method: "POST" }));
+          toastOk(res?.name
+            ? L(`Backup created: ${res.name}`, `ব্যাকআপ তৈরি হয়েছে: ${res.name}`)
+            : L("Backup created.", "ব্যাকআপ তৈরি হয়েছে।"));
+          await load();
+        } catch (err) { btn.disabled = false; btn.textContent = old; toastErr(err); }
+      });
+    }
+    async function downloadBackup(name, btn) {
+      btn.disabled = true;
+      const old = btn.textContent; btn.textContent = L("Downloading…", "ডাউনলোড হচ্ছে…");
+      try {
+        const token = (() => { try { return localStorage.getItem("nook-token"); } catch { return null; } })();
+        const res = await fetch(`/api/v1/admin/backup/download/${encodeURIComponent(name)}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!res.ok) throw new Error(L(`Download failed (${res.status}).`, `ডাউনলোড ব্যর্থ হয়েছে (${res.status})।`));
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement("a");
+        a.href = url; a.download = name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      } catch (err) { toastErr(err); }
+      btn.disabled = false; btn.textContent = old;
     }
     await load();
   }

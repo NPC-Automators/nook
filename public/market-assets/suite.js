@@ -693,6 +693,7 @@ function paintSaveButtons(productId, isSaved) {
    the modal even when it was the earlier click. */
 let qvSeq = 0;
 let serverOrderStatusCounts = null, serverCoinsLedger = null;
+let ordersCountsFetchedAt = 0; /* My Orders redesign: tab-count cache */
 /* Council L28 FE-2 (E3 P2): a failed coins/ledger fetch used to
    render as a 0 balance with live check-in/exchange. Track the
    failure so coinsWallet() shows an honest error + retry and
@@ -1531,7 +1532,7 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
     serverCoins = null; serverCoupons = null; couponsLoadError = false; serverWishlist = null;
     serverNotifications = null; serverUnread = 0; serverUnreadFetchedAt = 0; serverNotificationsError = false; serverUnreadError = false; serverDisputes = null; serverDisputesError = false; lastDisputesFetchedAt = 0;
     notifPage = 1;
-    serverOrderStatusCounts = null; serverCoinsLedger = null; coinsLoadError = false; coinsLedgerLoadError = false; lastCoinsFetchedAt = 0; lastCoinsLedgerFetchedAt = 0; lastOrdersPrefetch = null;
+    serverOrderStatusCounts = null; serverCoinsLedger = null; coinsLoadError = false; coinsLedgerLoadError = false; lastCoinsFetchedAt = 0; lastCoinsLedgerFetchedAt = 0; lastOrdersPrefetch = null; ordersCountsFetchedAt = 0; serverOrderItemImages = {};
     serverPreviews = null;
     /* L24 W1 (W4-2): the product detail is not user-scoped — when
        boot already fetched it for THIS product, keep it (and the
@@ -1822,6 +1823,52 @@ async function prefetchCommerce({ bootRepaint = false } = {}) {
              the list fields only. */
           if (tab !== "deleted") await hydrateOrderDetails(s2, wantedIds);
           if (tab !== "disputes") await loadDisputes(s2);
+          /* My Orders redesign: sidebar profile, real tab counts and
+             first-item thumbnails load behind the first paint with
+             the rest of the secondary data. Counts use the same
+             one-page-of-100 approach as the account overview (exact
+             totals, per-status probes only past 100 orders) and are
+             cached for a minute so tab switches don't refetch. */
+          if (!serverProfile && typeof s2.getProfile === "function") {
+            try { serverProfile = await s2.getProfile(); } catch { /* sidebar falls back to a neutral label */ }
+          }
+          if (Date.now() - ordersCountsFetchedAt > 60000 && typeof s2.getOrders === "function") {
+            ordersCountsFetchedAt = Date.now();
+            try {
+              const [pg, del] = await Promise.all([
+                s2.getOrders({ page: 1, per_page: 100 }, { noRetry: true }),
+                s2.getOrders({ deleted: true, page: 1, per_page: 1 }, { noRetry: true }).catch(() => null),
+              ]);
+              const items = pg?.items ?? pg ?? [];
+              if ((pg?.total ?? items.length) <= 100) {
+                const n = (st) => items.filter((o) => o.status === st).length;
+                serverOrderStatusCounts = {
+                  all: pg?.total ?? items.length,
+                  placed: n("placed"), toShip: n("confirmed"),
+                  shipped: n("shipped"), toReview: n("delivered") + n("completed"),
+                  cancelled: n("cancelled"), deleted: del?.total ?? null,
+                };
+              } else {
+                const [placed, confirmed, shipped, delivered, completed, cancelled] = await Promise.all(
+                  ["placed", "confirmed", "shipped", "delivered", "completed", "cancelled"].map((status) =>
+                    s2.getOrders({ status, page: 1, per_page: 1 }, { noRetry: true })),
+                );
+                serverOrderStatusCounts = {
+                  all: pg?.total ?? null,
+                  placed: placed?.total ?? 0, toShip: confirmed?.total ?? 0,
+                  shipped: shipped?.total ?? 0,
+                  toReview: (delivered?.total ?? 0) + (completed?.total ?? 0),
+                  cancelled: cancelled?.total ?? 0, deleted: del?.total ?? null,
+                };
+              }
+            } catch { /* keep last known counts — unknown is not zero */ }
+          }
+          if (tab !== "deleted") {
+            const pids = [...new Set((serverOrders || []).flatMap((o) => (serverOrderDetails[o.id]?.items ?? []).slice(0, 1).map((it) => it.product_id).filter(Boolean)))].filter((pid) => !serverOrderItemImages[pid]).slice(0, 12);
+            await Promise.all(pids.map(async (pid) => {
+              try { const r = await fetchProductDetail(pid); if (r?.ok && r.item) serverOrderItemImages[pid] = r.item; } catch { /* fallback tile */ }
+            }));
+          }
           orderDetailsLoading = false;
           /* L28 FE-2: data-arrival repaint — bootRepaint reuses the
              orders+cart prefetch instead of refetching both. */
@@ -2148,7 +2195,20 @@ function syncCompared() {
   compared = new Set(kept);
   write("compare", kept);
 }
-const FREE_SHIP_THRESHOLD = 1500;
+let FREE_SHIP_THRESHOLD = 1500;
+/* Admin-editable platform setting (GET /api/v1/platform-settings):
+   the cart free-shipping bar/labels follow the live threshold; the
+   1500 default stands until the fetch lands or if it fails. */
+fetch("/api/v1/platform-settings")
+  .then((r) => (r.ok ? r.json() : null))
+  .then((cfg) => {
+    const v = Number(cfg?.free_shipping_threshold ?? cfg?.settings?.free_shipping_threshold);
+    if (Number.isFinite(v) && v > 0 && v !== FREE_SHIP_THRESHOLD) {
+      FREE_SHIP_THRESHOLD = v;
+      paint();
+    }
+  })
+  .catch(() => {});
 let shipOption = read("ship-option", "standard");
 let useCoins = read("use-coins", false);
 /* Drop codes that no longer exist (e.g. a seller discount switched off) so a
@@ -5986,6 +6046,7 @@ function justPlacedBanner() {
    there is no out-for-delivery status, so that step is never marked
    complete from data we do not have. */
 let serverPlacedItemImages = {};
+let serverOrderItemImages = {}; /* My Orders redesign: first-item thumbnails by product id */
 const ocIcon = (paths, size = 20) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const OC_SHIELD = '<path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>';
@@ -6338,6 +6399,195 @@ const disputeThreadHTML = (d) => {
 /* ESC slice: whole days left on the 5-day clock (null when no deadline). */
 const disputeDaysLeft = (due) => { const d = new Date(String(due ?? "").replace(" ", "T") + "Z"); return Number.isNaN(d.getTime()) ? null : Math.ceil((d.getTime() - Date.now()) / 864e5); };
 
+/* ---- My Orders redesign (2026-12-12, Mahin's build package) ----
+   Visual redesign of view=orders to the approved reference: account
+   sidebar, pill status tabs with real counts, one featured expanded
+   order with a real-history timeline, compact order cards, help
+   banner. Honest adaptations where the reference invents things the
+   backend does not have: no Nook Prime, no My Reviews / My Wallet
+   (no such pages — My Coins is the real one), no Cancelled/Returned
+   tabs (existing tab set + server filters preserved), no In Transit
+   stage (backend statuses are placed/confirmed/shipped/delivered/
+   completed/cancelled), no sort control (list is newest-first from
+   the server; label only), no support-person photo. Every existing
+   action, filter, search/date field, pagination and CSV export is
+   preserved; counts/profile/thumbnails load in the background
+   secondary fetch (see prefetchCommerce orders branch). */
+const ORD_ICONS = {
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+  box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/>',
+  heart: '<path d="M12 20.5C7 16.5 3 13.3 3 9.3 3 6.4 5.2 4.5 7.7 4.5c1.7 0 3.4.9 4.3 2.4.9-1.5 2.6-2.4 4.3-2.4 2.5 0 4.7 1.9 4.7 4.8 0 4-4 7.2-9 11.2z"/>',
+  ticket: '<path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z"/><path d="M13 5v2M13 11v2M13 17v2"/>',
+  coins: '<circle cx="9" cy="9" r="6"/><path d="M14.5 5.6A6 6 0 1 1 9 15"/>',
+  pin: '<path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/>',
+  headset: '<path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="7" rx="2"/><rect x="17" y="13" width="4" height="7" rx="2"/><path d="M19 20a4 4 0 0 1-4 2h-2"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  trash: '<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"/>',
+  truck: '<path d="M2 6h12v10H2z"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="6.5" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/>',
+  check: '<path d="M4 12.5l5 5L20 6.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+};
+const ordIcon = (name, size = 18) =>
+  `<svg class="ord-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ORD_ICONS[name] ?? ""}</svg>`;
+function ordSidebar() {
+  const profile = serverProfile ?? {};
+  const name = profile.name || local("Your account");
+  const initial = String(name).trim().slice(0, 1).toUpperCase() || "?";
+  const links = [
+    ["user", "My Account", url("account"), false],
+    ["box", "My Orders", url("orders"), true],
+    ["heart", "Wishlist", url("account", { tab: "saved" }), false],
+    ["ticket", "My Coupons", url("account", { tab: "coupons" }), false],
+    ["coins", "My Coins", url("account", { tab: "coins" }), false],
+    ["pin", "Addresses", url("account", { tab: "addresses" }), false],
+    ["headset", "Support Center", url("help"), false],
+    ["gear", "Settings", url("account", { tab: "settings" }), false],
+  ];
+  return `<aside class="ord-side">
+    <div class="ord-profile">${profile.avatar_url ? `<img class="ord-avatar" src="${esc(profile.avatar_url)}" alt="" width="72" height="72" referrerpolicy="no-referrer">` : `<span class="ord-avatar ord-avatar-initial" aria-hidden="true">${esc(initial)}</span>`}<strong>${esc(name)}</strong>${profile.email ? `<small>${esc(profile.email)}</small>` : ""}</div>
+    <nav class="ord-side-nav" aria-label="${t("Account", "অ্যাকাউন্ট")}">${links.map(([icon, label, href, active]) => `<a href="${href}" class="${active ? "active" : ""}"${active ? ' aria-current="page"' : ""}>${ordIcon(icon)}<span>${local(label)}</span></a>`).join("")}</nav>
+  </aside>`;
+}
+const ordStatusNote = (status) => ({
+  placed: t("We've received your order.", "আমরা আপনার অর্ডার পেয়েছি।"),
+  confirmed: t("The seller confirmed your order and is preparing it.", "বিক্রেতা আপনার অর্ডার নিশ্চিত করেছেন এবং প্রস্তুত করছেন।"),
+  shipped: t("Your order is on its way.", "আপনার অর্ডার পথে আছে।"),
+  delivered: t("Your order was delivered.", "আপনার অর্ডার ডেলিভারি হয়েছে।"),
+  completed: t("Your order is complete.", "আপনার অর্ডার সম্পন্ন হয়েছে।"),
+  cancelled: t("This order was cancelled.", "এই অর্ডারটি বাতিল করা হয়েছে।"),
+})[status] ?? "";
+function ordStatusBadge(status) {
+  const kind = { placed: "placed", confirmed: "processing", shipped: "shipped", delivered: "delivered", completed: "delivered", cancelled: "cancelled" }[status] ?? "placed";
+  const icon = kind === "delivered" ? "check" : kind === "cancelled" ? "x" : kind === "shipped" ? "truck" : "clock";
+  return `<span class="ord-badge ord-badge-${kind}">${ordIcon(icon, 13)}${esc(orderStatusLabel(status))}</span>`;
+}
+function ordThumb(detail) {
+  const items = detail?.items ?? [];
+  const first = items[0];
+  const entry = first?.product_id ? serverOrderItemImages[first.product_id] : null;
+  const img = entry ? productImage(entry, first.name, 'loading="lazy"') : `<span class="ord-thumb-fallback" aria-hidden="true">${ordIcon("box", 30)}</span>`;
+  const extra = items.length > 1 ? `<span class="ord-thumb-more">${t(`+${items.length - 1}`, `+${bnDigits(items.length - 1)}`)}</span>` : "";
+  return `<span class="ord-thumb">${img}${extra}</span>`;
+}
+/* The exact pre-redesign action set, same data-do handlers. */
+function ordActionButtons(o, dispute) {
+  const status = o.status;
+  const isDelivered = status === "delivered" || status === "completed";
+  const canCancel = status === "placed" || status === "confirmed";
+  return `${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${status === "shipped" || status === "delivered" ? button("Confirm receipt", "confirm-receipt", o.id, "solid") : ""}${dispute ? badge(t(`Dispute: ${disputeStatusLabel(dispute.status)}`, `বিরোধ: ${disputeStatusLabel(dispute.status)}`), "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}${button("Delete order", "delete-order", o.id, "quiet")}`;
+}
+function ordTimeline(o, detail) {
+  if (o.status === "cancelled") return "";
+  const steps = [
+    ["placed", "Order Placed", "অর্ডার দেওয়া হয়েছে"],
+    ["confirmed", "Confirmed", "নিশ্চিত হয়েছে"],
+    ["shipped", "Shipped", "পাঠানো হয়েছে"],
+    ["delivered", "Delivered", "ডেলিভারি হয়েছে"],
+  ];
+  const rank = { placed: 0, confirmed: 1, shipped: 2, delivered: 3, completed: 3 }[o.status] ?? 0;
+  const at = {};
+  for (const h of detail?.history ?? []) if (!at[h.status]) at[h.status] = h.at;
+  if (at.completed && !at.delivered) at.delivered = at.completed;
+  const eta = orderEta(o);
+  return `<ol class="ord-timeline" style="--ord-progress:${(rank / 3) * 100}%" aria-label="${t("Delivery progress", "ডেলিভারির অগ্রগতি")}">${steps.map(([key, en, bn], i) => {
+    const state = o.status === "completed" || i < rank ? "done" : i === rank ? "current" : "todo";
+    const when = at[key] ? fmtOrderDate(new Date(at[key])) : i === 3 && eta && rank < 3 ? t(`Get it by ${esc(eta)}`, `${bnDateLabel(eta)} এর মধ্যে পাবেন`) : "";
+    return `<li class="ord-step ${state}"${state === "current" ? ' aria-current="step"' : ""}><span class="ord-step-dot">${state === "done" ? ordIcon("check", 14) : state === "current" && o.status === "shipped" ? ordIcon("truck", 15) : t(String(i + 1), bnDigits(i + 1))}</span><span class="ord-step-label">${t(en, bn)}</span>${when ? `<span class="ord-step-when">${when}</span>` : ""}</li>`;
+  }).join("")}</ol>`;
+}
+function ordItemsSummary(o, detail) {
+  const items = detail?.items ?? null;
+  if (!items) return `<p class="muted">${orderDetailsLoading ? t("Loading items…", "পণ্য লোড হচ্ছে…") : local("Items couldn't be loaded for this order.")}</p>`;
+  if (!items.length) return `<p class="muted">${local("No items recorded for this order.")}</p>`;
+  const first = items[0];
+  const more = items.length > 1 ? ` <span class="muted">${t(`+ ${items.length - 1} more item${items.length > 2 ? "s" : ""}`, `+ আরও ${bnDigits(items.length - 1)}টি পণ্য`)}</span>` : "";
+  return `<p class="ord-item-line"><strong>${esc(first.name)}</strong>${first.variant_name ? ` <span class="muted">${esc(first.variant_name)}</span>` : ""} <span class="muted">${t(`Qty: ${first.qty}`, `পরিমাণ: ${bnDigits(first.qty)}`)}</span>${more}</p>`;
+}
+function ordMetaLine(o) {
+  return `${o.placed_at ? t(`Placed on: ${fmtOrderDate(new Date(o.placed_at))}`, `অর্ডারের তারিখ: ${fmtOrderDate(new Date(o.placed_at))}`) : ""}${o.city ? ` · ${esc(local(cityOnly(o.city)))}` : ""} · ${esc(paymentMethodLabel(o.payment_method))}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · ${t(`Discount: −${cash(o.discount_total)}`, `ছাড়: −${cash(o.discount_total)}`)}` : ""}${o.coins_discount ? ` · ${t(`Coins used: −${cash(o.coins_discount)}`, `ব্যবহৃত কয়েন: −${cash(o.coins_discount)}`)}` : ""}`;
+}
+function ordFullDetails(o, detail) {
+  const isDelivered = o.status === "delivered" || o.status === "completed";
+  const items = detail?.items ?? null;
+  return `<div class="ord-full">
+    ${items ? items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} ${t(`× ${it.qty}`, `× ${bnDigits(it.qty)}`)} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} ${t("each", "প্রতিটি")})</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">${orderDetailsLoading ? t("Loading items…", "পণ্য লোড হচ্ছে…") : local("Items couldn't be loaded for this order.")}</p>`}
+    ${o.recipient || o.address ? `<p class="muted"><small>${t(`Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`, `প্রাপক: ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`)}</small></p>` : ""}
+    <p class="muted"><small>${t(`Delivery: ${esc(shipMethodLabel(o.shipping_method))} · Shipping ${cash(o.shipping_fee)}`, `ডেলিভারি: ${esc(shipMethodLabel(o.shipping_method))} · শিপিং ${cash(o.shipping_fee)}`)}</small></p>
+    ${isDelivered ? `<p class="muted"><small>${local("Delivery coins (+5) are granted by the server when the seller marks the order delivered.")}</small></p>` : ""}
+  </div>`;
+}
+function ordFeatured(o, dispute) {
+  const detail = serverOrderDetails[o.id];
+  const active = ["placed", "confirmed", "shipped"].includes(o.status);
+  const etaLine = orderEtaLine(o);
+  return `<article class="ord-featured" aria-label="${t("Latest order", "সর্বশেষ অর্ডার")}">
+    <div class="ord-featured-head">
+      <span class="ord-featured-icon" aria-hidden="true">${ordIcon("box", 22)}</span>
+      <div class="ord-featured-title"><h2>${t("Order", "অর্ডার")} ${link(o.order_number, url("order", { id: o.id }), "order-number-link")}</h2><p class="muted">${ordMetaLine(o)}</p></div>
+      <a class="ord-details-btn" href="${url("order", { id: o.id })}">${t("View Order Details", "অর্ডারের বিবরণ দেখুন")} <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="ord-featured-body">
+      ${ordThumb(detail)}
+      <div class="ord-featured-items">${ordItemsSummary(o, detail)}<p class="ord-price">${money(o.total)}</p>${ordStatusBadge(o.status)}</div>
+      <div class="ord-featured-timeline">${ordTimeline(o, detail)}</div>
+    </div>
+    ${o.status === "cancelled" ? `<div class="ord-banner"><span class="ord-banner-icon" aria-hidden="true">${ordIcon("x", 22)}</span><div><strong>${local("Order cancelled")}</strong><p>${ordStatusNote(o.status)}</p></div></div>` : `<div class="ord-banner"><span class="ord-banner-icon" aria-hidden="true">${ordIcon("truck", 24)}</span><div><strong>${active ? t("Your order is on the way!", "আপনার অর্ডার পথে আছে!") : ordStatusNote(o.status)}</strong>${etaLine || (active ? `<p>${ordStatusNote(o.status)}</p>` : "")}</div>${active ? `<button type="button" class="ord-track-btn" data-do="track" data-value="${esc(o.id)}">${t("Track Package", "প্যাকেজ ট্র্যাক করুন")} <span aria-hidden="true">→</span></button>` : ""}</div>`}
+    <details class="ord-more"><summary>${t("All order actions & details", "সব অ্যাকশন ও বিবরণ")}</summary>${ordFullDetails(o, detail)}<div class="pdp-shortcuts ord-actions">${ordActionButtons(o, dispute)}</div></details>
+  </article>`;
+}
+function ordCard(o, dispute) {
+  const detail = serverOrderDetails[o.id];
+  const at = {};
+  for (const h of detail?.history ?? []) if (!at[h.status]) at[h.status] = h.at;
+  const summary = o.status === "delivered" || o.status === "completed"
+    ? (at.delivered || at.completed ? t(`Delivered on: ${fmtShortDate(at.delivered ?? at.completed)}`, `ডেলিভারি হয়েছে: ${fmtShortDate(at.delivered ?? at.completed)}`) : ordStatusNote(o.status))
+    : o.status === "cancelled"
+      ? (at.cancelled ? t(`Cancelled on: ${fmtShortDate(at.cancelled)}`, `বাতিল হয়েছে: ${fmtShortDate(at.cancelled)}`) : ordStatusNote(o.status))
+      : "";
+  const etaLine = orderEtaLine(o);
+  return `<article class="ord-card">
+    ${ordThumb(detail)}
+    <div class="ord-card-main">
+      <h3>${t("Order", "অর্ডার")} ${link(o.order_number, url("order", { id: o.id }), "order-number-link")}</h3>
+      <p class="muted ord-card-meta">${ordMetaLine(o)}</p>
+      ${ordItemsSummary(o, detail)}
+      <p class="ord-price">${money(o.total)}</p>
+    </div>
+    <div class="ord-card-side">
+      ${ordStatusBadge(o.status)}
+      ${summary ? `<p class="muted ord-card-summary">${summary}</p>` : etaLine}
+      <div class="ord-card-actions">
+        ${o.status === "shipped" ? `<button type="button" class="ord-details-btn" data-do="track" data-value="${esc(o.id)}">${t("Track Package", "প্যাকেজ ট্র্যাক করুন")} <span aria-hidden="true">→</span></button>` : `<a class="ord-details-btn" href="${url("order", { id: o.id })}">${t("View Details", "বিবরণ দেখুন")} <span aria-hidden="true">→</span></a>`}
+        <details class="ord-kebab"><summary aria-label="${t(`More actions for order ${esc(o.order_number)}`, `অর্ডার ${esc(o.order_number)}-এর আরও অ্যাকশন`)}"><span aria-hidden="true">⋮</span></summary><div class="ord-kebab-menu">${ordActionButtons(o, dispute)}</div></details>
+      </div>
+    </div>
+    <details class="ord-more ord-card-more"><summary>${t("Order details", "অর্ডারের বিবরণ")}</summary>${ordFullDetails(o, detail)}</details>
+  </article>`;
+}
+function ordHelpBanner() {
+  return `<section class="ord-help">
+    <span class="ord-help-icon" aria-hidden="true">${ordIcon("headset", 34)}</span>
+    <div class="ord-help-copy"><h2>${t("Need Help?", "সাহায্য দরকার?")}</h2><p>${t("Questions about an order? Check the Help Center or contact Nook support.", "অর্ডার নিয়ে প্রশ্ন? সহায়তা কেন্দ্র দেখুন বা Nook সাপোর্টে যোগাযোগ করুন।")}</p></div>
+    <div class="ord-help-actions"><a class="ord-track-btn" href="${url("contact")}">${t("Contact Support", "সাপোর্টে যোগাযোগ করুন")} <span aria-hidden="true">→</span></a><a class="quiet" href="${url("help")}">${local("Help Center")}</a></div>
+  </section>`;
+}
+function ordPager(tab, pageNum, pageParams) {
+  const total = serverOrdersTotalPages;
+  const nums = [];
+  if (total > 1) {
+    const wanted = new Set([1, total, pageNum - 1, pageNum, pageNum + 1]);
+    let last = 0;
+    for (let n = 1; n <= total; n++) {
+      if (!wanted.has(n)) continue;
+      if (last && n - last > 1) nums.push(`<span class="ord-page-gap" aria-hidden="true">…</span>`);
+      nums.push(n === pageNum ? `<span class="ord-page-num active" aria-current="page">${t(String(n), bnDigits(n))}</span>` : `<a class="ord-page-num" href="${url("orders", { tab, page: n, ...pageParams })}" aria-label="${t(`Page ${n}`, `পৃষ্ঠা ${bnDigits(n)}`)}">${t(String(n), bnDigits(n))}</a>`);
+      last = n;
+    }
+  }
+  return `<nav class="orders-pager ord-pager" aria-label="${t("Orders pages", "অর্ডারের পৃষ্ঠা")}"><span class="muted">${t(`Page ${pageNum} of ${total}`, `পৃষ্ঠা ${bnDigits(pageNum)} / ${bnDigits(total)}`)}</span>${pageNum > 1 ? `<a class="ord-page-num" href="${url("orders", { tab, page: pageNum - 1, ...pageParams })}" aria-label="${local("← Prev")}">‹</a>` : ""}${nums.join("")}${pageNum < total ? `<a class="ord-page-num" href="${url("orders", { tab, page: pageNum + 1, ...pageParams })}" aria-label="${local("Next →")}">›</a>` : ""}</nav>`;
+}
+
 function orderPage() {
   if (!authedNow) return signInEmpty("Orders & returns", "Sign in to see your orders.");
   const data = serverOrders ?? [];
@@ -6348,16 +6598,22 @@ function orderPage() {
   const qFrom = /^\d{4}-\d{2}-\d{2}$/.test(p.get("from") || "") ? p.get("from") : "";
   const qTo = /^\d{4}-\d{2}-\d{2}$/.test(p.get("to") || "") ? p.get("to") : "";
   const moreToLove = topSellersInAll().slice(0, 12);
+  const counts = serverOrderStatusCounts;
+  const tabCount = (id) => {
+    const n = { all: counts?.all, "to-pay": counts?.placed, processing: counts?.toShip, processed: counts?.shipped, completed: counts?.toReview, "to-review": counts?.toReview, disputes: serverDisputes ? disputes.length : null, deleted: counts?.deleted }[id];
+    return n == null ? "" : ` <span class="ord-tab-count">${t(String(n), bnDigits(n))}</span>`;
+  };
   const tabs = [["all", "View all"], ["to-pay", "Placed"], ["processing", "To be shipped"], ["processed", "Shipped"], ["completed", "Completed"], ["to-review", "To review"], ["disputes", "Disputes"]];
-  const tabsHTML = `<div class="orders-tabs">${tabs.map(([id, label]) => `<a href="${url("orders", { tab: id })}" class="${tab === id ? "active" : ""}" ${tab === id ? 'aria-current="page"' : ""}>${local(label)}</a>`).join("")}<a href="${url("orders", { tab: "deleted" })}" class="orders-tab-deleted ${tab === "deleted" ? "active" : ""}" ${tab === "deleted" ? 'aria-current="page"' : ""}>🗑 ${local("Deleted orders")}</a></div>`;
+  const tabsHTML = `<div class="orders-tabs ord-tabs">${tabs.map(([id, label]) => `<a href="${url("orders", { tab: id })}" class="${tab === id ? "active" : ""}" ${tab === id ? 'aria-current="page"' : ""}>${local(label)}${tabCount(id)}</a>`).join("")}<a href="${url("orders", { tab: "deleted" })}" class="orders-tab-deleted ${tab === "deleted" ? "active" : ""}" ${tab === "deleted" ? 'aria-current="page"' : ""}>${ordIcon("trash", 15)} ${local("Deleted orders")}${tabCount("deleted")}</a></div>`;
   /* FE-1: search + date range are server-side (GET /orders
      ?search=&from=&to=) — the backend matches order number/id,
      product name and store name in one free-text search, so there is
      no per-field filter any more. Dates are YYYY-MM-DD on the placed
      date. */
-  const searchHTML = `<form class="orders-search" method="get" action="${url("orders")}"><input type="hidden" name="view" value="orders"><input type="hidden" name="tab" value="${esc(tab)}"><label class="sr-only" for="orders-q">${local("Search orders")}</label><input id="orders-q" type="search" name="q" value="${esc(q)}" placeholder="${local("Order ID, product or store name")}"><span style="display:inline-flex;align-items:center;gap:6px"><label for="orders-from">${local("From")}</label><input id="orders-from" type="date" lang="${storeLanguage() === "bn" ? "bn" : "en"}" name="from" value="${esc(qFrom)}" title="${t("Month, day, year", "মাস, দিন, বছর")}" aria-label="${t("From date", "শুরুর তারিখ")}" aria-describedby="orders-date-hint"></span><span style="display:inline-flex;align-items:center;gap:6px"><label for="orders-to">${local("To")}</label><input id="orders-to" type="date" lang="${storeLanguage() === "bn" ? "bn" : "en"}" name="to" value="${esc(qTo)}" title="${t("Month, day, year", "মাস, দিন, বছর")}" aria-label="${t("To date", "শেষের তারিখ")}" aria-describedby="orders-date-hint"></span><span id="orders-date-hint" class="muted"><small>${t("Month / day / year", "মাস / দিন / বছর")}</small></span><button class="solid" type="submit">${local("Search")}</button></form>`;
+  const searchHTML = `<form class="orders-search ord-search" method="get" action="${url("orders")}"><input type="hidden" name="view" value="orders"><input type="hidden" name="tab" value="${esc(tab)}"><label class="sr-only" for="orders-q">${local("Search orders")}</label><input id="orders-q" type="search" name="q" value="${esc(q)}" placeholder="${local("Order ID, product or store name")}"><span class="ord-date"><label for="orders-from">${local("From")}</label><input id="orders-from" type="date" lang="${storeLanguage() === "bn" ? "bn" : "en"}" name="from" value="${esc(qFrom)}" title="${t("Month, day, year", "মাস, দিন, বছর")}" aria-label="${t("From date", "শুরুর তারিখ")}" aria-describedby="orders-date-hint"></span><span class="ord-date"><label for="orders-to">${local("To")}</label><input id="orders-to" type="date" lang="${storeLanguage() === "bn" ? "bn" : "en"}" name="to" value="${esc(qTo)}" title="${t("Month, day, year", "মাস, দিন, বছর")}" aria-label="${t("To date", "শেষের তারিখ")}" aria-describedby="orders-date-hint"></span><span id="orders-date-hint" class="muted"><small>${t("Month / day / year", "মাস / দিন / বছর")}</small></span><button class="solid" type="submit">${local("Search")}</button></form>`;
   const moreToLoveHTML = moreToLoveSectionHTML(moreToLove, (list) => tiles(list), actionLink("See more", url("search", { sort: "sold" })));
-  const head = crumb("Orders & returns") + heading("Orders & returns", "Track your orders and manage disputes.") + protectionBox(true) + justPlacedBanner() + tabsHTML + searchHTML;
+  const head = crumb("Orders & returns") + `<div class="ord-title"><h1>${local("My Orders")}</h1><p class="muted">${local("Track your orders and manage disputes.")}</p></div>` + tabsHTML + searchHTML + protectionBox(true) + justPlacedBanner();
+  const wrap = (inner) => `<div class="ord-layout">${ordSidebar()}<div class="ord-main">${head}${inner}${ordHelpBanner()}</div></div>` + moreToLoveHTML;
   /* Council L3 (S-FE-2): a failed orders-list fetch is a retry
      state, never "No orders yet". The disputes tab is exempt — its
      primary content is the disputes list, which loaded. */
@@ -6365,16 +6621,16 @@ function orderPage() {
     /* L29 FE-2: role=alert, and no More-to-love rail here — it sat
        as a permanent skeleton under the error (catalogue hydration
        is scroll-gated and the error page may never scroll). */
-    return head + errorState(
+    return `<div class="ord-layout">${ordSidebar()}<div class="ord-main">${head}` + errorState(
       "Couldn't load your orders",
       "Check your connection and try again — your orders are safe.",
       `<div class="pdp-shortcuts">${button("Try again", "orders-retry", "", "solid")}${actionLink("Browse products", "/")}</div>`,
       false, true,
-    );
+    ) + `</div></div>`;
   if (tab === "deleted")
-    return head + (data.length
-      ? `<div class="stack">${data.map((o) => `<article class="surface pad"><div class="small-heading"><div><h2>${esc(o.order_number ?? o.id)}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(local(cityOnly(o.city ?? "")))} · ${esc(paymentMethodLabel(o.payment_method))}${o.deleted_at ? ` · ${t(`Deleted ${esc(String(o.deleted_at).slice(0, 10))}`, `মুছে ফেলা হয়েছে ${esc(String(o.deleted_at).slice(0, 10))}`)}` : ""}</p></div>${badge(local("Deleted"), "red")}</div><p class="order-total">${money(o.total)}</p><p class="muted"><small>${local("Deleted orders can't be tracked, cancelled or disputed — they are kept here for your records.")}</small></p></article>`).join("")}</div>` + `<nav class="orders-pager"><span>${t(`Page ${pageNum} of ${serverOrdersTotalPages}`, `পৃষ্ঠা ${bnDigits(pageNum)} / ${bnDigits(serverOrdersTotalPages)}`)}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...(q ? { q } : {}), ...(qFrom ? { from: qFrom } : {}), ...(qTo ? { to: qTo } : {}) })}">${local("← Prev")}</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...(q ? { q } : {}), ...(qFrom ? { from: qFrom } : {}), ...(qTo ? { to: qTo } : {}) })}">${local("Next →")}</a>` : ""}</nav>`
-      : `<section class="surface pad"><h2>${local("Deleted orders")}</h2><p class="muted">${local("No deleted orders yet.")}</p></section>`) + moreToLoveHTML;
+    return wrap(data.length
+      ? `<div class="ord-list">${data.map((o) => `<article class="ord-card ord-card-deleted"><span class="ord-thumb"><span class="ord-thumb-fallback" aria-hidden="true">${ordIcon("trash", 28)}</span></span><div class="ord-card-main"><h3>${esc(o.order_number ?? o.id)}</h3><p class="muted ord-card-meta">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(local(cityOnly(o.city ?? "")))} · ${esc(paymentMethodLabel(o.payment_method))}${o.deleted_at ? ` · ${t(`Deleted ${esc(String(o.deleted_at).slice(0, 10))}`, `মুছে ফেলা হয়েছে ${esc(String(o.deleted_at).slice(0, 10))}`)}` : ""}</p><p class="ord-price">${money(o.total)}</p><p class="muted"><small>${local("Deleted orders can't be tracked, cancelled or disputed — they are kept here for your records.")}</small></p></div><div class="ord-card-side">${badge(local("Deleted"), "red")}</div></article>`).join("")}</div>` + ordPager(tab, pageNum, { ...(q ? { q } : {}), ...(qFrom ? { from: qFrom } : {}), ...(qTo ? { to: qTo } : {}) })
+      : `<section class="surface pad"><h2>${local("Deleted orders")}</h2><p class="muted">${local("No deleted orders yet.")}</p></section>`);
   if (tab === "disputes") {
     /* ESC slice: load each dispute's message thread once, then repaint
        so the thread appears under the card it belongs to. */
@@ -6390,7 +6646,7 @@ function orderPage() {
         if (p.get("view") === "orders" && p.get("tab") === "disputes") paint();
       })();
     }
-    return head + `<section class="surface pad"><h2>${local("Disputes")}</h2>${serverDisputesError ? `<p class="demo-note" role="alert">${t("Couldn't load your disputes — this doesn't mean you have none. Check your connection and try again.", "আপনার বিরোধ লোড করা যায়নি — তার মানে এই নয় যে কোনো বিরোধ নেই। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "orders-retry", "", "solid")}</div>` : ""}${disputes.length
+    return wrap(`<section class="surface pad"><h2>${local("Disputes")}</h2>${serverDisputesError ? `<p class="demo-note" role="alert">${t("Couldn't load your disputes — this doesn't mean you have none. Check your connection and try again.", "আপনার বিরোধ লোড করা যায়নি — তার মানে এই নয় যে কোনো বিরোধ নেই। সংযোগ দেখে আবার চেষ্টা করুন।")}</p><div class="pdp-shortcuts">${button("Try again", "orders-retry", "", "solid")}</div>` : ""}${disputes.length
       ? disputes.map((d) => {
           const order = (serverOrders ?? []).find((o) => o.id === d.order_id);
           const canReply = d.status === "open" || d.status === "waiting_seller";
@@ -6414,7 +6670,7 @@ function orderPage() {
               : "";
           return `<article class="dispute-card"><div class="dispute-head"><div><strong>${esc(order?.order_number ?? d.order_id)}</strong><small>${esc(disputeTypeLabel(d.type))} · ${t(`Opened ${esc(escDhakaDay(d.created_at))}`, `খোলা হয়েছে ${esc(bnDateLabel(escDhakaDay(d.created_at)))}`)}${order?.total != null ? t(` · Order total ${cash(order.total)}`, ` · অর্ডারের মোট ${cash(order.total)}`) : ""}</small></div>${badge(disputeStatusLabel(d.status), d.status === "open" || d.status === "waiting_seller" ? "red" : "")}</div><p class="dispute-reason">${esc(disputeReasonLabel(d.reason))}</p>${clockHTML}${d.escalated_at ? `<p class="muted dispute-clock"><small>${t(`In Nook mediation since ${esc(escDhakaDay(d.escalated_at))} — Nook will review the dispute and decide. No money moves until mediation decides.`, `${esc(bnDateLabel(escDhakaDay(d.escalated_at)))} থেকে Nook মধ্যস্থতায় আছে — Nook বিরোধটি পর্যালোচনা করে সিদ্ধান্ত নেবে। মধ্যস্থতার সিদ্ধান্ত না হওয়া পর্যন্ত কোনো টাকা যাবে না।`)}</small></p>` : ""}${counterPending ? `<p><strong>${t(`Counter-offer: ${cash(d.counter_offer_amount)} partial refund`, `পাল্টা প্রস্তাব: ${cash(d.counter_offer_amount)} আংশিক ফেরত`)}</strong> — ${t("the seller proposed this instead of a full refund", "বিক্রেতা সম্পূর্ণ ফেরতের বদলে এটি প্রস্তাব করেছেন")}${goodsTotal != null ? t(` (full refund would cover the goods total, ${cash(goodsTotal)} — shipping is not refunded)`, ` (সম্পূর্ণ ফেরত পণ্যের মোট মূল্য ${cash(goodsTotal)} কভার করত — শিপিং ফেরত দেওয়া হয় না)`) : ""}.</p><div class="pdp-shortcuts">${button("Accept counter-offer", "dispute-counter-accept", d.id, "solid")}${button("Reject counter-offer", "dispute-counter-reject", d.id, "quiet")}</div>` : d.counter_offer_status && d.counter_offer_amount != null ? `<p class="muted"><small>${t(`Counter-offer ${cash(d.counter_offer_amount)} — ${counterOfferStatusLabel(d.counter_offer_status)}.`, `পাল্টা প্রস্তাব ${cash(d.counter_offer_amount)} — ${counterOfferStatusLabel(d.counter_offer_status)}।`)}</small></p>` : ""}${(d.evidence_urls ?? []).length ? `<p><small>${local("Evidence")}: ${(d.evidence_urls ?? []).map((u, i) => `<a class="evidence-link" href="${esc(u)}" target="_blank" rel="noopener">${t(`Evidence ${i + 1}`, `প্রমাণ ${bnDigits(i + 1)}`)}</a>`).join(" · ")}</small></p>` : ""}${disputeThreadHTML(d)}${d.resolution ? `<p class="store-description">${t("Resolution: ", "সমাধান: ")}${disputeResolutionLabel(d.resolution)}${d.resolution_note ? " — " + esc(disputeResolutionNoteLabel(d.resolution_note)) : ""}${d.refund_amount != null ? t(" · Refund " + cash(d.refund_amount), " · ফেরত " + cash(d.refund_amount)) : ""}${d.resolved_at ? t(` · Resolved ${esc(escDhakaDay(d.resolved_at))}`, ` · সমাধান হয়েছে ${esc(bnDateLabel(escDhakaDay(d.resolved_at)))}`) : ""}</p><p class="muted"><small>${local("Refunds typically take 3–20 working days to reach the original payment method.")} ${textLink("Read the Return & refund policy", url("returns-policy"))}</small></p>` : ""}${canReply ? `<form class="suite-form" data-form="dispute-reply" novalidate><input type="hidden" name="id" value="${esc(d.id)}"><label>${local("Reply")}<textarea name="message" required rows="2" maxlength="500" placeholder="${local("Add more detail for the seller")}"></textarea></label><p class="field-error" data-form-error hidden></p><button class="quiet">${local("Send reply")}</button></form>` : ""}${canEscalate ? `<div class="pdp-shortcuts">${button("Escalate to mediation", "dispute-escalate", d.id, "quiet")}</div><p class="muted"><small>${local("Escalating sends the dispute to Nook mediation now — no money moves, the dispute just goes to mediation.")}</small></p>` : ""}</article>`;
         }).join("")
-      : serverDisputesError ? "" : `<p class='muted'>${local('No disputes opened. Use “Open dispute” on an order to start one.')}</p>`}</section>` + moreToLoveHTML;
+      : serverDisputesError ? "" : `<p class='muted'>${local('No disputes opened. Use “Open dispute” on an order to start one.')}</p>`}</section>`);
   }
   /* FE-1: search + dates are server-side (prefetchCommerce sends
      ?search=&from=&to= to GET /orders) — the rows here are already
@@ -6424,21 +6680,31 @@ function orderPage() {
     ...(qFrom ? { from: qFrom } : {}),
     ...(qTo ? { to: qTo } : {}),
   };
-  const pager = `<nav class="orders-pager"><span>${t(`Page ${pageNum} of ${serverOrdersTotalPages}`, `পৃষ্ঠা ${bnDigits(pageNum)} / ${bnDigits(serverOrdersTotalPages)}`)}</span>${pageNum > 1 ? `<a class="quiet" href="${url("orders", { tab, page: pageNum - 1, ...pageParams })}">${local("← Prev")}</a>` : ""}${pageNum < serverOrdersTotalPages ? `<a class="quiet" href="${url("orders", { tab, page: pageNum + 1, ...pageParams })}">${local("Next →")}</a>` : ""}</nav>`;
+  const pager = ordPager(tab, pageNum, pageParams);
   /* PK-F-A (#20): client-side CSV from the REAL loaded orders only
      (current tab, current page) — no server endpoint involved. */
   const csvHTML = `<div class="pdp-shortcuts">${button("Download order history (CSV)", "download-orders-csv", "", "quiet")}</div><p class="muted"><small>${local("Exports the orders loaded on this page (current tab).")}</small></p>`;
-  return head + (data.length
-    ? `<div class="stack">${data.map((o) => {
-      const detail = serverOrderDetails[o.id];
-      const status = o.status;
-      const isDelivered = status === "delivered" || status === "completed";
-      const dispute = disputes.find((d) => d.order_id === o.id);
-      const canCancel = status === "placed" || status === "confirmed";
-      const eta = orderEta(o);
-      return `<article class="surface pad"><div class="small-heading"><div><h2>${link(o.order_number, url("order", { id: o.id }), "order-number-link")}</h2><p class="muted">${o.placed_at ? fmtOrderDate(new Date(o.placed_at)) + " · " : ""}${esc(local(cityOnly(o.city ?? "")))} · ${esc(paymentMethodLabel(o.payment_method))}${o.recipient ? ` · ${esc(o.recipient)}` : ""}${o.discount_total ? ` · ${t(`Discount: −${cash(o.discount_total)}`, `ছাড়: −${cash(o.discount_total)}`)}` : ""}${o.coins_discount ? ` · ${t(`Coins used: −${cash(o.coins_discount)}`, `ব্যবহৃত কয়েন: −${cash(o.coins_discount)}`)}` : ""}</p></div>${badge(orderStatusLabel(status), status === "cancelled" ? "red" : "")}</div>${detail ? detail.items.map((it) => `<p>${esc(it.name)}${it.variant_name ? " · " + esc(it.variant_name) : ""} ${t(`× ${it.qty}`, `× ${bnDigits(it.qty)}`)} — ${money(it.line_total)} <small class="muted">(${cash(it.unit_price)} ${t("each", "প্রতিটি")})</small>${isDelivered ? ` ${link("Review", url("product", { id: it.product_id ?? "" }), "quiet")}` : ""}</p>`).join("") : `<p class="muted">${orderDetailsLoading ? t("Loading items…", "পণ্য লোড হচ্ছে…") : local("Items couldn't be loaded for this order.")}</p>`}${o.recipient || o.address ? `<p class="muted"><small>${t(`Deliver to ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`, `প্রাপক: ${esc(o.recipient ?? "")}${o.phone ? " · " + esc(o.phone) : ""}${o.address ? " — " + esc(o.address) : ""}${deliverToCity(o.address, o.city)}`)}</small></p>` : ""}<p class="muted"><small>${t(`Delivery: ${esc(shipMethodLabel(o.shipping_method))} · Shipping ${cash(o.shipping_fee)}`, `ডেলিভারি: ${esc(shipMethodLabel(o.shipping_method))} · শিপিং ${cash(o.shipping_fee)}`)}</small></p>${orderEtaLine(o)}${isDelivered ? `<p class="muted"><small>${local("Delivery coins (+5) are granted by the server when the seller marks the order delivered.")}</small></p>` : ""}<p class="order-total">${money(o.total)}</p><div class="pdp-shortcuts">${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${status === "shipped" || status === "delivered" ? button("Confirm receipt", "confirm-receipt", o.id, "solid") : ""}${dispute ? badge(t(`Dispute: ${disputeStatusLabel(dispute.status)}`, `বিরোধ: ${disputeStatusLabel(dispute.status)}`), "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}${button("Delete order", "delete-order", o.id, "quiet")}</div></article>`;
-    }).join("")}</div>` + pager + csvHTML
-    : `<div class="empty-orders"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><rect x="30" y="14" width="60" height="66" rx="6" fill="#F8F8F9" stroke="#19191F" stroke-width="3"/><rect x="42" y="28" width="36" height="4" fill="#19191F"/><rect x="42" y="40" width="36" height="4" fill="#92929A"/><rect x="42" y="52" width="24" height="4" fill="#92929A"/></svg><h2>${local("No orders yet")}</h2><p class="muted">${q || qFrom || qTo ? local("No orders match this search.") : local("Orders you place will appear here.")}</p><div class="pdp-shortcuts">${actionLink("Browse products", "/")}</div></div>`) + moreToLoveHTML;
+  if (!data.length)
+    return wrap(`<div class="empty-orders"><svg viewBox="0 0 120 90" width="120" height="90" aria-hidden="true"><rect x="30" y="14" width="60" height="66" rx="6" fill="#F8F8F9" stroke="#19191F" stroke-width="3"/><rect x="42" y="28" width="36" height="4" fill="#19191F"/><rect x="42" y="40" width="36" height="4" fill="#92929A"/><rect x="42" y="52" width="24" height="4" fill="#92929A"/></svg><h2>${local("No orders yet")}</h2><p class="muted">${q || qFrom || qTo ? local("No orders match this search.") : local("Orders you place will appear here.")}</p><div class="pdp-shortcuts">${actionLink("Browse products", "/")}</div></div>`);
+  /* Featured order: only on the unfiltered first page of View all —
+     most recent active order, else most recent overall. It is
+     excluded from the list below so it never appears twice; tab
+     counts still include it. Filtered/paged views list everything
+     in normal order. */
+  const featured = tab === "all" && pageNum === 1 && !q && !qFrom && !qTo
+    ? (data.find((o) => ["placed", "confirmed", "shipped"].includes(o.status)) ?? data[0])
+    : null;
+  const rest = featured ? data.filter((o) => o.id !== featured.id) : data;
+  const restCount = featured && counts?.all != null ? Math.max(0, counts.all - 1) : rest.length;
+  const disputeFor = (o) => disputes.find((d) => d.order_id === o.id);
+  return wrap(
+    (featured ? ordFeatured(featured, disputeFor(featured)) : "") +
+    `<div class="ord-list-head"><h2>${t(`Your Orders (${restCount})`, `আপনার অর্ডার (${bnDigits(restCount)})`)}</h2><span class="muted">${t("Most recent first", "সাম্প্রতিক আগে")}</span></div>` +
+    (rest.length
+      ? `<div class="ord-list">${rest.map((o) => ordCard(o, disputeFor(o))).join("")}</div>`
+      : `<p class="muted">${t("No other orders yet.", "আর কোনো অর্ডার নেই।")}</p>`) +
+    pager + csvHTML,
+  );
 }
 
 /* F100-L9 W1: the compare table's "Available options" row must show the

@@ -28,11 +28,10 @@
     function money(v) { var n = num0(v); return n === null ? '—' : (A.fmtTk ? A.fmtTk(n) : '৳' + n.toLocaleString()); }
     function cnt(v) { var n = num0(v); return n === null ? '—' : (A.fmtNum ? A.fmtNum(n) : String(n)); }
     function dt(v) { return v ? (A.fmtDate ? A.fmtDate(v) : String(v)) : '—'; }
-    /* Rate may arrive as fraction (0.05) or percent (5). <=1 treated as fraction. */
+    /* Rates are PERCENT values from the API (5 = 5%) — never rescale. */
     function pct(v) {
       var n = num0(v); if (n === null) return '—';
-      var p = n <= 1 ? n * 100 : n;
-      return (Math.round(p * 100) / 100) + '%';
+      return (Math.round(n * 100) / 100) + '%';
     }
     function qs(obj) {
       var parts = [];
@@ -45,7 +44,7 @@
     function list(res) {
       if (Array.isArray(res)) return { items: res, total: res.length, page: 1, perPage: res.length || PER_PAGE };
       res = res || {};
-      var items = res.items || res.data || res.results || [];
+      var items = res.items || res.withdrawals || res.ledger || res.data || res.results || [];
       if (!Array.isArray(items)) items = [];
       return {
         items: items,
@@ -191,6 +190,51 @@
         return '<option value="' + esc(v) + '"' + (v === current ? ' selected' : '') + '>' + esc(v) + '</option>';
       }).join('');
     }
+    function csvDownload(filename, rows) {
+      var csv = rows.map(function (r) {
+        return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n');
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+      a.download = filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    }
+    /* Amount + note dialog for recording a settlement in the payout
+       ledger. Resolves {amount, note} or null. Record-only. */
+    function amountNoteDialog(opts) {
+      return new Promise(function (resolve) {
+        var wrap = document.createElement('div');
+        wrap.className = 'adm-modal-backdrop';
+        wrap.innerHTML =
+          '<div class="adm-modal" role="dialog" aria-modal="true" aria-label="' + esc(opts.title) + '">' +
+          '<h2>' + esc(opts.title) + '</h2>' +
+          (opts.body ? '<p class="adm-muted">' + esc(opts.body) + '</p>' : '') +
+          '<label>' + esc(L('Amount (৳)', 'পরিমাণ (৳)')) + ' *' +
+          '<input class="adm-input" type="number" min="0" step="1" data-amount value="' + esc(opts.amount == null ? '' : opts.amount) + '"></label>' +
+          '<label>' + esc(L('Note', 'নোট')) + ' *' +
+          '<textarea class="adm-input" data-note rows="3" maxlength="500" placeholder="' +
+          esc(L('How was this settled outside Nook? (e.g. bank transfer reference)', 'Nook-এর বাইরে কীভাবে মেটানো হলো? (যেমন ব্যাংক ট্রান্সফার রেফারেন্স)')) + '"></textarea></label>' +
+          '<p class="adm-muted" data-err hidden>' + esc(L('A positive amount and a note are required.', 'ধনাত্মক পরিমাণ ও নোট আবশ্যক।')) + '</p>' +
+          '<div class="adm-actions">' +
+          '<button type="button" class="adm-btn adm-btn-ghost" data-cancel>' + esc(L('Cancel', 'বাতিল')) + '</button>' +
+          '<button type="button" class="adm-btn adm-btn-primary" data-ok>' + esc(opts.confirmLabel || L('Record', 'রেকর্ড করুন')) + '</button>' +
+          '</div></div>';
+        document.body.appendChild(wrap);
+        var done = function (val) { wrap.remove(); document.removeEventListener('keydown', onKey); resolve(val); };
+        var onKey = function (e) { if (e.key === 'Escape') done(null); };
+        document.addEventListener('keydown', onKey);
+        wrap.querySelector('[data-cancel]').addEventListener('click', function () { done(null); });
+        wrap.addEventListener('click', function (e) { if (e.target === wrap) done(null); });
+        wrap.querySelector('[data-ok]').addEventListener('click', function () {
+          var amount = Number(wrap.querySelector('[data-amount]').value);
+          var note = wrap.querySelector('[data-note]').value.trim();
+          if (!isFinite(amount) || amount <= 0 || !note) { wrap.querySelector('[data-err]').hidden = false; return; }
+          done({ amount: amount, note: note });
+        });
+        wrap.querySelector('[data-amount]').focus();
+      });
+    }
     function daysSelect(days) {
       return '<select class="adm-select" data-days aria-label="' + esc(L('Period', 'সময়কাল')) + '">' +
         [7, 30, 90, 365].map(function (d) {
@@ -260,34 +304,90 @@
         L('Per-store sales, commission and settlement records.', 'দোকানভিত্তিক বিক্রয়, কমিশন ও নিষ্পত্তির রেকর্ড।'));
       function load() {
         loading(el, head);
-        A.api('/api/v1/admin/finance/seller-settlements' + qs({ page: state.page, per_page: PER_PAGE }))
-          .then(function (res) { render(list(res)); })
-          .catch(function (err) { errorView(el, head, err, load); });
+        Promise.allSettled([
+          A.api('/api/v1/admin/finance/seller-settlements' + qs({ page: state.page, per_page: PER_PAGE })),
+          A.api('/api/v1/admin/finance/payout-ledger' + qs({ page: 1, per_page: 50 }))
+        ]).then(function (results) {
+          if (results[0].status === 'rejected') return errorView(el, head, results[0].reason, load);
+          var ledger = results[1].status === 'fulfilled' ? list(results[1].value) : null;
+          render(list(results[0].value), ledger);
+        });
       }
-      function render(data) {
-        var rows = data.items.map(function (r) {
+      function render(data, ledger) {
+        var rows = data.items.map(function (r, i) {
+          var payable = num0(pick(r, 'payable'));
           return '<tr><td>' + esc(pick(r, 'store_name', 'store', 'seller_name', 'seller') || '—') + '</td>' +
             '<td class="adm-num">' + money(pick(r, 'gross', 'gross_sales', 'sales', 'eligible_sales')) + '</td>' +
             '<td class="adm-num">' + money(pick(r, 'commission', 'commission_amount')) +
               (pick(r, 'commission_rate', 'rate') != null ? ' <span class="adm-muted">(' + esc(pct(pick(r, 'commission_rate', 'rate'))) + ')</span>' : '') + '</td>' +
-            '<td class="adm-num">' + money(pick(r, 'net', 'net_amount', 'settlement_amount', 'payable')) + '</td>' +
-            '<td class="adm-num">' + money(pick(r, 'withdrawn', 'withdrawn_amount', 'paid_out')) + '</td>' +
-            '<td class="adm-num">' + money(pick(r, 'pending', 'pending_amount', 'balance')) + '</td>' +
-            '<td>' + badge(pick(r, 'status')) + '</td></tr>';
+            '<td class="adm-num">' + money(pick(r, 'net', 'net_amount', 'settlement_amount')) + '</td>' +
+            '<td class="adm-num">' + money(pick(r, 'ledger_paid', 'withdrawn', 'withdrawn_amount', 'paid_out')) + '</td>' +
+            '<td class="adm-num">' + money(payable != null ? payable : pick(r, 'pending', 'pending_amount', 'balance')) + '</td>' +
+            '<td>' + badge(pick(r, 'status')) + '</td>' +
+            '<td><div class="adm-actions">' + (payable != null && payable > 0
+              ? '<button type="button" class="adm-btn adm-btn-primary" data-settle="' + i + '">' +
+                esc(L('Mark settled (record only)', 'নিষ্পত্তি চিহ্নিত করুন (শুধু রেকর্ড)')) + '</button>'
+              : '') + '</div></td></tr>';
         }).join('');
+        var ledgerHtml;
+        if (!ledger) {
+          ledgerHtml = emptyHtml(L('The payout ledger is not available from the API yet.', 'API থেকে এখনো পেআউট লেজার পাওয়া যাচ্ছে না।'));
+        } else if (!ledger.items.length) {
+          ledgerHtml = emptyHtml(L('No settlements recorded in the payout ledger yet.', 'পেআউট লেজারে এখনো কোনো নিষ্পত্তি রেকর্ড হয়নি।'));
+        } else {
+          ledgerHtml = table([
+            { label: L('Date', 'তারিখ') }, { label: L('Store', 'দোকান') },
+            { label: L('Amount', 'পরিমাণ'), num: true }, { label: L('Note', 'নোট') },
+            { label: L('Recorded by', 'রেকর্ড করেছেন') }
+          ], ledger.items.map(function (e) {
+            return '<tr><td>' + dt(pick(e, 'created_at', 'at')) + '</td>' +
+              '<td>' + esc(pick(e, 'store_name', 'store_id') || '—') + '</td>' +
+              '<td class="adm-num">' + money(pick(e, 'amount')) + '</td>' +
+              '<td>' + esc(pick(e, 'note') || '—') + '</td>' +
+              '<td>' + esc(pick(e, 'actor_email', 'created_by', 'actor') || '—') + '</td></tr>';
+          }).join(''));
+        }
         setContent(el, '<div class="adm-page">' + head + railBanner() +
           '<div class="adm-panel">' +
           (data.items.length ? table([
             { label: L('Store', 'দোকান') }, { label: L('Gross sales', 'মোট বিক্রয়'), num: true },
             { label: L('Commission', 'কমিশন'), num: true }, { label: L('Net', 'নিট'), num: true },
-            { label: L('Withdrawn (recorded)', 'উত্তোলিত (রেকর্ড করা)'), num: true },
-            { label: L('Pending', 'অপেক্ষমাণ'), num: true }, { label: L('Status', 'স্ট্যাটাস') }
+            { label: L('Ledger paid (recorded)', 'লেজারে পরিশোধিত (রেকর্ড)'), num: true },
+            { label: L('Payable', 'প্রদেয়'), num: true }, { label: L('Status', 'স্ট্যাটাস') },
+            { label: L('Actions', 'অ্যাকশন') }
           ], rows) : emptyHtml(L('No seller settlement records yet.', 'এখনো বিক্রেতা নিষ্পত্তির রেকর্ড নেই।'))) +
           '<div class="adm-pagination" data-pager></div>' +
-          '<p class="adm-muted">' + esc(L('Formula: net = gross sales − commission; pending = net − withdrawn. All values come from the API. "Withdrawn" is a recorded status — with no payment rail connected, it does not prove money reached the seller.',
-            'সূত্র: নিট = মোট বিক্রয় − কমিশন; অপেক্ষমাণ = নিট − উত্তোলিত। সব মান API থেকে আসে। "উত্তোলিত" একটি রেকর্ড করা স্ট্যাটাস — পেমেন্ট রেল না থাকায় এটি প্রমাণ করে না যে টাকা বিক্রেতার কাছে পৌঁছেছে।')) + '</p>' +
-          '</div></div>');
+          '<p class="adm-muted">' + esc(L('Formula: net = gross sales − commission; payable = net − ledger paid. "Mark settled" only records the settlement in the payout ledger (money_moved: false) — pay the seller outside Nook first, then record it here with the reference as the note.',
+            'সূত্র: নিট = মোট বিক্রয় − কমিশন; প্রদেয় = নিট − লেজারে পরিশোধিত। "নিষ্পত্তি চিহ্নিত করুন" শুধু পেআউট লেজারে নিষ্পত্তি রেকর্ড করে (money_moved: false) — আগে Nook-এর বাইরে বিক্রেতাকে পরিশোধ করুন, তারপর রেফারেন্স নোট হিসেবে এখানে রেকর্ড করুন।')) + '</p>' +
+          '</div>' +
+          '<div class="adm-panel"><h2>' + esc(L('Payout ledger (record only)', 'পেআউট লেজার (শুধু রেকর্ড)')) + '</h2>' +
+          ledgerHtml + '</div></div>');
         pager(el, data.page, data.perPage, data.total, function (p) { state.page = p; load(); });
+        el.querySelectorAll('[data-settle]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var r = data.items[Number(btn.getAttribute('data-settle'))];
+            var storeId = pick(r, 'store_id', 'id');
+            var payable = num0(pick(r, 'payable'));
+            amountNoteDialog({
+              title: L('Record settlement — ', 'নিষ্পত্তি রেকর্ড করুন — ') + (pick(r, 'store_name', 'store') || ''),
+              body: L('Record only: this writes a payout-ledger entry. No money is sent by Nook — settle outside the platform first.',
+                'শুধু রেকর্ড: এটি পেআউট লেজারে একটি এন্ট্রি লিখবে। Nook কোনো টাকা পাঠায় না — আগে প্ল্যাটফর্মের বাইরে মেটান।'),
+              amount: payable,
+              confirmLabel: L('Record settlement', 'নিষ্পত্তি রেকর্ড করুন')
+            }).then(function (v) {
+              if (!v) return;
+              mutate(btn, function () {
+                return A.api('/api/v1/admin/finance/payout-ledger', {
+                  method: 'POST', body: { store_id: storeId, amount: v.amount, note: v.note }
+                });
+              }, function (res) {
+                return res && res.money_moved === true
+                  ? L('Settlement recorded.', 'নিষ্পত্তি রেকর্ড হয়েছে।')
+                  : L('Settlement recorded in the ledger — no money moved by Nook.', 'লেজারে নিষ্পত্তি রেকর্ড হয়েছে — Nook কোনো টাকা পাঠায়নি।');
+              }, load);
+            });
+          });
+        });
       }
       load();
     }
@@ -302,7 +402,7 @@
         var statuses = ['pending', 'approved', 'rejected']; // backend enum; 'paid' -> 400
         Promise.allSettled(statuses.map(function (st) {
           return A.api('/api/v1/admin/affiliate-commissions' + qs({ status: st, page: 1, per_page: 100 }));
-        }).concat([A.api('/api/v1/admin/withdrawals' + qs({ page: 1, per_page: 100 }))]))
+        }).concat([A.api('/api/v1/admin/affiliate-withdrawals' + qs({ page: 1, per_page: 100 }))]))
           .then(function (results) {
             var firstErr = results.filter(function (r) { return r.status === 'rejected'; })[0];
             if (results.every(function (r) { return r.status === 'rejected'; }) && firstErr) {
@@ -312,7 +412,7 @@
               var r = results[i];
               if (r.status !== 'fulfilled') return kpi(L('Commission: ', 'কমিশন: ') + st, '—', L('not available', 'পাওয়া যাচ্ছে না'));
               var d = list(r.value);
-              var sum = d.items.reduce(function (s, c) { return s + (num0(pick(c, 'amount', 'commission', 'commission_amount')) || 0); }, 0);
+              var sum = d.items.reduce(function (s, c) { return s + (num0(pick(c, 'amount_taka', 'amount', 'commission', 'commission_amount')) || 0); }, 0);
               var sub = cnt(d.total) + ' ' + L('records', 'রেকর্ড') + (d.total > d.items.length ? ' · ' + L('amount from loaded records only', 'পরিমাণ শুধু লোড করা রেকর্ড থেকে') : '');
               return kpi(L('Commission: ', 'কমিশন: ') + st, money(sum), sub);
             }).join('');
@@ -321,13 +421,8 @@
             if (wRes.status !== 'fulfilled') {
               wHtml = emptyHtml(L('Withdrawal records are not available from the API yet.', 'API থেকে এখনো উত্তোলনের রেকর্ড পাওয়া যাচ্ছে না।'));
             } else {
-              var all = list(wRes.value).items;
-              var labelled = all.filter(function (w) { return pick(w, 'party_type', 'type', 'requester_type') != null; });
-              var aff = labelled.filter(function (w) { return String(pick(w, 'party_type', 'type', 'requester_type')).toLowerCase().indexOf('affiliate') !== -1; });
-              if (!labelled.length && all.length) {
-                wHtml = '<p class="adm-muted">' + esc(L('The withdrawals API does not label whether a requester is an affiliate or a seller, so affiliate withdrawals cannot be separated here. Use the Withdrawal Requests queue.',
-                  'উত্তোলন API জানায় না আবেদনকারী অ্যাফিলিয়েট নাকি বিক্রেতা, তাই এখানে অ্যাফিলিয়েট উত্তোলন আলাদা করা যায় না। উত্তোলনের অনুরোধের সারি ব্যবহার করুন।')) + '</p>';
-              } else if (!aff.length) {
+              var aff = list(wRes.value).items;
+              if (!aff.length) {
                 wHtml = emptyHtml(L('No affiliate withdrawal records.', 'কোনো অ্যাফিলিয়েট উত্তোলনের রেকর্ড নেই।'));
               } else {
                 wHtml = table([
@@ -335,9 +430,9 @@
                   { label: L('Method', 'পদ্ধতি') }, { label: L('Destination (masked)', 'গন্তব্য (ঢাকা)') },
                   { label: L('Status', 'স্ট্যাটাস') }, { label: L('Requested', 'অনুরোধের তারিখ') }
                 ], aff.map(function (w) {
-                  return '<tr><td>' + esc(pick(w, 'party_name', 'name', 'affiliate_name', 'email') || '—') + '</td>' +
-                    '<td class="adm-num">' + money(pick(w, 'amount', 'amount_taka')) + '</td>' +
-                    '<td>' + esc(pick(w, 'method', 'payout_method') || '—') + '</td>' +
+                  return '<tr><td>' + esc(pick(w, 'affiliate_name', 'name', 'email') || '—') + '</td>' +
+                    '<td class="adm-num">' + money(pick(w, 'amount_taka', 'amount')) + '</td>' +
+                    '<td>' + esc(pick(w, 'method_label', 'method', 'payout_method') || '—') + '</td>' +
                     '<td>' + esc(pick(w, 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
                     '<td>' + badge(pick(w, 'status')) + '</td>' +
                     '<td>' + dt(pick(w, 'created_at', 'requested_at')) + '</td></tr>';
@@ -381,13 +476,13 @@
               '<button type="button" class="adm-btn adm-btn-ghost" data-act="failed" data-id="' + esc(id) + '">' + esc(L('Mark failed', 'ব্যর্থ চিহ্নিত করুন')) + '</button>' +
               '<button type="button" class="adm-btn adm-btn-danger" data-act="cancelled" data-id="' + esc(id) + '">' + esc(L('Cancel request', 'অনুরোধ বাতিল')) + '</button>';
           }
-          var party = pick(w, 'party_name', 'name', 'requester_name', 'email') || '—';
+          var party = pick(w, 'store_name', 'party_name', 'name', 'requester_name', 'email') || '—';
           var partyType = pick(w, 'party_type', 'type', 'requester_type');
-          return '<tr><td>' + esc(id != null ? '#' + id : '—') + '</td>' +
+          return '<tr><td>' + esc(pick(w, 'reference') || (id != null ? '#' + id : '—')) + '</td>' +
             '<td>' + esc(party) + (partyType ? ' <span class="adm-muted">(' + esc(partyType) + ')</span>' : '') + '</td>' +
             '<td class="adm-num">' + money(pick(w, 'amount', 'amount_taka')) + '</td>' +
             '<td>' + esc(pick(w, 'method', 'payout_method') || '—') + '</td>' +
-            '<td>' + esc(pick(w, 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
+            '<td>' + esc(pick(w, 'payout_account_masked', 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
             '<td>' + badge(status) + '</td>' +
             '<td>' + dt(pick(w, 'created_at', 'requested_at')) + '</td>' +
             '<td><div class="adm-actions">' + actions + '</div></td></tr>';
@@ -397,7 +492,7 @@
           '<select class="adm-select" data-status aria-label="' + esc(L('Status filter', 'স্ট্যাটাস ফিল্টার')) + '">' +
           statusOptions(state.status, ['pending', 'completed', 'failed', 'cancelled']) + '</select></div>' +
           (data.items.length ? table([
-            { label: L('ID', 'আইডি') }, { label: L('Requester', 'আবেদনকারী') },
+            { label: L('Reference', 'রেফারেন্স') }, { label: L('Store / requester', 'দোকান / আবেদনকারী') },
             { label: L('Amount', 'পরিমাণ'), num: true }, { label: L('Method', 'পদ্ধতি') },
             { label: L('Destination (masked)', 'গন্তব্য (ঢাকা)') }, { label: L('Status', 'স্ট্যাটাস') },
             { label: L('Requested', 'অনুরোধের তারিখ') }, { label: L('Actions', 'অ্যাকশন') }
@@ -474,13 +569,13 @@
           html += '<div class="adm-panel"><h2>' + esc(L('Refund records', 'রিফান্ডের রেকর্ড')) + '</h2>';
           if (refunds.length) {
             html += table([
-              { label: L('Date', 'তারিখ') }, { label: L('Reference', 'রেফারেন্স') },
-              { label: L('Order', 'অর্ডার') }, { label: L('Amount', 'পরিমাণ'), num: true },
+              { label: L('Date', 'তারিখ') }, { label: L('Order', 'অর্ডার') },
+              { label: L('Party', 'পক্ষ') }, { label: L('Amount', 'পরিমাণ'), num: true },
               { label: L('Status', 'স্ট্যাটাস') }
             ], refunds.map(function (t) {
-              return '<tr><td>' + dt(pick(t, 'created_at', 'date')) + '</td>' +
-                '<td>' + esc(pick(t, 'reference', 'ref', 'id') || '—') + '</td>' +
-                '<td>' + esc(pick(t, 'order_id', 'order_ref') || '—') + '</td>' +
+              return '<tr><td>' + dt(pick(t, 'at', 'created_at', 'date')) + '</td>' +
+                '<td>' + esc(pick(t, 'reference', 'order_id', 'order_ref', 'id') || '—') + '</td>' +
+                '<td>' + esc(pick(t, 'party', 'party_name', 'name') || '—') + '</td>' +
                 '<td class="adm-num">' + money(pick(t, 'amount')) + '</td>' +
                 '<td>' + badge(pick(t, 'status')) + '</td></tr>';
             }).join(''));
@@ -555,10 +650,10 @@
           ? data.items.filter(function (t) { return String(pick(t, 'source', 'type', 'kind') || '') === state.source; })
           : data.items;
         var rows = shown.map(function (t) {
-          return '<tr><td>' + dt(pick(t, 'created_at', 'date')) + '</td>' +
+          return '<tr><td>' + dt(pick(t, 'at', 'created_at', 'date')) + '</td>' +
             '<td>' + badge(pick(t, 'source', 'type', 'kind')) + '</td>' +
             '<td>' + esc(pick(t, 'reference', 'ref', 'id') || '—') + '</td>' +
-            '<td>' + esc(pick(t, 'party_name', 'party', 'name', 'store_name', 'affiliate_name') || '—') + '</td>' +
+            '<td>' + esc(pick(t, 'party', 'party_name', 'name', 'store_name', 'affiliate_name') || '—') + '</td>' +
             '<td class="adm-num">' + money(pick(t, 'amount')) + '</td>' +
             '<td>' + badge(pick(t, 'status')) + '</td></tr>';
         }).join('');
@@ -568,7 +663,9 @@
           '<option value="">' + esc(L('All sources (loaded page)', 'সব উৎস (লোড করা পৃষ্ঠা)')) + '</option>' +
           sources.map(function (s) {
             return '<option value="' + esc(s) + '"' + (s === state.source ? ' selected' : '') + '>' + esc(s) + '</option>';
-          }).join('') + '</select></div>' +
+          }).join('') + '</select>' +
+          '<button type="button" class="adm-btn adm-btn-ghost" data-csv>' +
+          esc(L('Export CSV (loaded page only)', 'CSV এক্সপোর্ট (শুধু লোড করা পৃষ্ঠা)')) + '</button></div>' +
           (shown.length ? table([
             { label: L('Date', 'তারিখ') }, { label: L('Source', 'উৎস') }, { label: L('Reference', 'রেফারেন্স') },
             { label: L('Party', 'পক্ষ') }, { label: L('Amount', 'পরিমাণ'), num: true }, { label: L('Status', 'স্ট্যাটাস') }
@@ -579,6 +676,16 @@
           '</div></div>');
         pager(el, data.page, data.perPage, data.total, function (p) { state.page = p; state.source = ''; load(); });
         el.querySelector('[data-source]').addEventListener('change', function (e) { state.source = e.target.value; render(data); });
+        var csvBtn = el.querySelector('[data-csv]');
+        if (csvBtn) csvBtn.addEventListener('click', function () {
+          var out = [['date', 'source', 'reference', 'party', 'amount', 'status']];
+          shown.forEach(function (t) {
+            out.push([pick(t, 'at', 'created_at') || '', pick(t, 'source', 'type', 'kind') || '',
+              pick(t, 'reference', 'id') || '', pick(t, 'party', 'party_name') || '',
+              pick(t, 'amount') || 0, pick(t, 'status') || '']);
+          });
+          csvDownload('financial-history-loaded-page.csv', out);
+        });
       }
       load();
     }

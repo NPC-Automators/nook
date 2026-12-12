@@ -526,7 +526,7 @@ async function refreshBell() {
   try {
     const ov = await fetchOverview(30);
     const pending = ov?.pending || ov?.pending_tasks || {};
-    const count = Number(pick(pending, ["support_tickets", "tickets", "open_tickets"], pick(ov, ["open_tickets", "pending_tickets"], 0))) || 0;
+    const count = Number(pending.support_tickets) || 0;
     const bell = document.getElementById("adm-bell");
     if (bell && count > 0) bell.insertAdjacentHTML("beforeend", `<span class="adm-bell-count">${fmtNum(count > 99 ? 99 : count)}</span>`);
   } catch { /* bell stays plain; dashboard surfaces the real error */ }
@@ -846,16 +846,18 @@ async function renderDashboard(container, params) {
       .sort((a, b) => b.value - a.value);
     const pending = ov?.pending || ov?.pending_tasks || {};
     const taskDefs = [
-      ["kyc_pending", "users/kyc", (n) => L(`Verify ${fmtNum(n)} seller KYC submission(s)`, `${fmtNum(n)}টি বিক্রেতা KYC যাচাই করুন`), L("Review", "রিভিউ")],
+      ["kyc", "users/kyc", (n) => L(`Verify ${fmtNum(n)} seller KYC submission(s)`, `${fmtNum(n)}টি বিক্রেতা KYC যাচাই করুন`), L("Review", "রিভিউ")],
       ["products_pending", "products/moderation", (n) => L(`Approve ${fmtNum(n)} product listing(s)`, `${fmtNum(n)}টি পণ্যের তালিকা অনুমোদন করুন`), L("Review", "রিভিউ")],
-      ["withdrawals_pending", "finance/withdrawals", (n) => L(`Process ${fmtNum(n)} withdrawal request(s)`, `${fmtNum(n)}টি উত্তোলনের অনুরোধ প্রক্রিয়া করুন`), L("Process", "প্রক্রিয়া")],
+      ["withdrawals", "finance/withdrawals", (n) => L(`Process ${fmtNum(n)} withdrawal request(s)`, `${fmtNum(n)}টি উত্তোলনের অনুরোধ প্রক্রিয়া করুন`), L("Process", "প্রক্রিয়া")],
       ["support_tickets", "support/tickets", (n) => L(`Check ${fmtNum(n)} support ticket(s)`, `${fmtNum(n)}টি সাপোর্ট টিকিট দেখুন`), L("View", "দেখুন")],
-      ["disputes_open", "orders/refunds", (n) => L(`Resolve ${fmtNum(n)} dispute(s)`, `${fmtNum(n)}টি বিরোধ নিষ্পত্তি করুন`), L("View", "দেখুন")],
-      ["refunds_pending", "finance/refunds", (n) => L(`Review ${fmtNum(n)} refund(s)`, `${fmtNum(n)}টি রিফান্ড রিভিউ করুন`), L("Review", "রিভিউ")],
+      ["contact_new", "support/tickets", (n) => L(`Read ${fmtNum(n)} new contact message(s)`, `${fmtNum(n)}টি নতুন কন্টাক্ট বার্তা পড়ুন`), L("View", "দেখুন")],
+      ["disputes", "orders/refunds", (n) => L(`Resolve ${fmtNum(n)} dispute(s)`, `${fmtNum(n)}টি বিরোধ নিষ্পত্তি করুন`), L("View", "দেখুন")],
+      ["ipr_open", "products/reports", (n) => L(`Review ${fmtNum(n)} open IPR report(s)`, `${fmtNum(n)}টি খোলা IPR রিপোর্ট রিভিউ করুন`), L("Review", "রিভিউ")],
+      ["affiliate_pending", "affiliate/accounts", (n) => L(`Review ${fmtNum(n)} affiliate application(s)`, `${fmtNum(n)}টি অ্যাফিলিয়েট আবেদন রিভিউ করুন`), L("Review", "রিভিউ")],
       ["affiliate_commissions_pending", "affiliate/commission-approval", (n) => L(`Approve ${fmtNum(n)} affiliate commission(s)`, `${fmtNum(n)}টি অ্যাফিলিয়েট কমিশন অনুমোদন করুন`), L("Review", "রিভিউ")],
     ];
     const tasks = taskDefs
-      .map(([key, route, label, action]) => ({ route, label, action, n: Number(pick(pending, [key, key.replace("_pending", ""), key.replace("_open", "")], NaN)) }))
+      .map(([key, route, label, action]) => ({ route, label, action, n: Number(pending[key]) }))
       .filter((t) => Number.isFinite(t.n));
     const quick = [
       ["users", "users/buyers", L("Manage Users", "ব্যবহারকারী পরিচালনা")],
@@ -906,7 +908,7 @@ async function renderDashboard(container, params) {
                 const name = pick(p, ["name", "title", "product_name"], "—");
                 const img = pick(p, ["image", "image_url", "thumb", "thumbnail"]);
                 const val = pick(p, ["sales", "revenue", "total", "amount"]);
-                const units = pick(p, ["units", "units_sold", "orders", "quantity"]);
+                const units = pick(p, ["qty", "units", "units_sold", "orders", "quantity"]);
                 return `<button type="button" class="adm-top-product" data-product="${esc(name)}">
                   <span class="adm-top-rank">${fmtNum(i + 1)}</span>
                   ${img ? `<img class="adm-thumb" src="${esc(img)}" alt="" loading="lazy">` : `<span class="adm-thumb" style="display:grid;place-items:center;color:var(--faint)">${icon("box", 19)}</span>`}
@@ -1007,7 +1009,7 @@ function listView({ title, subtitle, endpoint, columns, rowHtml, onRow, searchPl
         </table></div>
         ${pagination({ page, perPage, total, onPage: (p) => { page = p; paint(); } })}`;
       if (onRow) bodyEl.querySelectorAll("[data-row]").forEach((tr) => {
-        const open = () => onRow(items[Number(tr.dataset.row)]);
+        const open = () => onRow(items[Number(tr.dataset.row)], paint);
         tr.addEventListener("click", open);
         tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
       });
@@ -1027,8 +1029,87 @@ async function detailDrawer(title, endpoint, fallback, render) {
   return body;
 }
 
+
+/* Suspension / warning / strikes (users + stores share the contract:
+   PATCH /admin/{users|stores}/:id/suspension {action, reason},
+   GET   /admin/{users|stores}/:id/strikes -> {items}). */
+function suspensionPanel(kind, item) {
+  const suspended = item.status === "suspended";
+  return `<div style="display:grid;gap:10px;border-top:1px solid var(--line);padding-top:14px">
+    <h3 class="adm-panel-title">${L("Account standing", "অ্যাকাউন্টের অবস্থা")}</h3>
+    ${item.suspension_reason ? `<p class="adm-muted adm-small" style="margin:0">${L("Suspension reason:", "স্থগিতের কারণ:")} ${esc(item.suspension_reason)}${item.suspended_at ? ` · ${fmtDate(item.suspended_at)}` : ""}</p>` : ""}
+    <div class="adm-field">
+      <label class="adm-label" for="adm-susp-reason">${L("Reason", "কারণ")} <span class="adm-req">*</span>
+        <span class="adm-help">(${L("recorded with this action", "এই কাজের সাথে রেকর্ড হবে")})</span></label>
+      <textarea class="adm-textarea" id="adm-susp-reason" maxlength="500"
+        placeholder="${L("Why is this action being taken?", "কেন এই পদক্ষেপ নেওয়া হচ্ছে?")}"></textarea>
+      <p class="adm-field-error" id="adm-susp-error" hidden></p>
+    </div>
+    <div class="adm-actions-row">
+      ${suspended
+        ? `<button type="button" class="adm-btn adm-btn-primary adm-btn-sm" data-susp="reactivate">${L("Reactivate", "পুনরায় চালু করুন")}</button>`
+        : `<button type="button" class="adm-btn adm-btn-danger adm-btn-sm" data-susp="suspend">${L("Suspend", "স্থগিত করুন")}</button>`}
+      <button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-susp="warning">${L("Send warning", "সতর্কবার্তা পাঠান")}</button>
+    </div>
+    <div><h3 class="adm-panel-title" style="margin-bottom:8px">${L("Strikes / warnings", "স্ট্রাইক / সতর্কবার্তা")}</h3>
+      <div id="adm-strikes">${skeleton()}</div></div>
+  </div>`;
+}
+function wireSuspension(body, kind, item, refresh) {
+  const strikesEl = body.querySelector("#adm-strikes");
+  if (strikesEl && item.id) {
+    api(`/api/v1/admin/${kind}/${encodeURIComponent(item.id)}/strikes`)
+      .then((res) => {
+        const { items } = asList(res);
+        strikesEl.innerHTML = items.length
+          ? `<div class="adm-table-wrap"><table class="adm-table" style="min-width:0"><tbody>
+            ${items.map((st) => `<tr><td>${badge(pick(st, ["action", "kind", "type"], "warning"))}</td>
+              <td>${esc(pick(st, ["reason", "note"], "—"))}</td>
+              <td class="adm-muted">${esc(pick(st, ["actor_email", "actor", "created_by"], ""))}</td>
+              <td class="adm-muted">${fmtDate(pick(st, ["created_at", "at"]))}</td></tr>`).join("")}
+            </tbody></table></div>`
+          : `<p class="adm-muted adm-small" style="margin:0">${L("No strikes or warnings recorded.", "কোনো স্ট্রাইক বা সতর্কবার্তা রেকর্ড হয়নি।")}</p>`;
+      })
+      .catch((err) => { strikesEl.innerHTML = errorState(err, () => wireSuspension(body, kind, item, refresh)); });
+  }
+  body.querySelectorAll("[data-susp]").forEach((btn) => btn.addEventListener("click", async () => {
+    const action = btn.dataset.susp;
+    const reason = body.querySelector("#adm-susp-reason").value.trim();
+    const errEl = body.querySelector("#adm-susp-error");
+    if (!reason) {
+      errEl.textContent = L("A reason is required.", "কারণ দেওয়া আবশ্যক।");
+      errEl.hidden = false;
+      body.querySelector("#adm-susp-reason").focus();
+      return;
+    }
+    const labels = {
+      suspend: [L("Suspend this account?", "এই অ্যাকাউন্ট স্থগিত করবেন?"), L("Suspend", "স্থগিত করুন"), true],
+      reactivate: [L("Reactivate this account?", "এই অ্যাকাউন্ট পুনরায় চালু করবেন?"), L("Reactivate", "পুনরায় চালু করুন"), false],
+      warning: [L("Record a warning?", "সতর্কবার্তা রেকর্ড করবেন?"), L("Send warning", "সতর্কবার্তা পাঠান"), false],
+    };
+    const [title, confirmLabel, danger] = labels[action];
+    const ok = await confirmDialog({ title, body: reason, confirmLabel, danger });
+    if (!ok) return;
+    btn.disabled = true;
+    try {
+      await api(`/api/v1/admin/${kind}/${encodeURIComponent(item.id)}/suspension`, {
+        method: "PATCH", body: { action, reason },
+      });
+      toast(action === "suspend" ? L("Account suspended.", "অ্যাকাউন্ট স্থগিত হয়েছে।")
+        : action === "reactivate" ? L("Account reactivated.", "অ্যাকাউন্ট পুনরায় চালু হয়েছে।")
+        : L("Warning recorded.", "সতর্কবার্তা রেকর্ড হয়েছে।"), "success");
+      closeDrawer();
+      if (refresh) refresh();
+    } catch (err) {
+      btn.disabled = false;
+      errEl.textContent = err?.message || L("The server refused this action.", "সার্ভার এই কাজটি প্রত্যাখ্যান করেছে।");
+      errEl.hidden = false;
+    }
+  }));
+}
+
 const userStatusOptions = [
-  ["active", "Active", "সক্রিয়"], ["suspended", "Suspended", "স্থগিত"], ["pending", "Pending", "অপেক্ষমাণ"],
+  ["active", "Active", "সক্রিয়"], ["suspended", "Suspended", "স্থগিত"],
 ];
 function userDetail(u) {
   const orders = pick(u, ["orders", "recent_orders"], []);
@@ -1043,6 +1124,9 @@ function userDetail(u) {
     [L("Orders", "অর্ডার"), u.order_count !== undefined ? fmtNum(u.order_count) : undefined],
     [L("Total spent", "মোট খরচ"), u.total_spent !== undefined ? fmtTk(u.total_spent) : undefined],
     [L("Last active", "শেষ সক্রিয়"), u.last_active_at ? fmtDate(u.last_active_at) : undefined],
+    [L("COD cancelled orders", "COD বাতিল অর্ডার"), u.cod_cancelled_orders !== undefined ? fmtNum(u.cod_cancelled_orders) : undefined],
+    [L("Suspended at", "স্থগিত হয়েছে"), u.suspended_at ? fmtDate(u.suspended_at) : undefined],
+    [L("Suspension reason", "স্থগিতের কারণ"), u.suspension_reason ? esc(u.suspension_reason) : undefined],
   ])}
   ${Array.isArray(orders) && orders.length ? `<div><h3 class="adm-panel-title" style="margin-bottom:8px">${L("Recent orders", "সাম্প্রতিক অর্ডার")}</h3>
     <div class="adm-table-wrap"><table class="adm-table" style="min-width:0"><tbody>
@@ -1063,16 +1147,22 @@ registry.set("users/buyers", listView({
   statusOptions: userStatusOptions,
   columns: [
     { label: L("Buyer", "ক্রেতা") }, { label: L("Phone", "ফোন") },
-    { label: L("Orders", "অর্ডার"), num: true }, { label: L("Status", "অবস্থা") },
+    { label: L("Orders", "অর্ডার"), num: true },
+    { label: L("COD cancelled", "COD বাতিল"), num: true }, { label: L("Status", "অবস্থা") },
     { label: L("Joined", "যোগ দিয়েছেন") },
   ],
   rowHtml: (u) => `<td>${personCell(u.name, u.email)}</td>
     <td>${esc(u.phone || "—")}</td>
     <td class="adm-num">${u.order_count !== undefined ? fmtNum(u.order_count) : "—"}</td>
-    <td>${badge(u.status || "active")}</td>
+    <td class="adm-num">${u.cod_cancelled_orders !== undefined ? fmtNum(u.cod_cancelled_orders) : "—"}</td>
+    <td>${badge(u.status || "active")}${u.suspension_reason ? `<span class="adm-cell-sub" style="display:block">${esc(u.suspension_reason)}</span>` : ""}</td>
     <td class="adm-muted">${fmtDate(u.created_at)}</td>`,
-  onRow: (u) => detailDrawer(u.name || u.email || L("Buyer", "ক্রেতা"),
-    u.id ? `/api/v1/admin/users/${encodeURIComponent(u.id)}` : null, u, userDetail),
+  onRow: async (u, refresh) => {
+    const body = await detailDrawer(u.name || u.email || L("Buyer", "ক্রেতা"),
+      u.id ? `/api/v1/admin/users/${encodeURIComponent(u.id)}` : null, u,
+      (d) => userDetail({ ...u, ...d }) + suspensionPanel("users", { ...u, ...d }));
+    wireSuspension(body, "users", u, refresh);
+  },
 }));
 
 registry.set("users/sellers", listView({
@@ -1094,8 +1184,9 @@ registry.set("users/sellers", listView({
     <td class="adm-num">${pick(s, ["product_count", "products"]) !== undefined ? fmtNum(pick(s, ["product_count", "products"])) : "—"}</td>
     <td class="adm-num">${pick(s, ["order_count", "orders"]) !== undefined ? fmtNum(pick(s, ["order_count", "orders"])) : "—"}</td>
     <td>${badge(pick(s, ["kyc_status"], s.kyc?.status) || "pending")}</td>
-    <td>${badge(s.status || "active")}</td>`,
-  onRow: (s) => detailDrawer(pick(s, ["name", "store_name"], L("Store", "স্টোর")),
+    <td>${badge(s.status || "active")}${s.suspension_reason ? `<span class="adm-cell-sub" style="display:block">${esc(s.suspension_reason)}</span>` : ""}</td>`,
+  onRow: async (s, refresh) => {
+    const body = await detailDrawer(pick(s, ["name", "store_name"], L("Store", "স্টোর")),
     s.id ? `/api/v1/admin/stores/${encodeURIComponent(s.id)}` : null, s, (d) => `${kvHtml([
       [L("Store", "স্টোর"), esc(pick(d, ["name", "store_name"], "—"))],
       [L("Slug", "স্লাগ"), esc(pick(d, ["slug", "store_slug"], "—"))],
@@ -1108,12 +1199,15 @@ registry.set("users/sellers", listView({
       [L("Orders", "অর্ডার"), pick(d, ["order_count", "orders"]) !== undefined ? fmtNum(pick(d, ["order_count", "orders"])) : undefined],
       [L("Total sales", "মোট বিক্রি"), pick(d, ["total_sales", "sales"]) !== undefined ? fmtTk(pick(d, ["total_sales", "sales"])) : undefined],
       [L("Created", "তৈরি হয়েছে"), fmtDate(d.created_at)],
+      [L("Suspension reason", "স্থগিতের কারণ"), pick(d, ["suspension_reason"]) ? esc(d.suspension_reason) : undefined],
     ])}
     <div class="adm-actions-row">
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/users/kyc">${L("Review KYC", "KYC রিভিউ")}</a>
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/orders/seller-wise?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Seller orders", "বিক্রেতার অর্ডার")}</a>
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/products/all?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Products", "পণ্য")}</a>
-    </div>`),
+    </div>${suspensionPanel("stores", { ...s, ...d })}`);
+    wireSuspension(body, "stores", s, refresh);
+  },
 }));
 
 registry.set("users/affiliates", listView({
@@ -1122,17 +1216,18 @@ registry.set("users/affiliates", listView({
   endpoint: "/api/v1/admin/affiliates",
   searchPlaceholder: L("Search by name, email or code…", "নাম, ইমেইল বা কোড দিয়ে খুঁজুন…"),
   statusOptions: [
-    ["active", "Active", "সক্রিয়"], ["pending", "Pending", "অপেক্ষমাণ"], ["suspended", "Suspended", "স্থগিত"],
+    ["pending", "Pending", "অপেক্ষমাণ"], ["approved", "Approved", "অনুমোদিত"],
+    ["rejected", "Rejected", "প্রত্যাখ্যাত"], ["suspended", "Suspended", "স্থগিত"],
   ],
   columns: [
     { label: L("Affiliate", "অ্যাফিলিয়েট") }, { label: L("Code", "কোড") },
-    { label: L("Conversions", "কনভার্সন"), num: true }, { label: L("Commission", "কমিশন"), num: true },
+    { label: L("Orders", "অর্ডার"), num: true }, { label: L("Commission", "কমিশন"), num: true },
     { label: L("Status", "অবস্থা") }, { label: L("Joined", "যোগ দিয়েছেন") },
   ],
   rowHtml: (a) => `<td>${personCell(a.name, a.email)}</td>
     <td>${esc(a.code || "—")}</td>
-    <td class="adm-num">${pick(a, ["conversions", "conversion_count"]) !== undefined ? fmtNum(pick(a, ["conversions", "conversion_count"])) : "—"}</td>
-    <td class="adm-num">${pick(a, ["total_commission", "commission", "earnings"]) !== undefined ? fmtTk(pick(a, ["total_commission", "commission", "earnings"])) : "—"}</td>
+    <td class="adm-num">${a.orders !== undefined ? fmtNum(a.orders) : "—"}</td>
+    <td class="adm-num">${a.commissions_taka !== undefined ? fmtTk(a.commissions_taka) : "—"}</td>
     <td>${badge(a.status || "pending")}</td>
     <td class="adm-muted">${fmtDate(a.created_at)}</td>`,
   onRow: (a) => detailDrawer(a.name || a.email || L("Affiliate", "অ্যাফিলিয়েট"), null, a, (d) => `${kvHtml([
@@ -1141,8 +1236,8 @@ registry.set("users/affiliates", listView({
       [L("Code", "কোড"), esc(d.code || "—")],
       [L("Status", "অবস্থা"), badge(d.status || "pending")],
       [L("Clicks", "ক্লিক"), d.clicks !== undefined ? fmtNum(d.clicks) : undefined],
-      [L("Conversions", "কনভার্সন"), pick(d, ["conversions", "conversion_count"]) !== undefined ? fmtNum(pick(d, ["conversions", "conversion_count"])) : undefined],
-      [L("Total commission", "মোট কমিশন"), pick(d, ["total_commission", "commission", "earnings"]) !== undefined ? fmtTk(pick(d, ["total_commission", "commission", "earnings"])) : undefined],
+      [L("Orders", "অর্ডার"), d.orders !== undefined ? fmtNum(d.orders) : undefined],
+      [L("Total commission", "মোট কমিশন"), d.commissions_taka !== undefined ? fmtTk(d.commissions_taka) : undefined],
       [L("Joined", "যোগ দিয়েছেন"), fmtDate(d.created_at)],
     ])}
     <div class="adm-actions-row"><a class="adm-btn adm-btn-primary adm-btn-sm" href="#/affiliate/accounts?q=${encodeURIComponent(d.email || d.code || "")}">${L("Open in Affiliate Management", "অ্যাফিলিয়েট ব্যবস্থাপনায় খুলুন")}</a></div>`),
@@ -1304,6 +1399,7 @@ async function openKycDetail(record, refresh) {
 /* Permissions: admin list + role change (server enforces; last-admin
    guard errors are surfaced verbatim). */
 registry.set("users/permissions", async (container) => {
+  let adminsPage = 1;
   const paint = async () => {
     container.innerHTML = `<div class="adm-page">${pageHeader({
       title: L("Account Status & Permissions", "অ্যাকাউন্ট অবস্থা ও অনুমতি"),
@@ -1323,14 +1419,15 @@ registry.set("users/permissions", async (container) => {
     </div></div>`;
     const adminsBody = container.querySelector("#adm-admins-body");
     try {
-      const res = await api("/api/v1/admin/admins");
-      const { items } = asList(res, ["items", "admins", "users", "data"]);
+      const res = await api(`/api/v1/admin/admins?page=${adminsPage}&per_page=20`);
+      const { items, total } = asList(res, ["items", "admins", "users", "data"]);
       adminsBody.innerHTML = items.length
         ? `<div class="adm-table-wrap"><table class="adm-table" style="min-width:0"><tbody>
           ${items.map((u) => `<tr><td>${personCell(u.name, u.email)}</td>
             <td>${badge(u.role || "admin")}</td>
             <td class="adm-muted">${fmtDate(u.created_at)}</td></tr>`).join("")}
-          </tbody></table></div>`
+          </tbody></table></div>
+          ${pagination({ page: adminsPage, perPage: 20, total, onPage: (p) => { adminsPage = p; paint(); } })}`
         : emptyState(L("No admins returned by the API.", "API থেকে কোনো অ্যাডমিন পাওয়া যায়নি।"));
     } catch (err) {
       adminsBody.innerHTML = errorState(err, paint);

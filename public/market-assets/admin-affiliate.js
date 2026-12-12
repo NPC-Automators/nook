@@ -26,8 +26,14 @@
     function money(v) { var n = num0(v); return n === null ? '—' : (A.fmtTk ? A.fmtTk(n) : '৳' + n.toLocaleString()); }
     function cnt(v) { var n = num0(v); return n === null ? '—' : (A.fmtNum ? A.fmtNum(n) : String(n)); }
     function dt(v) { return v ? (A.fmtDate ? A.fmtDate(v) : String(v)) : '—'; }
-    /* Rate may arrive as fraction (0.05) or percent (5). <=1 treated as fraction. */
+    /* Rates are PERCENT values from the API (rate_percent / commission_rate:
+       5 means 5%, 0.5 means 0.5%) — never rescale them. */
     function pct(v) {
+      var n = num0(v); if (n === null) return '—';
+      return (Math.round(n * 100) / 100) + '%';
+    }
+    /* Conversion rate may arrive as a fraction (0.05) or percent (5). */
+    function pctFraction(v) {
       var n = num0(v); if (n === null) return '—';
       var p = n <= 1 ? n * 100 : n;
       return (Math.round(p * 100) / 100) + '%';
@@ -221,7 +227,7 @@
           var status = String(pick(a, 'status') || '');
           var actions = '<button type="button" class="adm-btn adm-btn-ghost" data-act="view" data-id="' + esc(id) + '">' + esc(L('View', 'দেখুন')) + '</button>';
           if (status === 'pending') actions += '<button type="button" class="adm-btn adm-btn-primary" data-act="approve" data-id="' + esc(id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>';
-          if (status === 'approved' || status === 'active') actions += '<button type="button" class="adm-btn adm-btn-danger" data-act="suspend" data-id="' + esc(id) + '">' + esc(L('Suspend', 'স্থগিত করুন')) + '</button>';
+          if (status === 'approved') actions += '<button type="button" class="adm-btn adm-btn-danger" data-act="suspend" data-id="' + esc(id) + '">' + esc(L('Suspend', 'স্থগিত করুন')) + '</button>';
           if (status === 'suspended' || status === 'rejected') actions += '<button type="button" class="adm-btn adm-btn-primary" data-act="approve" data-id="' + esc(id) + '">' + esc(L('Reactivate', 'পুনরায় চালু')) + '</button>';
           return '<tr><td>' + esc(pick(a, 'name', 'full_name') || '—') + '</td>' +
             '<td>' + esc(pick(a, 'email') || '—') + '</td>' +
@@ -229,7 +235,7 @@
             '<td>' + badge(status) + '</td>' +
             '<td class="adm-num">' + cnt(pick(a, 'clicks', 'click_count', 'total_clicks')) + '</td>' +
             '<td class="adm-num">' + cnt(pick(a, 'orders', 'order_count', 'conversions', 'total_orders')) + '</td>' +
-            '<td class="adm-num">' + money(pick(a, 'commissions', 'commissions_taka', 'total_commission', 'commission_total', 'total_commissions')) + '</td>' +
+            '<td class="adm-num">' + money(pick(a, 'commissions_taka', 'commissions', 'total_commission', 'commission_total', 'total_commissions')) + '</td>' +
             '<td>' + dt(pick(a, 'joined_at', 'created_at')) + '</td>' +
             '<td><div class="adm-actions">' + actions + '</div></td></tr>';
         }).join('');
@@ -237,7 +243,7 @@
           '<div class="adm-panel"><div class="adm-filterbar">' +
           '<input class="adm-input" type="search" data-q placeholder="' + esc(L('Search name, email or code', 'নাম, ইমেইল বা কোড খুঁজুন')) + '" value="' + esc(state.q) + '" aria-label="' + esc(L('Search affiliates', 'অ্যাফিলিয়েট খুঁজুন')) + '">' +
           '<select class="adm-select" data-status aria-label="' + esc(L('Status filter', 'স্ট্যাটাস ফিল্টার')) + '">' +
-          statusOptions(state.status, ['pending', 'approved', 'active', 'suspended', 'rejected']) + '</select>' +
+          statusOptions(state.status, ['pending', 'approved', 'rejected', 'suspended']) + '</select>' +
           '</div>' +
           (data.items.length ? table([
             { label: L('Name', 'নাম') }, { label: L('Email', 'ইমেইল') }, { label: L('Code', 'কোড') },
@@ -322,7 +328,7 @@
             html += '<h3>' + esc(L('Recent commissions', 'সাম্প্রতিক কমিশন')) + '</h3>' + table(
               [{ label: L('Amount', 'পরিমাণ'), num: true }, { label: L('Status', 'স্ট্যাটাস') }, { label: L('Date', 'তারিখ') }],
               comms.slice(0, 20).map(function (c) {
-                return '<tr><td class="adm-num">' + money(pick(c, 'amount', 'commission', 'commission_amount')) + '</td>' +
+                return '<tr><td class="adm-num">' + money(pick(c, 'amount_taka', 'amount', 'commission', 'commission_amount')) + '</td>' +
                   '<td>' + badge(pick(c, 'status')) + '</td><td>' + dt(pick(c, 'created_at')) + '</td></tr>';
               }).join(''));
           }
@@ -337,53 +343,215 @@
       load();
     }
 
-    /* ================= affiliate/commission-settings ================= */
+    /* ================= affiliate/commission-settings =================
+       Editable: affiliate settings (attribution/cookie/return window),
+       commission rules CRUD, and per-affiliate commission_rate (percent).
+       Rates apply to new commission calculations; existing records are
+       not rewritten from here. */
     function viewCommissionSettings(arg) {
       var el = mount(arg); if (!el) return;
       var head = header(L('Commission Settings', 'কমিশন সেটিংস'),
-        L('Current commission rates as reported by the backend.', 'ব্যাকএন্ড থেকে পাওয়া বর্তমান কমিশনের হার।'));
+        L('Attribution settings, commission rules and per-affiliate rates. Changes apply to new commission calculations.',
+          'অ্যাট্রিবিউশন সেটিংস, কমিশন নিয়ম ও অ্যাফিলিয়েটভিত্তিক হার। পরিবর্তন নতুন কমিশন হিসেবে প্রযোজ্য হবে।'));
+      var editingRuleId = null;
+      var editingRule = null;
+      function field(label, inner) {
+        return '<label style="display:grid;gap:6px;font-size:13px;font-weight:600">' + esc(label) + inner + '</label>';
+      }
+      function numInput(name, value, step) {
+        return '<input class="adm-input" type="number" min="0" step="' + (step || '1') + '" data-f="' + name +
+          '" value="' + esc(value == null ? '' : value) + '">';
+      }
       function load() {
         loading(el, head);
         Promise.allSettled([
-          A.api('/api/v1/admin/settings'),
+          A.api('/api/v1/admin/affiliate-settings'),
+          A.api('/api/v1/admin/affiliate-commission-rules'),
           A.api('/api/v1/admin/affiliates' + qs({ page: 1, per_page: 100 }))
         ]).then(function (results) {
-          var sRes = results[0], aRes = results[1];
+          var sRes = results[0], rRes = results[1], aRes = results[2];
           if (sRes.status === 'rejected' && isForbidden(sRes.reason)) return errorView(el, head, sRes.reason, load);
-          var settings = sRes.status === 'fulfilled' ? (sRes.value && (sRes.value.settings || sRes.value.item)) || sRes.value || {} : null;
-          var rateKeys = settings ? Object.keys(settings).filter(function (k) { return /rate|commission/i.test(k) && num0(settings[k]) !== null; }) : [];
-          var html = '<div class="adm-page">' + head;
-          if (settings && rateKeys.length) {
-            html += '<div class="adm-panel"><h2>' + esc(L('Platform rates (from API)', 'প্ল্যাটফর্মের হার (API থেকে)')) + '</h2>' +
-              table([{ label: L('Setting', 'সেটিং') }, { label: L('Rate', 'হার'), num: true }],
-                rateKeys.map(function (k) {
-                  return '<tr><td>' + esc(k) + '</td><td class="adm-num">' + esc(pct(settings[k])) + '</td></tr>';
-                }).join('')) + '</div>';
+          var settings = sRes.status === 'fulfilled'
+            ? ((sRes.value && (sRes.value.settings || sRes.value.item)) || sRes.value || {}) : null;
+          var rules = [];
+          if (rRes.status === 'fulfilled') {
+            var rv = rRes.value || {};
+            rules = Array.isArray(rv) ? rv : (rv.rules || rv.items || []);
+          }
+          var affiliates = aRes.status === 'fulfilled' ? list(aRes.value) : null;
+          var html = '<div class="adm-page">' + head +
+            banner('info',
+              'Rates are percent values (5 = 5%). Saving here changes how NEW commissions are calculated; it does not rewrite commissions already recorded, and no money moves.',
+              'হার শতাংশে (৫ = ৫%)। এখানে সংরক্ষণ করলে নতুন কমিশনের হিসাব বদলাবে; আগের রেকর্ড করা কমিশন বদলাবে না, এবং কোনো টাকা নড়বে না।');
+          /* --- affiliate settings form --- */
+          html += '<div class="adm-panel"><h2>' + esc(L('Attribution & windows', 'অ্যাট্রিবিউশন ও সময়সীমা')) + '</h2>';
+          if (settings) {
+            html += '<div class="adm-form-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px">' +
+              field(L('Attribution window (days)', 'অ্যাট্রিবিউশন উইন্ডো (দিন)'), numInput('attribution_window_days', settings.attribution_window_days)) +
+              field(L('Attribution model', 'অ্যাট্রিবিউশন মডেল'),
+                '<input class="adm-input" type="text" data-f="attribution_model" value="' + esc(settings.attribution_model || '') +
+                '" placeholder="last_click">') +
+              field(L('Cookie days', 'কুকি দিন'), numInput('cookie_days', settings.cookie_days)) +
+              field(L('Return period (days)', 'ফেরতের সময়সীমা (দিন)'), numInput('return_period_days', settings.return_period_days)) +
+              '</div><div class="adm-actions" style="margin-top:14px">' +
+              '<button type="button" class="adm-btn adm-btn-primary" data-save-settings>' +
+              esc(L('Save settings', 'সেটিংস সংরক্ষণ করুন')) + '</button></div>';
           } else {
-            html += '<div class="adm-panel">' + emptyHtml(settings
-              ? L('The settings API returned no commission rate. No rate is assumed here.', 'সেটিংস API কোনো কমিশনের হার দেয়নি। এখানে কোনো হার ধরে নেওয়া হয়নি।')
-              : L('Commission settings are not available from the backend yet.', 'ব্যাকএন্ড থেকে এখনো কমিশন সেটিংস পাওয়া যাচ্ছে না।')) + '</div>';
-          }
-          /* Per-affiliate rates, only if the API actually provides them. */
-          if (aRes.status === 'fulfilled') {
-            var withRate = list(aRes.value).items.filter(function (a) { return pick(a, 'commission_rate', 'rate') != null; });
-            if (withRate.length) {
-              html += '<div class="adm-panel"><h2>' + esc(L('Per-affiliate rates', 'অ্যাফিলিয়েটভিত্তিক হার')) + '</h2>' +
-                table([{ label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('Code', 'কোড') }, { label: L('Rate', 'হার'), num: true }],
-                  withRate.map(function (a) {
-                    return '<tr><td>' + esc(pick(a, 'name', 'email') || '—') + '</td><td>' + esc(pick(a, 'code', 'affiliate_code') || '—') + '</td>' +
-                      '<td class="adm-num">' + esc(pct(pick(a, 'commission_rate', 'rate'))) + '</td></tr>';
-                  }).join('')) + '</div>';
-            }
-          }
-          var editable = settings && (settings.commission_editable === true || settings.editable === true);
-          if (!editable) {
-            html += '<div class="adm-panel">' + banner('warning',
-              'Read-only: no editable commission-settings endpoint exists yet. Changing rates (platform, per-affiliate, or product-wise) needs an owner decision and a backend endpoint with audit logging. No rate has been invented on this screen.',
-              'শুধু পড়ার জন্য: কমিশন সেটিংস বদলানোর কোনো এন্ডপয়েন্ট এখনো নেই। হার বদলাতে মালিকের সিদ্ধান্ত ও অডিট লগসহ ব্যাকএন্ড এন্ডপয়েন্ট দরকার। এই স্ক্রিনে কোনো হার বানানো হয়নি।') + '</div>';
+            html += emptyHtml(L('Affiliate settings are not available from the backend yet.', 'ব্যাকএন্ড থেকে এখনো অ্যাফিলিয়েট সেটিংস পাওয়া যাচ্ছে না।'));
           }
           html += '</div>';
+          /* --- commission rules --- */
+          html += '<div class="adm-panel"><h2>' + esc(L('Commission rules', 'কমিশন নিয়ম')) + '</h2>';
+          if (rRes.status !== 'fulfilled') {
+            html += emptyHtml(L('Commission rules are not available from the backend yet.', 'ব্যাকএন্ড থেকে এখনো কমিশন নিয়ম পাওয়া যাচ্ছে না।'));
+          } else {
+            html += (rules.length ? table([
+              { label: L('Scope', 'স্কোপ') }, { label: L('Scope ID', 'স্কোপ আইডি') },
+              { label: L('Rate', 'হার'), num: true }, { label: L('Status', 'স্ট্যাটাস') },
+              { label: L('Actions', 'অ্যাকশন') }
+            ], rules.map(function (r) {
+              return '<tr><td>' + esc(r.scope || '—') + '</td><td>' + esc(r.scope_id || '—') + '</td>' +
+                '<td class="adm-num">' + esc(pct(r.rate_percent)) + '</td>' +
+                '<td>' + badge(r.status) + '</td>' +
+                '<td><div class="adm-actions">' +
+                '<button type="button" class="adm-btn adm-btn-ghost" data-rule-edit="' + esc(r.id) + '">' + esc(L('Edit', 'সম্পাদনা')) + '</button>' +
+                '<button type="button" class="adm-btn adm-btn-danger" data-rule-delete="' + esc(r.id) + '">' + esc(L('Delete', 'মুছুন')) + '</button>' +
+                '</div></td></tr>';
+            }).join('')) : emptyHtml(L('No commission rules yet. Add the first one below.', 'এখনো কোনো কমিশন নিয়ম নেই। নিচে প্রথমটি যোগ করুন।')));
+            html += '<h3 style="margin:18px 0 10px">' + esc(editingRuleId
+              ? L('Edit rule', 'নিয়ম সম্পাদনা') : L('Add rule', 'নিয়ম যোগ করুন')) + '</h3>' +
+              '<div class="adm-form-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px">' +
+              field(L('Scope', 'স্কোপ'), '<input class="adm-input" type="text" data-r="scope" placeholder="global" value="' + esc(editingRule ? editingRule.scope || '' : '') + '">') +
+              field(L('Scope ID (if any)', 'স্কোপ আইডি (থাকলে)'), '<input class="adm-input" type="text" data-r="scope_id" value="' + esc(editingRule ? editingRule.scope_id || '' : '') + '">') +
+              field(L('Rate %', 'হার %'), '<input class="adm-input" type="number" min="0" max="100" step="0.01" data-r="rate_percent" value="' + esc(editingRule && editingRule.rate_percent != null ? editingRule.rate_percent : '') + '">') +
+              field(L('Status', 'স্ট্যাটাস'), '<input class="adm-input" type="text" data-r="status" value="' + esc(editingRule ? editingRule.status || 'active' : 'active') + '">') +
+              '</div><div class="adm-actions" style="margin-top:14px">' +
+              '<button type="button" class="adm-btn adm-btn-primary" data-rule-save>' +
+              esc(editingRuleId ? L('Save rule', 'নিয়ম সংরক্ষণ করুন') : L('Add rule', 'নিয়ম যোগ করুন')) + '</button>' +
+              (editingRuleId ? '<button type="button" class="adm-btn adm-btn-ghost" data-rule-cancel>' +
+                esc(L('Cancel edit', 'সম্পাদনা বাতিল')) + '</button>' : '') + '</div>';
+          }
+          html += '</div>';
+          /* --- per-affiliate rate --- */
+          html += '<div class="adm-panel"><h2>' + esc(L('Per-affiliate rates', 'অ্যাফিলিয়েটভিত্তিক হার')) + '</h2>';
+          if (!affiliates || !affiliates.items.length) {
+            html += emptyHtml(L('No affiliates to set rates for yet.', 'হার ঠিক করার মতো এখনো কোনো অ্যাফিলিয়েট নেই।'));
+          } else {
+            html += table([
+              { label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('Code', 'কোড') },
+              { label: L('Status', 'স্ট্যাটাস') }, { label: L('Current rate', 'বর্তমান হার'), num: true },
+              { label: L('New rate % (0–100)', 'নতুন হার % (০–১০০)') }, { label: L('Actions', 'অ্যাকশন') }
+            ], affiliates.items.map(function (a) {
+              var id = pick(a, 'id', 'affiliate_id');
+              return '<tr><td>' + esc(pick(a, 'name', 'email') || '—') + '</td>' +
+                '<td>' + esc(pick(a, 'code', 'affiliate_code') || '—') + '</td>' +
+                '<td>' + badge(pick(a, 'status')) + '</td>' +
+                '<td class="adm-num">' + esc(pct(pick(a, 'commission_rate'))) + '</td>' +
+                '<td><input class="adm-input" type="number" min="0" max="100" step="0.01" data-rate-for="' + esc(id) +
+                '" value="' + esc(pick(a, 'commission_rate') == null ? '' : pick(a, 'commission_rate')) +
+                '" aria-label="' + esc(L('New rate percent', 'নতুন হারের শতাংশ')) + '" style="max-width:130px"></td>' +
+                '<td><button type="button" class="adm-btn adm-btn-primary" data-rate-save="' + esc(id) + '">' +
+                esc(L('Save rate', 'হার সংরক্ষণ করুন')) + '</button></td></tr>';
+            }).join(''));
+            if (affiliates.total > affiliates.items.length) {
+              html += '<p class="adm-muted">' + esc(L('Showing the first ' + affiliates.items.length + ' of ' + affiliates.total + ' affiliates.',
+                affiliates.total + ' জন অ্যাফিলিয়েটের মধ্যে প্রথম ' + affiliates.items.length + ' জন দেখানো হচ্ছে।')) + '</p>';
+            }
+          }
+          html += '</div></div>';
           setContent(el, html);
+          wire(settings, rules);
+        });
+      }
+      function wire(settings, rules) {
+        var saveBtn = el.querySelector('[data-save-settings]');
+        if (saveBtn) saveBtn.addEventListener('click', function () {
+          var body = {};
+          ['attribution_window_days', 'cookie_days', 'return_period_days'].forEach(function (k) {
+            var v = el.querySelector('[data-f="' + k + '"]').value.trim();
+            if (v !== '') body[k] = Number(v);
+          });
+          var model = el.querySelector('[data-f="attribution_model"]').value.trim();
+          if (model) body.attribution_model = model;
+          var bad = Object.keys(body).some(function (k) { return typeof body[k] === 'number' && (!isFinite(body[k]) || body[k] < 0); });
+          if (bad || !Object.keys(body).length) {
+            if (A.toast) A.toast(L('Enter valid non-negative values first.', 'আগে বৈধ অঋণাত্মক মান দিন।'), 'error');
+            return;
+          }
+          var ask = A.confirmDialog ? A.confirmDialog({
+            title: L('Save affiliate settings?', 'অ্যাফিলিয়েট সেটিংস সংরক্ষণ করবেন?'),
+            body: L('New commissions will be calculated with these settings. Existing records do not change.',
+              'নতুন কমিশন এই সেটিংস দিয়ে হিসাব হবে। আগের রেকর্ড বদলাবে না।'),
+            confirmLabel: L('Save settings', 'সেটিংস সংরক্ষণ করুন')
+          }) : Promise.resolve(true);
+          ask.then(function (ok) {
+            if (!ok) return;
+            mutate(saveBtn, function () {
+              return A.api('/api/v1/admin/affiliate-settings', { method: 'PUT', body: body });
+            }, L('Affiliate settings saved.', 'অ্যাফিলিয়েট সেটিংস সংরক্ষিত হয়েছে।'), load);
+          });
+        });
+        var ruleSave = el.querySelector('[data-rule-save]');
+        if (ruleSave) ruleSave.addEventListener('click', function () {
+          var scope = el.querySelector('[data-r="scope"]').value.trim();
+          var scopeId = el.querySelector('[data-r="scope_id"]').value.trim();
+          var rate = Number(el.querySelector('[data-r="rate_percent"]').value);
+          var status = el.querySelector('[data-r="status"]').value.trim() || 'active';
+          if (!scope || !isFinite(rate) || rate < 0 || rate > 100) {
+            if (A.toast) A.toast(L('Scope and a rate between 0 and 100 are required.', 'স্কোপ ও ০ থেকে ১০০-এর মধ্যে হার আবশ্যক।'), 'error');
+            return;
+          }
+          var body = { scope: scope, scope_id: scopeId || null, rate_percent: rate, status: status };
+          mutate(ruleSave, function () {
+            return editingRuleId
+              ? A.api('/api/v1/admin/affiliate-commission-rules/' + encodeURIComponent(editingRuleId), { method: 'PUT', body: body })
+              : A.api('/api/v1/admin/affiliate-commission-rules', { method: 'POST', body: body });
+          }, editingRuleId ? L('Rule saved.', 'নিয়ম সংরক্ষিত হয়েছে।') : L('Rule added.', 'নিয়ম যোগ হয়েছে।'),
+          function () { editingRuleId = null; editingRule = null; load(); });
+        });
+        var ruleCancel = el.querySelector('[data-rule-cancel]');
+        if (ruleCancel) ruleCancel.addEventListener('click', function () { editingRuleId = null; editingRule = null; load(); });
+        el.querySelectorAll('[data-rule-edit]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var rule = rules.filter(function (r) { return String(r.id) === btn.getAttribute('data-rule-edit'); })[0];
+            if (!rule) return;
+            editingRuleId = rule.id;
+            editingRule = rule;
+            load();
+          });
+        });
+        el.querySelectorAll('[data-rule-delete]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-rule-delete');
+            var ask = A.confirmDialog ? A.confirmDialog({
+              title: L('Delete this commission rule?', 'এই কমিশন নিয়ম মুছে ফেলবেন?'),
+              body: L('New commissions will no longer use this rule. Existing records do not change.',
+                'নতুন কমিশনে এই নিয়ম আর ব্যবহার হবে না। আগের রেকর্ড বদলাবে না।'),
+              confirmLabel: L('Delete', 'মুছুন'), danger: true
+            }) : Promise.resolve(true);
+            ask.then(function (ok) {
+              if (!ok) return;
+              mutate(btn, function () {
+                return A.api('/api/v1/admin/affiliate-commission-rules/' + encodeURIComponent(id), { method: 'DELETE' });
+              }, L('Rule deleted.', 'নিয়ম মুছে ফেলা হয়েছে।'), load);
+            });
+          });
+        });
+        el.querySelectorAll('[data-rate-save]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-rate-save');
+            var input = el.querySelector('[data-rate-for="' + id + '"]');
+            var rate = Number(input && input.value);
+            if (!input || input.value.trim() === '' || !isFinite(rate) || rate < 0 || rate > 100) {
+              if (A.toast) A.toast(L('Enter a rate between 0 and 100.', '০ থেকে ১০০-এর মধ্যে হার দিন।'), 'error');
+              return;
+            }
+            mutate(btn, function () {
+              return A.api('/api/v1/admin/affiliates/' + encodeURIComponent(id), {
+                method: 'PATCH', body: { commission_rate: rate }
+              });
+            }, L('Affiliate rate saved — applies to new commissions.', 'অ্যাফিলিয়েটের হার সংরক্ষিত — নতুন কমিশনে প্রযোজ্য।'), load);
+          });
         });
       }
       load();
@@ -405,7 +573,7 @@
         var rows = data.items.map(function (lk) {
           var clicks = num0(pick(lk, 'clicks', 'click_count'));
           var conv = num0(pick(lk, 'conversions', 'orders', 'conversion_count'));
-          var rate = pick(lk, 'conversion_rate') != null ? pct(pick(lk, 'conversion_rate'))
+          var rate = pick(lk, 'conversion_rate') != null ? pctFraction(pick(lk, 'conversion_rate'))
             : (clicks && conv !== null ? (Math.round((conv / clicks) * 10000) / 100) + '%' : '—');
           var dest = pick(lk, 'destination', 'destination_url', 'url', 'target_url');
           return '<tr><td>' + esc(pick(lk, 'affiliate_name', 'affiliate', 'affiliate_email') || '—') + '</td>' +
@@ -465,9 +633,7 @@
           }
           return '<tr><td>' + esc(pick(c, 'affiliate_name', 'affiliate', 'affiliate_email') || '—') + '</td>' +
             '<td>' + esc(pick(c, 'order_id', 'order_ref', 'source', 'product_name') || '—') + '</td>' +
-            '<td class="adm-num">' + money(pick(c, 'base_amount', 'order_amount', 'sale_amount', 'base')) + '</td>' +
-            '<td class="adm-num">' + esc(pct(pick(c, 'rate', 'commission_rate'))) + '</td>' +
-            '<td class="adm-num">' + money(pick(c, 'amount', 'commission', 'commission_amount')) + '</td>' +
+            '<td class="adm-num">' + money(pick(c, 'amount_taka', 'amount', 'commission', 'commission_amount')) + '</td>' +
             '<td>' + badge(status) + '</td>' +
             '<td>' + dt(pick(c, 'created_at')) + '</td>' +
             '<td><div class="adm-actions">' + actions + '</div></td></tr>';
@@ -477,10 +643,9 @@
             'কোনো পেমেন্ট রেল সংযুক্ত নেই — কমিশন অনুমোদন শুধু স্ট্যাটাস রেকর্ড করে, কোনো টাকা নড়ে না।') +
           '<div class="adm-panel"><div class="adm-filterbar">' +
           '<select class="adm-select" data-status aria-label="' + esc(L('Status filter', 'স্ট্যাটাস ফিল্টার')) + '">' +
-          statusOptions(state.status, ['pending', 'approved', 'rejected', 'paid']) + '</select></div>' +
+          statusOptions(state.status, ['pending', 'approved', 'rejected']) + '</select></div>' +
           (data.items.length ? table([
             { label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('Order / source', 'অর্ডার / উৎস') },
-            { label: L('Base amount', 'ভিত্তি পরিমাণ'), num: true }, { label: L('Rate', 'হার'), num: true },
             { label: L('Commission', 'কমিশন'), num: true }, { label: L('Status', 'স্ট্যাটাস') },
             { label: L('Created', 'তৈরি হয়েছে') }, { label: L('Actions', 'অ্যাকশন') }
           ], rows) : emptyHtml(state.status === 'pending'
@@ -494,25 +659,24 @@
             var id = btn.getAttribute('data-id');
             var next = btn.getAttribute('data-act');
             var approve = next === 'approved';
-            var ask = approve && A.confirmDialog
+            var ask = A.confirmDialog
               ? A.confirmDialog({
-                  title: L('Approve this commission?', 'এই কমিশন অনুমোদন করবেন?'),
-                  body: L('This records the commission as approved. No money moves until a payout rail exists.', 'এটি কমিশনকে অনুমোদিত হিসেবে রেকর্ড করবে। পেআউট রেল না আসা পর্যন্ত কোনো টাকা নড়বে না।'),
-                  confirmLabel: L('Approve', 'অনুমোদন')
-                }).then(function (ok) { return ok ? '' : null; })
-              : reasonDialog({
                   title: approve ? L('Approve this commission?', 'এই কমিশন অনুমোদন করবেন?') : L('Reject this commission?', 'এই কমিশন প্রত্যাখ্যান করবেন?'),
+                  body: approve
+                    ? L('This records the commission as approved. No money moves until a payout rail exists.', 'এটি কমিশনকে অনুমোদিত হিসেবে রেকর্ড করবে। পেআউট রেল না আসা পর্যন্ত কোনো টাকা নড়বে না।')
+                    : L('This records the commission as rejected. No money moves.', 'এটি কমিশনকে প্রত্যাখ্যাত হিসেবে রেকর্ড করবে। কোনো টাকা নড়বে না।'),
                   confirmLabel: approve ? L('Approve', 'অনুমোদন') : L('Reject', 'প্রত্যাখ্যান'),
-                  danger: !approve, requireReason: !approve
-                });
+                  danger: !approve
+                }).then(function (ok) { return ok ? '' : null; })
+              : Promise.resolve('');
             ask.then(function (reason) {
               if (reason === null) return;
               /* Duplicate-action guard: disable both buttons in the row. */
               var row = btn.closest('tr');
               if (row) row.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
               mutate(btn, function () {
-                return A.api('/api/v1/admin/affiliate-commissions/' + encodeURIComponent(id), {
-                  method: 'PATCH', body: { status: next, reason: reason || undefined }
+                return A.api('/api/v1/admin/affiliate-commissions/' + encodeURIComponent(id) + '/' + (approve ? 'approve' : 'reject'), {
+                  method: 'POST'
                 });
               }, approve
                 ? L('Commission approved — record updated, no money moved.', 'কমিশন অনুমোদিত — রেকর্ড আপডেট হয়েছে, কোনো টাকা নড়েনি।')
@@ -540,7 +704,7 @@
         data.items.forEach(function (a) {
           var c = num0(pick(a, 'clicks', 'click_count', 'total_clicks'));
           var o = num0(pick(a, 'orders', 'order_count', 'conversions', 'total_orders'));
-          var m = num0(pick(a, 'commissions', 'total_commission', 'commission_total', 'total_commissions'));
+          var m = num0(pick(a, 'commissions_taka', 'commissions', 'total_commission', 'commission_total', 'total_commissions'));
           if (c !== null) { clicks += c; hasClicks = true; }
           if (o !== null) { orders += o; hasOrders = true; }
           if (m !== null) { comms += m; hasComms = true; }
@@ -558,7 +722,7 @@
             '<td class="adm-num">' + cnt(c) + '</td>' +
             '<td class="adm-num">' + cnt(o) + '</td>' +
             '<td class="adm-num">' + esc(c && o !== null ? (Math.round((o / c) * 10000) / 100) + '%' : '—') + '</td>' +
-            '<td class="adm-num">' + money(pick(a, 'commissions', 'total_commission', 'commission_total', 'total_commissions')) + '</td></tr>';
+            '<td class="adm-num">' + money(pick(a, 'commissions_taka', 'commissions', 'total_commission', 'commission_total', 'total_commissions')) + '</td></tr>';
         }).join('');
         setContent(el, '<div class="adm-page">' + head +
           '<div class="adm-grid">' +
@@ -584,7 +748,7 @@
             out.push([pick(a, 'name', 'email') || '', pick(a, 'code', 'affiliate_code') || '', pick(a, 'status') || '',
               pick(a, 'clicks', 'click_count', 'total_clicks') || 0,
               pick(a, 'orders', 'order_count', 'conversions', 'total_orders') || 0,
-              pick(a, 'commissions', 'total_commission', 'commission_total', 'total_commissions') || 0]);
+              pick(a, 'commissions_taka', 'commissions', 'total_commission', 'commission_total', 'total_commissions') || 0]);
           });
           csvDownload('affiliate-report-loaded.csv', out);
         });
