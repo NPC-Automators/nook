@@ -71,19 +71,13 @@ pub fn router() -> Router<AppState> {
             patch(patch_link_status),
         )
         .route("/api/v1/affiliate/events", post(create_event))
-        .route(
-            "/api/v1/affiliate/kyc",
-            get(get_kyc).put(submit_kyc),
-        )
+        .route("/api/v1/affiliate/kyc", get(get_kyc).put(submit_kyc))
         .route(
             "/api/v1/affiliate/earnings/export",
             get(export_earnings_csv),
         )
         .route("/api/v1/admin/affiliate-kyc", get(admin_list_kyc))
-        .route(
-            "/api/v1/admin/affiliate-kyc/:id",
-            patch(admin_review_kyc),
-        )
+        .route("/api/v1/admin/affiliate-kyc/:id", patch(admin_review_kyc))
         .route("/api/v1/admin/affiliates", get(admin_list_affiliates))
         .route("/api/v1/admin/affiliates/:id", patch(admin_patch_affiliate))
         .route(
@@ -127,7 +121,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/affiliate/referral", get(referral_info))
         .route("/api/v1/affiliate/referral/claim", post(claim_referral))
         .route("/api/v1/affiliate/campaigns", get(list_campaigns))
-        .route("/api/v1/admin/affiliate-campaigns", post(admin_create_campaign))
+        .route(
+            "/api/v1/admin/affiliate-campaigns",
+            post(admin_create_campaign),
+        )
         .route(
             "/api/v1/affiliate/api-tokens",
             post(create_api_token).get(list_api_tokens),
@@ -2444,18 +2441,16 @@ async fn admin_list_affiliates(
     let where_sql = "WHERE (? IS NULL OR a.status = ?) \
         AND (? IS NULL OR a.name LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\' \
              OR a.code LIKE ? ESCAPE '\\' OR a.id = ?)";
-    let total: i64 = sqlx::query_scalar(&format!(
-        "SELECT COUNT(*) FROM affiliates a {where_sql}"
-    ))
-    .bind(status)
-    .bind(status)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(query.q.as_deref().map(str::trim))
-    .fetch_one(&state.pool)
-    .await?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM affiliates a {where_sql}"))
+        .bind(status)
+        .bind(status)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(query.q.as_deref().map(str::trim))
+        .fetch_one(&state.pool)
+        .await?;
     let rows = sqlx::query(&format!(
         "SELECT a.id, a.user_id, a.name, a.email, a.channel, a.code, a.status, \
                 a.commission_rate, a.clicks, a.orders, a.commissions, \
@@ -2904,8 +2899,7 @@ async fn admin_approve_commission(
     auth: AuthUser,
     body: Option<Json<serde_json::Value>>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    admin_transition_commission(&state, &auth, &id, "approved", reason_from_body(&body))
-        .await
+    admin_transition_commission(&state, &auth, &id, "approved", reason_from_body(&body)).await
 }
 
 async fn admin_reject_commission(
@@ -2914,8 +2908,7 @@ async fn admin_reject_commission(
     auth: AuthUser,
     body: Option<Json<serde_json::Value>>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    admin_transition_commission(&state, &auth, &id, "rejected", reason_from_body(&body))
-        .await
+    admin_transition_commission(&state, &auth, &id, "rejected", reason_from_body(&body)).await
 }
 
 async fn admin_list_withdrawals(
@@ -3334,7 +3327,6 @@ async fn admin_delete_rule(
 // Tests
 // ---------------------------------------------------------------------------
 
-
 // ---------------------------------------------------------------------------
 // Affiliate KYC (migration 040, additive): stored for manual admin
 // review. No external KYC provider is involved; approval is a human
@@ -3576,7 +3568,9 @@ async fn admin_review_kyc(
     .execute(&mut *tx)
     .await?;
     if done.rows_affected() == 0 {
-        return Err(ApiError::NotFound(format!("kyc for affiliate {id} not found")));
+        return Err(ApiError::NotFound(format!(
+            "kyc for affiliate {id} not found"
+        )));
     }
     audit_tx(
         &mut tx,
@@ -3598,10 +3592,7 @@ async fn admin_review_kyc(
 
 /// Earnings statement as CSV (additive report export). Scoped to the
 /// caller's own commissions only, like every affiliate read.
-async fn export_earnings_csv(
-    State(state): State<AppState>,
-    auth: AuthUser,
-) -> Result<Response> {
+async fn export_earnings_csv(State(state): State<AppState>, auth: AuthUser) -> Result<Response> {
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
     lazy_sync(&state.pool, Some(&affiliate_id)).await;
     let rows = sqlx::query(
@@ -3617,11 +3608,17 @@ async fn export_earnings_csv(
     for row in &rows {
         csv.push_str(&format!(
             "{},{},{},{},{}\n",
-            esc(&row.try_get::<Option<String>, _>("order_ref")?.unwrap_or_default()),
-            esc(&row.try_get::<Option<String>, _>("product_name")?.unwrap_or_default()),
+            esc(&row
+                .try_get::<Option<String>, _>("order_ref")?
+                .unwrap_or_default()),
+            esc(&row
+                .try_get::<Option<String>, _>("product_name")?
+                .unwrap_or_default()),
             row.try_get::<i64, _>("amount_taka")?,
             esc(&row.try_get::<String, _>("status")?),
-            esc(&row.try_get::<Option<String>, _>("created_at")?.unwrap_or_default()),
+            esc(&row
+                .try_get::<Option<String>, _>("created_at")?
+                .unwrap_or_default()),
         ));
     }
     Ok((
@@ -3797,7 +3794,10 @@ async fn referral_info(
     let code = match existing.flatten() {
         Some(c) if !c.is_empty() => c,
         _ => {
-            let c = format!("NK-REF-{}", &Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase());
+            let c = format!(
+                "NK-REF-{}",
+                &Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
+            );
             let _ = sqlx::query("UPDATE affiliates SET referral_code = ? WHERE id = ?")
                 .bind(&c)
                 .bind(&affiliate_id)
@@ -3849,12 +3849,9 @@ async fn claim_referral(
             .fetch_optional(&state.pool)
             .await
             .unwrap_or(None);
-    let referrer = referrer
-        .ok_or_else(|| ApiError::NotFound("referral code not found".into()))?;
+    let referrer = referrer.ok_or_else(|| ApiError::NotFound("referral code not found".into()))?;
     if referrer == affiliate_id {
-        return Err(ApiError::BadRequest(
-            "you cannot refer yourself".into(),
-        ));
+        return Err(ApiError::BadRequest("you cannot refer yourself".into()));
     }
     sqlx::query(
         "INSERT OR IGNORE INTO affiliate_referrals \
@@ -3905,7 +3902,9 @@ async fn list_campaigns(
             })
         })
         .collect();
-    Ok(Json(ApiResponse::new(serde_json::json!({ "campaigns": campaigns }))))
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "campaigns": campaigns }),
+    )))
 }
 
 async fn admin_create_campaign(
@@ -3917,7 +3916,11 @@ async fn admin_create_campaign(
     let obj = body
         .as_object()
         .ok_or_else(|| ApiError::BadRequest("body must be an object".into()))?;
-    let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("").trim();
+    let name = obj
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
     if name.is_empty() {
         return Err(ApiError::BadRequest("name is required".into()));
     }
@@ -3935,7 +3938,10 @@ async fn admin_create_campaign(
             Some(n)
         }
     };
-    let status = obj.get("status").and_then(|v| v.as_str()).unwrap_or("draft");
+    let status = obj
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("draft");
     if !matches!(status, "draft" | "active" | "ended") {
         return Err(ApiError::BadRequest(
             "status must be draft, active or ended".into(),
@@ -3949,7 +3955,11 @@ async fn admin_create_campaign(
     )
     .bind(&id)
     .bind(name)
-    .bind(obj.get("description").and_then(|v| v.as_str()).unwrap_or(""))
+    .bind(
+        obj.get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+    )
     .bind(bonus)
     .bind(obj.get("starts_at").and_then(|v| v.as_str()))
     .bind(obj.get("ends_at").and_then(|v| v.as_str()))
@@ -4028,7 +4038,9 @@ async fn list_api_tokens(
             })
         })
         .collect();
-    Ok(Json(ApiResponse::new(serde_json::json!({ "tokens": tokens }))))
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "tokens": tokens }),
+    )))
 }
 
 async fn revoke_api_token(
@@ -4048,7 +4060,9 @@ async fn revoke_api_token(
     if done.rows_affected() == 0 {
         return Err(ApiError::NotFound(format!("token {id} not found")));
     }
-    Ok(Json(ApiResponse::new(serde_json::json!({ "revoked": true }))))
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "revoked": true }),
+    )))
 }
 
 async fn partner_stats(
@@ -4071,12 +4085,11 @@ async fn partner_stats(
     .ok_or_else(|| ApiError::Forbidden("invalid partner token".into()))?;
     let token_id: String = row.try_get("id")?;
     let affiliate_id: String = row.try_get("affiliate_id")?;
-    let _ = sqlx::query(
-        "UPDATE affiliate_api_tokens SET last_used_at = datetime('now') WHERE id = ?",
-    )
-    .bind(&token_id)
-    .execute(&state.pool)
-    .await;
+    let _ =
+        sqlx::query("UPDATE affiliate_api_tokens SET last_used_at = datetime('now') WHERE id = ?")
+            .bind(&token_id)
+            .execute(&state.pool)
+            .await;
     let clicks: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id = ? AND is_valid = 1",
     )
