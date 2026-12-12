@@ -555,6 +555,22 @@ async fn track_link(
     if status != "active" {
         return redirect("/".into());
     }
+    // Product deleted/unpublished after the link was created:
+    // never send a buyer to a dead product page, count nothing
+    // (same visibility rule as link creation).
+    if let Some(pid) = &product_id {
+        let visible: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM products \
+             WHERE id = ? AND deleted = 0 AND status = 'active'",
+        )
+        .bind(pid)
+        .fetch_optional(&state.pool)
+        .await
+        .unwrap_or(None);
+        if visible.is_none() {
+            return redirect("/".into());
+        }
+    }
     let target = match &product_id {
         Some(pid) => format!("/commerce.html?view=product&id={}", encode_query_value(pid)),
         None => "/".to_string(),
@@ -3794,10 +3810,8 @@ async fn referral_info(
     let code = match existing.flatten() {
         Some(c) if !c.is_empty() => c,
         _ => {
-            let c = format!(
-                "NK-REF-{}",
-                &Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
-            );
+            let suffix = Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase();
+            let c = format!("NK-REF-{suffix}");
             let _ = sqlx::query("UPDATE affiliates SET referral_code = ? WHERE id = ?")
                 .bind(&c)
                 .bind(&affiliate_id)
@@ -5269,6 +5283,13 @@ mod tests {
         let res = get_kyc(State(st.clone()), auth("u2-kyc")).await.unwrap();
         assert_eq!(res.0.data.status, "not_submitted");
         // Admin review: reject needs note, approve works.
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('admin-kyc', 'admin-kyc@t.test', 'x', 'Admin', 'admin')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
         let admin = AuthUser {
             user_id: "admin-kyc".into(),
             email: "a@t.test".into(),
@@ -5322,6 +5343,149 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Pre-launch link verification (CEO 2026-12-12, payment and
+    /// commission decisions excluded): code uniqueness, stored
+    /// fields, lowercase code, UTM storage, expiry window, and a
+    /// product deleted after link creation.
+    #[tokio::test]
+    async fn link_generation_and_tracking_prelaunch_e2e() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "e2e").await;
+        let st = state(pool);
+
+        // Generate many links: every code unique, stored fields exact.
+        let mut codes = std::collections::HashSet::new();
+        let mut first = None;
+        for i in 0..10 {
+            let (_, res) = create_link(
+                State(st.clone()),
+                auth("u1-e2e"),
+                Json(CreateLinkBody {
+                    product_id: Some("p1-e2e".into()),
+                    label: Some(format!("promo {i}")),
+                }),
+            )
+            .await
+            .unwrap();
+            assert!(codes.insert(res.0.data.code.clone()), "duplicate code");
+            if first.is_none() {
+                first = Some(res.0.data);
+            }
+        }
+        let link = first.unwrap();
+        let (aff, pid, label, status, clicks): (
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT affiliate_id, product_id, label, status, clicks \
+                 FROM affiliate_links WHERE id = ?",
+        )
+        .bind(&link.id)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(aff, "aff1-e2e");
+        assert_eq!(pid.as_deref(), Some("p1-e2e"));
+        assert_eq!(label.as_deref(), Some("promo 0"));
+        assert_eq!((status.as_str(), clicks), ("active", 0));
+
+        // Lowercase code still tracks; UTM stored on the click row.
+        let resp = track(
+            &st,
+            &link.code.to_ascii_lowercase(),
+            "Mozilla/5.0",
+            Some("nook_aff_visitor=visitor-e2e"),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FOUND);
+        assert_eq!(
+            resp.headers().get(header::LOCATION).unwrap(),
+            "/commerce.html?view=product&id=p1-e2e"
+        );
+        let (utm, valid, unique): (Option<String>, i64, i64) = sqlx::query_as(
+            "SELECT utm_source, is_valid, is_unique FROM affiliate_clicks \
+             WHERE link_id = ?",
+        )
+        .bind(&link.id)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(utm.as_deref(), Some("fb"));
+        assert_eq!((valid, unique), (1, 1));
+
+        // Attribution live inside window, dead after expiry:
+        // order from the cookie attributes, expired does not.
+        let oid = seed_order(&st.pool, "one-e2e", "u3-e2e", "placed").await;
+        attribute_checkout(
+            &st.pool,
+            "u3-e2e",
+            Some("nook_aff_visitor=visitor-e2e"),
+            std::slice::from_ref(&oid),
+        )
+        .await
+        .unwrap();
+        let conv: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_conversions WHERE order_id = ?")
+                .bind(&oid)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(conv, 1, "order attributed from cookie");
+        sqlx::query(
+            "UPDATE affiliate_attributions \
+             SET expires_at = datetime('now', '-1 day')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        // Also age the click past the window so ref fallback is dead.
+        sqlx::query(
+            "UPDATE affiliate_clicks \
+             SET created_at = datetime('now', '-31 days')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let oid2 = seed_order(&st.pool, "two-e2e", "u3-e2e", "placed").await;
+        attribute_checkout(
+            &st.pool,
+            "u3-e2e",
+            Some("nook_aff_visitor=visitor-e2e"),
+            std::slice::from_ref(&oid2),
+        )
+        .await
+        .unwrap();
+        let conv2: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_conversions WHERE order_id = ?")
+                .bind(&oid2)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(conv2, 0, "expired attribution must not attribute");
+
+        // Product deleted after link creation: home, no new click.
+        sqlx::query("UPDATE products SET deleted = 1 WHERE id = 'p1-e2e'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_clicks")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+        let resp = track(&st, &link.code, "Mozilla/5.0", None).await;
+        assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/");
+        assert!(!set_cookies(&resp).contains("nook_aff_ref="));
+        let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_clicks")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after, "dead product click never counted");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
