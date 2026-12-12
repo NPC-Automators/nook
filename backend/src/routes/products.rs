@@ -2930,7 +2930,12 @@ fn attr_filters(raw_query: &[(String, String)]) -> Result<Vec<(String, Vec<Strin
 /// (`status != 'active'`, e.g. drafts) products are never served by any
 /// public endpoint. The seller side already filters its own lists the
 /// same way; the public side must match.
-const PUBLIC_PRODUCT: &str = "p.deleted = 0 AND p.status = 'active'";
+// Suspended stores' products are hidden at suspension time too
+// (migration 039); the store-status term is the belt-and-braces
+// filter so a suspended store can never surface publicly. Every
+// use joins `stores s`.
+const PUBLIC_PRODUCT: &str =
+    "p.deleted = 0 AND p.status = 'active' AND s.status <> 'suspended'";
 
 /// Does this filter set carry a `q` with at least one usable
 /// token in some pattern? (A stopword/single-char-only query
@@ -3528,8 +3533,8 @@ pub(crate) async fn recompute_product_rating(
     product_id: &str,
 ) -> Result<()> {
     sqlx::query(
-        "UPDATE products SET rating = COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = ?), 0), \
-         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = ?) \
+        "UPDATE products SET rating = COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = ? AND hidden = 0), 0), \
+         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = ? AND hidden = 0) \
          WHERE id = ?",
     )
     .bind(product_id)
@@ -3554,10 +3559,10 @@ pub(crate) async fn recompute_product_rating(
 /// Returns the number of products whose stored values changed.
 pub(crate) async fn recompute_all_product_ratings(pool: &sqlx::SqlitePool) -> Result<u64> {
     let res = sqlx::query(
-        "UPDATE products SET rating = COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = products.id), 0), \
-         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = products.id) \
-         WHERE reviews_count <> (SELECT COUNT(*) FROM reviews WHERE product_id = products.id) \
-         OR rating <> COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = products.id), 0)",
+        "UPDATE products SET rating = COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = products.id AND hidden = 0), 0), \
+         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = products.id AND hidden = 0) \
+         WHERE reviews_count <> (SELECT COUNT(*) FROM reviews WHERE product_id = products.id AND hidden = 0) \
+         OR rating <> COALESCE((SELECT AVG(rating) FROM reviews WHERE product_id = products.id AND hidden = 0), 0)",
     )
     .execute(pool)
     .await?;
@@ -3566,7 +3571,7 @@ pub(crate) async fn recompute_all_product_ratings(pool: &sqlx::SqlitePool) -> Re
 
 async fn review_summary(pool: &sqlx::SqlitePool, product_id: &str) -> Result<ReviewSummary> {
     let rows = sqlx::query(
-        "SELECT rating, COUNT(*) AS n FROM reviews WHERE product_id = ? GROUP BY rating",
+        "SELECT rating, COUNT(*) AS n FROM reviews WHERE product_id = ? AND hidden = 0 GROUP BY rating",
     )
     .bind(product_id)
     .fetch_all(pool)
@@ -4734,7 +4739,7 @@ async fn store_feedback_summary(
     let rows = sqlx::query(
         "SELECT r.rating, COUNT(*) AS n FROM reviews r \
          JOIN products p ON p.id = r.product_id \
-         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' \
+         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' AND r.hidden = 0 \
          GROUP BY r.rating",
     )
     .bind(store_id)
@@ -4805,7 +4810,7 @@ async fn list_store_feedback(
     let store_id: String = row.try_get("id")?;
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM reviews r JOIN products p ON p.id = r.product_id \
-         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active'",
+         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' AND r.hidden = 0",
     )
     .bind(&store_id)
     .fetch_one(&state.pool)
@@ -4817,7 +4822,7 @@ async fn list_store_feedback(
          r.rating, r.title, r.body, r.helpful, r.created_at \
          FROM reviews r JOIN products p ON p.id = r.product_id \
          LEFT JOIN users u ON u.id = r.user_id \
-         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' \
+         WHERE p.store_id = ? AND p.deleted = 0 AND p.status = 'active' AND r.hidden = 0 \
          ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
     )
     .bind(&store_id)
@@ -4886,7 +4891,8 @@ async fn list_reviews(
     // with page/per_page only (catalog.js, suite.js).
     crate::models::validate_query_params(&raw_query, &["page", "per_page"])?;
     let id = product_row_or_404(&state.pool, &id).await?.id;
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reviews WHERE product_id = ?")
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM reviews WHERE product_id = ? AND hidden = 0")
         .bind(&id)
         .fetch_one(&state.pool)
         .await?;
@@ -4899,7 +4905,8 @@ async fn list_reviews(
           WHERE o.user_id = r.user_id AND oi.product_id = r.product_id \
           AND o.status IN ('delivered', 'completed')) AS verified_purchase \
          FROM reviews r LEFT JOIN users u ON u.id = r.user_id \
-         WHERE r.product_id = ? ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
+         WHERE r.product_id = ? AND r.hidden = 0 \
+         ORDER BY r.created_at DESC, r.id DESC LIMIT ? OFFSET ?",
     )
     .bind(&id)
     .bind(per_page as i64)

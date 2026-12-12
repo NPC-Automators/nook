@@ -217,7 +217,9 @@ impl FromRequestParts<AppState> for AuthUser {
         }
         // User must still exist; use the live role from the DB, not the token.
         // Runtime query (not query!): builds must not need a live DB.
-        let row = sqlx::query("SELECT id, email, role, token_version FROM users WHERE id = ?")
+        let row = sqlx::query(
+            "SELECT id, email, role, token_version, suspended_at FROM users WHERE id = ?",
+        )
             .bind(&claims.sub)
             .fetch_optional(&state.pool)
             .await?;
@@ -238,6 +240,18 @@ impl FromRequestParts<AppState> for AuthUser {
                 // they all lack the scope claim. Non-admin users
                 // and the not-yet-configured state are unaffected.
                 let live_role: String = row.try_get("role")?;
+                // Admin suspension (migration 039): a suspended
+                // account's live tokens die immediately, not only at
+                // next login. Admins are exempt here (an admin can
+                // never be suspended through the API; if the row was
+                // set directly, an admin must still be able to sign
+                // in and undo it).
+                let suspended_at: Option<String> = row.try_get("suspended_at")?;
+                if suspended_at.is_some() && live_role != ROLE_ADMIN {
+                    return Err(ApiError::Forbidden(
+                        "your account is suspended; contact support".into(),
+                    ));
+                }
                 if live_role == ROLE_ADMIN
                     && crate::admin_otp::admin_otp_enforced()
                     && claims.scope.as_deref() != Some(crate::admin_otp::ADMIN_OTP_VERIFIED_SCOPE)

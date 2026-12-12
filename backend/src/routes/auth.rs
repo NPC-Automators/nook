@@ -391,6 +391,7 @@ struct LoginRow {
     created_at: String,
     token_version: i64,
     password_hash: String,
+    suspended_at: Option<String>,
 }
 
 impl From<LoginRow> for User {
@@ -563,7 +564,8 @@ pub async fn login(
     let email = normalize_email(&req.email);
     check_auth_lockout(ip_str.as_deref(), &email)?;
     let row = sqlx::query_as::<_, LoginRow>(
-        "SELECT id, email, name, phone, role, created_at, token_version, password_hash \
+        "SELECT id, email, name, phone, role, created_at, token_version, password_hash, \
+                suspended_at \
          FROM users WHERE email = ?",
     )
     .bind(&email)
@@ -586,6 +588,13 @@ pub async fn login(
     if !verify_password_async(req.password.clone(), row.password_hash.clone()).await? {
         record_auth_failure(ip_str.as_deref(), &email);
         return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
+    }
+    // Admin suspension (migration 039): checked only AFTER the
+    // password verifies, so a wrong password learns nothing.
+    if row.suspended_at.is_some() && row.role != ROLE_ADMIN {
+        return Err(ApiError::Forbidden(
+            "your account is suspended; contact support".into(),
+        ));
     }
     clear_auth_failures(&email);
     let user: User = row.into();
@@ -928,7 +937,8 @@ pub async fn confirm_password_reset(
     validate_password(&req.new_password)?;
     const BAD_TOKEN: &str = "invalid or expired reset token";
     let user: Option<LoginRow> = sqlx::query_as::<_, LoginRow>(
-        "SELECT id, email, name, phone, role, created_at, token_version, password_hash \
+        "SELECT id, email, name, phone, role, created_at, token_version, password_hash, \
+                suspended_at \
          FROM users WHERE email = ?",
     )
     .bind(&email)
@@ -2133,6 +2143,18 @@ async fn oauth_callback(
             return auth_error_redirect("server_error");
         }
     };
+    // Admin suspension (migration 039): no token (and no OTP
+    // challenge) is issued to a suspended account via OAuth either.
+    let suspended_at: Option<String> =
+        sqlx::query_scalar("SELECT suspended_at FROM users WHERE id = ?")
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten();
+    if suspended_at.is_some() && user.role != ROLE_ADMIN {
+        return redirect_302(format!("{origin}/#auth_error=account_suspended"));
+    }
     // Admin OTP second factor: the allowlisted admin Google login
     // is challenged whenever OTP is configured — regardless of
     // which origin the flow started from, so a storefront Google

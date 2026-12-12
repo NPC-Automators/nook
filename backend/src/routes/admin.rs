@@ -30,10 +30,8 @@
 //!   wording cannot be stored, so those values are rejected 422),
 //!   contact_messages new|read|resolved.
 //! * Every mutation writes an `admin_audit_log` row (migration 027)
-//!   in the same transaction as the change. The table has no reason
-//!   column, so the admin-supplied reason is validated and echoed in
-//!   the response but only before/after status is persisted (gap
-//!   noted in `/settings`).
+//!   in the same transaction as the change, including the
+//!   admin-supplied reason (migration 039 `reason` column).
 //! * `payout_account` is masked to last-4; `password_hash`, tokens
 //!   and KYC document paths are never selected.
 //! * Affiliate tables (migration 031) are guarded with a
@@ -49,7 +47,9 @@
 use std::net::SocketAddr;
 
 use axum::extract::{ConnectInfo, Path, Query, State};
-use axum::routing::{delete, get, patch};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -62,17 +62,17 @@ use crate::models::seller::{allowed_transition, ORDER_STATUSES};
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::state::AppState;
 
-/// Existing marketplace fee: 5% of goods total.
-/// Source: `crate::models::seller::fee_for` (`total * 5 / 100`),
-/// policy B4-03/B4-08. Reused, not re-decided here.
-const COMMISSION_RATE: f64 = 0.05;
-
 /// SQL goods-total expression for an `orders` row aliased `o`
 /// (mirrors `models::seller::goods_total`, floored at 0).
 const GOODS_SQL: &str = "MAX(o.subtotal - o.discount_total - o.coins_discount, 0)";
-/// SQL 5% fee on the goods total, integer-truncated per order
-/// (mirrors `fee_for` exactly).
-const FEE_SQL: &str = "(MAX(o.subtotal - o.discount_total - o.coins_discount, 0) * 5 / 100)";
+
+/// SQL marketplace fee on the goods total at `bp` basis points
+/// (admin-editable commission, migration 039; bp 500 = the old 5%),
+/// integer-truncated per order. `bp` is an i64 from settings, never
+/// request input, so interpolating it is safe.
+fn fee_sql(bp: i64) -> String {
+    format!("({GOODS_SQL} * {} / 10000)", bp.clamp(0, 5000))
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -80,8 +80,18 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/admin/users", get(list_users))
         .route("/api/v1/admin/users/:id", get(get_user))
         .route("/api/v1/admin/users/:id/role", patch(patch_user_role))
+        .route(
+            "/api/v1/admin/users/:id/suspension",
+            patch(patch_user_suspension),
+        )
+        .route("/api/v1/admin/users/:id/strikes", get(list_user_strikes))
         .route("/api/v1/admin/stores", get(list_stores))
         .route("/api/v1/admin/stores/:id", get(get_store))
+        .route(
+            "/api/v1/admin/stores/:id/suspension",
+            patch(patch_store_suspension),
+        )
+        .route("/api/v1/admin/stores/:id/strikes", get(list_store_strikes))
         .route("/api/v1/admin/products", get(list_products))
         .route("/api/v1/admin/products/:id", get(get_product))
         .route(
@@ -96,7 +106,11 @@ pub fn router() -> Router<AppState> {
             "/api/v1/admin/categories/:id",
             patch(patch_category).delete(delete_category),
         )
-        .route("/api/v1/admin/brands", get(list_brands))
+        .route(
+            "/api/v1/admin/brands",
+            get(list_brands).post(create_brand).delete(delete_brand),
+        )
+        .route("/api/v1/admin/brands/rename", post(rename_brand))
         .route("/api/v1/admin/attributes", get(list_attributes))
         .route("/api/v1/admin/ipr-reports", get(list_ipr_reports))
         .route("/api/v1/admin/ipr-reports/:id", patch(patch_ipr_report))
@@ -115,6 +129,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v1/admin/disputes/:id",
             get(get_dispute).patch(patch_dispute),
+        )
+        .route(
+            "/api/v1/admin/disputes/:id/messages",
+            post(post_dispute_message),
         )
         // GET /admin/affiliates + PATCH /admin/affiliates/:id are owned by
         // routes::affiliate (affiliate system); only the detail read is here.
@@ -137,22 +155,49 @@ pub fn router() -> Router<AppState> {
             "/api/v1/admin/finance/transactions",
             get(finance_transactions),
         )
+        .route(
+            "/api/v1/admin/finance/payout-ledger",
+            get(list_payout_ledger).post(create_payout_ledger),
+        )
         .route("/api/v1/admin/withdrawals", get(list_withdrawals))
         .route("/api/v1/admin/withdrawals/:id", patch(patch_withdrawal))
-        .route("/api/v1/admin/coupons", get(list_coupons))
-        .route("/api/v1/admin/coupons/:id", patch(patch_coupon))
+        .route(
+            "/api/v1/admin/coupons",
+            get(list_coupons).post(create_coupon),
+        )
+        .route(
+            "/api/v1/admin/coupons/:id",
+            patch(patch_coupon).delete(delete_coupon),
+        )
         .route("/api/v1/admin/reviews", get(list_reviews))
-        .route("/api/v1/admin/reviews/:id", delete(delete_review))
+        .route(
+            "/api/v1/admin/reviews/:id",
+            patch(patch_review).delete(delete_review),
+        )
         .route(
             "/api/v1/admin/contact-messages/:id",
             patch(patch_contact_message),
         )
         .route("/api/v1/admin/audit-log", get(list_audit_log))
         .route("/api/v1/admin/admins", get(list_admins))
-        .route("/api/v1/admin/settings", get(get_settings))
+        .route(
+            "/api/v1/admin/settings",
+            get(get_settings).put(put_settings),
+        )
+        .route("/api/v1/platform-settings", get(public_platform_settings))
         .route(
             "/api/v1/admin/notifications/recent",
             get(notifications_recent),
+        )
+        .route(
+            "/api/v1/admin/notifications/broadcast",
+            post(broadcast_notification),
+        )
+        .route("/api/v1/admin/backup/status", get(backup_status))
+        .route("/api/v1/admin/backup", post(create_backup))
+        .route(
+            "/api/v1/admin/backup/download/:name",
+            get(download_backup),
         )
 }
 
@@ -178,12 +223,13 @@ async fn audit(
     before: Option<&str>,
     after: Option<&str>,
     ip: Option<&str>,
+    reason: Option<&str>,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO admin_audit_log \
          (id, actor_user_id, action, target_type, target_id, \
-          before_status, after_status, ip_address) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          before_status, after_status, ip_address, reason) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(actor)
@@ -193,6 +239,7 @@ async fn audit(
     .bind(before)
     .bind(after)
     .bind(ip)
+    .bind(reason)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -358,9 +405,10 @@ async fn overview(
 
     // KPIs: sales/orders are window-bound (non-cancelled orders);
     // people counts are all-time totals.
+    let fee = fee_sql(crate::settings::commission_bp(pool).await);
     let kpi = sqlx::query(&format!(
         "SELECT COALESCE(SUM(o.total), 0) AS total_sales, COUNT(*) AS orders, \
-                COALESCE(SUM({FEE_SQL}), 0) AS commission_revenue \
+                COALESCE(SUM({fee}), 0) AS commission_revenue \
          FROM orders o WHERE o.status <> 'cancelled' \
            AND date(o.placed_at) >= date('now', ?)"
     ))
@@ -449,6 +497,19 @@ async fn overview(
             "SELECT COUNT(*) FROM ipr_reports WHERE status IN ('received', 'under_review')").await?,
         "affiliate_pending": scalar_i64(pool,
             "SELECT COUNT(*) FROM affiliates WHERE status = 'pending'").await?,
+        // Draft products awaiting a moderation decision.
+        "products": scalar_i64(pool,
+            "SELECT COUNT(*) FROM products WHERE status = 'draft' AND deleted = 0").await?,
+        "products_pending": scalar_i64(pool,
+            "SELECT COUNT(*) FROM products WHERE status = 'draft' AND deleted = 0").await?,
+        "support_tickets": scalar_i64(pool,
+            "SELECT COUNT(*) FROM contact_messages WHERE status = 'new'").await?,
+        // No refund-pending state exists; open disputes are the
+        // honest proxy (a refund decision is pending on them).
+        "refunds_pending": scalar_i64(pool,
+            "SELECT COUNT(*) FROM disputes WHERE status NOT IN ('resolved', 'closed')").await?,
+        "affiliate_commissions_pending": scalar_i64(pool,
+            "SELECT COUNT(*) FROM affiliate_commissions WHERE status = 'pending'").await?,
     });
 
     // Recent activity: real rows only, newest first across sources.
@@ -499,9 +560,13 @@ async fn overview(
 // ---------------------------------------------------------------------------
 
 const USER_COLS: &str = "u.id, u.email, u.name, u.phone, u.role, u.created_at, \
+    u.suspended_at, u.suspension_reason, \
     (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS order_count, \
     (SELECT COALESCE(SUM(o.total), 0) FROM orders o \
-      WHERE o.user_id = u.id AND o.status <> 'cancelled') AS order_total";
+      WHERE o.user_id = u.id AND o.status <> 'cancelled') AS order_total, \
+    (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id \
+      AND o.status = 'cancelled' \
+      AND LOWER(COALESCE(o.payment_method, '')) = 'cod') AS cod_cancelled_orders";
 
 fn user_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
     Ok(json!({
@@ -509,6 +574,11 @@ fn user_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "phone": os(r, "phone")?, "role": s(r, "role")?,
         "created_at": s(r, "created_at")?,
         "order_count": i(r, "order_count")?, "order_total": i(r, "order_total")?,
+        "status": if os(r, "suspended_at")?.is_some() { "suspended" } else { "active" },
+        "suspended_at": os(r, "suspended_at")?,
+        "suspension_reason": os(r, "suspension_reason")?,
+        "cod_cancelled_orders": i(r, "cod_cancelled_orders")?,
+        "cod_refusals": i(r, "cod_cancelled_orders")?,
     }))
 }
 
@@ -519,32 +589,36 @@ async fn list_users(
 ) -> Result<Json<Paginated<Value>>> {
     admin(&auth)?;
     let role = check_filter(&q.role, &["buyer", "seller", "admin"], "role")?;
+    let status = check_filter(&q.status, &["active", "suspended"], "status")?;
     let pat = like(&q.q);
     let (limit, offset) = page_params(&q.pagination());
-    let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM users u \
-         WHERE (? IS NULL OR u.role = ?) \
-           AND (? IS NULL OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' \
-                OR u.phone LIKE ? ESCAPE '\\' OR u.id = ?)",
-    )
-    .bind(&role)
-    .bind(&role)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(clean(&q.q))
-    .fetch_one(&state.pool)
-    .await?;
+    let where_sql = "WHERE (? IS NULL OR u.role = ?) \
+        AND (? IS NULL OR (? = 'suspended' AND u.suspended_at IS NOT NULL) \
+             OR (? = 'active' AND u.suspended_at IS NULL)) \
+        AND (? IS NULL OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' \
+             OR u.phone LIKE ? ESCAPE '\\' OR u.id = ?)";
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM users u {where_sql}"))
+        .bind(&role)
+        .bind(&role)
+        .bind(&status)
+        .bind(&status)
+        .bind(&status)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(clean(&q.q))
+        .fetch_one(&state.pool)
+        .await?;
     let rows = sqlx::query(&format!(
-        "SELECT {USER_COLS} FROM users u \
-         WHERE (? IS NULL OR u.role = ?) \
-           AND (? IS NULL OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' \
-                OR u.phone LIKE ? ESCAPE '\\' OR u.id = ?) \
+        "SELECT {USER_COLS} FROM users u {where_sql} \
          ORDER BY u.created_at DESC LIMIT ? OFFSET ?"
     ))
     .bind(&role)
     .bind(&role)
+    .bind(&status)
+    .bind(&status)
+    .bind(&status)
     .bind(&pat)
     .bind(&pat)
     .bind(&pat)
@@ -579,7 +653,7 @@ async fn get_user(
     let mut user = fetch_user(&state.pool, &id).await?;
 
     let store = sqlx::query(
-        "SELECT st.id, st.name, st.slug, st.status, \
+        "SELECT st.id, st.name, st.slug, st.status, st.suspension_reason, \
                 (SELECT k.status FROM seller_kyc k WHERE k.store_id = st.id) AS kyc_status \
          FROM stores st WHERE st.owner_user_id = ? LIMIT 1",
     )
@@ -590,6 +664,7 @@ async fn get_user(
         Some(r) => json!({
             "id": s(&r, "id")?, "name": s(&r, "name")?, "slug": s(&r, "slug")?,
             "status": s(&r, "status")?, "kyc_status": os(&r, "kyc_status")?,
+            "suspension_reason": os(&r, "suspension_reason")?,
         }),
         None => Value::Null,
     };
@@ -691,6 +766,7 @@ async fn patch_user_role(
         Some(&current),
         Some(&new_role),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -703,20 +779,26 @@ async fn patch_user_role(
 // 3. Stores
 // ---------------------------------------------------------------------------
 
-const STORE_COLS: &str = "st.id, st.owner_user_id, st.name, st.slug, st.type, \
-    st.description, st.phone, st.address, st.payout_method, st.payout_account, \
-    st.status, st.rating, st.followers, st.created_at, st.tier, st.country, \
-    st.seller_type, \
-    (SELECT u.email FROM users u WHERE u.id = st.owner_user_id) AS owner_email, \
-    (SELECT u.name FROM users u WHERE u.id = st.owner_user_id) AS owner_name, \
-    (SELECT k.status FROM seller_kyc k WHERE k.store_id = st.id) AS kyc_status, \
-    (SELECT COUNT(*) FROM products p WHERE p.store_id = st.id AND p.deleted = 0) \
-        AS product_count, \
-    (SELECT COUNT(*) FROM orders o WHERE o.store_id = st.id) AS order_count, \
-    (SELECT COALESCE(SUM(o.total), 0) FROM orders o \
-      WHERE o.store_id = st.id AND o.status <> 'cancelled') AS sales, \
-    (SELECT COALESCE(SUM(MAX(o.subtotal - o.discount_total - o.coins_discount, 0) * 5 / 100), 0) \
-       FROM orders o WHERE o.store_id = st.id AND o.status <> 'cancelled') AS commission";
+fn store_cols(bp: i64) -> String {
+    format!(
+        "st.id, st.owner_user_id, st.name, st.slug, st.type, \
+         st.description, st.phone, st.address, st.payout_method, st.payout_account, \
+         st.status, st.suspension_reason, st.rating, st.followers, st.created_at, \
+         st.tier, st.country, st.seller_type, \
+         (SELECT u.email FROM users u WHERE u.id = st.owner_user_id) AS owner_email, \
+         (SELECT u.name FROM users u WHERE u.id = st.owner_user_id) AS owner_name, \
+         (SELECT k.status FROM seller_kyc k WHERE k.store_id = st.id) AS kyc_status, \
+         (SELECT COUNT(*) FROM products p WHERE p.store_id = st.id AND p.deleted = 0) \
+             AS product_count, \
+         (SELECT COUNT(*) FROM orders o WHERE o.store_id = st.id) AS order_count, \
+         (SELECT COALESCE(SUM(o.total), 0) FROM orders o \
+           WHERE o.store_id = st.id AND o.status <> 'cancelled') AS sales, \
+         (SELECT COALESCE(SUM({}), 0) \
+            FROM orders o WHERE o.store_id = st.id AND o.status <> 'cancelled') \
+             AS commission",
+        fee_sql(bp)
+    )
+}
 
 fn store_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
     Ok(json!({
@@ -728,6 +810,7 @@ fn store_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "payout_method": os(r, "payout_method")?,
         "payout_account_masked": mask_account(os(r, "payout_account")?),
         "status": s(r, "status")?, "kyc_status": os(r, "kyc_status")?,
+        "suspension_reason": os(r, "suspension_reason")?,
         "rating": of(r, "rating")?, "followers": i(r, "followers")?,
         "created_at": s(r, "created_at")?, "tier": os(r, "tier")?,
         "country": os(r, "country")?, "seller_type": os(r, "seller_type")?,
@@ -760,8 +843,9 @@ async fn list_stores(
     .bind(clean(&q.q))
     .fetch_one(&state.pool)
     .await?;
+    let cols = store_cols(crate::settings::commission_bp(&state.pool).await);
     let rows = sqlx::query(&format!(
-        "SELECT {STORE_COLS} FROM stores st \
+        "SELECT {cols} FROM stores st \
          WHERE (? IS NULL OR st.status = ?) \
            AND (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.slug LIKE ? ESCAPE '\\' \
                 OR st.id = ?) \
@@ -790,8 +874,9 @@ async fn get_store(
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
+    let cols = store_cols(crate::settings::commission_bp(&state.pool).await);
     let row = sqlx::query(&format!(
-        "SELECT {STORE_COLS} FROM stores st WHERE st.id = ?"
+        "SELECT {cols} FROM stores st WHERE st.id = ?"
     ))
     .bind(&id)
     .fetch_optional(&state.pool)
@@ -826,7 +911,8 @@ async fn get_store(
 const PRODUCT_COLS: &str = "p.id, p.store_id, p.category, p.sub, p.name, \
     p.description, p.price, p.original, p.discount, p.rating, p.reviews_count, \
     p.sold, p.stock, p.brand, p.choice, p.free_shipping, p.image_path, \
-    p.created_at, p.deleted, p.status, \
+    p.created_at, p.deleted, p.status, p.moderation_reason, p.moderated_at, \
+    p.moderated_by, p.hidden_by_suspension, \
     (SELECT st.name FROM stores st WHERE st.id = p.store_id) AS store_name";
 
 fn product_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
@@ -843,6 +929,10 @@ fn product_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "free_shipping": i(r, "free_shipping")? != 0,
         "image": os(r, "image_path")?, "created_at": os(r, "created_at")?,
         "deleted": i(r, "deleted")? != 0, "status": s(r, "status")?,
+        "moderation_reason": os(r, "moderation_reason")?,
+        "moderated_at": os(r, "moderated_at")?,
+        "moderated_by": os(r, "moderated_by")?,
+        "hidden_by_suspension": i(r, "hidden_by_suspension")? != 0,
     }))
 }
 
@@ -974,29 +1064,57 @@ async fn patch_product_status(
     }
     let why = reason(&body.reason)?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current: Option<String> = sqlx::query_scalar("SELECT status FROM products WHERE id = ?")
-        .bind(&id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    let current = current.ok_or_else(|| ApiError::NotFound("product not found".into()))?;
-    if current == next {
+    let row = sqlx::query(
+        "SELECT p.status, \
+                (SELECT st.status FROM stores st WHERE st.id = p.store_id) \
+                    AS store_status \
+         FROM products p WHERE p.id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("product not found".into()))?;
+    let current: String = row.try_get("status")?;
+    let store_status: Option<String> = row.try_get("store_status")?;
+    // draft -> draft is the REJECT decision: status stays draft,
+    // the moderation record below is the decision. active -> active
+    // remains a conflict (nothing to decide).
+    let is_reject = current == "draft" && next == "draft";
+    if current == next && !is_reject {
         return Err(ApiError::Conflict(format!("product is already '{next}'")));
     }
-    sqlx::query("UPDATE products SET status = ? WHERE id = ? AND status = ?")
-        .bind(&next)
-        .bind(&id)
-        .bind(&current)
-        .execute(&mut *tx)
-        .await?;
+    if next == "active" && store_status.as_deref() == Some("suspended") {
+        return Err(ApiError::Forbidden(
+            "cannot approve a product of a suspended store".into(),
+        ));
+    }
+    sqlx::query(
+        "UPDATE products SET status = ?, moderation_reason = ?, \
+         moderated_at = datetime('now'), moderated_by = ?, \
+         hidden_by_suspension = 0 \
+         WHERE id = ? AND status = ?",
+    )
+    .bind(&next)
+    .bind(&why)
+    .bind(&auth.user_id)
+    .bind(&id)
+    .bind(&current)
+    .execute(&mut *tx)
+    .await?;
     audit(
         &mut tx,
         &auth.user_id,
-        "product.status_change",
+        if is_reject {
+            "product_reject"
+        } else {
+            "product.status_change"
+        },
         "product",
         &id,
         Some(&current),
         Some(&next),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -1157,6 +1275,7 @@ async fn create_category(
         None,
         Some(&name),
         ip_of(&ip).as_deref(),
+        None,
     )
     .await?;
     tx.commit().await?;
@@ -1202,6 +1321,7 @@ async fn patch_category(
         Some(&current),
         Some(&name),
         ip_of(&ip).as_deref(),
+        None,
     )
     .await?;
     tx.commit().await?;
@@ -1263,6 +1383,7 @@ async fn delete_category(
         Some(&name),
         None,
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -1279,25 +1400,32 @@ async fn list_brands(
     admin(&auth)?;
     let pat = like(&q.q);
     let (limit, offset) = page_params(&q.pagination());
-    // Brands are not a table: derived from products.brand.
-    let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT brand) FROM products \
-         WHERE brand IS NOT NULL AND TRIM(brand) <> '' AND deleted = 0 \
-           AND (? IS NULL OR brand LIKE ? ESCAPE '\\')",
-    )
-    .bind(&pat)
-    .bind(&pat)
-    .fetch_one(&state.pool)
-    .await?;
-    let rows = sqlx::query(
-        "SELECT brand AS name, COUNT(*) AS product_count, \
-                SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_count, \
-                COUNT(DISTINCT store_id) AS store_count \
-         FROM products \
-         WHERE brand IS NOT NULL AND TRIM(brand) <> '' AND deleted = 0 \
-           AND (? IS NULL OR brand LIKE ? ESCAPE '\\') \
-         GROUP BY brand ORDER BY product_count DESC, name LIMIT ? OFFSET ?",
-    )
+    // Union of the brands registry (migration 039) and brands
+    // derived from products.brand; a name in both is one row.
+    let union_sql = "SELECT name FROM ( \
+            SELECT name FROM brands \
+            UNION \
+            SELECT DISTINCT brand AS name FROM products \
+             WHERE brand IS NOT NULL AND TRIM(brand) <> '' AND deleted = 0 \
+        ) WHERE (? IS NULL OR name LIKE ? ESCAPE '\\')";
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM ({union_sql})"))
+        .bind(&pat)
+        .bind(&pat)
+        .fetch_one(&state.pool)
+        .await?;
+    let rows = sqlx::query(&format!(
+        "SELECT u.name AS name, \
+                (SELECT b.id FROM brands b WHERE b.name = u.name) AS id, \
+                (SELECT COUNT(*) FROM products p \
+                  WHERE p.brand = u.name AND p.deleted = 0) AS product_count, \
+                (SELECT COUNT(*) FROM products p \
+                  WHERE p.brand = u.name AND p.deleted = 0 \
+                    AND p.status = 'active') AS active_count, \
+                (SELECT COUNT(DISTINCT p.store_id) FROM products p \
+                  WHERE p.brand = u.name AND p.deleted = 0) AS store_count \
+         FROM ({union_sql}) u \
+         ORDER BY product_count DESC, u.name LIMIT ? OFFSET ?"
+    ))
     .bind(&pat)
     .bind(&pat)
     .bind(limit)
@@ -1306,11 +1434,18 @@ async fn list_brands(
     .await?;
     let mut items = Vec::new();
     for r in &rows {
+        let id = os(r, "id")?;
         items.push(json!({
+            "id": id,
             "name": s(r, "name")?, "product_count": i(r, "product_count")?,
             "active_count": i(r, "active_count")?,
             "store_count": i(r, "store_count")?,
-            "source": "derived_from_products.brand",
+            "registered": id.is_some(),
+            "source": if id.is_some() {
+                "brands_registry"
+            } else {
+                "derived_from_products.brand"
+            },
         }));
     }
     Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
@@ -1347,9 +1482,18 @@ async fn list_attributes(
     .await?;
     let mut items = Vec::new();
     for r in &rows {
+        let key = s(r, "key")?;
+        let values: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT value FROM product_attributes \
+             WHERE key = ? ORDER BY value LIMIT 20",
+        )
+        .bind(&key)
+        .fetch_all(&state.pool)
+        .await?;
         items.push(json!({
-            "key": s(r, "key")?,
+            "key": key,
             "distinct_values": i(r, "distinct_values")?,
+            "values": values,
             "usage": i(r, "usage_count")?,
             "product_count": i(r, "product_count")?,
         }));
@@ -1377,6 +1521,17 @@ fn ipr_next(status: &str) -> &'static [&'static str] {
     }
 }
 
+/// Stored evidence is a JSON array string; serve a real array.
+fn evidence_array(raw: Option<String>) -> Value {
+    match raw {
+        Some(text) => serde_json::from_str::<Value>(&text)
+            .ok()
+            .filter(|v| v.is_array())
+            .unwrap_or_else(|| json!([])),
+        None => json!([]),
+    }
+}
+
 fn ipr_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
     Ok(json!({
         "id": s(r, "id")?, "ref": s(r, "ref")?,
@@ -1384,7 +1539,7 @@ fn ipr_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "holder_name": s(r, "holder_name")?,
         "contact_email": s(r, "contact_email")?,
         "listing": s(r, "listing")?, "description": s(r, "description")?,
-        "evidence_urls": os(r, "evidence_urls")?,
+        "evidence_urls": evidence_array(os(r, "evidence_urls")?),
         "status": s(r, "status")?,
         "created_at": s(r, "created_at")?, "updated_at": os(r, "updated_at")?,
     }))
@@ -1455,7 +1610,9 @@ async fn patch_ipr_report(
     let why = reason(&body.reason)?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     // Accept the row id or the public ref (slice_b4 keys on ref).
-    let row = sqlx::query("SELECT id, status FROM ipr_reports WHERE id = ? OR ref = ? LIMIT 1")
+    let row = sqlx::query(
+        "SELECT id, status, listing FROM ipr_reports WHERE id = ? OR ref = ? LIMIT 1",
+    )
         .bind(&id)
         .bind(&id)
         .fetch_optional(&mut *tx)
@@ -1463,6 +1620,7 @@ async fn patch_ipr_report(
         .ok_or_else(|| ApiError::NotFound("IPR report not found".into()))?;
     let row_id: String = row.try_get("id")?;
     let current: String = row.try_get("status")?;
+    let listing: String = row.try_get("listing")?;
     if !ipr_next(&current).contains(&next.as_str()) {
         return Err(ApiError::Conflict(format!(
             "cannot move an IPR report from '{current}' to '{next}'"
@@ -1477,6 +1635,12 @@ async fn patch_ipr_report(
     .bind(&current)
     .execute(&mut *tx)
     .await?;
+    // Upheld + listing names a real product: unpublish it.
+    let listing_hidden = if next == "action_taken" {
+        super::slice_b4::hide_ipr_listing(&mut tx, &listing, &auth.user_id).await?
+    } else {
+        false
+    };
     audit(
         &mut tx,
         &auth.user_id,
@@ -1486,6 +1650,7 @@ async fn patch_ipr_report(
         Some(&current),
         Some(&next),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -1495,6 +1660,7 @@ async fn patch_ipr_report(
         .await?;
     let mut out = ipr_json(&row)?;
     out["reason"] = json!(why);
+    out["listing_hidden"] = json!(listing_hidden);
     Ok(Json(ApiResponse::new(out)))
 }
 
@@ -1515,6 +1681,22 @@ const ORDER_COLS: &str = "o.id, o.user_id, o.store_id, o.order_number, o.status,
 fn order_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
     // List/detail rows carry ORDER_COLS; the recent-orders rows in
     // get_user carry a subset — missing columns read as null/0.
+    // SLA: an order still in flight (not delivered/completed/
+    // cancelled) more than 48h after placement is "late".
+    let placed_at = s(r, "placed_at")?;
+    let status = s(r, "status")?;
+    let age_hours = chrono::NaiveDateTime::parse_from_str(&placed_at, "%Y-%m-%d %H:%M:%S")
+        .map(|placed| {
+            (chrono::Utc::now().naive_utc() - placed).num_minutes() as f64 / 60.0
+        })
+        .unwrap_or(0.0);
+    let sla_status = if age_hours > 48.0
+        && !matches!(status.as_str(), "delivered" | "completed" | "cancelled")
+    {
+        "late"
+    } else {
+        "on_track"
+    };
     Ok(json!({
         "id": s(r, "id")?,
         "user_id": os(r, "user_id").unwrap_or(None),
@@ -1540,8 +1722,10 @@ fn order_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "carrier": os(r, "carrier").unwrap_or(None),
         "tracking_number": os(r, "tracking_number").unwrap_or(None),
         "item_count": oi(r, "item_count").unwrap_or(None),
-        "placed_at": s(r, "placed_at")?,
+        "placed_at": placed_at,
         "updated_at": os(r, "updated_at").unwrap_or(None),
+        "age_hours": (age_hours * 10.0).round() / 10.0,
+        "sla_status": sla_status,
     }))
 }
 
@@ -1735,6 +1919,7 @@ async fn patch_order_status(
         Some(&current),
         Some(&next),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -1818,6 +2003,7 @@ async fn patch_order_shipping(
         Some(&before),
         Some(&after),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -1834,6 +2020,7 @@ async fn orders_seller_summary(
     admin(&auth)?;
     let pat = like(&q.q);
     let (limit, offset) = page_params(&q.pagination());
+    let fee = fee_sql(crate::settings::commission_bp(&state.pool).await);
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM stores st \
          WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.id = ?)",
@@ -1848,10 +2035,15 @@ async fn orders_seller_summary(
                 COUNT(o.id) AS orders, \
                 COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN o.total ELSE 0 END), 0) \
                     AS sales, \
-                COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN {FEE_SQL} ELSE 0 END), 0) \
+                COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN {fee} ELSE 0 END), 0) \
                     AS commission, \
                 COALESCE(SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END), 0) \
-                    AS cancelled_orders \
+                    AS cancelled_orders, \
+                MAX(o.placed_at) AS last_order_at, \
+                COALESCE(SUM(CASE WHEN o.status NOT IN \
+                    ('delivered', 'completed', 'cancelled') \
+                    AND o.placed_at < datetime('now', '-48 hours') \
+                    THEN 1 ELSE 0 END), 0) AS late_orders \
          FROM stores st LEFT JOIN orders o ON o.store_id = st.id \
          WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.id = ?) \
          GROUP BY st.id ORDER BY sales DESC LIMIT ? OFFSET ?"
@@ -1865,12 +2057,21 @@ async fn orders_seller_summary(
     .await?;
     let mut items = Vec::new();
     for r in &rows {
+        let orders = i(r, "orders")?;
+        let cancelled = i(r, "cancelled_orders")?;
         items.push(json!({
             "store_id": s(r, "store_id")?, "store_name": s(r, "store_name")?,
             "store_status": s(r, "store_status")?,
-            "orders": i(r, "orders")?, "sales": i(r, "sales")?,
+            "orders": orders, "sales": i(r, "sales")?,
             "commission": i(r, "commission")?,
-            "cancelled_orders": i(r, "cancelled_orders")?,
+            "cancelled_orders": cancelled,
+            "last_order_at": os(r, "last_order_at")?,
+            "late_orders": i(r, "late_orders")?,
+            "cancel_rate": if orders > 0 {
+                (cancelled as f64 / orders as f64 * 1000.0).round() / 1000.0
+            } else {
+                0.0
+            },
         }));
     }
     Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
@@ -1916,7 +2117,8 @@ fn dispute_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "user_id": s(r, "user_id")?, "buyer_email": os(r, "buyer_email")?,
         "store_id": os(r, "store_id")?, "store_name": os(r, "store_name")?,
         "type": s(r, "type")?, "status": s(r, "status")?,
-        "reason": os(r, "reason")?, "evidence_urls": os(r, "evidence_urls")?,
+        "reason": os(r, "reason")?,
+        "evidence_urls": evidence_array(os(r, "evidence_urls")?),
         "seller_reply": os(r, "seller_reply")?,
         "resolution": os(r, "resolution")?,
         "resolution_note": os(r, "resolution_note")?,
@@ -2137,6 +2339,7 @@ async fn patch_dispute(
         Some(&current),
         Some(&next),
         ip_of(&ip).as_deref(),
+        note.as_deref(),
     )
     .await?;
     tx.commit().await?;
@@ -2337,6 +2540,7 @@ async fn patch_affiliate(
         Some(&current),
         Some(&next),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -2461,6 +2665,7 @@ async fn patch_affiliate_commission(
         Some(&current),
         Some(&next),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -2485,6 +2690,7 @@ fn affiliate_link_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "product_id": os(r, "product_id")?,
         "product_name": os(r, "product_name").unwrap_or(None),
         "code": s(r, "code")?, "label": os(r, "label")?,
+        "destination": format!("/api/v1/affiliate/track/{}", s(r, "code")?),
         "status": s(r, "status")?, "clicks": i(r, "clicks")?,
         "conversions": oi(r, "conversions").unwrap_or(None),
         "commission_taka": oi(r, "commission_taka").unwrap_or(None),
@@ -2506,7 +2712,11 @@ async fn list_affiliate_links(
     let (limit, offset) = page_params(&q.pagination());
     let where_sql = "WHERE (? IS NULL OR l.status = ?) \
         AND (? IS NULL OR l.code LIKE ? ESCAPE '\\' OR l.label LIKE ? ESCAPE '\\' \
-             OR l.id = ? OR l.affiliate_id = ?)";
+             OR l.id = ? OR l.affiliate_id = ? \
+             OR EXISTS (SELECT 1 FROM affiliates a WHERE a.id = l.affiliate_id \
+                        AND a.name LIKE ? ESCAPE '\\') \
+             OR EXISTS (SELECT 1 FROM products p WHERE p.id = l.product_id \
+                        AND p.name LIKE ? ESCAPE '\\'))";
     let total: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM affiliate_links l {where_sql}"
     ))
@@ -2517,6 +2727,9 @@ async fn list_affiliate_links(
     .bind(&pat)
     .bind(clean(&q.q))
     .bind(clean(&q.q))
+    .bind(&pat)
+    .bind(&pat)
+    .bind(&pat)
     .fetch_one(&state.pool)
     .await?;
     let rows = sqlx::query(&format!(
@@ -2542,6 +2755,8 @@ async fn list_affiliate_links(
     .bind(&pat)
     .bind(clean(&q.q))
     .bind(clean(&q.q))
+    .bind(&pat)
+    .bind(&pat)
     .bind(limit)
     .bind(offset)
     .fetch_all(&state.pool)
@@ -2565,10 +2780,12 @@ async fn finance_summary(
     admin(&auth)?;
     let days = valid_days(q.days)?;
     let since = format!("-{days} days");
+    let commission_percent = crate::settings::commission_percent(&state.pool).await;
+    let fee = fee_sql(crate::settings::commission_bp(&state.pool).await);
     let row = sqlx::query(&format!(
         "SELECT COALESCE(SUM(o.total), 0) AS gross_sales, \
                 COALESCE(SUM({GOODS_SQL}), 0) AS goods_sales, \
-                COALESCE(SUM({FEE_SQL}), 0) AS commission_revenue, \
+                COALESCE(SUM({fee}), 0) AS commission_revenue, \
                 COALESCE(SUM(o.refund_total), 0) AS refunds, \
                 COUNT(*) AS orders \
          FROM orders o WHERE o.status <> 'cancelled' \
@@ -2605,15 +2822,16 @@ async fn finance_summary(
         "currency": "BDT",
         "gross_sales": i(&row, "gross_sales")?,
         "goods_sales": i(&row, "goods_sales")?,
-        "commission_rate": COMMISSION_RATE,
+        "commission_rate": commission_percent / 100.0,
+        "seller_commission_percent": commission_percent,
         "commission_revenue": i(&row, "commission_revenue")?,
         "refunds": i(&row, "refunds")?,
         "orders": i(&row, "orders")?,
         "withdrawals_pending": withdrawals_pending,
         "by_payment_method": by_payment_method,
         "note": "no payment gateway: figures are derived from orders/withdrawal \
-                 records; gross_sales is GMV, commission_revenue is the 5% \
-                 marketplace fee on goods (shipping excluded) for \
+                 records; gross_sales is GMV, commission_revenue is the \
+                 admin-set marketplace fee on goods (shipping excluded) for \
                  non-cancelled orders; no money moves through Nook",
         "money_moved": false,
     }))))
@@ -2636,17 +2854,22 @@ async fn finance_seller_settlements(
     .bind(clean(&q.q))
     .fetch_one(&state.pool)
     .await?;
-    // Derived settlement view (no settlement table exists): gross /
-    // commission / refunds from non-cancelled orders, withdrawn =
-    // completed withdrawal records, pending = pending records.
+    // Derived settlement view: gross / commission / refunds from
+    // non-cancelled orders, withdrawn = completed withdrawal
+    // records, pending = pending records, ledger_paid = recorded
+    // payout-ledger entries (migration 039, record-only).
     // `net` floors at 0 like seller finance (combine_finances).
+    // Basis note: admin figures use non-cancelled orders while
+    // seller finance uses completed orders only — they differ by
+    // design and are labelled as such.
+    let fee = fee_sql(crate::settings::commission_bp(&state.pool).await);
     let rows = sqlx::query(&format!(
         "SELECT st.id AS store_id, st.name AS store_name, \
                 st.payout_method, st.payout_account, \
                 COALESCE((SELECT SUM(o.total) FROM orders o \
                            WHERE o.store_id = st.id \
                              AND o.status <> 'cancelled'), 0) AS gross, \
-                COALESCE((SELECT SUM({FEE_SQL}) FROM orders o \
+                COALESCE((SELECT SUM({fee}) FROM orders o \
                            WHERE o.store_id = st.id \
                              AND o.status <> 'cancelled'), 0) AS commission, \
                 COALESCE((SELECT SUM(o.refund_total) FROM orders o \
@@ -2657,7 +2880,9 @@ async fn finance_seller_settlements(
                              AND w.status = 'completed'), 0) AS withdrawn, \
                 COALESCE((SELECT SUM(w.amount) FROM seller_withdrawals w \
                            WHERE w.store_id = st.id \
-                             AND w.status = 'pending'), 0) AS pending \
+                             AND w.status = 'pending'), 0) AS pending, \
+                COALESCE((SELECT SUM(l.amount) FROM seller_payout_ledger l \
+                           WHERE l.store_id = st.id), 0) AS ledger_paid \
          FROM stores st \
          WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.id = ?) \
          ORDER BY gross DESC LIMIT ? OFFSET ?"
@@ -2676,6 +2901,7 @@ async fn finance_seller_settlements(
         let refunds = i(r, "refunds")?;
         let withdrawn = i(r, "withdrawn")?;
         let pending = i(r, "pending")?;
+        let ledger_paid = i(r, "ledger_paid")?;
         let net = (gross - commission - refunds).max(0);
         items.push(json!({
             "store_id": s(r, "store_id")?, "store_name": s(r, "store_name")?,
@@ -2683,6 +2909,8 @@ async fn finance_seller_settlements(
             "payout_account_masked": mask_account(os(r, "payout_account")?),
             "gross": gross, "commission": commission, "refunds": refunds,
             "net": net, "withdrawn": withdrawn, "pending": pending,
+            "ledger_paid": ledger_paid,
+            "payable": (net - withdrawn - ledger_paid).max(0),
             "available": (net - withdrawn - pending).max(0),
             "money_moved": false,
             "source": "derived_from_orders_and_withdrawal_records",
@@ -2812,6 +3040,7 @@ async fn patch_withdrawal(
         Some(&current),
         Some(&next),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -2955,9 +3184,83 @@ async fn list_coupons(
 
 #[derive(Debug, Deserialize)]
 struct CouponBody {
-    active: bool,
+    #[serde(default)]
+    active: Option<bool>,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    kind: Option<String>,
+    #[serde(default)]
+    percent: Option<i64>,
+    #[serde(default)]
+    off: Option<i64>,
+    #[serde(default)]
+    min_spend: Option<i64>,
+    #[serde(default)]
+    max_discount: Option<i64>,
+    #[serde(default)]
+    expires_at: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    product_id: Option<String>,
+    #[serde(default)]
+    store_id: Option<String>,
+    #[serde(default)]
+    is_select: Option<bool>,
     #[serde(default)]
     reason: Option<String>,
+}
+
+/// Validate the editable coupon fields shared by create/patch.
+/// Returns normalised (code, kind, scope) when supplied.
+fn validate_coupon_fields(body: &CouponBody) -> Result<()> {
+    if let Some(code) = &body.code {
+        let code = code.trim();
+        if code.is_empty() || code.chars().count() > 40 {
+            return Err(ApiError::BadRequest("code must be 1-40 chars".into()));
+        }
+    }
+    if let Some(kind) = &body.kind {
+        if !matches!(kind.as_str(), "percent" | "flat") {
+            return Err(ApiError::BadRequest("kind must be percent or flat".into()));
+        }
+    }
+    if let Some(scope) = &body.scope {
+        if !matches!(scope.as_str(), "product" | "store" | "sitewide") {
+            return Err(ApiError::BadRequest(
+                "scope must be product, store or sitewide".into(),
+            ));
+        }
+    }
+    if let Some(p) = body.percent {
+        if !(0..=100).contains(&p) {
+            return Err(ApiError::BadRequest("percent must be 0-100".into()));
+        }
+    }
+    for (label, v) in [
+        ("off", body.off),
+        ("min_spend", body.min_spend),
+        ("max_discount", body.max_discount),
+    ] {
+        if let Some(v) = v {
+            if v < 0 {
+                return Err(ApiError::BadRequest(format!("{label} must be >= 0")));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn fetch_coupon(pool: &SqlitePool, id: &str) -> Result<Value> {
+    let row = sqlx::query(&format!(
+        "SELECT {COUPON_COLS} FROM product_coupons pc WHERE pc.id = ?"
+    ))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
+    coupon_json(&row)
 }
 
 async fn patch_coupon(
@@ -2968,46 +3271,79 @@ async fn patch_coupon(
     Json(body): Json<CouponBody>,
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
+    validate_coupon_fields(&body)?;
     let why = clean(&body.reason).unwrap_or_default();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current: Option<i64> =
-        sqlx::query_scalar("SELECT active FROM product_coupons WHERE id = ?")
-            .bind(&id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let current = current.ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
-    let next: i64 = if body.active { 1 } else { 0 };
-    if current == next {
-        return Err(ApiError::Conflict(format!(
-            "coupon is already {}",
-            if body.active { "active" } else { "inactive" }
-        )));
-    }
-    sqlx::query("UPDATE product_coupons SET active = ? WHERE id = ? AND active = ?")
-        .bind(next)
+    let current = sqlx::query("SELECT active, code FROM product_coupons WHERE id = ?")
         .bind(&id)
-        .bind(current)
-        .execute(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
+    let current_active: i64 = current.try_get("active")?;
+    let current_code: String = current.try_get("code")?;
+    if let Some(code) = body.code.as_deref().map(str::trim) {
+        if code != current_code {
+            let dup: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE code = ?")
+                    .bind(code)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            if dup > 0 {
+                return Err(ApiError::Conflict(format!(
+                    "coupon code '{code}' already exists"
+                )));
+            }
+        }
+    }
+    sqlx::query(
+        "UPDATE product_coupons SET \
+         active = COALESCE(?, active), \
+         code = COALESCE(?, code), \
+         kind = COALESCE(?, kind), \
+         percent = COALESCE(?, percent), \
+         off = COALESCE(?, off), \
+         min_spend = COALESCE(?, min_spend), \
+         max_discount = COALESCE(?, max_discount), \
+         expires_at = COALESCE(?, expires_at), \
+         scope = COALESCE(?, scope), \
+         product_id = COALESCE(?, product_id), \
+         store_id = COALESCE(?, store_id), \
+         is_select = COALESCE(?, is_select) \
+         WHERE id = ?",
+    )
+    .bind(body.active.map(|a| if a { 1i64 } else { 0 }))
+    .bind(body.code.as_deref().map(str::trim))
+    .bind(body.kind.as_deref())
+    .bind(body.percent)
+    .bind(body.off)
+    .bind(body.min_spend)
+    .bind(body.max_discount)
+    .bind(clean(&body.expires_at))
+    .bind(body.scope.as_deref())
+    .bind(clean(&body.product_id))
+    .bind(clean(&body.store_id))
+    .bind(body.is_select.map(|a| if a { 1i64 } else { 0 }))
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
     audit(
         &mut tx,
         &auth.user_id,
-        "coupon.active_change",
+        "coupon.update",
         "product_coupon",
         &id,
-        Some(if current != 0 { "active" } else { "inactive" }),
-        Some(if body.active { "active" } else { "inactive" }),
+        Some(if current_active != 0 { "active" } else { "inactive" }),
+        Some(match body.active {
+            Some(true) => "active",
+            Some(false) => "inactive",
+            None => "edited",
+        }),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
-    let row = sqlx::query(&format!(
-        "SELECT {COUPON_COLS} FROM product_coupons pc WHERE pc.id = ?"
-    ))
-    .bind(&id)
-    .fetch_one(&state.pool)
-    .await?;
-    let mut out = coupon_json(&row)?;
+    let mut out = fetch_coupon(&state.pool, &id).await?;
     out["reason"] = json!(why);
     Ok(Json(ApiResponse::new(out)))
 }
@@ -3038,7 +3374,7 @@ async fn list_reviews(
         .await?;
     let rows = sqlx::query(&format!(
         "SELECT r.id, r.product_id, r.user_id, r.reviewer_name, r.rating, \
-                r.title, r.body, r.helpful, r.created_at, \
+                r.title, r.body, r.helpful, r.created_at, r.hidden, \
                 (SELECT p.name FROM products p WHERE p.id = r.product_id) \
                     AS product_name \
          FROM reviews r {where_sql} \
@@ -3064,6 +3400,7 @@ async fn list_reviews(
             "rating": i(r, "rating")?, "title": os(r, "title")?,
             "body": os(r, "body")?, "helpful": i(r, "helpful")?,
             "created_at": s(r, "created_at")?,
+            "hidden": i(r, "hidden")? != 0,
         }));
     }
     Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
@@ -3099,8 +3436,9 @@ async fn delete_review(
     sqlx::query(
         "UPDATE products SET \
          rating = COALESCE((SELECT AVG(rating) FROM reviews \
-                             WHERE product_id = ?), 0), \
-         reviews_count = (SELECT COUNT(*) FROM reviews WHERE product_id = ?) \
+                             WHERE product_id = ? AND hidden = 0), 0), \
+         reviews_count = (SELECT COUNT(*) FROM reviews \
+                           WHERE product_id = ? AND hidden = 0) \
          WHERE id = ?",
     )
     .bind(&product_id)
@@ -3117,6 +3455,7 @@ async fn delete_review(
         Some(&format!("rating {rating} on product {product_id}")),
         None,
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
@@ -3129,57 +3468,137 @@ async fn delete_review(
 // 13. Contact messages (list exists in contact.rs; triage PATCH here)
 // ---------------------------------------------------------------------------
 
+#[derive(Debug, Deserialize)]
+struct ContactPatchBody {
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    priority: Option<String>,
+    #[serde(default)]
+    assigned_to: Option<String>,
+    #[serde(default)]
+    admin_reply: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
 async fn patch_contact_message(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(id): Path<String>,
     ip: Option<ConnectInfo<SocketAddr>>,
-    Json(body): Json<StatusBody>,
+    Json(body): Json<ContactPatchBody>,
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
-    let next = body.status.trim().to_ascii_lowercase();
-    if !matches!(next.as_str(), "read" | "resolved") {
+    let next = body
+        .status
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase());
+    if let Some(next) = &next {
+        if !matches!(next.as_str(), "read" | "resolved") {
+            return Err(ApiError::BadRequest(
+                "status must be read or resolved".into(),
+            ));
+        }
+    }
+    let priority = body
+        .priority
+        .as_deref()
+        .map(|s| s.trim().to_ascii_lowercase());
+    if let Some(priority) = &priority {
+        if !matches!(priority.as_str(), "low" | "normal" | "high" | "urgent") {
+            return Err(ApiError::BadRequest(
+                "priority must be low, normal, high or urgent".into(),
+            ));
+        }
+    }
+    let assigned_to = clean(&body.assigned_to);
+    let admin_reply = clean(&body.admin_reply);
+    if let Some(reply) = &admin_reply {
+        if reply.chars().count() > 5000 {
+            return Err(ApiError::BadRequest(
+                "admin_reply is too long (max 5000 chars)".into(),
+            ));
+        }
+    }
+    if next.is_none() && priority.is_none() && assigned_to.is_none() && admin_reply.is_none() {
         return Err(ApiError::BadRequest(
-            "status must be read or resolved".into(),
+            "nothing to update: provide status, priority, assigned_to or admin_reply".into(),
         ));
     }
     let why = clean(&body.reason).unwrap_or_default();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT status FROM contact_messages WHERE id = ?")
-            .bind(&id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let current = current.ok_or_else(|| ApiError::NotFound("contact message not found".into()))?;
-    let allowed = matches!(
-        (current.as_str(), next.as_str()),
-        ("new", "read") | ("new", "resolved") | ("read", "resolved")
-    );
-    if !allowed {
-        return Err(ApiError::Conflict(format!(
-            "cannot move a contact message from '{current}' to '{next}'"
-        )));
-    }
-    sqlx::query("UPDATE contact_messages SET status = ? WHERE id = ? AND status = ?")
-        .bind(&next)
+    let row = sqlx::query("SELECT status, email, topic FROM contact_messages WHERE id = ?")
         .bind(&id)
-        .bind(&current)
-        .execute(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("contact message not found".into()))?;
+    let current: String = row.try_get("status")?;
+    let contact_email: String = row.try_get("email")?;
+    let topic: String = row.try_get("topic")?;
+    if let Some(next) = &next {
+        let allowed = matches!(
+            (current.as_str(), next.as_str()),
+            ("new", "read") | ("new", "resolved") | ("read", "resolved")
+        );
+        if !allowed {
+            return Err(ApiError::Conflict(format!(
+                "cannot move a contact message from '{current}' to '{next}'"
+            )));
+        }
+    }
+    sqlx::query(
+        "UPDATE contact_messages SET \
+         status = COALESCE(?, status), \
+         priority = COALESCE(?, priority), \
+         assigned_to = COALESCE(?, assigned_to), \
+         admin_reply = COALESCE(?, admin_reply), \
+         replied_at = CASE WHEN ? IS NOT NULL THEN datetime('now') \
+                           ELSE replied_at END \
+         WHERE id = ?",
+    )
+    .bind(&next)
+    .bind(&priority)
+    .bind(&assigned_to)
+    .bind(&admin_reply)
+    .bind(&admin_reply)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
     audit(
         &mut tx,
         &auth.user_id,
-        "contact_message.status_change",
+        "contact_message.update",
         "contact_message",
         &id,
         Some(&current),
-        Some(&next),
+        Some(next.as_deref().unwrap_or(&current)),
         ip_of(&ip).as_deref(),
+        Some(&why),
     )
     .await?;
     tx.commit().await?;
+    // Best-effort email of the reply through the configured sender
+    // (Resend/SMTP, same config as admin OTP). Honest result: the
+    // stored reply is the record either way.
+    let (email_sent, email_note) = match &admin_reply {
+        Some(reply) => {
+            let subject = format!("Re: your Nook message ({topic})");
+            match crate::admin_otp::send_email(&contact_email, &subject, reply).await {
+                Ok(()) => (true, Value::Null),
+                Err(category) => (
+                    false,
+                    json!(format!(
+                        "reply stored; email not sent ({category})"
+                    )),
+                ),
+            }
+        }
+        None => (false, Value::Null),
+    };
     let row = sqlx::query(
-        "SELECT id, name, email, topic, order_number, message, status, created_at \
+        "SELECT id, name, email, topic, order_number, message, status, created_at, \
+                admin_reply, replied_at, priority, assigned_to \
          FROM contact_messages WHERE id = ?",
     )
     .bind(&id)
@@ -3191,6 +3610,12 @@ async fn patch_contact_message(
         "order_number": os(&row, "order_number")?,
         "message": s(&row, "message")?, "status": s(&row, "status")?,
         "created_at": s(&row, "created_at")?, "reason": why,
+        "admin_reply": os(&row, "admin_reply")?,
+        "replied_at": os(&row, "replied_at")?,
+        "priority": s(&row, "priority")?,
+        "assigned_to": os(&row, "assigned_to")?,
+        "email_sent": email_sent,
+        "email_note": email_note,
     }))))
 }
 
@@ -3209,7 +3634,8 @@ async fn list_audit_log(
     let (limit, offset) = page_params(&q.pagination());
     let where_sql = "WHERE (? IS NULL OR a.action = ?) \
         AND (? IS NULL OR a.target_id = ? OR a.actor_user_id = ? \
-             OR a.action LIKE ? ESCAPE '\\' OR a.target_type LIKE ? ESCAPE '\\')";
+             OR a.action LIKE ? ESCAPE '\\' OR a.target_type LIKE ? ESCAPE '\\' \
+             OR a.reason LIKE ? ESCAPE '\\')";
     let total: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM admin_audit_log a {where_sql}"
     ))
@@ -3220,6 +3646,7 @@ async fn list_audit_log(
     .bind(clean(&q.q))
     .bind(&pat)
     .bind(&pat)
+    .bind(&pat)
     .fetch_one(&state.pool)
     .await?;
     let rows = sqlx::query(&format!(
@@ -3227,7 +3654,7 @@ async fn list_audit_log(
                 (SELECT u.email FROM users u WHERE u.id = a.actor_user_id) \
                     AS actor_email, \
                 a.action, a.target_type, a.target_id, a.before_status, \
-                a.after_status, a.ip_address, a.created_at \
+                a.after_status, a.ip_address, a.created_at, a.reason \
          FROM admin_audit_log a {where_sql} \
          ORDER BY a.created_at DESC, a.rowid DESC LIMIT ? OFFSET ?"
     ))
@@ -3236,6 +3663,7 @@ async fn list_audit_log(
     .bind(&pat)
     .bind(clean(&q.q))
     .bind(clean(&q.q))
+    .bind(&pat)
     .bind(&pat)
     .bind(&pat)
     .bind(limit)
@@ -3253,6 +3681,7 @@ async fn list_audit_log(
             "after_status": os(r, "after_status")?,
             "ip_address": os(r, "ip_address")?,
             "created_at": s(r, "created_at")?,
+            "reason": os(r, "reason")?,
         }));
     }
     Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
@@ -3294,31 +3723,154 @@ async fn list_admins(
     Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
 }
 
+async fn settings_json(pool: &SqlitePool) -> Value {
+    let percent = crate::settings::commission_percent(pool).await;
+    let affiliate_tables = table_exists(pool, "affiliate_links").await.unwrap_or(false);
+    json!({
+        "seller_commission_percent": percent,
+        "commission_rate": percent / 100.0,
+        "commission_basis": "admin-set percent of goods total (subtotal - discount - coins), \
+                             shipping excluded; stored in platform_settings",
+        "free_shipping_threshold": crate::settings::free_shipping_threshold(pool).await,
+        "buyer_protection_days": crate::settings::buyer_protection_days(pool).await,
+        "non_receipt_days": crate::settings::non_receipt_days(pool).await,
+        "affiliate_commission_rate": Value::Null,
+        "currency": "BDT",
+        "payment_gateway": Value::Null,
+        "payout_rail": Value::Null,
+        "backup": "GET /admin/backup/status",
+        "affiliate_center_tables_present": affiliate_tables,
+        "gaps": [
+            "no payment gateway / settlement rail: finance is derived, money_moved is always false; seller payout ledger is record-keeping only",
+            "affiliate commission rate not decided (affiliates.commission_rate is NULL unless a campaign sets it)",
+            "seller_withdrawals has no approved/rejected status (pending|completed|failed|cancelled only)",
+            "admin dispute refund records refund_amount/orders.refund_total but does not restore stock/coins (seller resolve path owns those side effects)",
+            "admin finance basis is non-cancelled orders; seller finance basis is completed orders only",
+        ],
+    })
+}
+
 async fn get_settings(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
-    let affiliate_tables = table_exists(&state.pool, "affiliate_links").await?;
+    Ok(Json(ApiResponse::new(settings_json(&state.pool).await)))
+}
+
+#[derive(Debug, Deserialize)]
+struct SettingsBody {
+    #[serde(default)]
+    seller_commission_percent: Option<f64>,
+    #[serde(default)]
+    free_shipping_threshold: Option<i64>,
+    #[serde(default)]
+    buyer_protection_days: Option<i64>,
+    #[serde(default)]
+    non_receipt_days: Option<i64>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn put_settings(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<SettingsBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let mut updates: Vec<(&str, String)> = Vec::new();
+    if let Some(v) = body.seller_commission_percent {
+        if !v.is_finite() || !(0.0..=50.0).contains(&v) {
+            return Err(ApiError::BadRequest(
+                "seller_commission_percent must be between 0 and 50".into(),
+            ));
+        }
+        updates.push(("seller_commission_percent", v.to_string()));
+    }
+    if let Some(v) = body.free_shipping_threshold {
+        if !(0..=1_000_000).contains(&v) {
+            return Err(ApiError::BadRequest(
+                "free_shipping_threshold must be between 0 and 1000000".into(),
+            ));
+        }
+        updates.push(("free_shipping_threshold", v.to_string()));
+    }
+    if let Some(v) = body.buyer_protection_days {
+        if !(1..=365).contains(&v) {
+            return Err(ApiError::BadRequest(
+                "buyer_protection_days must be between 1 and 365".into(),
+            ));
+        }
+        updates.push(("buyer_protection_days", v.to_string()));
+    }
+    if let Some(v) = body.non_receipt_days {
+        if !(1..=730).contains(&v) {
+            return Err(ApiError::BadRequest(
+                "non_receipt_days must be between 1 and 730".into(),
+            ));
+        }
+        updates.push(("non_receipt_days", v.to_string()));
+    }
+    if updates.is_empty() {
+        return Err(ApiError::BadRequest(
+            "nothing to update: provide at least one setting".into(),
+        ));
+    }
+    let why = clean(&body.reason);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut changed = Vec::new();
+    for (key, value) in &updates {
+        let before: Option<String> =
+            sqlx::query_scalar("SELECT value FROM platform_settings WHERE key = ?")
+                .bind(key)
+                .fetch_optional(&mut *tx)
+                .await?;
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value, updated_by, updated_at) \
+             VALUES (?, ?, ?, datetime('now')) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, \
+                updated_by = excluded.updated_by, \
+                updated_at = datetime('now')",
+        )
+        .bind(key)
+        .bind(value)
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
+        changed.push(format!("{key}: {} -> {value}", before.as_deref().unwrap_or("-")));
+    }
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "settings.update",
+        "platform_settings",
+        "platform",
+        None,
+        Some(&changed.join("; ")),
+        ip_of(&ip).as_deref(),
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(settings_json(&state.pool).await)))
+}
+
+/// Public, unauthenticated: the storefront reads the free-shipping
+/// threshold (and protection windows) from here instead of a
+/// hardcoded constant.
+async fn public_platform_settings(
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<Value>>> {
     Ok(Json(ApiResponse::new(json!({
-        "commission_rate": COMMISSION_RATE,
-        "commission_basis": "5% of goods total (subtotal - discount - coins), \
-                             shipping excluded; source models::seller::fee_for",
-        "affiliate_commission_rate": Value::Null,
-        "currency": "BDT",
-        "payment_gateway": Value::Null,
-        "payout_rail": Value::Null,
-        "backup": Value::Null,
-        "affiliate_center_tables_present": affiliate_tables,
-        "gaps": [
-            "no payment gateway / ledger / settlement rail: finance is derived, money_moved is always false",
-            "affiliate commission rate not decided (affiliates.commission_rate is NULL); no order-attribution pipeline writes affiliate_commissions yet",
-            "seller_withdrawals has no approved/rejected status (pending|completed|failed|cancelled only)",
-            "admin_audit_log has no reason column: reasons are validated/echoed, only before/after status persists",
-            "backup status is not readable from the backend (no backup service metadata table); backup is null rather than invented",
-            "no platform settings table: commission/currency are code constants, read-only here",
-            "admin dispute refund records refund_amount/orders.refund_total but does not restore stock/coins (seller resolve path owns those side effects)",
-        ],
+        "free_shipping_threshold":
+            crate::settings::free_shipping_threshold(&state.pool).await,
+        "seller_commission_percent":
+            crate::settings::commission_percent(&state.pool).await,
+        "buyer_protection_days":
+            crate::settings::buyer_protection_days(&state.pool).await,
+        "non_receipt_days":
+            crate::settings::non_receipt_days(&state.pool).await,
     }))))
 }
 
@@ -3373,8 +3925,1336 @@ async fn notifications_recent(
         "total": total,
         "page": q.pagination().normalized().0,
         "per_page": q.pagination().normalized().1,
-        "note": "read-only: no mass-send endpoint exists or is offered here",
+        "note": "recent notifications; broadcast via POST /admin/notifications/broadcast",
     }))))
+}
+
+// ---------------------------------------------------------------------------
+// 15. Suspension + strikes (migration 039)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct SuspensionBody {
+    action: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn suspension_action(body: &SuspensionBody) -> Result<(String, String)> {
+    let action = body.action.trim().to_ascii_lowercase();
+    if !matches!(action.as_str(), "suspend" | "reactivate" | "warning") {
+        return Err(ApiError::BadRequest(
+            "action must be suspend, reactivate or warning".into(),
+        ));
+    }
+    let why = reason(&body.reason)?;
+    Ok((action, why))
+}
+
+async fn record_strike(
+    tx: &mut Tx<'_>,
+    user_id: Option<&str>,
+    store_id: Option<&str>,
+    action: &str,
+    why: &str,
+    actor: &str,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO account_strikes \
+         (id, user_id, store_id, action, reason, actor_user_id) \
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(user_id)
+    .bind(store_id)
+    .bind(action)
+    .bind(why)
+    .bind(actor)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Hide a store's live products because of a suspension. Only
+/// currently-active products are flagged, so reactivation restores
+/// exactly those (a product the seller/admin had drafted stays draft).
+async fn hide_store_products(tx: &mut Tx<'_>, store_id: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE products SET status = 'draft', hidden_by_suspension = 1 \
+         WHERE store_id = ? AND status = 'active' AND deleted = 0",
+    )
+    .bind(store_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn restore_store_products(tx: &mut Tx<'_>, store_id: &str) -> Result<()> {
+    sqlx::query(
+        "UPDATE products SET status = 'active', hidden_by_suspension = 0 \
+         WHERE store_id = ? AND hidden_by_suspension = 1 AND deleted = 0",
+    )
+    .bind(store_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+async fn patch_user_suspension(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<SuspensionBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let (action, why) = suspension_action(&body)?;
+    if id == auth.user_id {
+        return Err(ApiError::Forbidden("you cannot suspend yourself".into()));
+    }
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row = sqlx::query("SELECT role, suspended_at FROM users WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
+    let role: String = row.try_get("role")?;
+    let suspended_at: Option<String> = row.try_get("suspended_at")?;
+    if role == "admin" && action == "suspend" {
+        return Err(ApiError::Forbidden(
+            "an admin account cannot be suspended".into(),
+        ));
+    }
+    let before = if suspended_at.is_some() {
+        "suspended"
+    } else {
+        "active"
+    };
+    match action.as_str() {
+        "warning" => {}
+        "suspend" => {
+            if suspended_at.is_some() {
+                return Err(ApiError::Conflict("user is already suspended".into()));
+            }
+            // Bump token_version: live sessions die at once (the
+            // AuthUser extractor also checks suspended_at).
+            sqlx::query(
+                "UPDATE users SET suspended_at = datetime('now'), \
+                 suspension_reason = ?, token_version = token_version + 1 \
+                 WHERE id = ?",
+            )
+            .bind(&why)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            // Cascade owned stores (remembering which ones this
+            // suspension took down, so reactivation restores only
+            // those and never a store suspended on its own).
+            let stores: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM stores WHERE owner_user_id = ? AND status <> 'suspended'",
+            )
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await?;
+            for store_id in &stores {
+                sqlx::query(
+                    "UPDATE stores SET status = 'suspended', \
+                     suspension_reason = ?, suspended_via_user = 1 \
+                     WHERE id = ?",
+                )
+                .bind(&why)
+                .bind(store_id)
+                .execute(&mut *tx)
+                .await?;
+                hide_store_products(&mut tx, store_id).await?;
+            }
+        }
+        "reactivate" => {
+            if suspended_at.is_none() {
+                return Err(ApiError::Conflict("user is not suspended".into()));
+            }
+            sqlx::query(
+                "UPDATE users SET suspended_at = NULL, suspension_reason = NULL \
+                 WHERE id = ?",
+            )
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            let stores: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM stores WHERE owner_user_id = ? \
+                 AND status = 'suspended' AND suspended_via_user = 1",
+            )
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await?;
+            for store_id in &stores {
+                sqlx::query(
+                    "UPDATE stores SET status = 'active', \
+                     suspension_reason = NULL, suspended_via_user = 0 \
+                     WHERE id = ?",
+                )
+                .bind(store_id)
+                .execute(&mut *tx)
+                .await?;
+                restore_store_products(&mut tx, store_id).await?;
+            }
+        }
+        _ => unreachable!(),
+    }
+    record_strike(&mut tx, Some(&id), None, &action, &why, &auth.user_id).await?;
+    let after = match action.as_str() {
+        "suspend" => "suspended",
+        "reactivate" => "active",
+        _ => before,
+    };
+    audit(
+        &mut tx,
+        &auth.user_id,
+        &format!("user.{action}"),
+        "user",
+        &id,
+        Some(before),
+        Some(after),
+        ip_of(&ip).as_deref(),
+        Some(&why),
+    )
+    .await?;
+    tx.commit().await?;
+    let mut user = fetch_user(&state.pool, &id).await?;
+    user["action"] = json!(action);
+    user["reason"] = json!(why);
+    Ok(Json(ApiResponse::new(user)))
+}
+
+async fn fetch_store_value(pool: &SqlitePool, id: &str) -> Result<Value> {
+    let cols = store_cols(crate::settings::commission_bp(pool).await);
+    let row = sqlx::query(&format!("SELECT {cols} FROM stores st WHERE st.id = ?"))
+        .bind(id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("store not found".into()))?;
+    store_json(&row)
+}
+
+async fn patch_store_suspension(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<SuspensionBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let (action, why) = suspension_action(&body)?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row = sqlx::query("SELECT status, owner_user_id FROM stores WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("store not found".into()))?;
+    let current: String = row.try_get("status")?;
+    let owner: Option<String> = row.try_get("owner_user_id")?;
+    if owner.as_deref() == Some(auth.user_id.as_str()) && action == "suspend" {
+        return Err(ApiError::Forbidden(
+            "you cannot suspend your own store".into(),
+        ));
+    }
+    match action.as_str() {
+        "warning" => {}
+        "suspend" => {
+            if current == "suspended" {
+                return Err(ApiError::Conflict("store is already suspended".into()));
+            }
+            sqlx::query(
+                "UPDATE stores SET status = 'suspended', \
+                 suspension_reason = ?, suspended_via_user = 0 \
+                 WHERE id = ?",
+            )
+            .bind(&why)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            hide_store_products(&mut tx, &id).await?;
+        }
+        "reactivate" => {
+            if current != "suspended" {
+                return Err(ApiError::Conflict("store is not suspended".into()));
+            }
+            sqlx::query(
+                "UPDATE stores SET status = 'active', \
+                 suspension_reason = NULL, suspended_via_user = 0 \
+                 WHERE id = ?",
+            )
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            restore_store_products(&mut tx, &id).await?;
+        }
+        _ => unreachable!(),
+    }
+    record_strike(
+        &mut tx,
+        owner.as_deref(),
+        Some(&id),
+        &action,
+        &why,
+        &auth.user_id,
+    )
+    .await?;
+    let after = match action.as_str() {
+        "suspend" => "suspended",
+        "reactivate" => "active",
+        _ => current.as_str(),
+    };
+    audit(
+        &mut tx,
+        &auth.user_id,
+        &format!("store.{action}"),
+        "store",
+        &id,
+        Some(&current),
+        Some(after),
+        ip_of(&ip).as_deref(),
+        Some(&why),
+    )
+    .await?;
+    tx.commit().await?;
+    let mut store = fetch_store_value(&state.pool, &id).await?;
+    store["action"] = json!(action);
+    store["reason"] = json!(why);
+    Ok(Json(ApiResponse::new(store)))
+}
+
+async fn strikes_json(pool: &SqlitePool, column: &str, id: &str) -> Result<Value> {
+    // `column` is a fixed internal literal (user_id / store_id).
+    let rows = sqlx::query(&format!(
+        "SELECT id, user_id, store_id, action, reason, actor_user_id, created_at \
+         FROM account_strikes WHERE {column} = ? \
+         ORDER BY created_at DESC, rowid DESC LIMIT 200"
+    ))
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let mut items = Vec::new();
+    for r in &rows {
+        items.push(json!({
+            "id": s(r, "id")?, "user_id": os(r, "user_id")?,
+            "store_id": os(r, "store_id")?, "action": s(r, "action")?,
+            "reason": s(r, "reason")?,
+            "actor_user_id": s(r, "actor_user_id")?,
+            "created_at": s(r, "created_at")?,
+        }));
+    }
+    Ok(json!({ "items": items }))
+}
+
+async fn list_user_strikes(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    if exists == 0 {
+        return Err(ApiError::NotFound("user not found".into()));
+    }
+    Ok(Json(ApiResponse::new(
+        strikes_json(&state.pool, "user_id", &id).await?,
+    )))
+}
+
+async fn list_store_strikes(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    if exists == 0 {
+        return Err(ApiError::NotFound("store not found".into()));
+    }
+    Ok(Json(ApiResponse::new(
+        strikes_json(&state.pool, "store_id", &id).await?,
+    )))
+}
+
+// ---------------------------------------------------------------------------
+// 16. Brands registry CRUD
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct BrandBody {
+    name: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn brand_name(raw: &str) -> Result<String> {
+    let name = raw.trim().to_string();
+    if name.is_empty() || name.chars().count() > 120 {
+        return Err(ApiError::BadRequest("brand name must be 1-120 chars".into()));
+    }
+    Ok(name)
+}
+
+async fn create_brand(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<BrandBody>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
+    admin(&auth)?;
+    let name = brand_name(&body.name)?;
+    let why = clean(&body.reason);
+    let id = Uuid::new_v4().to_string();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brands WHERE name = ?")
+        .bind(&name)
+        .fetch_one(&mut *tx)
+        .await?;
+    if exists > 0 {
+        return Err(ApiError::Conflict(format!(
+            "brand '{name}' is already registered"
+        )));
+    }
+    sqlx::query("INSERT INTO brands (id, name) VALUES (?, ?)")
+        .bind(&id)
+        .bind(&name)
+        .execute(&mut *tx)
+        .await?;
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "brand.create",
+        "brand",
+        &id,
+        None,
+        Some(&name),
+        ip_of(&ip).as_deref(),
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    let product_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM products WHERE brand = ? AND deleted = 0",
+    )
+    .bind(&name)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(json!({
+            "id": id, "name": name, "registered": true,
+            "product_count": product_count,
+        }))),
+    ))
+}
+
+#[derive(Debug, Deserialize)]
+struct BrandRenameBody {
+    old_name: String,
+    new_name: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn rename_brand(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<BrandRenameBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let old_name = brand_name(&body.old_name)?;
+    let new_name = brand_name(&body.new_name)?;
+    if old_name == new_name {
+        return Err(ApiError::BadRequest(
+            "old_name and new_name are the same".into(),
+        ));
+    }
+    let why = clean(&body.reason);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let updated = sqlx::query("UPDATE products SET brand = ? WHERE brand = ?")
+        .bind(&new_name)
+        .bind(&old_name)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    // Registry: rename in place, or drop the old row when the new
+    // name is already registered (a merge).
+    let new_registered: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM brands WHERE name = ?")
+            .bind(&new_name)
+            .fetch_one(&mut *tx)
+            .await?;
+    if new_registered > 0 {
+        sqlx::query("DELETE FROM brands WHERE name = ?")
+            .bind(&old_name)
+            .execute(&mut *tx)
+            .await?;
+    } else {
+        sqlx::query("UPDATE brands SET name = ? WHERE name = ?")
+            .bind(&new_name)
+            .bind(&old_name)
+            .execute(&mut *tx)
+            .await?;
+    }
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "brand.rename",
+        "brand",
+        &old_name,
+        Some(&old_name),
+        Some(&new_name),
+        ip_of(&ip).as_deref(),
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(json!({
+        "old_name": old_name, "new_name": new_name,
+        "products_updated": updated,
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct BrandDeleteQuery {
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn delete_brand(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Query(q): Query<BrandDeleteQuery>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let name = brand_name(q.name.as_deref().unwrap_or(""))?;
+    let why = clean(&q.reason);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let in_use: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM products WHERE brand = ? AND deleted = 0",
+    )
+    .bind(&name)
+    .fetch_one(&mut *tx)
+    .await?;
+    if in_use > 0 {
+        return Err(ApiError::Conflict(format!(
+            "brand '{name}' is still used by {in_use} products; rename or move them first"
+        )));
+    }
+    let deleted = sqlx::query("DELETE FROM brands WHERE name = ?")
+        .bind(&name)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if deleted == 0 {
+        return Err(ApiError::NotFound(format!(
+            "brand '{name}' is not in the registry"
+        )));
+    }
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "brand.delete",
+        "brand",
+        &name,
+        Some(&name),
+        None,
+        ip_of(&ip).as_deref(),
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(json!({
+        "name": name, "deleted": true,
+    }))))
+}
+
+// ---------------------------------------------------------------------------
+// 17. Dispute admin reply
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct DisputeMessageBody {
+    body: String,
+}
+
+async fn post_dispute_message(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<DisputeMessageBody>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
+    admin(&auth)?;
+    let text = body.body.trim().to_string();
+    if text.is_empty() || text.chars().count() > 2000 {
+        return Err(ApiError::BadRequest(
+            "body must be 1-2000 chars".into(),
+        ));
+    }
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row = sqlx::query(
+        "SELECT user_id, store_id, order_id, status FROM disputes WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("dispute not found".into()))?;
+    let buyer_id: String = row.try_get("user_id")?;
+    let store_id: Option<String> = row.try_get("store_id")?;
+    let order_id: String = row.try_get("order_id")?;
+    let status: String = row.try_get("status")?;
+    let message_id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO dispute_messages (id, dispute_id, author_role, body) \
+         VALUES (?, ?, 'admin', ?)",
+    )
+    .bind(&message_id)
+    .bind(&id)
+    .bind(&text)
+    .execute(&mut *tx)
+    .await?;
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "dispute.admin_reply",
+        "dispute",
+        &id,
+        Some(&status),
+        Some(&status),
+        ip_of(&ip).as_deref(),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    // Notify buyer + seller (best-effort, after commit).
+    let mut recipients = vec![buyer_id.clone()];
+    if let Some(sid) = &store_id {
+        if let Ok(Some(owner)) =
+            super::notifications::store_owner_id(&state.pool, sid).await
+        {
+            if owner != buyer_id {
+                recipients.push(owner);
+            }
+        }
+    }
+    for recipient in &recipients {
+        let _ = super::notifications::notify(
+            &state.pool,
+            recipient,
+            "dispute",
+            "Nook support replied to your dispute",
+            &text,
+            Some(&order_id),
+            Some("/commerce.html?view=orders&tab=disputes"),
+            None,
+            &json!({}),
+        )
+        .await;
+    }
+    let row = sqlx::query(
+        "SELECT id, author_role, body, created_at FROM dispute_messages WHERE id = ?",
+    )
+    .bind(&message_id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(json!({
+            "id": s(&row, "id")?, "dispute_id": id,
+            "author_role": s(&row, "author_role")?,
+            "body": s(&row, "body")?, "created_at": s(&row, "created_at")?,
+        }))),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// 18. Seller payout ledger (record-keeping only — no money moves)
+// ---------------------------------------------------------------------------
+
+fn payout_ledger_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
+    Ok(json!({
+        "id": s(r, "id")?, "store_id": s(r, "store_id")?,
+        "store_name": os(r, "store_name").unwrap_or(None),
+        "amount": i(r, "amount")?, "gross": i(r, "gross")?,
+        "commission": i(r, "commission")?, "refunds": i(r, "refunds")?,
+        "note": os(r, "note")?, "recorded_by": s(r, "recorded_by")?,
+        "created_at": s(r, "created_at")?,
+        "money_moved": false,
+    }))
+}
+
+const PAYOUT_LEDGER_COLS: &str = "l.id, l.store_id, l.amount, l.gross, \
+    l.commission, l.refunds, l.note, l.recorded_by, l.created_at, \
+    (SELECT st.name FROM stores st WHERE st.id = l.store_id) AS store_name";
+
+async fn list_payout_ledger(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let store_id = clean(&q.store_id);
+    let (limit, offset) = page_params(&q.pagination());
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM seller_payout_ledger \
+         WHERE (? IS NULL OR store_id = ?)",
+    )
+    .bind(&store_id)
+    .bind(&store_id)
+    .fetch_one(&state.pool)
+    .await?;
+    let rows = sqlx::query(&format!(
+        "SELECT {PAYOUT_LEDGER_COLS} FROM seller_payout_ledger l \
+         WHERE (? IS NULL OR l.store_id = ?) \
+         ORDER BY l.created_at DESC, l.rowid DESC LIMIT ? OFFSET ?"
+    ))
+    .bind(&store_id)
+    .bind(&store_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::new();
+    for r in &rows {
+        items.push(payout_ledger_json(r)?);
+    }
+    Ok(Json(ApiResponse::new(json!({
+        "items": items, "total": total,
+        "page": q.pagination().normalized().0,
+        "per_page": q.pagination().normalized().1,
+        "money_moved": false,
+        "note": "recorded only: entries note a settlement made outside Nook; \
+                 Nook itself never moves money",
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct PayoutLedgerBody {
+    store_id: String,
+    amount: i64,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn create_payout_ledger(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<PayoutLedgerBody>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
+    admin(&auth)?;
+    if body.amount <= 0 {
+        return Err(ApiError::BadRequest("amount must be > 0".into()));
+    }
+    let store_id = body.store_id.trim().to_string();
+    let fee = fee_sql(crate::settings::commission_bp(&state.pool).await);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
+        .bind(&store_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if exists == 0 {
+        return Err(ApiError::NotFound("store not found".into()));
+    }
+    // Snapshot the derived settlement figures at record time.
+    let snap = sqlx::query(&format!(
+        "SELECT COALESCE(SUM(o.total), 0) AS gross, \
+                COALESCE(SUM({fee}), 0) AS commission, \
+                COALESCE(SUM(o.refund_total), 0) AS refunds \
+         FROM orders o WHERE o.store_id = ? AND o.status <> 'cancelled'"
+    ))
+    .bind(&store_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO seller_payout_ledger \
+         (id, store_id, amount, gross, commission, refunds, note, recorded_by) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&store_id)
+    .bind(body.amount)
+    .bind(i(&snap, "gross")?)
+    .bind(i(&snap, "commission")?)
+    .bind(i(&snap, "refunds")?)
+    .bind(clean(&body.note))
+    .bind(&auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+    let why = clean(&body.reason).or_else(|| clean(&body.note));
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "finance.payout_ledger_record",
+        "store",
+        &store_id,
+        None,
+        Some(&body.amount.to_string()),
+        ip_of(&ip).as_deref(),
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    let row = sqlx::query(&format!(
+        "SELECT {PAYOUT_LEDGER_COLS} FROM seller_payout_ledger l WHERE l.id = ?"
+    ))
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
+    let mut out = payout_ledger_json(&row)?;
+    out["note_recorded_only"] = json!(
+        "recorded only: this notes a settlement made outside Nook; no money was moved by Nook"
+    );
+    Ok((StatusCode::CREATED, Json(ApiResponse::new(out))))
+}
+
+// ---------------------------------------------------------------------------
+// 19. Coupons create/delete + review hide
+// ---------------------------------------------------------------------------
+
+async fn create_coupon(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<CouponBody>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
+    admin(&auth)?;
+    validate_coupon_fields(&body)?;
+    let code = body
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .ok_or_else(|| ApiError::BadRequest("code is required".into()))?
+        .to_string();
+    let kind = body
+        .kind
+        .clone()
+        .ok_or_else(|| ApiError::BadRequest("kind is required (percent or flat)".into()))?;
+    let scope = body.scope.clone().unwrap_or_else(|| "sitewide".to_string());
+    if kind == "percent" && body.percent.unwrap_or(0) <= 0 {
+        return Err(ApiError::BadRequest(
+            "percent coupons need percent > 0".into(),
+        ));
+    }
+    if kind == "flat" && body.off.unwrap_or(0) <= 0 {
+        return Err(ApiError::BadRequest("flat coupons need off > 0".into()));
+    }
+    let product_id = clean(&body.product_id);
+    let store_id = clean(&body.store_id);
+    if scope == "product" && product_id.is_none() {
+        return Err(ApiError::BadRequest(
+            "product-scope coupons need product_id".into(),
+        ));
+    }
+    if scope == "store" && store_id.is_none() {
+        return Err(ApiError::BadRequest(
+            "store-scope coupons need store_id".into(),
+        ));
+    }
+    let why = clean(&body.reason).unwrap_or_default();
+    let id = Uuid::new_v4().to_string();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE code = ?")
+        .bind(&code)
+        .fetch_one(&mut *tx)
+        .await?;
+    if dup > 0 {
+        return Err(ApiError::Conflict(format!(
+            "coupon code '{code}' already exists"
+        )));
+    }
+    if let Some(pid) = &product_id {
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE id = ?")
+            .bind(pid)
+            .fetch_one(&mut *tx)
+            .await?;
+        if exists == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "product '{pid}' does not exist"
+            )));
+        }
+    }
+    if let Some(sid) = &store_id {
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
+            .bind(sid)
+            .fetch_one(&mut *tx)
+            .await?;
+        if exists == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "store '{sid}' does not exist"
+            )));
+        }
+    }
+    // Coupons are decided OFF as a programme: a new coupon is
+    // created inactive unless the admin explicitly sends
+    // active: true. Nothing here seeds coupon data.
+    let active = if body.active.unwrap_or(false) { 1i64 } else { 0 };
+    sqlx::query(
+        "INSERT INTO product_coupons \
+         (id, product_id, store_id, code, kind, percent, off, min_spend, \
+          scope, max_discount, expires_at, active, is_select) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&product_id)
+    .bind(&store_id)
+    .bind(&code)
+    .bind(&kind)
+    .bind(body.percent.unwrap_or(0))
+    .bind(body.off.unwrap_or(0))
+    .bind(body.min_spend.unwrap_or(0))
+    .bind(&scope)
+    .bind(body.max_discount)
+    .bind(clean(&body.expires_at))
+    .bind(active)
+    .bind(if body.is_select.unwrap_or(false) {
+        1i64
+    } else {
+        0
+    })
+    .execute(&mut *tx)
+    .await?;
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "coupon.create",
+        "product_coupon",
+        &id,
+        None,
+        Some(&code),
+        ip_of(&ip).as_deref(),
+        Some(&why),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(fetch_coupon(&state.pool, &id).await?)),
+    ))
+}
+
+async fn delete_coupon(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    body: Option<Json<DeleteBody>>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let why = body
+        .as_ref()
+        .and_then(|Json(b)| clean(&b.reason))
+        .unwrap_or_default();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let code: Option<String> =
+        sqlx::query_scalar("SELECT code FROM product_coupons WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let code = code.ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
+    let redemptions: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = ?",
+    )
+    .bind(&id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if redemptions > 0 {
+        return Err(ApiError::Conflict(format!(
+            "coupon has {redemptions} redemptions and cannot be deleted; deactivate it instead"
+        )));
+    }
+    sqlx::query("DELETE FROM product_coupons WHERE id = ?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "coupon.delete",
+        "product_coupon",
+        &id,
+        Some(&code),
+        None,
+        ip_of(&ip).as_deref(),
+        Some(&why),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(json!({
+        "id": id, "code": code, "deleted": true,
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct ReviewPatchBody {
+    hidden: bool,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn patch_review(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<ReviewPatchBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let why = reason(&body.reason)?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row = sqlx::query("SELECT product_id, hidden FROM reviews WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("review not found".into()))?;
+    let product_id: String = row.try_get("product_id")?;
+    let current_hidden: i64 = row.try_get("hidden")?;
+    sqlx::query("UPDATE reviews SET hidden = ? WHERE id = ?")
+        .bind(if body.hidden { 1i64 } else { 0 })
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    // Rating/count exclude hidden reviews everywhere public.
+    sqlx::query(
+        "UPDATE products SET \
+         rating = COALESCE((SELECT AVG(rating) FROM reviews \
+                             WHERE product_id = ? AND hidden = 0), 0), \
+         reviews_count = (SELECT COUNT(*) FROM reviews \
+                           WHERE product_id = ? AND hidden = 0) \
+         WHERE id = ?",
+    )
+    .bind(&product_id)
+    .bind(&product_id)
+    .bind(&product_id)
+    .execute(&mut *tx)
+    .await?;
+    audit(
+        &mut tx,
+        &auth.user_id,
+        if body.hidden {
+            "review.hide"
+        } else {
+            "review.unhide"
+        },
+        "review",
+        &id,
+        Some(if current_hidden != 0 { "hidden" } else { "visible" }),
+        Some(if body.hidden { "hidden" } else { "visible" }),
+        ip_of(&ip).as_deref(),
+        Some(&why),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(json!({
+        "id": id, "product_id": product_id, "hidden": body.hidden,
+        "reason": why,
+    }))))
+}
+
+// ---------------------------------------------------------------------------
+// 20. Notification broadcast
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct BroadcastBody {
+    audience: String,
+    #[serde(default)]
+    user_id: Option<String>,
+    title: String,
+    body: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn broadcast_notification(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<BroadcastBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let audience = body.audience.trim().to_ascii_lowercase();
+    let title = body.title.trim().to_string();
+    let text = body.body.trim().to_string();
+    if title.is_empty() || title.chars().count() > 200 {
+        return Err(ApiError::BadRequest("title must be 1-200 chars".into()));
+    }
+    if text.is_empty() || text.chars().count() > 2000 {
+        return Err(ApiError::BadRequest("body must be 1-2000 chars".into()));
+    }
+    // Recipients are real user rows only; suspended accounts are
+    // skipped (they cannot sign in to read it).
+    let recipients: Vec<String> = match audience.as_str() {
+        "all" => {
+            sqlx::query_scalar(
+                "SELECT id FROM users WHERE suspended_at IS NULL LIMIT 100000",
+            )
+            .fetch_all(&state.pool)
+            .await?
+        }
+        "buyers" => {
+            sqlx::query_scalar(
+                "SELECT id FROM users WHERE role = 'buyer' \
+                 AND suspended_at IS NULL LIMIT 100000",
+            )
+            .fetch_all(&state.pool)
+            .await?
+        }
+        "sellers" => {
+            sqlx::query_scalar(
+                "SELECT DISTINCT owner_user_id FROM stores \
+                 WHERE owner_user_id IS NOT NULL \
+                   AND owner_user_id IN \
+                       (SELECT id FROM users WHERE suspended_at IS NULL) \
+                 LIMIT 100000",
+            )
+            .fetch_all(&state.pool)
+            .await?
+        }
+        "affiliates" => {
+            sqlx::query_scalar(
+                "SELECT DISTINCT user_id FROM affiliates \
+                 WHERE user_id IS NOT NULL \
+                   AND user_id IN \
+                       (SELECT id FROM users WHERE suspended_at IS NULL) \
+                 LIMIT 100000",
+            )
+            .fetch_all(&state.pool)
+            .await?
+        }
+        "user" => {
+            let user_id = clean(&body.user_id).ok_or_else(|| {
+                ApiError::BadRequest("user_id is required for audience 'user'".into())
+            })?;
+            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
+                .bind(&user_id)
+                .fetch_one(&state.pool)
+                .await?;
+            if exists == 0 {
+                return Err(ApiError::NotFound("user not found".into()));
+            }
+            vec![user_id]
+        }
+        _ => {
+            return Err(ApiError::BadRequest(
+                "audience must be all, buyers, sellers, affiliates or user".into(),
+            ))
+        }
+    };
+    let why = clean(&body.reason);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    for recipient in &recipients {
+        sqlx::query(
+            "INSERT INTO notifications \
+             (id, user_id, kind, title, body, template_key, params) \
+             VALUES (?, ?, 'announcement', ?, ?, NULL, '{}')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(recipient)
+        .bind(&title)
+        .bind(&text)
+        .execute(&mut *tx)
+        .await?;
+    }
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "notification.broadcast",
+        "notification",
+        &audience,
+        None,
+        Some(&format!("{} recipients", recipients.len())),
+        ip_of(&ip).as_deref(),
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(json!({
+        "audience": audience,
+        "sent_count": recipients.len(),
+    }))))
+}
+
+// ---------------------------------------------------------------------------
+// 21. Database backup (SQLite VACUUM INTO; admin-only download)
+// ---------------------------------------------------------------------------
+
+/// The live DB file path, from SQLite itself (`PRAGMA
+/// database_list`) — never from request input. Backups live in a
+/// `backups/` directory next to the DB file.
+async fn db_file_path(pool: &SqlitePool) -> Result<std::path::PathBuf> {
+    let rows = sqlx::query("PRAGMA database_list").fetch_all(pool).await?;
+    for r in &rows {
+        let name: String = r.try_get("name").unwrap_or_default();
+        if name == "main" {
+            let file: String = r.try_get("file").unwrap_or_default();
+            if !file.is_empty() {
+                return Ok(std::path::PathBuf::from(file));
+            }
+        }
+    }
+    Err(ApiError::Internal(
+        "could not determine the database file path".into(),
+    ))
+}
+
+fn backups_dir(db_path: &std::path::Path) -> std::path::PathBuf {
+    db_path
+        .parent()
+        .map(|p| p.join("backups"))
+        .unwrap_or_else(|| std::path::PathBuf::from("backups"))
+}
+
+fn backup_entries(dir: &std::path::Path) -> Vec<Value> {
+    let mut entries: Vec<(String, u64, String)> = Vec::new();
+    if let Ok(read) = std::fs::read_dir(dir) {
+        for entry in read.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.starts_with("nook-backup-") || !name.ends_with(".db") {
+                continue;
+            }
+            if let Ok(meta) = entry.metadata() {
+                if meta.is_file() {
+                    let created = meta
+                        .modified()
+                        .ok()
+                        .map(|t| {
+                            let dt: chrono::DateTime<chrono::Utc> = t.into();
+                            dt.format("%Y-%m-%d %H:%M:%S").to_string()
+                        })
+                        .unwrap_or_default();
+                    entries.push((name, meta.len(), created));
+                }
+            }
+        }
+    }
+    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    entries
+        .into_iter()
+        .map(|(name, size, created)| {
+            json!({
+                "name": name, "size_bytes": size, "created_at": created,
+            })
+        })
+        .collect()
+}
+
+async fn backup_status(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let db_path = db_file_path(&state.pool).await?;
+    let dir = backups_dir(&db_path);
+    let db_size = std::fs::metadata(&db_path).map(|m| m.len()).unwrap_or(0);
+    // WAL sidecar counts toward the real on-disk footprint.
+    let wal_size = std::fs::metadata(db_path.with_extension("db-wal"))
+        .map(|m| m.len())
+        .unwrap_or(0);
+    Ok(Json(ApiResponse::new(json!({
+        "db_size_bytes": db_size,
+        "wal_size_bytes": wal_size,
+        "backups": backup_entries(&dir),
+        "note": "backups are SQLite VACUUM INTO snapshots stored next to the database file",
+    }))))
+}
+
+async fn create_backup(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    body: Option<Json<DeleteBody>>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
+    admin(&auth)?;
+    let why = body
+        .as_ref()
+        .and_then(|Json(b)| clean(&b.reason));
+    let db_path = db_file_path(&state.pool).await?;
+    let dir = backups_dir(&db_path);
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| ApiError::Internal(format!("could not create backups dir: {e}")))?;
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let name = format!("nook-backup-{stamp}-{}.db", &Uuid::new_v4().simple().to_string()[..8]);
+    let dest = dir.join(&name);
+    // VACUUM INTO takes a string literal; the path is derived from
+    // the DB location + a generated name (no request input), and
+    // single quotes are escaped regardless.
+    let dest_sql = dest.to_string_lossy().replace('\'', "''");
+    sqlx::query(&format!("VACUUM INTO '{dest_sql}'"))
+        .execute(&state.pool)
+        .await?;
+    let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "backup.create",
+        "backup",
+        &name,
+        None,
+        Some(&format!("{size} bytes")),
+        ip_of(&ip).as_deref(),
+        why.as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(json!({
+            "name": name, "size_bytes": size,
+            "created_at": chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
+        }))),
+    ))
+}
+
+async fn download_backup(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(name): Path<String>,
+) -> Result<Response> {
+    admin(&auth)?;
+    // Generated names only: no separators, no traversal, fixed
+    // prefix/suffix.
+    let safe = name.starts_with("nook-backup-")
+        && name.ends_with(".db")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
+    if !safe {
+        return Err(ApiError::BadRequest("invalid backup name".into()));
+    }
+    let db_path = db_file_path(&state.pool).await?;
+    let path = backups_dir(&db_path).join(&name);
+    let bytes = std::fs::read(&path)
+        .map_err(|_| ApiError::NotFound("backup not found".into()))?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 // ---------------------------------------------------------------------------
@@ -3751,5 +5631,596 @@ mod tests {
         assert_eq!(fin.0.data["gross_sales"], 1060);
         assert_eq!(fin.0.data["commission_revenue"], 50);
         assert_eq!(fin.0.data["money_moved"], false);
+    }
+
+    #[tokio::test]
+    async fn user_suspension_cascades_and_reactivation_restores() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        // Product live before suspension.
+        sqlx::query("UPDATE products SET status = 'active' WHERE id = 'prod1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        // Cannot suspend self or another admin; reason required.
+        let err = patch_user_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("admin1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "suspend".into(),
+                reason: Some("x".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        let err = patch_user_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("seller1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "suspend".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        // Warning only records a strike.
+        let out = patch_user_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("seller1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "warning".into(),
+                reason: Some("late shipping".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "active");
+        // Suspend: user + store + product cascade, tokens revoked.
+        let out = patch_user_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("seller1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "suspend".into(),
+                reason: Some("fraud reports".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "suspended");
+        assert_eq!(out.0.data["suspension_reason"], "fraud reports");
+        let (store_status, via, prod_status, hidden, token_version): (
+            String,
+            i64,
+            String,
+            i64,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT (SELECT status FROM stores WHERE id = 'store1'), \
+                    (SELECT suspended_via_user FROM stores WHERE id = 'store1'), \
+                    (SELECT status FROM products WHERE id = 'prod1'), \
+                    (SELECT hidden_by_suspension FROM products WHERE id = 'prod1'), \
+                    (SELECT token_version FROM users WHERE id = 'seller1')",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(store_status, "suspended");
+        assert_eq!(via, 1);
+        assert_eq!(prod_status, "draft");
+        assert_eq!(hidden, 1);
+        assert_eq!(token_version, 1);
+        // Approving the hidden product is blocked while suspended.
+        let err = patch_product_status(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("prod1".into()),
+            None,
+            Json(StatusBody {
+                status: "active".into(),
+                reason: Some("looks fine".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        // Strikes + audit carry the reasons.
+        let strikes = list_user_strikes(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("seller1".into()),
+        )
+        .await
+        .unwrap();
+        let items = strikes.0.data["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["action"], "suspend");
+        assert_eq!(items[0]["reason"], "fraud reports");
+        let audit_reason: Option<String> = sqlx::query_scalar(
+            "SELECT reason FROM admin_audit_log WHERE action = 'user.suspend'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(audit_reason.as_deref(), Some("fraud reports"));
+        // Reactivate restores user, via-user store and hidden product.
+        let out = patch_user_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("seller1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "reactivate".into(),
+                reason: Some("appeal accepted".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "active");
+        let (store_status, prod_status): (String, String) = sqlx::query_as(
+            "SELECT (SELECT status FROM stores WHERE id = 'store1'), \
+                    (SELECT status FROM products WHERE id = 'prod1')",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(store_status, "active");
+        assert_eq!(prod_status, "active");
+    }
+
+    #[tokio::test]
+    async fn product_reject_draft_to_draft_persists_moderation() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let out = patch_product_status(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("prod1".into()),
+            None,
+            Json(StatusBody {
+                status: "draft".into(),
+                reason: Some("blurry photos".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "draft");
+        assert_eq!(out.0.data["moderation_reason"], "blurry photos");
+        assert_eq!(out.0.data["moderated_by"], "admin1");
+        assert!(out.0.data["moderated_at"].is_string());
+        let action: String = sqlx::query_scalar(
+            "SELECT action FROM admin_audit_log WHERE target_id = 'prod1'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(action, "product_reject");
+    }
+
+    #[tokio::test]
+    async fn settings_update_drives_commission_math() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let out = get_settings(State(state.clone()), auth("admin1", "admin"))
+            .await
+            .unwrap();
+        assert_eq!(out.0.data["seller_commission_percent"], 5.0);
+        assert_eq!(out.0.data["free_shipping_threshold"], 1500);
+        // Out-of-range rejected.
+        let err = put_settings(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(SettingsBody {
+                seller_commission_percent: Some(99.0),
+                free_shipping_threshold: None,
+                buyer_protection_days: None,
+                non_receipt_days: None,
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let out = put_settings(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(SettingsBody {
+                seller_commission_percent: Some(10.0),
+                free_shipping_threshold: Some(2000),
+                buyer_protection_days: Some(20),
+                non_receipt_days: None,
+                reason: Some("policy change".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["commission_rate"], 0.1);
+        // Finance now uses 10% of goods 1000 = 100.
+        let fin = finance_summary(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(DaysQuery { days: Some(30) }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(fin.0.data["commission_revenue"], 100);
+        let public = public_platform_settings(State(state.clone())).await.unwrap();
+        assert_eq!(public.0.data["free_shipping_threshold"], 2000);
+        assert_eq!(public.0.data["buyer_protection_days"], 20);
+        assert_eq!(public.0.data["non_receipt_days"], 90);
+    }
+
+    #[tokio::test]
+    async fn payout_ledger_records_and_settlements_payable() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let (status, out) = create_payout_ledger(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(PayoutLedgerBody {
+                store_id: "store1".into(),
+                amount: 400,
+                note: Some("cash settled".into()),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(out.0.data["money_moved"], false);
+        assert_eq!(out.0.data["gross"], 1060);
+        assert_eq!(out.0.data["commission"], 50);
+        let list = list_payout_ledger(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(ListQuery {
+                q: None,
+                status: None,
+                role: None,
+                category: None,
+                store_id: Some("store1".into()),
+                action: None,
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(list.0.data["items"].as_array().unwrap().len(), 1);
+        assert_eq!(list.0.data["money_moved"], false);
+        // net = 1060 - 50 = 1010; payable = 1010 - 0 - 400 = 610.
+        let settlements = finance_seller_settlements(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(ListQuery {
+                q: None,
+                status: None,
+                role: None,
+                category: None,
+                store_id: None,
+                action: None,
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(settlements.0.items[0]["ledger_paid"], 400);
+        assert_eq!(settlements.0.items[0]["payable"], 610);
+    }
+
+    #[tokio::test]
+    async fn brands_registry_crud_and_attributes_values() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        sqlx::query("UPDATE products SET brand = 'Acme' WHERE id = 'prod1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, \
+                                   original, stock, status) \
+             VALUES ('prod2', 'store1', 'tech', 'Gadget', 500, 500, 5, 'draft')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_attributes (product_id, key, value) \
+             VALUES ('prod1', 'color', 'red'), ('prod2', 'color', 'blue')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let (_, out) = create_brand(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(BrandBody {
+                name: "Globex".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["registered"], true);
+        // Duplicate registry entry conflicts.
+        let err = create_brand(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(BrandBody {
+                name: "Globex".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        // Rename moves products; delete blocked while in use.
+        let out = rename_brand(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(BrandRenameBody {
+                old_name: "Acme".into(),
+                new_name: "Acme BD".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["products_updated"], 1);
+        let err = delete_brand(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Query(BrandDeleteQuery {
+                name: Some("Acme BD".into()),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        // Not registered AND in use: the in-use guard fires first.
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        let out = delete_brand(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Query(BrandDeleteQuery {
+                name: Some("Globex".into()),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["deleted"], true);
+        // Attributes carry a values sample.
+        let attrs = list_attributes(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(ListQuery {
+                q: None,
+                status: None,
+                role: None,
+                category: None,
+                store_id: None,
+                action: None,
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(attrs.0.items[0]["distinct_values"], 2);
+        assert_eq!(attrs.0.items[0]["values"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn coupon_create_inactive_by_default_and_review_hide() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let (_, out) = create_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(CouponBody {
+                active: None,
+                code: Some("TEST10".into()),
+                kind: Some("percent".into()),
+                percent: Some(10),
+                off: None,
+                min_spend: Some(500),
+                max_discount: None,
+                expires_at: None,
+                scope: Some("sitewide".into()),
+                product_id: None,
+                store_id: None,
+                is_select: None,
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["active"], false);
+        let coupon_id = out.0.data["id"].as_str().unwrap().to_string();
+        let out = delete_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(coupon_id),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["deleted"], true);
+        // Review hide recomputes rating/count excluding hidden.
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, rating, body) \
+             VALUES ('rev1', 'prod1', 'buyer1', 5, 'great'), \
+                    ('rev2', 'prod1', NULL, 1, 'spam')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let out = patch_review(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("rev2".into()),
+            None,
+            Json(ReviewPatchBody {
+                hidden: true,
+                reason: Some("spam".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["hidden"], true);
+        let (rating, count): (f64, i64) = sqlx::query_as(
+            "SELECT rating, reviews_count FROM products WHERE id = 'prod1'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(rating, 5.0);
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn dispute_admin_reply_contact_triage_broadcast_backup() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        sqlx::query(
+            "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, evidence_urls) \
+             VALUES ('disp1', 'order1', 'buyer1', 'store1', 'refund', 'open', 'broken', '[\"https://e.test/a.png\"]')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let (status, out) = post_dispute_message(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("disp1".into()),
+            None,
+            Json(DisputeMessageBody {
+                body: "We are checking with the seller.".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(out.0.data["author_role"], "admin");
+        let dispute = get_dispute(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("disp1".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(dispute.0.data["evidence_urls"][0], "https://e.test/a.png");
+        assert_eq!(dispute.0.data["messages"].as_array().unwrap().len(), 1);
+        // Buyer + seller notified.
+        let notifs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM notifications")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(notifs, 2);
+        // Contact triage: priority + reply stored; email honest.
+        sqlx::query(
+            "INSERT INTO contact_messages (id, name, email, topic, message) \
+             VALUES ('cm1', 'Buyer', 'buyer1@example.com', 'order', 'where is my order please')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let out = patch_contact_message(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("cm1".into()),
+            None,
+            Json(ContactPatchBody {
+                status: Some("read".into()),
+                priority: Some("urgent".into()),
+                assigned_to: Some("admin1".into()),
+                admin_reply: Some("It ships tomorrow.".into()),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["priority"], "urgent");
+        assert_eq!(out.0.data["admin_reply"], "It ships tomorrow.");
+        assert!(out.0.data["replied_at"].is_string());
+        if crate::admin_otp::admin_otp_config().is_none() {
+            assert_eq!(out.0.data["email_sent"], false);
+        }
+        // Broadcast to one user.
+        let out = broadcast_notification(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(BroadcastBody {
+                audience: "user".into(),
+                user_id: Some("buyer1".into()),
+                title: "Hello".into(),
+                body: "Announcement".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["sent_count"], 1);
+        // Backup create + status + traversal guard.
+        let (status, out) = create_backup(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert!(out.0.data["size_bytes"].as_u64().unwrap() > 0);
+        let name = out.0.data["name"].as_str().unwrap().to_string();
+        let status_out = backup_status(State(state.clone()), auth("admin1", "admin"))
+            .await
+            .unwrap();
+        assert_eq!(status_out.0.data["backups"].as_array().unwrap().len(), 1);
+        let err = download_backup(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("../test.db".into()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let resp = download_backup(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(name),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
     }
 }

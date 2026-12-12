@@ -126,12 +126,85 @@ fn otp_email_text(code: &str) -> String {
 /// logging-in admin's own verified email (enforced by the
 /// caller), never request input.
 fn resend_payload(from: &str, recipient: &str, code: &str) -> serde_json::Value {
+    resend_payload_text(from, recipient, "Nook admin login code", &otp_email_text(code))
+}
+
+fn resend_payload_text(
+    from: &str,
+    recipient: &str,
+    subject: &str,
+    text: &str,
+) -> serde_json::Value {
     serde_json::json!({
         "from": from,
         "to": [recipient],
-        "subject": "Nook admin login code",
-        "text": otp_email_text(code),
+        "subject": subject,
+        "text": text,
     })
+}
+
+/// Send a plain-text email through the configured sender (Resend
+/// HTTPS API or SMTP, same config as the admin OTP mailer).
+/// Returns Err(category) when no sender is configured or the send
+/// fails — callers must report `email_sent: false` honestly.
+/// The recipient must come from a stored record, never raw input.
+pub async fn send_email(recipient: &str, subject: &str, text: &str) -> Result<(), &'static str> {
+    let config = admin_otp_config().ok_or("mail_not_configured")?;
+    send_email_with(&config, recipient, subject, text).await
+}
+
+async fn send_email_with(
+    config: &AdminOtpConfig,
+    recipient: &str,
+    subject: &str,
+    text: &str,
+) -> Result<(), &'static str> {
+    if config.uses_resend_https() {
+        let resp = https_client()?
+            .post("https://api.resend.com/emails")
+            .bearer_auth(&config.smtp_pass)
+            .json(&resend_payload_text(
+                &config.smtp_from,
+                recipient,
+                subject,
+                text,
+            ))
+            .send()
+            .await
+            .map_err(|_| "mail_send_failed")?;
+        return if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err("mail_send_failed")
+        };
+    }
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
+    let email = Message::builder()
+        .from(config.smtp_from.parse().map_err(|_| "mail_config")?)
+        .to(recipient.parse().map_err(|_| "mail_config")?)
+        .subject(subject)
+        .body(text.to_string())
+        .map_err(|_| "mail_config")?;
+    let builder = if config.smtp_port == 465 {
+        AsyncSmtpTransport::<Tokio1Executor>::relay(&config.smtp_host)
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&config.smtp_host)
+    }
+    .map_err(|_| "mail_config")?;
+    let transport = builder
+        .port(config.smtp_port)
+        .credentials(Credentials::new(
+            config.smtp_user.clone(),
+            config.smtp_pass.clone(),
+        ))
+        .timeout(Some(Duration::from_secs(15)))
+        .build();
+    transport
+        .send(email)
+        .await
+        .map(|_| ())
+        .map_err(|_| "mail_send_failed")
 }
 
 /// HTTPS client mirroring `routes::auth::social_http_client`: the

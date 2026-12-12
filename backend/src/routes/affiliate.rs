@@ -2349,20 +2349,91 @@ pub struct AdminAffiliate {
     pub created_at: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct AdminAffiliateListQuery {
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default = "default_affiliate_page")]
+    page: u32,
+    #[serde(default = "default_affiliate_per_page")]
+    per_page: u32,
+}
+
+fn default_affiliate_page() -> u32 {
+    1
+}
+fn default_affiliate_per_page() -> u32 {
+    20
+}
+
 async fn admin_list_affiliates(
     State(state): State<AppState>,
     auth: AuthUser,
+    Query(query): Query<AdminAffiliateListQuery>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     require_role(&auth, &["admin"])?;
     lazy_sync(&state.pool, None).await;
-    let rows = sqlx::query(
+    let status = query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    if let Some(status) = status {
+        if !matches!(status, "pending" | "approved" | "rejected" | "suspended") {
+            return Err(ApiError::BadRequest(
+                "status must be pending, approved, rejected or suspended".into(),
+            ));
+        }
+    }
+    let pat = query
+        .q
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|q| {
+            let esc = q
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            format!("%{esc}%")
+        });
+    let page = query.page.max(1);
+    let per_page = query.per_page.clamp(1, 100);
+    let where_sql = "WHERE (? IS NULL OR a.status = ?) \
+        AND (? IS NULL OR a.name LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\' \
+             OR a.code LIKE ? ESCAPE '\\' OR a.id = ?)";
+    let total: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM affiliates a {where_sql}"
+    ))
+    .bind(status)
+    .bind(status)
+    .bind(&pat)
+    .bind(&pat)
+    .bind(&pat)
+    .bind(&pat)
+    .bind(query.q.as_deref().map(str::trim))
+    .fetch_one(&state.pool)
+    .await?;
+    let rows = sqlx::query(&format!(
         "SELECT a.id, a.user_id, a.name, a.email, a.channel, a.code, a.status, \
                 a.commission_rate, a.clicks, a.orders, a.commissions, \
                 a.created_at, \
                 (SELECT COUNT(*) FROM affiliate_links l \
                   WHERE l.affiliate_id = a.id) AS links \
-         FROM affiliates a ORDER BY a.created_at DESC LIMIT 500",
-    )
+         FROM affiliates a {where_sql} \
+         ORDER BY a.created_at DESC LIMIT ? OFFSET ?"
+    ))
+    .bind(status)
+    .bind(status)
+    .bind(&pat)
+    .bind(&pat)
+    .bind(&pat)
+    .bind(&pat)
+    .bind(query.q.as_deref().map(str::trim))
+    .bind(per_page as i64)
+    .bind(((page - 1) * per_page) as i64)
     .fetch_all(&state.pool)
     .await?;
     let mut affiliates = Vec::with_capacity(rows.len());
@@ -2383,9 +2454,54 @@ async fn admin_list_affiliates(
             created_at: row.try_get("created_at")?,
         });
     }
-    Ok(Json(ApiResponse::new(
-        serde_json::json!({ "affiliates": affiliates }),
-    )))
+    let total_pages = if total == 0 {
+        0
+    } else {
+        (total + per_page as i64 - 1) / per_page as i64
+    };
+    // `items` is the paginated contract; `affiliates` is kept for
+    // older callers of this endpoint.
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "items": affiliates,
+        "affiliates": affiliates,
+        "total": total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": total_pages,
+    }))))
+}
+
+/// Mirror an affiliate admin mutation into the platform
+/// admin_audit_log (with reason, migration 039) next to the
+/// affiliate-specific audit row.
+#[allow(clippy::too_many_arguments)]
+async fn admin_audit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    actor: &str,
+    action: &str,
+    target_type: &str,
+    target_id: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    reason: Option<&str>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO admin_audit_log \
+         (id, actor_user_id, action, target_type, target_id, \
+          before_status, after_status, reason) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(actor)
+    .bind(action)
+    .bind(target_type)
+    .bind(target_id)
+    .bind(before)
+    .bind(after)
+    .bind(reason)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// PATCH {status?, commission_rate?} — commission_rate may be null
@@ -2643,6 +2759,7 @@ async fn admin_transition_commission(
     auth: &AuthUser,
     id: &str,
     to: &str,
+    reason: Option<String>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     require_role(auth, &["admin"])?;
     let mut tx = state.pool.begin().await?;
@@ -2694,7 +2811,18 @@ async fn admin_transition_commission(
         &format!("commission_{to}"),
         Some("affiliate_commission"),
         Some(id),
-        None,
+        reason.as_deref(),
+    )
+    .await?;
+    admin_audit(
+        &mut tx,
+        &auth.user_id,
+        &format!("affiliate_commission.{to}"),
+        "affiliate_commission",
+        id,
+        Some(&status),
+        Some(to),
+        reason.as_deref(),
     )
     .await?;
     tx.commit().await?;
@@ -2703,20 +2831,32 @@ async fn admin_transition_commission(
     }))))
 }
 
+fn reason_from_body(body: &Option<Json<serde_json::Value>>) -> Option<String> {
+    body.as_ref()
+        .and_then(|Json(v)| v.get("reason").and_then(|r| r.as_str()))
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+        .map(str::to_string)
+}
+
 async fn admin_approve_commission(
     State(state): State<AppState>,
     Path(id): Path<String>,
     auth: AuthUser,
+    body: Option<Json<serde_json::Value>>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    admin_transition_commission(&state, &auth, &id, "approved").await
+    admin_transition_commission(&state, &auth, &id, "approved", reason_from_body(&body))
+        .await
 }
 
 async fn admin_reject_commission(
     State(state): State<AppState>,
     Path(id): Path<String>,
     auth: AuthUser,
+    body: Option<Json<serde_json::Value>>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    admin_transition_commission(&state, &auth, &id, "rejected").await
+    admin_transition_commission(&state, &auth, &id, "rejected", reason_from_body(&body))
+        .await
 }
 
 async fn admin_list_withdrawals(
@@ -2727,7 +2867,12 @@ async fn admin_list_withdrawals(
     let rows = sqlx::query(
         "SELECT w.id, w.affiliate_id, a.name AS affiliate_name, \
                 w.amount_taka, w.payment_method_id, w.method_label, \
-                w.status, w.created_at, w.processed_at \
+                w.status, w.created_at, w.processed_at, \
+                (SELECT CASE WHEN pm.last4 IS NOT NULL AND pm.last4 <> '' \
+                             THEN pm.kind || ' ••••' || pm.last4 \
+                             ELSE pm.kind END \
+                   FROM payment_methods pm \
+                  WHERE pm.id = w.payment_method_id) AS destination_masked \
          FROM affiliate_withdrawals w \
          JOIN affiliates a ON a.id = w.affiliate_id \
          ORDER BY w.created_at DESC, w.rowid DESC LIMIT 500",
@@ -2749,6 +2894,9 @@ async fn admin_list_withdrawals(
                     .ok().flatten(),
                 "method_label": row
                     .try_get::<Option<String>, _>("method_label")
+                    .ok().flatten(),
+                "destination_masked": row
+                    .try_get::<Option<String>, _>("destination_masked")
                     .ok().flatten(),
                 "status": row.try_get::<String, _>("status").unwrap_or_default(),
                 "created_at":

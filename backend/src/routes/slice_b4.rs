@@ -270,6 +270,58 @@ fn ipr_next_statuses(status: &str) -> &'static [&'static str] {
 #[derive(Debug, Deserialize)]
 pub struct IprReviewBody {
     pub status: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// Product UUIDs mentioned in free text (an IPR `listing` field is
+/// usually a product URL or id). Scans for the canonical
+/// 8-4-4-4-12 hex shape; anything else is ignored.
+pub(crate) fn product_uuids_in(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    if bytes.len() < 36 {
+        return out;
+    }
+    for start in 0..=bytes.len() - 36 {
+        let cand = &text[start..start + 36];
+        let ok = cand.char_indices().all(|(idx, ch)| match idx {
+            8 | 13 | 18 | 23 => ch == '-',
+            _ => ch.is_ascii_hexdigit(),
+        });
+        if ok && !out.iter().any(|u| u.eq_ignore_ascii_case(cand)) {
+            out.push(cand.to_string());
+        }
+    }
+    out
+}
+
+/// IPR auto-hide (admin-powers batch): when a report is upheld
+/// (`action_taken`) and its listing text names an existing product,
+/// that product is unpublished (draft) with the moderation reason
+/// recorded. Returns true when a product was hidden.
+pub(crate) async fn hide_ipr_listing(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    listing: &str,
+    actor_user_id: &str,
+) -> Result<bool> {
+    let mut hidden = false;
+    for id in product_uuids_in(listing) {
+        let done = sqlx::query(
+            "UPDATE products SET status = 'draft', \
+             moderation_reason = 'IPR action taken', \
+             moderated_at = datetime('now'), moderated_by = ? \
+             WHERE id = ? COLLATE NOCASE AND deleted = 0",
+        )
+        .bind(actor_user_id)
+        .bind(&id)
+        .execute(&mut **tx)
+        .await?;
+        if done.rows_affected() > 0 {
+            hidden = true;
+        }
+    }
+    Ok(hidden)
 }
 
 async fn review_ipr(
@@ -290,12 +342,15 @@ async fn review_ipr(
             "status must be under_review|action_taken|rejected|closed".into(),
         ));
     }
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let row = sqlx::query("SELECT * FROM ipr_reports WHERE ref = ?")
         .bind(reference.trim())
-        .fetch_optional(&state.pool)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| ApiError::NotFound("IPR report not found".into()))?;
     let current: String = row.try_get("status")?;
+    let report_id: String = row.try_get("id")?;
+    let listing: String = row.try_get("listing")?;
     if !ipr_next_statuses(&current).contains(&next.as_str()) {
         return Err(ApiError::BadRequest(format!(
             "cannot move an IPR report from '{current}' to '{next}'"
@@ -304,13 +359,42 @@ async fn review_ipr(
     sqlx::query("UPDATE ipr_reports SET status = ?, updated_at = datetime('now') WHERE ref = ?")
         .bind(&next)
         .bind(reference.trim())
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
+    // Upheld report naming a real product: unpublish it in the
+    // same transaction (admin-powers batch).
+    let listing_hidden = if next == "action_taken" {
+        hide_ipr_listing(&mut tx, &listing, &auth.user_id).await?
+    } else {
+        false
+    };
+    let why = body
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    sqlx::query(
+        "INSERT INTO admin_audit_log \
+         (id, actor_user_id, action, target_type, target_id, \
+          before_status, after_status, reason) \
+         VALUES (?, ?, 'ipr.status_change', 'ipr_report', ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&auth.user_id)
+    .bind(&report_id)
+    .bind(&current)
+    .bind(&next)
+    .bind(why)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
     let row = sqlx::query("SELECT * FROM ipr_reports WHERE ref = ?")
         .bind(reference.trim())
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(ApiResponse::new(ipr_from_row(&row)?)))
+    let mut report = ipr_from_row(&row)?;
+    report.listing_hidden = listing_hidden;
+    Ok(Json(ApiResponse::new(report)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -536,6 +620,10 @@ pub struct IprReport {
     pub evidence_urls: Vec<String>,
     pub status: String,
     pub created_at: String,
+    /// True only on the review response that unpublished the
+    /// named product (action_taken + product UUID in listing).
+    #[serde(default)]
+    pub listing_hidden: bool,
 }
 
 fn ipr_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<IprReport> {
@@ -552,6 +640,7 @@ fn ipr_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<IprReport> {
         evidence_urls,
         status: row.try_get("status")?,
         created_at: row.try_get("created_at")?,
+        listing_hidden: false,
     })
 }
 
@@ -1279,6 +1368,7 @@ mod tests {
             buyer(),
             Json(IprReviewBody {
                 status: "under_review".into(),
+                reason: None,
             }),
         )
         .await
@@ -1290,6 +1380,7 @@ mod tests {
             admin(),
             Json(IprReviewBody {
                 status: "action_taken".into(),
+                reason: None,
             }),
         )
         .await
@@ -1302,6 +1393,7 @@ mod tests {
             admin(),
             Json(IprReviewBody {
                 status: "under_review".into(),
+                reason: None,
             }),
         )
         .await
@@ -1315,6 +1407,7 @@ mod tests {
             admin(),
             Json(IprReviewBody {
                 status: "action_taken".into(),
+                reason: None,
             }),
         )
         .await
@@ -1328,6 +1421,7 @@ mod tests {
             admin(),
             Json(IprReviewBody {
                 status: "closed".into(),
+                reason: None,
             }),
         )
         .await

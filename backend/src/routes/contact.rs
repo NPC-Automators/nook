@@ -98,6 +98,11 @@ pub struct ContactMessage {
     pub message: String,
     pub status: String,
     pub created_at: String,
+    // Admin triage (migration 039).
+    pub admin_reply: Option<String>,
+    pub replied_at: Option<String>,
+    pub priority: String,
+    pub assigned_to: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -219,7 +224,8 @@ async fn fetch_messages(
             .fetch_one(pool)
             .await?;
     let rows = sqlx::query(
-        "SELECT id, name, email, topic, order_number, message, status, created_at \
+        "SELECT id, name, email, topic, order_number, message, status, created_at, \
+                admin_reply, replied_at, priority, assigned_to \
          FROM contact_messages WHERE (? IS NULL OR status = ?) \
          ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
     )
@@ -240,6 +246,10 @@ async fn fetch_messages(
             message: row.try_get("message")?,
             status: row.try_get("status")?,
             created_at: row.try_get("created_at")?,
+            admin_reply: row.try_get("admin_reply")?,
+            replied_at: row.try_get("replied_at")?,
+            priority: row.try_get("priority")?,
+            assigned_to: row.try_get("assigned_to")?,
         });
     }
     Ok(Paginated::new(items, total as u64, pagination))

@@ -462,7 +462,16 @@ pub fn is_dhaka(city: &str) -> bool {
 /// Standard shipping fee: FREE at subtotal ≥ ৳1,500, else ৳60 Dhaka /
 /// ৳120 elsewhere.
 pub fn standard_shipping_fee(cart_subtotal: i64, city: &str) -> i64 {
-    if cart_subtotal >= FREE_SHIPPING_THRESHOLD {
+    standard_shipping_fee_with_threshold(cart_subtotal, city, FREE_SHIPPING_THRESHOLD)
+}
+
+/// Same, with an admin-configured free-shipping threshold (039).
+pub fn standard_shipping_fee_with_threshold(
+    cart_subtotal: i64,
+    city: &str,
+    threshold: i64,
+) -> i64 {
+    if cart_subtotal >= threshold {
         0
     } else if is_dhaka(city) {
         STANDARD_FEE_DHAKA
@@ -477,7 +486,17 @@ pub fn standard_shipping_fee(cart_subtotal: i64, city: &str) -> i64 {
 /// * Express: Standard + ৳90 — never free (free Standard still costs ৳90).
 /// * Economy: ৳0 when Standard is free, else the same as Standard.
 pub fn shipping_fee_for(cart_subtotal: i64, city: &str, method: &str) -> i64 {
-    let std = standard_shipping_fee(cart_subtotal, city);
+    shipping_fee_for_with_threshold(cart_subtotal, city, method, FREE_SHIPPING_THRESHOLD)
+}
+
+/// Same, with an admin-configured free-shipping threshold (039).
+pub fn shipping_fee_for_with_threshold(
+    cart_subtotal: i64,
+    city: &str,
+    method: &str,
+    threshold: i64,
+) -> i64 {
+    let std = standard_shipping_fee_with_threshold(cart_subtotal, city, threshold);
     match method.trim().to_ascii_lowercase().as_str() {
         "express" => std + EXPRESS_UPCHARGE,
         "economy" => {

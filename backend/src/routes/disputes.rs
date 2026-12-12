@@ -340,10 +340,12 @@ async fn create_dispute_row(
     // general issues, 90 days for non-receipt (delivered/completed
     // history row, else the order's updated_at).
     if status == "completed" {
+        // Admin-editable windows (migration 039 platform_settings);
+        // defaults are the PROTECTION_DAYS_* constants (15/90).
         let window_days = if req.dispute_type == "not_received" {
-            PROTECTION_DAYS_NON_RECEIPT
+            crate::settings::non_receipt_days(pool).await
         } else {
-            PROTECTION_DAYS_GENERAL
+            crate::settings::buyer_protection_days(pool).await
         };
         let delivered_at: Option<String> = sqlx::query_scalar(
             "SELECT at FROM order_status_history

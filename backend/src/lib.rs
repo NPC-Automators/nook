@@ -13,6 +13,7 @@ pub mod pricing;
 pub mod ratelimit;
 pub mod routes;
 pub mod seed;
+pub mod settings;
 pub mod state;
 pub mod upload_gate;
 pub mod uploads;

@@ -65,7 +65,7 @@ use crate::models::order::{
 };
 use crate::models::{de_page, de_per_page, ApiResponse, Paginated, Pagination};
 use crate::pricing::{
-    apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for,
+    apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for_with_threshold,
     subtotal, validate_stacking, Coupon, PricedLine,
 };
 use crate::ratelimit::{
@@ -377,11 +377,11 @@ fn valid_bd_phone(phone: &str) -> bool {
 /// All three shipping fees for one subtotal + city (Loop 4, S4-BE-2):
 /// the preview carries every method's fee so the frontend needs one
 /// preview call instead of three.
-fn shipping_options_for(cart_subtotal: i64, city: &str) -> ShippingOptions {
+fn shipping_options_for(cart_subtotal: i64, city: &str, threshold: i64) -> ShippingOptions {
     ShippingOptions {
-        standard: shipping_fee_for(cart_subtotal, city, "standard"),
-        express: shipping_fee_for(cart_subtotal, city, "express"),
-        economy: shipping_fee_for(cart_subtotal, city, "economy"),
+        standard: shipping_fee_for_with_threshold(cart_subtotal, city, "standard", threshold),
+        express: shipping_fee_for_with_threshold(cart_subtotal, city, "express", threshold),
+        economy: shipping_fee_for_with_threshold(cart_subtotal, city, "economy", threshold),
     }
 }
 
@@ -561,7 +561,9 @@ async fn build_breakdown(
             coins_spent: 0,
         }
     };
-    let shipping_fee = shipping_fee_for(cart_subtotal, city, shipping_method);
+    let threshold = crate::settings::free_shipping_threshold(pool).await;
+    let shipping_fee =
+        shipping_fee_for_with_threshold(cart_subtotal, city, shipping_method, threshold);
     let total = grand_total(cart_subtotal, discount_total, coins.discount, shipping_fee);
     Ok(CheckoutBreakdown {
         subtotal: cart_subtotal,
@@ -572,7 +574,7 @@ async fn build_breakdown(
         coins_balance: balance,
         shipping_fee,
         shipping_method: shipping_method.to_string(),
-        shipping_options: shipping_options_for(cart_subtotal, city),
+        shipping_options: shipping_options_for(cart_subtotal, city, threshold),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
@@ -835,6 +837,20 @@ async fn checkout(
     let idem_key = idempotency_key(&headers)?;
     // Abuse cap (2026-11-29 audit): checkout had no rate limit.
     check_rate("checkout", &auth.user_id, CHECKOUT_PER_MIN)?;
+    // Admin suspension (039): suspended accounts cannot place orders
+    // (sessions are also revoked at suspend time; this is the belt
+    // to that braces for any token issued before the column existed).
+    let suspended: Option<String> =
+        sqlx::query_scalar("SELECT suspended_at FROM users WHERE id = ?")
+            .bind(&auth.user_id)
+            .fetch_optional(&state.pool)
+            .await?
+            .flatten();
+    if suspended.is_some() {
+        return Err(ApiError::Forbidden(
+            "your account is suspended; contact support".into(),
+        ));
+    }
     let codes = clean_coupon_codes(merge_coupon_code(body.coupon_codes, body.coupon_code))?;
     let shipping_method = clean_shipping_method(body.shipping_method)?;
     let buyer_note = clean_buyer_note(body.buyer_note)?;
@@ -1582,7 +1598,16 @@ async fn build_breakdown_in_tx(
             coins_spent: 0,
         }
     };
-    let shipping_fee = shipping_fee_for(cart_subtotal, city, shipping_method);
+    let threshold: i64 = sqlx::query_scalar(
+        "SELECT CAST(value AS INTEGER) FROM platform_settings \
+         WHERE key = 'free_shipping_threshold'",
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .flatten()
+    .unwrap_or(crate::settings::DEFAULT_FREE_SHIPPING_THRESHOLD);
+    let shipping_fee =
+        shipping_fee_for_with_threshold(cart_subtotal, city, shipping_method, threshold);
     let total = grand_total(cart_subtotal, discount_total, coins.discount, shipping_fee);
     Ok(CheckoutBreakdown {
         subtotal: cart_subtotal,
@@ -1593,7 +1618,7 @@ async fn build_breakdown_in_tx(
         coins_balance: balance,
         shipping_fee,
         shipping_method: shipping_method.to_string(),
-        shipping_options: shipping_options_for(cart_subtotal, city),
+        shipping_options: shipping_options_for(cart_subtotal, city, threshold),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
@@ -2662,9 +2687,12 @@ async fn protection(
         .and_then(|h| parse_db_time(&h.at))
         .or_else(|| parse_db_time(&order.updated_at));
     let now = Utc::now();
-    // Slice B2 (X-09): 15-day general window, 90-day non-receipt window.
-    let general_ends = delivered_at.map(|d| d + Duration::days(PROTECTION_DAYS_GENERAL));
-    let non_receipt_ends = delivered_at.map(|d| d + Duration::days(PROTECTION_DAYS_NON_RECEIPT));
+    // Slice B2 (X-09) windows, admin-editable via platform_settings
+    // (migration 039); defaults 15-day general / 90-day non-receipt.
+    let general_days = crate::settings::buyer_protection_days(&state.pool).await;
+    let non_receipt_days = crate::settings::non_receipt_days(&state.pool).await;
+    let general_ends = delivered_at.map(|d| d + Duration::days(general_days));
+    let non_receipt_ends = delivered_at.map(|d| d + Duration::days(non_receipt_days));
     let fmt_date = |dt: DateTime<Utc>| dt.format("%Y-%m-%d").to_string();
     let fmt_ts = |dt: DateTime<Utc>| dt.format("%Y-%m-%dT%H:%M:%SZ").to_string();
     let (covered, status, coverage_ends_at, actions, note) = match order.status.as_str() {
@@ -2700,7 +2728,7 @@ async fn protection(
                         Some(fmt_ts(general)),
                         vec!["dispute".to_string()],
                         format!(
-                            "The 15-day general protection window ended {}. A non-receipt claim is still open until {} — open a dispute.",
+                            "The {general_days}-day general protection window ended {}. A non-receipt claim is still open until {} — open a dispute.",
                             fmt_date(general),
                             fmt_date(non_receipt)
                         ),
@@ -2742,8 +2770,8 @@ async fn protection(
         status: status.to_string(),
         coverage_ends_at,
         non_receipt_coverage_ends_at: non_receipt_ends.map(fmt_ts),
-        protection_days_general: PROTECTION_DAYS_GENERAL,
-        protection_days_non_receipt: PROTECTION_DAYS_NON_RECEIPT,
+        protection_days_general: general_days,
+        protection_days_non_receipt: non_receipt_days,
         eligible_actions: actions,
         note,
     })))

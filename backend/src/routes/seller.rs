@@ -1090,11 +1090,29 @@ async fn kyc_approved(pool: &SqlitePool, store_id: &str) -> Result<bool> {
 
 /// 403 unless the store's KYC is `approved` — the publish gate (§4.5).
 async fn require_publish_allowed(pool: &SqlitePool, store_id: &str) -> Result<()> {
+    // Admin suspension (migration 039): a suspended store cannot
+    // publish, whatever its KYC state.
+    require_store_not_suspended(pool, store_id).await?;
     if kyc_approved(pool, store_id).await? {
         Ok(())
     } else {
         Err(ApiError::Forbidden(KYC_GATE_MESSAGE.into()))
     }
+}
+
+/// Admin suspension (migration 039): suspended stores cannot create
+/// products or move a product to active.
+async fn require_store_not_suspended(pool: &SqlitePool, store_id: &str) -> Result<()> {
+    let status: Option<String> = sqlx::query_scalar("SELECT status FROM stores WHERE id = ?")
+        .bind(store_id)
+        .fetch_optional(pool)
+        .await?;
+    if status.as_deref() == Some("suspended") {
+        return Err(ApiError::Forbidden(
+            "your store is suspended; contact support".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn kyc_doc_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<KycDocumentView> {
@@ -1769,12 +1787,13 @@ async fn record_admin_audit(
     before_status: Option<&str>,
     after_status: Option<&str>,
     ip_address: Option<&str>,
+    reason: Option<&str>,
 ) -> Result<()> {
     sqlx::query(
         "INSERT INTO admin_audit_log
          (id, actor_user_id, action, target_type, target_id,
-          before_status, after_status, ip_address)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          before_status, after_status, ip_address, reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(actor_user_id)
@@ -1784,6 +1803,7 @@ async fn record_admin_audit(
     .bind(before_status)
     .bind(after_status)
     .bind(ip_address)
+    .bind(reason)
     .execute(&mut **tx)
     .await?;
     Ok(())
@@ -1894,6 +1914,7 @@ async fn review_kyc_admin(
             Some(&status),
             Some("approved"),
             client_ip.as_deref(),
+            req.reason.as_deref().map(str::trim).filter(|r| !r.is_empty()),
         )
         .await?;
     } else {
@@ -1917,6 +1938,7 @@ async fn review_kyc_admin(
             Some(&status),
             Some("rejected"),
             client_ip.as_deref(),
+            Some(&reason),
         )
         .await?;
     }
@@ -2830,6 +2852,7 @@ async fn create_product(
 ) -> Result<(StatusCode, Json<ApiResponse<ProductRow>>)> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
+    require_store_not_suspended(&state.pool, &store_id).await?;
     validate_product(&req)?;
     // Publish gate (§4.5): the *effective* resulting status is gated,
     // never a silent default. An omitted `status` is `active` only for
@@ -2872,6 +2895,7 @@ async fn bulk_products(
 ) -> Result<Json<ApiResponse<BulkProductsResponse>>> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
+    require_store_not_suspended(&state.pool, &store_id).await?;
     if req.products.is_empty() {
         return Err(ApiError::BadRequest("products must not be empty".into()));
     }
@@ -5063,13 +5087,22 @@ fn combine_finances(
     pending: Vec<(i64, i64)>,
     withdrawn: i64,
     pending_withdrawals: i64,
+    commission_bp: i64,
 ) -> FinanceTotals {
+    // Admin-editable commission (migration 039); bp 500 = the old 5%.
+    let net_bp = |goods: i64, refund: i64| -> i64 {
+        let remaining = (goods - refund).max(0);
+        (remaining - crate::settings::fee_for_bp(remaining, commission_bp)).max(0)
+    };
     let mut gross = 0i64;
     let mut fee = 0i64;
     let mut refunded = 0i64;
     let mut per_order = Vec::new();
     for (order_id, order_number, goods, refund, status) in completed {
-        let f = fee_for(goods.saturating_sub(refund));
+        let f = crate::settings::fee_for_bp(
+            goods.saturating_sub(refund).max(0),
+            commission_bp,
+        );
         gross += goods;
         fee += f;
         refunded += refund;
@@ -5079,13 +5112,13 @@ fn combine_finances(
             total: goods,
             fee: f,
             refunded: refund,
-            net: net_for(goods, refund),
+            net: net_bp(goods, refund),
             status,
         });
     }
     let mut pending_payout = 0i64;
     for (goods, refund) in pending {
-        pending_payout += net_for(goods, refund);
+        pending_payout += net_bp(goods, refund);
     }
     // Floored: see doc comment above (FIX2-B1 / N1).
     let net_revenue = (gross - fee - refunded).max(0);
@@ -5151,11 +5184,13 @@ async fn compute_finances(pool: &SqlitePool, store_id: &str) -> Result<FinanceTo
     .bind(store_id)
     .fetch_one(pool)
     .await?;
+    let bp = crate::settings::commission_bp(pool).await;
     Ok(combine_finances(
         completed,
         pending,
         withdrawn,
         pending_withdrawals,
+        bp,
     ))
 }
 
@@ -5212,11 +5247,23 @@ async fn compute_finances_in_tx(
     .bind(store_id)
     .fetch_one(&mut **tx)
     .await?;
+    let bp: i64 = sqlx::query_scalar(
+        "SELECT value FROM platform_settings WHERE key = 'seller_commission_percent'",
+    )
+    .fetch_optional(&mut **tx)
+    .await
+    .ok()
+    .flatten()
+    .and_then(|v: String| v.parse::<f64>().ok())
+    .filter(|v| v.is_finite())
+    .map(|v| (v.clamp(0.0, 50.0) * 100.0).round() as i64)
+    .unwrap_or(500);
     Ok(combine_finances(
         completed,
         pending,
         withdrawn,
         pending_withdrawals,
+        bp,
     ))
 }
 
@@ -6376,6 +6423,7 @@ mod tests {
             vec![],
             618,
             618,
+            500,
         );
         assert_eq!(fin.gross_revenue, 650);
         assert_eq!(fin.net_revenue, 0);
