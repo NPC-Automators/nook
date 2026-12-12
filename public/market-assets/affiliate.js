@@ -520,6 +520,7 @@ function applyHTML() {
         </select></label>
       <label class="af-field">${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}
         <textarea class="af-textarea" name="note" rows="3" maxlength="500" placeholder="${t("Your audience, page or site — optional", "আপনার দর্শক, পাতা বা সাইট — ঐচ্ছিক")}"></textarea></label>
+      <p class="af-note">${t("Before joining, read the", "যোগ দেওয়ার আগে পড়ুন")} <a href="/affiliate-terms.html" target="_blank" rel="noopener">${t("Affiliate Terms and Rules", "অ্যাফিলিয়েট শর্ত ও নিয়ম")}</a>. ${t("Demo rates shown anywhere are examples only, not a promise.", "কোথাও দেখানো ডেমো হার শুধু উদাহরণ, প্রতিশ্রুতি নয়।")}</p>
       <p class="af-form-error" id="af-apply-error" role="alert" hidden></p>
       <button class="af-btn" type="submit">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button>
     </form>`);

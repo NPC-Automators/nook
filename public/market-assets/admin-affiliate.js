@@ -1,6 +1,7 @@
 /* Nook Admin — Affiliate Management views.
    Registers: affiliate/accounts, affiliate/commission-settings,
-   affiliate/tracking, affiliate/commission-approval, affiliate/reports.
+   affiliate/tracking, affiliate/commission-approval, affiliate/reports,
+   affiliate/kyc-review (additive, CEO 2026-12-12).
    Contract: window.NookAdmin (register/api/esc/L/fmt/badge/toast/
    confirmDialog/pageHeader/emptyState/errorState/skeleton/pagination/
    debounce/navigate). No money moves from these screens: commission
@@ -688,6 +689,81 @@
       load();
     }
 
+
+    /* ================= affiliate/kyc-review (additive) ================= */
+    function viewKycReview(arg) {
+      var el = mount(arg); if (!el) return;
+      var state = { status: 'pending' };
+      var head = header(L('Affiliate KYC Review', 'অ্যাফিলিয়েট KYC রিভিউ'),
+        L('Review identity details affiliates submitted for payout. NID and account numbers stay masked here.',
+          'পেআউটের জন্য অ্যাফিলিয়েটদের জমা দেওয়া পরিচয় তথ্য রিভিউ করুন। NID ও অ্যাকাউন্ট নম্বর এখানে গোপন (masked) থাকে।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-kyc')
+          .then(function (res) { render(list(res).items); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(items) {
+        var shown = items.filter(function (k) { return !state.status || String(k.status || '') === state.status; });
+        var rows = shown.map(function (k) {
+          var id = pick(k, 'affiliate_id', 'id');
+          var status = String(pick(k, 'status') || '');
+          var actions = status === 'pending'
+            ? '<button type="button" class="adm-btn adm-btn-primary" data-kyc-act="approved" data-id="' + esc(id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
+              '<button type="button" class="adm-btn adm-btn-danger" data-kyc-act="rejected" data-id="' + esc(id) + '">' + esc(L('Reject', 'প্রত্যাখ্যান')) + '</button>'
+            : '';
+          return '<tr><td>' + esc(pick(k, 'full_name') || '—') + '<div class="adm-muted">' + esc(pick(k, 'phone') || '') + '</div></td>' +
+            '<td>' + esc(pick(k, 'nid_masked') || '—') + '</td>' +
+            '<td>' + esc(pick(k, 'payment_kind') || '—') + '<div class="adm-muted">' + esc(pick(k, 'payment_account_masked') || '') + '</div></td>' +
+            '<td>' + badge(status) + (pick(k, 'review_note') ? '<div class="adm-muted">' + esc(pick(k, 'review_note')) + '</div>' : '') + '</td>' +
+            '<td>' + dt(pick(k, 'submitted_at')) + '</td>' +
+            '<td><div class="adm-actions">' + actions + '</div></td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          banner('info', 'Approving KYC only marks identity as reviewed. It does not send any payment.',
+            'KYC অনুমোদন শুধু পরিচয় যাচাই হয়েছে বলে চিহ্নিত করে। কোনো টাকা পাঠানো হয় না।') +
+          '<div class="adm-panel"><div class="adm-filterbar">' +
+          '<select class="adm-select" data-kyc-status aria-label="' + esc(L('Status filter', 'স্ট্যাটাস ফিল্টার')) + '">' +
+          statusOptions(state.status, ['pending', 'approved', 'rejected']) + '</select></div>' +
+          (shown.length ? table([
+            { label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('NID (masked)', 'NID (গোপন)') },
+            { label: L('Payout account (masked)', 'পেআউট অ্যাকাউন্ট (গোপন)') },
+            { label: L('Status', 'স্ট্যাটাস') }, { label: L('Submitted', 'জমা হয়েছে') },
+            { label: L('Actions', 'অ্যাকশন') }
+          ], rows) : emptyHtml(state.status === 'pending'
+            ? L('No KYC waiting for review. New submissions will appear here.', 'রিভিউয়ের অপেক্ষায় কোনো KYC নেই। নতুন জমা এখানে আসবে।')
+            : L('No KYC with this status.', 'এই স্ট্যাটাসের কোনো KYC নেই।'))) +
+          '</div></div>');
+        el.querySelector('[data-kyc-status]').addEventListener('change', function (e) { state.status = e.target.value; render(items); });
+        el.querySelectorAll('[data-kyc-act]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var id = btn.getAttribute('data-id');
+            var next = btn.getAttribute('data-kyc-act');
+            var approve = next === 'approved';
+            var ask = reasonDialog({
+              title: approve ? L('Approve this KYC?', 'এই KYC অনুমোদন করবেন?') : L('Reject this KYC?', 'এই KYC প্রত্যাখ্যান করবেন?'),
+              body: approve
+                ? L('Optional note for the affiliate.', 'অ্যাফিলিয়েটের জন্য ঐচ্ছিক নোট।')
+                : L('A note is required so the affiliate knows what to fix.', 'অ্যাফিলিয়েট যাতে বুঝতে পারে কি ঠিক করতে হবে, নোট দেওয়া বাধ্যতামূলক।'),
+              confirmLabel: approve ? L('Approve', 'অনুমোদন') : L('Reject', 'প্রত্যাখ্যান'),
+              danger: !approve, requireReason: !approve
+            });
+            ask.then(function (note) {
+              if (note === null) return;
+              var row = btn.closest('tr');
+              if (row) row.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+              mutate(btn, function () {
+                return A.api('/api/v1/admin/affiliate-kyc/' + encodeURIComponent(id), {
+                  method: 'PATCH', body: { status: next, review_note: note || undefined }
+                });
+              }, approve ? L('KYC approved.', 'KYC অনুমোদিত হয়েছে।') : L('KYC rejected with note.', 'নোটসহ KYC প্রত্যাখ্যাত হয়েছে।'), load);
+            });
+          });
+        });
+      }
+      load();
+    }
+
     /* ================= affiliate/reports ================= */
     function viewReports(arg) {
       var el = mount(arg); if (!el) return;
@@ -761,6 +837,7 @@
     A.register('affiliate/tracking', viewTracking);
     A.register('affiliate/commission-approval', viewCommissionApproval);
     A.register('affiliate/reports', viewReports);
+    A.register('affiliate/kyc-review', viewKycReview);
   }
 
   if (window.NookAdmin && window.NookAdmin.register) boot(window.NookAdmin);

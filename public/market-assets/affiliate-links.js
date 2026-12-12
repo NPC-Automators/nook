@@ -5,6 +5,7 @@
    api(path, { method, body, auth }) -> unwrapped data (api.js contract).
    Backend: GET/POST/DELETE /api/v1/affiliate/links[/:id],
             GET /api/v1/affiliate/earnings?status=&days=
+            GET /api/v1/affiliate/earnings/export (CSV download button)
    No invented data: every figure below comes from those responses.
    Conversion rate is orders/clicks from the same row (— when clicks=0);
    there is no daily series in the API, so no chart is drawn. */
@@ -172,6 +173,8 @@
             chip("active", h.t("Active", "সক্রিয়")) +
             chip("inactive", h.t("Inactive", "নিষ্ক্রিয়")) +
           "</div>" +
+          '<button type="button" class="afl-btn" data-afl-action="export-csv">' +
+            h.esc(h.t("Download CSV", "CSV ডাউনলোড")) + "</button>" +
           '<span class="afl-count" data-afl-region="count" aria-live="polite"></span>' +
         "</div>" +
         '<div class="afl-panel" data-afl-region="body"></div>' +
@@ -581,6 +584,28 @@
     var bodyEl = container.querySelector('[data-afl-region="body"]');
     var countEl = container.querySelector('[data-afl-region="count"]');
     var daysEl = container.querySelector("#afl-earnings-days");
+    var exportBtn = container.querySelector('[data-afl-action="export-csv"]');
+    if (exportBtn) exportBtn.addEventListener("click", function () {
+      exportBtn.disabled = true;
+      var token = "";
+      try { token = localStorage.getItem("nook-token") || ""; } catch (e) {}
+      fetch("/api/v1/affiliate/earnings/export", {
+        headers: token ? { "Authorization": "Bearer " + token } : {}
+      }).then(function (res) {
+        if (!res.ok) throw new Error("export failed");
+        return res.blob();
+      }).then(function (blob) {
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "nook-affiliate-earnings.csv";
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+        h.toast(h.t("Earnings CSV downloaded.", "আয়ের CSV ডাউনলোড হয়েছে।"));
+      }).catch(function () {
+        h.toast(h.t("Could not download CSV. Please try again.", "CSV ডাউনলোড করা যায়নি। আবার চেষ্টা করুন।"));
+      }).then(function () { exportBtn.disabled = false; });
+    });
+
 
     function card(dotClass, label, value, help) {
       return '<div class="afl-card"><div class="afl-card-label">' +
