@@ -20,7 +20,7 @@
 .af-content { padding: 20px 26px 28px; max-width: 1440px; width: 100%; margin: 0 auto; }
 
 /* sidebar */
-.af-side { background: var(--ink); color: var(--on-dark); display: flex; flex-direction: column; padding: 18px 12px 16px; position: sticky; top: 0; height: 100dvh; z-index: 40; }
+.af-side { background: var(--ink); color: var(--on-dark); display: flex; flex-direction: column; padding: 18px 12px 16px; position: sticky; top: 0; height: 100dvh; z-index: 40; overflow-y: auto; }
 .af-logo { color: var(--on-dark); text-decoration: none; font-size: 28px; font-weight: 800; letter-spacing: -0.02em; padding: 2px 10px 20px; }
 .af-nav { display: flex; flex-direction: column; gap: 4px; }
 .af-nav a { display: flex; align-items: center; gap: 10px; color: var(--on-dark-dim); text-decoration: none; font-size: 13.5px; font-weight: 600; padding: 10px 12px; border-radius: 9px; }

@@ -79,7 +79,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/admin/affiliate-kyc", get(admin_list_kyc))
         .route("/api/v1/admin/affiliate-kyc/:id", patch(admin_review_kyc))
         .route("/api/v1/admin/affiliates", get(admin_list_affiliates))
-        .route("/api/v1/admin/affiliates/:id", patch(admin_patch_affiliate))
+        .route(
+            "/api/v1/admin/affiliates/:id",
+            get(admin_get_affiliate).patch(admin_patch_affiliate),
+        )
         .route(
             "/api/v1/admin/affiliate-settings",
             get(admin_get_settings).put(admin_put_settings),
@@ -160,6 +163,22 @@ async fn require_affiliate(pool: &SqlitePool, user_id: &str) -> Result<String> {
         .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))
 }
 
+/// The caller's affiliate (id, status), or None when they have not
+/// registered interest yet. Read-only dashboard sections use this so
+/// a new/pending user gets an honest empty state with their status
+/// instead of a 404 error screen (admin-affiliate bridge fix,
+/// 2026-12-13). Write actions still require a record.
+async fn optional_affiliate(pool: &SqlitePool, user_id: &str) -> Result<Option<(String, String)>> {
+    let row = sqlx::query("SELECT id, status FROM affiliates WHERE user_id = ?")
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    match row {
+        Some(r) => Ok(Some((r.try_get("id")?, r.try_get("status")?))),
+        None => Ok(None),
+    }
+}
+
 /// Orders/clicks as a percentage, 2dp; 0 when there are no clicks
 /// (never NaN, never a divide-by-zero).
 fn conversion_rate(orders: i64, clicks: i64) -> f64 {
@@ -189,7 +208,7 @@ fn valid_days(days: Option<i64>) -> Result<i64> {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Default, Serialize)]
 pub struct EarningsSummary {
     /// Pending + approved. Rejected commission is excluded — it was
     /// never earned — and reported in its own field.
@@ -443,13 +462,23 @@ async fn create_link(
 #[derive(Debug, Serialize)]
 pub struct LinksResponse {
     pub links: Vec<LinkOut>,
+    /// False when interest was never registered: links is empty and
+    /// the UI shows the register/pending state, not an error.
+    pub enrolled: bool,
+    pub affiliate_status: Option<String>,
 }
 
 async fn list_links(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<LinksResponse>>> {
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let Some((affiliate_id, status)) = optional_affiliate(&state.pool, &auth.user_id).await? else {
+        return Ok(Json(ApiResponse::new(LinksResponse {
+            links: Vec::new(),
+            enrolled: false,
+            affiliate_status: None,
+        })));
+    };
     let rows = sqlx::query(&format!(
         "{LINK_SELECT} WHERE l.affiliate_id = ? \
          ORDER BY l.created_at DESC, l.rowid DESC LIMIT 500"
@@ -458,7 +487,11 @@ async fn list_links(
     .fetch_all(&state.pool)
     .await?;
     let links = rows.iter().map(link_from_row).collect::<Result<Vec<_>>>()?;
-    Ok(Json(ApiResponse::new(LinksResponse { links })))
+    Ok(Json(ApiResponse::new(LinksResponse {
+        links,
+        enrolled: true,
+        affiliate_status: Some(status),
+    })))
 }
 
 /// Deactivate (soft-delete): the row and its history stay, the
@@ -940,6 +973,8 @@ pub struct Activity {
 
 #[derive(Debug, Serialize)]
 pub struct DashboardOut {
+    pub enrolled: bool,
+    pub affiliate_status: Option<String>,
     pub days: i64,
     /// Clicks in the window, from real click events.
     pub clicks: i64,
@@ -970,9 +1005,30 @@ async fn dashboard(
     Query(query): Query<DashboardQuery>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<DashboardOut>>> {
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
-    lazy_sync(&state.pool, Some(&affiliate_id)).await;
     let days = valid_days(query.days)?;
+    let Some((affiliate_id, affiliate_status)) =
+        optional_affiliate(&state.pool, &auth.user_id).await?
+    else {
+        return Ok(Json(ApiResponse::new(DashboardOut {
+            enrolled: false,
+            affiliate_status: None,
+            days,
+            clicks: 0,
+            orders: 0,
+            earnings_taka: 0,
+            conversion_rate: 0.0,
+            series: Vec::new(),
+            top_products: Vec::new(),
+            earnings: EarningsSummary::default(),
+            recent_activity: Vec::new(),
+            unique_visitors: 0,
+            product_views: 0,
+            delivered_orders: 0,
+            available_balance_taka: 0,
+            paid_taka: 0,
+        })));
+    };
+    lazy_sync(&state.pool, Some(&affiliate_id)).await;
     let window = window_bind(days);
     let pool = &state.pool;
 
@@ -1135,6 +1191,8 @@ async fn dashboard(
     .await?;
 
     Ok(Json(ApiResponse::new(DashboardOut {
+        enrolled: true,
+        affiliate_status: Some(affiliate_status),
         days,
         clicks,
         orders,
@@ -1263,6 +1321,8 @@ pub struct EarningsOut {
     /// the four summary cards always reconcile with each other.
     pub summary: EarningsSummary,
     pub history: Vec<EarningRow>,
+    pub enrolled: bool,
+    pub affiliate_status: Option<String>,
 }
 
 async fn earnings(
@@ -1270,7 +1330,16 @@ async fn earnings(
     Query(query): Query<EarningsQuery>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<EarningsOut>>> {
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let Some((affiliate_id, affiliate_status)) =
+        optional_affiliate(&state.pool, &auth.user_id).await?
+    else {
+        return Ok(Json(ApiResponse::new(EarningsOut {
+            summary: EarningsSummary::default(),
+            history: Vec::new(),
+            enrolled: false,
+            affiliate_status: None,
+        })));
+    };
     lazy_sync(&state.pool, Some(&affiliate_id)).await;
     let status = match query.status.as_deref() {
         None | Some("all") => None,
@@ -1329,7 +1398,12 @@ async fn earnings(
             status: row.try_get("status")?,
         });
     }
-    Ok(Json(ApiResponse::new(EarningsOut { summary, history })))
+    Ok(Json(ApiResponse::new(EarningsOut {
+        summary,
+        history,
+        enrolled: true,
+        affiliate_status: Some(affiliate_status),
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1397,16 +1471,28 @@ pub struct PaymentsOut {
     pub is_demo: bool,
     pub methods: Vec<MethodOut>,
     pub withdrawals: Vec<WithdrawalOut>,
+    pub enrolled: bool,
+    pub affiliate_status: Option<String>,
 }
 
 async fn payments(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<PaymentsOut>>> {
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
-    lazy_sync(&state.pool, Some(&affiliate_id)).await;
     let pool = &state.pool;
-    let available = available_taka(pool, &affiliate_id).await?;
+    let affiliate = optional_affiliate(pool, &auth.user_id).await?;
+    let (affiliate_id, affiliate_status) = match &affiliate {
+        Some((id, status)) => (id.clone(), Some(status.clone())),
+        None => (String::new(), None),
+    };
+    if affiliate.is_some() {
+        lazy_sync(pool, Some(&affiliate_id)).await;
+    }
+    let available = if affiliate.is_some() {
+        available_taka(pool, &affiliate_id).await?
+    } else {
+        0
+    };
     let summary = earnings_summary(pool, &affiliate_id, None).await?;
     let method_rows = sqlx::query(
         "SELECT id, kind, label, last4, is_default FROM payment_methods \
@@ -1447,6 +1533,8 @@ async fn payments(
         is_demo: true,
         methods,
         withdrawals,
+        enrolled: affiliate.is_some(),
+        affiliate_status,
     })))
 }
 
@@ -2634,6 +2722,44 @@ async fn admin_audit(
     Ok(())
 }
 
+/// GET one affiliate for the admin detail view. The admin UI has
+/// always called this; only PATCH existed, so detail loads failed
+/// (admin-affiliate bridge fix, 2026-12-13).
+async fn admin_get_affiliate(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<AdminAffiliate>>> {
+    require_role(&auth, &["admin"])?;
+    let row = sqlx::query(
+        "SELECT a.id, a.user_id, a.name, a.email, a.channel, a.code, a.status, \
+                a.commission_rate, a.clicks, a.orders, a.commissions, \
+                a.created_at, \
+                (SELECT COUNT(*) FROM affiliate_links l \
+                  WHERE l.affiliate_id = a.id) AS links \
+         FROM affiliates a WHERE a.id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("affiliate {id} not found")))?;
+    Ok(Json(ApiResponse::new(AdminAffiliate {
+        id: row.try_get("id")?,
+        user_id: row.try_get("user_id")?,
+        name: row.try_get("name")?,
+        email: row.try_get("email")?,
+        channel: row.try_get("channel")?,
+        code: row.try_get("code")?,
+        status: row.try_get("status")?,
+        commission_rate: row.try_get("commission_rate")?,
+        clicks: row.try_get("clicks")?,
+        orders: row.try_get("orders")?,
+        commissions_taka: row.try_get("commissions")?,
+        links: row.try_get("links")?,
+        created_at: row.try_get("created_at")?,
+    })))
+}
+
 /// PATCH {status?, commission_rate?} — commission_rate may be null
 /// (clear the rate); absent = unchanged. Parsed from raw JSON so
 /// null vs absent stays distinguishable.
@@ -3788,7 +3914,7 @@ async fn commission_tiers(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    let _affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let _ = &auth;
     let demo_rows = sqlx::query(
         "SELECT category_key, rate_percent FROM affiliate_demo_commission_rates ORDER BY category_key",
     )
@@ -4007,7 +4133,7 @@ async fn list_campaigns(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    let _affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let _ = &auth;
     let rows = sqlx::query(
         "SELECT id, name, description, bonus_percent, starts_at, ends_at, status \
          FROM affiliate_campaigns WHERE status = 'active' ORDER BY created_at DESC",
@@ -4274,7 +4400,7 @@ async fn affiliate_help(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    let _affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let _ = &auth;
     let settings = load_settings(&state.pool).await;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "sections": [
@@ -4711,7 +4837,8 @@ mod tests {
             .unwrap_err();
             assert!(matches!(err, ApiError::NotFound(_)), "pid={pid}");
         }
-        // Not enrolled: create and list both 404.
+        // Not enrolled: create still 404s (write needs a record),
+        // list returns an honest empty state instead of an error.
         let err = create_link(
             State(st.clone()),
             auth("u3-lc"),
@@ -4723,10 +4850,10 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
-        let err = list_links(State(st.clone()), auth("u3-lc"))
-            .await
-            .unwrap_err();
-        assert!(matches!(err, ApiError::NotFound(_)));
+        let res = list_links(State(st.clone()), auth("u3-lc")).await.unwrap();
+        assert!(!res.0.data.enrolled);
+        assert!(res.0.data.links.is_empty());
+        assert_eq!(res.0.data.affiliate_status, None);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -5815,6 +5942,57 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(before, after, "dead product click never counted");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn bridge_not_enrolled_empty_states_and_admin_detail() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "br").await;
+        let st = state(pool);
+        // Not enrolled: dashboard/earnings/payments are empty states.
+        let d = dashboard(
+            State(st.clone()),
+            Query(DashboardQuery { days: None }),
+            auth("u3-br"),
+        )
+        .await
+        .unwrap();
+        assert!(!d.0.data.enrolled && d.0.data.clicks == 0);
+        let e = earnings(
+            State(st.clone()),
+            Query(EarningsQuery {
+                status: None,
+                days: None,
+            }),
+            auth("u3-br"),
+        )
+        .await
+        .unwrap();
+        assert!(!e.0.data.enrolled && e.0.data.history.is_empty());
+        let pay = payments(State(st.clone()), auth("u3-br")).await.unwrap();
+        assert!(!pay.0.data.enrolled && pay.0.data.available_taka == 0);
+        assert!(pay.0.data.is_demo);
+        // Demo tiers/help load without a record, labeled demo.
+        let tiers = commission_tiers(State(st.clone()), auth("u3-br"))
+            .await
+            .unwrap();
+        assert_eq!(tiers.0.data["decided"], false);
+        // Admin detail bridge: enrolled affiliate loads, unknown 404s.
+        let admin = AuthUser {
+            user_id: "admin-br".into(),
+            email: "admin@t.test".into(),
+            role: "admin".into(),
+        };
+        let one = admin_get_affiliate(State(st.clone()), Path("aff1-br".into()), admin.clone())
+            .await
+            .unwrap();
+        assert_eq!(one.0.data.id, "aff1-br");
+        assert!(!one.0.data.code.is_empty());
+        let err = admin_get_affiliate(State(st.clone()), Path("nope".into()), admin)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 

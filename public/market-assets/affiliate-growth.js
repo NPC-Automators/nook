@@ -35,7 +35,7 @@
       box("tiers", t("Commission tiers", "কমিশন ধাপ"),
         '<p>' + esc(t(d.notice_en, d.notice_bn)) + '</p><ul>' + rows + '</ul>');
     }).catch(function (err) { showError("tiers", t("Commission tiers", "কমিশন ধাপ"), err); });
-    api("/api/v1/affiliate/creatives").then(function (d) {
+    if (ctx.me && ctx.me.already_signed_up) api("/api/v1/affiliate/creatives").then(function (d) {
       var banners = (d.banners || []).map(function (b) {
         return '<li>' + b.width + 'x' + b.height + ' — ' + esc(b.headline_bn) +
           ' (' + demoBadge() + ' ' + esc(String(b.demo_rate_percent)) + '%)</li>';
@@ -43,6 +43,12 @@
       box("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"),
         '<p>' + esc(d.share_text_bn) + '</p><ul>' + banners + '</ul>');
     }).catch(function (err) { showError("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"), err); });
+    if (!ctx.me || !ctx.me.already_signed_up) {
+      var pend = '<p>' + esc(t("Register your interest first. After manual approval this will show your own code and tools. Demo rates above are examples only, not a promise.", "আগে আগ্রহ নিবন্ধন করুন। ম্যানুয়াল অনুমোদনের পর এখানে আপনার নিজের কোড ও টুল দেখা যাবে। উপরের ডেমো হার শুধু উদাহরণ, প্রতিশ্রুতি নয়।")) + '</p>';
+      box("referral", t("Invite affiliates", "অ্যাফিলিয়েট আমন্ত্রণ"), pend);
+      box("tokens", t("Partner API tokens", "পার্টনার API টোকেন"), pend);
+      box("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"), pend);
+    } else {
     api("/api/v1/affiliate/referral").then(function (d) {
       box("referral", t("Invite affiliates", "অ্যাফিলিয়েট আমন্ত্রণ"),
         '<p>' + esc(t("Your invite code", "আপনার আমন্ত্রণ কোড")) + ': <strong>' +
@@ -82,6 +88,7 @@
           });
       });
     }).catch(function (err) { showError("tokens", t("Partner API tokens", "পার্টনার API টোকেন"), err); });
+    }
     api("/api/v1/affiliate/help").then(function (d) {
       var rows = (d.sections || []).map(function (s) {
         return '<h3>' + esc(t(s.title_en, s.title_bn)) + '</h3><p>' +

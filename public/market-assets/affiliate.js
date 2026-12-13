@@ -545,7 +545,7 @@ function bindApply() {
     err.hidden = true; btn.disabled = true;
     try {
       const res = await api("/api/v1/affiliate/signup", { method: "POST", body: { name, email, channel, ...(note ? { note: note.slice(0, 500) } : {}) } });
-      state.me = res;
+      state.me = { ...res, already_signed_up: true };
       toast(t("Interest registered — approval is manual.", "আগ্রহ নিবন্ধিত হয়েছে — অনুমোদন ম্যানুয়াল।"));
       boot(false);
     } catch (ex) {
@@ -555,13 +555,22 @@ function bindApply() {
   });
 }
 function pendingBanner() {
+  if (!state.me?.already_signed_up) return "";
   const status = String(state.me?.status || "").toLowerCase();
   if (status === "approved" || status === "active") return "";
+  const codeEn = state.me?.code ? ` Your code is <strong>${esc(state.me.code)}</strong>.` : "";
+  const codeBn = state.me?.code ? ` আপনার কোড <strong>${esc(state.me.code)}</strong>।` : "";
   const label = status === "rejected"
     ? t("Your affiliate application was not approved. Contact support if you think this is a mistake.", "আপনার অ্যাফিলিয়েট আবেদন অনুমোদিত হয়নি। ভুল মনে হলে সহায়তায় যোগাযোগ করুন।")
-    : t(`Your affiliate signup is <strong>${esc(state.me?.status || "pending")}</strong> — approval is manual. Your code is <strong>${esc(state.me?.code || "")}</strong>. Clicks on your links are tracked now; commission starts once approval and a campaign rate are in place.`,
-        `আপনার অ্যাফিলিয়েট নিবন্ধন <strong>${esc(state.me?.status || "pending")}</strong> অবস্থায় আছে — অনুমোদন ম্যানুয়াল। আপনার কোড <strong>${esc(state.me?.code || "")}</strong>। আপনার লিংকের ক্লিক এখনই ট্র্যাক হয়; অনুমোদন ও ক্যাম্পেইনের হার ঠিক হলে কমিশন শুরু হবে।`);
+    : t(`Your affiliate signup is <strong>${esc(state.me?.status || "pending")}</strong> — approval is manual.${codeEn} Clicks on your links are tracked now; commission starts once approval and a campaign rate are in place.`,
+        `আপনার অ্যাফিলিয়েট নিবন্ধন <strong>${esc(state.me?.status || "pending")}</strong> অবস্থায় আছে — অনুমোদন ম্যানুয়াল।${codeBn} আপনার লিংকের ক্লিক এখনই ট্র্যাক হয়; অনুমোদন ও ক্যাম্পেইনের হার ঠিক হলে কমিশন শুরু হবে।`);
   return `<div class="af-banner" role="status">${icon("alert")}<p>${label}</p></div>`;
+}
+function notEnrolledCard() {
+  return `<div class="af-card"><div class="af-empty">${icon("alert")}
+    <strong>${t("Register your interest first", "আগে আগ্রহ নিবন্ধন করুন")}</strong>
+    <p>${t("You are not an affiliate yet. Register your interest and approval is manual. This section will open with your links and earnings after registration.", "আপনি এখনো অ্যাফিলিয়েট নন। আগ্রহ নিবন্ধন করুন, অনুমোদন ম্যানুয়াল। নিবন্ধনের পর এই বিভাগে আপনার লিংক ও আয় দেখা যাবে।")}</p>
+    <button class="af-btn" data-nav="dashboard">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button></div></div>`;
 }
 
 /* ---------------- route render ---------------- */
@@ -585,6 +594,15 @@ async function renderRoute() {
     ${pendingBanner()}
     <div id="af-section"></div>`;
   const container = document.getElementById("af-section");
+  if (!state.me?.already_signed_up && !["dashboard", "products", "growth", "guide", "account"].includes(section.name)) {
+    container.innerHTML = notEnrolledCard();
+    return;
+  }
+  if (!state.me?.already_signed_up && section.name === "dashboard") {
+    container.innerHTML = applyHTML();
+    bindApply();
+    return;
+  }
 
   if (section.module && !registry.has(section.name) && !loadedModules.has(section.module)) {
     loadedModules.add(section.module);
@@ -836,12 +854,6 @@ async function boot(fetchIdentity = true) {
   }
   root.innerHTML = shellHTML();
   bindShell();
-  if (!state.me?.already_signed_up) {
-    document.querySelectorAll("[data-nav]").forEach((a) => a.removeAttribute("aria-current"));
-    document.getElementById("af-content").innerHTML = applyHTML();
-    bindApply();
-    return;
-  }
   renderRoute();
 }
 boot();
