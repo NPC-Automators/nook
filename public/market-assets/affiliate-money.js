@@ -117,6 +117,14 @@
           esc(t("Payouts are not live yet — requests are recorded as pending, no payment date is promised.",
                 "পেআউট এখনো চালু হয়নি — আবেদন অপেক্ষমাণ হিসেবে রেকর্ড করা হয়, পেমেন্টের কোনো তারিখের প্রতিশ্রুতি দেওয়া হয় না।")) +
           "</p></div>";
+        html += '<div class="affm-banner" role="note"><strong>' +
+          esc(t("Demo values", "ডেমো মান")) + "</strong><p>" +
+          esc(t("Demo minimum withdrawal: ", "ডেমো সর্বনিম্ন উত্তোলন: ") +
+              money(Number(d.demo_min_withdrawal_taka) || 500) + " · " +
+              t("Demo payout method: ", "ডেমো পেআউটের মাধ্যম: ") +
+              (d.demo_payout_method || "bkash") + ". " +
+              t("Examples only, not decided yet.", "শুধু উদাহরণ, এখনো ঠিক হয়নি।")) +
+          "</p></div>";
       }
 
       html += '<div class="affm-grid">' +

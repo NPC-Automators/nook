@@ -71,6 +71,13 @@ pub fn router() -> Router<AppState> {
             patch(patch_link_status),
         )
         .route("/api/v1/affiliate/events", post(create_event))
+        .route("/api/v1/affiliate/kyc", get(get_kyc).put(submit_kyc))
+        .route(
+            "/api/v1/affiliate/earnings/export",
+            get(export_earnings_csv),
+        )
+        .route("/api/v1/admin/affiliate-kyc", get(admin_list_kyc))
+        .route("/api/v1/admin/affiliate-kyc/:id", patch(admin_review_kyc))
         .route("/api/v1/admin/affiliates", get(admin_list_affiliates))
         .route("/api/v1/admin/affiliates/:id", patch(admin_patch_affiliate))
         .route(
@@ -108,6 +115,34 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v1/admin/affiliate-commission-rules/:id",
             put(admin_update_rule).delete(admin_delete_rule),
+        )
+        .route("/api/v1/affiliate/commission-tiers", get(commission_tiers))
+        .route("/api/v1/affiliate/creatives", get(creatives))
+        .route("/api/v1/affiliate/referral", get(referral_info))
+        .route("/api/v1/affiliate/referral/claim", post(claim_referral))
+        .route("/api/v1/affiliate/campaigns", get(list_campaigns))
+        .route(
+            "/api/v1/admin/affiliate-campaigns",
+            post(admin_create_campaign),
+        )
+        .route(
+            "/api/v1/affiliate/api-tokens",
+            post(create_api_token).get(list_api_tokens),
+        )
+        .route("/api/v1/affiliate/api-tokens/:id", delete(revoke_api_token))
+        .route("/api/v1/affiliate/partner/stats", get(partner_stats))
+        .route("/api/v1/affiliate/help", get(affiliate_help))
+        .route(
+            "/api/v1/admin/affiliate-ranking",
+            get(admin_affiliate_ranking),
+        )
+        .route(
+            "/api/v1/admin/affiliate-demo-connections",
+            get(admin_demo_connections),
+        )
+        .route(
+            "/api/v1/admin/affiliate-demo-connections/:provider",
+            put(admin_put_demo_connection),
         )
 }
 
@@ -456,7 +491,17 @@ async fn deactivate_link(
 // ---------------------------------------------------------------------------
 
 fn redirect(location: String) -> Response {
-    (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
+    // no-store: a browser/CDN-cached 302 would skip the server and
+    // the click would never be counted.
+    (
+        StatusCode::FOUND,
+        [
+            (header::LOCATION, location),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+    )
+        .into_response()
 }
 
 /// Minimal percent-encoding for a product id in a query value.
@@ -532,6 +577,22 @@ async fn track_link(
     if status != "active" {
         return redirect("/".into());
     }
+    // Product deleted/unpublished after the link was created:
+    // never send a buyer to a dead product page, count nothing
+    // (same visibility rule as link creation).
+    if let Some(pid) = &product_id {
+        let visible: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM products \
+             WHERE id = ? AND deleted = 0 AND status = 'active'",
+        )
+        .bind(pid)
+        .fetch_optional(&state.pool)
+        .await
+        .unwrap_or(None);
+        if visible.is_none() {
+            return redirect("/".into());
+        }
+    }
     let target = match &product_id {
         Some(pid) => format!("/commerce.html?view=product&id={}", encode_query_value(pid)),
         None => "/".to_string(),
@@ -592,14 +653,23 @@ async fn track_link(
                 // JS-readable on purpose (no HttpOnly): the buyer
                 // journey gate checks for an aff/ref cookie. Value
                 // is only the click id.
+                let secure = if headers
+                    .get("x-forwarded-proto")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.eq_ignore_ascii_case("https"))
+                {
+                    "; Secure"
+                } else {
+                    ""
+                };
                 for value in [
                     format!(
-                        "{REF_COOKIE}={}; Path=/; Max-Age={max_age}; SameSite=Lax",
+                        "{REF_COOKIE}={}; Path=/; Max-Age={max_age}; SameSite=Lax{secure}",
                         outcome.click_id
                     ),
                     format!(
                         "{VISITOR_COOKIE}={visitor_id}; Path=/; Max-Age={max_age}; \
-                         SameSite=Lax"
+                         SameSite=Lax{secure}"
                     ),
                 ] {
                     if let Ok(hv) = axum::http::HeaderValue::from_str(&value) {
@@ -1321,6 +1391,10 @@ pub struct PaymentsOut {
     /// No payout rail exists yet: requests are recorded as
     /// `pending` and no money moves automatically.
     pub payouts_live: bool,
+    /// Demo examples only (CEO 2026-12-13), labeled demo in UI.
+    pub demo_min_withdrawal_taka: i64,
+    pub demo_payout_method: String,
+    pub is_demo: bool,
     pub methods: Vec<MethodOut>,
     pub withdrawals: Vec<WithdrawalOut>,
 }
@@ -1362,11 +1436,15 @@ async fn payments(
         .iter()
         .map(withdrawal_from_row)
         .collect::<Result<Vec<_>>>()?;
+    let settings = load_settings(pool).await;
     Ok(Json(ApiResponse::new(PaymentsOut {
         available_taka: available,
         pending_taka: summary.pending_taka,
-        min_withdrawal_taka: None,
+        min_withdrawal_taka: settings.min_withdrawal_taka,
         payouts_live: false,
+        demo_min_withdrawal_taka: settings.demo_min_withdrawal_taka,
+        demo_payout_method: settings.demo_payout_method.clone(),
+        is_demo: true,
         methods,
         withdrawals,
     })))
@@ -1441,6 +1519,13 @@ async fn create_withdrawal(
             "a withdrawal request is already pending".into(),
         ));
     }
+    if let Some(min) = load_settings(&state.pool).await.min_withdrawal_taka {
+        if body.amount_taka < min {
+            return Err(ApiError::BadRequest(format!(
+                "amount_taka is below the minimum withdrawal of ৳{min}"
+            )));
+        }
+    }
     let available = available_taka(&mut *tx, &affiliate_id).await?;
     if body.amount_taka > available {
         return Err(ApiError::BadRequest(format!(
@@ -1506,6 +1591,16 @@ pub struct Settings {
     pub attribution_model: String,
     pub cookie_days: i64,
     pub return_period_days: i64,
+    /// Configurable minimum withdrawal. NULL until CEO/Mahin decide
+    /// a number; never invented in code (migration 040).
+    pub min_withdrawal_taka: Option<i64>,
+    /// DEMO minimum withdrawal (CEO 2026-12-13): display example
+    /// only until CEO/Mahin decide the real amount. Never used to
+    /// approve or block a real withdrawal.
+    pub demo_min_withdrawal_taka: i64,
+    /// DEMO payout method example: bkash | nagad | bank.
+    pub demo_payout_method: String,
+    pub is_demo: bool,
 }
 
 impl Default for Settings {
@@ -1515,6 +1610,10 @@ impl Default for Settings {
             attribution_model: "last_click".into(),
             cookie_days: 30,
             return_period_days: 15,
+            min_withdrawal_taka: None,
+            demo_min_withdrawal_taka: 500,
+            demo_payout_method: "bkash".into(),
+            is_demo: true,
         }
     }
 }
@@ -1522,7 +1621,9 @@ impl Default for Settings {
 async fn load_settings(pool: &SqlitePool) -> Settings {
     let row = sqlx::query(
         "SELECT attribution_window_days, attribution_model, cookie_days, \
-                return_period_days FROM affiliate_settings WHERE id = 1",
+                return_period_days, min_withdrawal_taka, \
+                demo_min_withdrawal_taka, demo_payout_method \
+         FROM affiliate_settings WHERE id = 1",
     )
     .fetch_optional(pool)
     .await;
@@ -1534,6 +1635,12 @@ async fn load_settings(pool: &SqlitePool) -> Settings {
                 .unwrap_or_else(|_| "last_click".into()),
             cookie_days: row.try_get("cookie_days").unwrap_or(30),
             return_period_days: row.try_get("return_period_days").unwrap_or(15),
+            min_withdrawal_taka: row.try_get("min_withdrawal_taka").unwrap_or(None),
+            demo_min_withdrawal_taka: row.try_get("demo_min_withdrawal_taka").unwrap_or(500),
+            demo_payout_method: row
+                .try_get("demo_payout_method")
+                .unwrap_or_else(|_| "bkash".into()),
+            is_demo: true,
         },
         _ => Settings::default(),
     }
@@ -1587,6 +1694,31 @@ pub fn is_bot_ua(ua: &str) -> bool {
     ]
     .iter()
     .any(|needle| ua.contains(needle))
+}
+
+/// Best-effort audit row outside a transaction (token/referral
+/// actions). Failure to log never blocks the action itself.
+async fn audit_best_effort(
+    pool: &SqlitePool,
+    actor: Option<&str>,
+    affiliate_id: Option<&str>,
+    action: &str,
+    entity: Option<&str>,
+    entity_id: Option<&str>,
+) {
+    let _ = sqlx::query(
+        "INSERT INTO affiliate_audit_logs \
+            (id, actor_user_id, affiliate_id, action, entity, entity_id, detail) \
+         VALUES (?, ?, ?, ?, ?, ?, NULL)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(actor)
+    .bind(affiliate_id)
+    .bind(action)
+    .bind(entity)
+    .bind(entity_id)
+    .execute(pool)
+    .await;
 }
 
 async fn audit_tx(
@@ -2404,18 +2536,16 @@ async fn admin_list_affiliates(
     let where_sql = "WHERE (? IS NULL OR a.status = ?) \
         AND (? IS NULL OR a.name LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\' \
              OR a.code LIKE ? ESCAPE '\\' OR a.id = ?)";
-    let total: i64 = sqlx::query_scalar(&format!(
-        "SELECT COUNT(*) FROM affiliates a {where_sql}"
-    ))
-    .bind(status)
-    .bind(status)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(query.q.as_deref().map(str::trim))
-    .fetch_one(&state.pool)
-    .await?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM affiliates a {where_sql}"))
+        .bind(status)
+        .bind(status)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(query.q.as_deref().map(str::trim))
+        .fetch_one(&state.pool)
+        .await?;
     let rows = sqlx::query(&format!(
         "SELECT a.id, a.user_id, a.name, a.email, a.channel, a.code, a.status, \
                 a.commission_rate, a.clicks, a.orders, a.commissions, \
@@ -2623,6 +2753,23 @@ async fn admin_put_settings(
     if let Some(n) = days("return_period_days", 0)? {
         settings.return_period_days = n;
     }
+    if let Some(v) = obj.get("min_withdrawal_taka") {
+        if v.is_null() {
+            settings.min_withdrawal_taka = None;
+        } else {
+            let n = v.as_i64().ok_or_else(|| {
+                ApiError::BadRequest(
+                    "min_withdrawal_taka must be a positive integer or null".into(),
+                )
+            })?;
+            if n <= 0 {
+                return Err(ApiError::BadRequest(
+                    "min_withdrawal_taka must be a positive integer or null".into(),
+                ));
+            }
+            settings.min_withdrawal_taka = Some(n);
+        }
+    }
     if let Some(model) = obj.get("attribution_model") {
         let model = model.as_str().unwrap_or("");
         if !matches!(model, "last_click" | "first_click") {
@@ -2632,23 +2779,50 @@ async fn admin_put_settings(
         }
         settings.attribution_model = model.to_string();
     }
+    if let Some(v) = obj.get("demo_min_withdrawal_taka") {
+        let n = v.as_i64().ok_or_else(|| {
+            ApiError::BadRequest("demo_min_withdrawal_taka must be a positive integer".into())
+        })?;
+        if n <= 0 {
+            return Err(ApiError::BadRequest(
+                "demo_min_withdrawal_taka must be a positive integer".into(),
+            ));
+        }
+        settings.demo_min_withdrawal_taka = n;
+    }
+    if let Some(v) = obj.get("demo_payout_method") {
+        let m = v.as_str().unwrap_or("");
+        if !matches!(m, "bkash" | "nagad" | "bank") {
+            return Err(ApiError::BadRequest(
+                "demo_payout_method must be bkash, nagad or bank".into(),
+            ));
+        }
+        settings.demo_payout_method = m.to_string();
+    }
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO affiliate_settings \
             (id, attribution_window_days, attribution_model, cookie_days, \
-             return_period_days, updated_at) \
-         VALUES (1, ?, ?, ?, ?, datetime('now')) \
+             return_period_days, min_withdrawal_taka, \
+             demo_min_withdrawal_taka, demo_payout_method, updated_at) \
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, datetime('now')) \
          ON CONFLICT(id) DO UPDATE SET \
             attribution_window_days = excluded.attribution_window_days, \
             attribution_model = excluded.attribution_model, \
             cookie_days = excluded.cookie_days, \
             return_period_days = excluded.return_period_days, \
+            min_withdrawal_taka = excluded.min_withdrawal_taka, \
+            demo_min_withdrawal_taka = excluded.demo_min_withdrawal_taka, \
+            demo_payout_method = excluded.demo_payout_method, \
             updated_at = datetime('now')",
     )
     .bind(settings.attribution_window_days)
     .bind(&settings.attribution_model)
     .bind(settings.cookie_days)
     .bind(settings.return_period_days)
+    .bind(settings.min_withdrawal_taka)
+    .bind(settings.demo_min_withdrawal_taka)
+    .bind(&settings.demo_payout_method)
     .execute(&mut *tx)
     .await?;
     audit_tx(
@@ -2845,8 +3019,7 @@ async fn admin_approve_commission(
     auth: AuthUser,
     body: Option<Json<serde_json::Value>>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    admin_transition_commission(&state, &auth, &id, "approved", reason_from_body(&body))
-        .await
+    admin_transition_commission(&state, &auth, &id, "approved", reason_from_body(&body)).await
 }
 
 async fn admin_reject_commission(
@@ -2855,8 +3028,7 @@ async fn admin_reject_commission(
     auth: AuthUser,
     body: Option<Json<serde_json::Value>>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    admin_transition_commission(&state, &auth, &id, "rejected", reason_from_body(&body))
-        .await
+    admin_transition_commission(&state, &auth, &id, "rejected", reason_from_body(&body)).await
 }
 
 async fn admin_list_withdrawals(
@@ -3274,6 +3446,1056 @@ async fn admin_delete_rule(
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Affiliate KYC (migration 040, additive): stored for manual admin
+// review. No external KYC provider is involved; approval is a human
+// decision recorded with reviewer and note. NID is returned masked
+// to the affiliate and in admin lists.
+// ---------------------------------------------------------------------------
+
+fn mask_tail(value: &str, keep: usize) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    if chars.len() <= keep {
+        return "*".repeat(chars.len());
+    }
+    let tail: String = chars[chars.len() - keep..].iter().collect();
+    format!("{}{}", "*".repeat(chars.len() - keep), tail)
+}
+
+#[derive(Debug, Serialize)]
+pub struct KycOut {
+    pub status: String,
+    pub full_name: Option<String>,
+    pub nid_masked: Option<String>,
+    pub phone: Option<String>,
+    pub payment_kind: Option<String>,
+    pub payment_account_masked: Option<String>,
+    pub review_note: Option<String>,
+    pub submitted_at: Option<String>,
+    pub reviewed_at: Option<String>,
+}
+
+fn kyc_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<KycOut> {
+    Ok(KycOut {
+        status: row.try_get("status")?,
+        full_name: row.try_get("full_name")?,
+        nid_masked: row
+            .try_get::<Option<String>, _>("nid_number")?
+            .map(|v| mask_tail(&v, 4)),
+        phone: row.try_get("phone")?,
+        payment_kind: row.try_get("payment_kind")?,
+        payment_account_masked: row
+            .try_get::<Option<String>, _>("payment_account")?
+            .map(|v| mask_tail(&v, 4)),
+        review_note: row.try_get("review_note")?,
+        submitted_at: row.try_get("submitted_at")?,
+        reviewed_at: row.try_get("reviewed_at")?,
+    })
+}
+
+const KYC_SELECT: &str = "SELECT affiliate_id, full_name, nid_number, phone, \
+    payment_kind, payment_account, status, review_note, submitted_at, \
+    reviewed_at FROM affiliate_kyc";
+
+async fn get_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<KycOut>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let row = sqlx::query(&format!("{KYC_SELECT} WHERE affiliate_id = ?"))
+        .bind(&affiliate_id)
+        .fetch_optional(&state.pool)
+        .await?;
+    let out = match row {
+        Some(row) => kyc_from_row(&row)?,
+        None => KycOut {
+            status: "not_submitted".into(),
+            full_name: None,
+            nid_masked: None,
+            phone: None,
+            payment_kind: None,
+            payment_account_masked: None,
+            review_note: None,
+            submitted_at: None,
+            reviewed_at: None,
+        },
+    };
+    Ok(Json(ApiResponse::new(out)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SubmitKycBody {
+    pub full_name: String,
+    pub nid_number: String,
+    pub phone: String,
+    pub payment_kind: String,
+    pub payment_account: String,
+}
+
+async fn submit_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<SubmitKycBody>,
+) -> Result<Json<ApiResponse<KycOut>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    check_rate("affiliate-kyc", &auth.user_id, AFFILIATE_PER_MIN)?;
+    let full_name = body.full_name.trim().to_string();
+    if full_name.chars().count() < 3 || full_name.chars().count() > 100 {
+        return Err(ApiError::BadRequest(
+            "full_name must be between 3 and 100 characters".into(),
+        ));
+    }
+    let nid: String = body
+        .nid_number
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    if !matches!(nid.len(), 10 | 13 | 17) {
+        return Err(ApiError::BadRequest(
+            "nid_number must be a 10, 13 or 17 digit NID number".into(),
+        ));
+    }
+    let phone: String = body.phone.chars().filter(|c| c.is_ascii_digit()).collect();
+    if phone.len() != 11 || !phone.starts_with("01") {
+        return Err(ApiError::BadRequest(
+            "phone must be an 11 digit Bangladeshi mobile number starting with 01".into(),
+        ));
+    }
+    let payment_kind = body.payment_kind.trim().to_lowercase();
+    if !matches!(payment_kind.as_str(), "bkash" | "nagad" | "bank" | "rocket") {
+        return Err(ApiError::BadRequest(
+            "payment_kind must be bkash, nagad, rocket or bank".into(),
+        ));
+    }
+    let payment_account: String = body
+        .payment_account
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    if !(11..=20).contains(&payment_account.len()) {
+        return Err(ApiError::BadRequest(
+            "payment_account must be between 11 and 20 digits".into(),
+        ));
+    }
+    let mut tx = state.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO affiliate_kyc \
+            (affiliate_id, full_name, nid_number, phone, payment_kind, \
+             payment_account, status, review_note, submitted_at, \
+             reviewed_at, reviewed_by) \
+         VALUES (?, ?, ?, ?, ?, ?, 'pending', NULL, datetime('now'), NULL, NULL) \
+         ON CONFLICT(affiliate_id) DO UPDATE SET \
+            full_name = excluded.full_name, \
+            nid_number = excluded.nid_number, \
+            phone = excluded.phone, \
+            payment_kind = excluded.payment_kind, \
+            payment_account = excluded.payment_account, \
+            status = 'pending', review_note = NULL, \
+            submitted_at = datetime('now'), \
+            reviewed_at = NULL, reviewed_by = NULL",
+    )
+    .bind(&affiliate_id)
+    .bind(&full_name)
+    .bind(&nid)
+    .bind(&phone)
+    .bind(&payment_kind)
+    .bind(&payment_account)
+    .execute(&mut *tx)
+    .await?;
+    audit_tx(
+        &mut tx,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "kyc_submitted",
+        Some("affiliate_kyc"),
+        Some(&affiliate_id),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    get_kyc(State(state), auth).await
+}
+
+async fn admin_list_kyc(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<Vec<serde_json::Value>>>> {
+    require_role(&auth, &["admin"])?;
+    let rows = sqlx::query(&format!(
+        "{KYC_SELECT} ORDER BY submitted_at DESC LIMIT 200"
+    ))
+    .fetch_all(&state.pool)
+    .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let kyc = kyc_from_row(row)?;
+        out.push(serde_json::json!({
+            "affiliate_id": row.try_get::<String, _>("affiliate_id")?,
+            "status": kyc.status,
+            "full_name": kyc.full_name,
+            "nid_masked": kyc.nid_masked,
+            "phone": kyc.phone,
+            "payment_kind": kyc.payment_kind,
+            "payment_account_masked": kyc.payment_account_masked,
+            "review_note": kyc.review_note,
+            "submitted_at": kyc.submitted_at,
+            "reviewed_at": kyc.reviewed_at,
+        }));
+    }
+    Ok(Json(ApiResponse::new(out)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ReviewKycBody {
+    pub status: String,
+    pub review_note: Option<String>,
+}
+
+async fn admin_review_kyc(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<ReviewKycBody>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    if !matches!(body.status.as_str(), "approved" | "rejected") {
+        return Err(ApiError::BadRequest(
+            "status must be approved or rejected".into(),
+        ));
+    }
+    let note = body
+        .review_note
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if body.status == "rejected" && note.is_none() {
+        return Err(ApiError::BadRequest(
+            "review_note is required when rejecting KYC".into(),
+        ));
+    }
+    let mut tx = state.pool.begin().await?;
+    let done = sqlx::query(
+        "UPDATE affiliate_kyc SET status = ?, review_note = ?, \
+            reviewed_at = datetime('now'), reviewed_by = ? \
+         WHERE affiliate_id = ?",
+    )
+    .bind(&body.status)
+    .bind(&note)
+    .bind(&auth.user_id)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(format!(
+            "kyc for affiliate {id} not found"
+        )));
+    }
+    audit_tx(
+        &mut tx,
+        Some(&auth.user_id),
+        Some(&id),
+        "kyc_reviewed",
+        Some("affiliate_kyc"),
+        Some(&id),
+        Some(&body.status),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "affiliate_id": id,
+        "status": body.status,
+        "review_note": note,
+    }))))
+}
+
+/// Earnings statement as CSV (additive report export). Scoped to the
+/// caller's own commissions only, like every affiliate read.
+async fn export_earnings_csv(State(state): State<AppState>, auth: AuthUser) -> Result<Response> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    lazy_sync(&state.pool, Some(&affiliate_id)).await;
+    let rows = sqlx::query(
+        "SELECT order_ref, product_name, amount_taka, status, created_at \
+         FROM affiliate_commissions WHERE affiliate_id = ? \
+         ORDER BY created_at DESC, rowid DESC LIMIT 5000",
+    )
+    .bind(&affiliate_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let esc = |v: &str| format!("\"{}\"", v.replace('"', "\"\""));
+    let mut csv = String::from("order_ref,product_name,amount_taka,status,created_at\n");
+    for row in &rows {
+        csv.push_str(&format!(
+            "{},{},{},{},{}\n",
+            esc(&row
+                .try_get::<Option<String>, _>("order_ref")?
+                .unwrap_or_default()),
+            esc(&row
+                .try_get::<Option<String>, _>("product_name")?
+                .unwrap_or_default()),
+            row.try_get::<i64, _>("amount_taka")?,
+            esc(&row.try_get::<String, _>("status")?),
+            esc(&row
+                .try_get::<Option<String>, _>("created_at")?
+                .unwrap_or_default()),
+        ));
+    }
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"nook-affiliate-earnings.csv\"",
+            ),
+        ],
+        csv,
+    )
+        .into_response())
+}
+
+// ---------------------------------------------------------------------------
+// Growth options (2026-12-12, additive): creatives, referral,
+// campaigns, partner API tokens, commission tiers with DEMO rates,
+// help/terms structure. Nothing existing removed. Demo commission
+// rates are display-only, labeled demo in every response, and are
+// never used by resolve_rate or commission creation. Referral
+// commission percent and campaign bonus amounts stay NULL/unset
+// until CEO/Mahin decide; no business number is invented here.
+// ---------------------------------------------------------------------------
+
+fn demo_rate_for_category(category: &str) -> f64 {
+    let c = category.to_ascii_lowercase();
+    if c.contains("electron") || c.contains("phone") || c.contains("gadget") {
+        3.0
+    } else if c.contains("fashion") || c.contains("cloth") || c.contains("shoe") {
+        8.0
+    } else if c.contains("beauty") || c.contains("skin") || c.contains("cosmetic") {
+        10.0
+    } else if c.contains("home") || c.contains("kitchen") || c.contains("decor") {
+        6.0
+    } else if c.contains("grocery") || c.contains("food") {
+        2.0
+    } else if c.contains("health") || c.contains("wellness") {
+        7.0
+    } else {
+        5.0
+    }
+}
+
+async fn commission_tiers(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let _affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let demo_rows = sqlx::query(
+        "SELECT category_key, rate_percent FROM affiliate_demo_commission_rates ORDER BY category_key",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    let demo_rates: Vec<serde_json::Value> = demo_rows
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "category_key": r.try_get::<String, _>("category_key").unwrap_or_default(),
+                "rate_percent": r.try_get::<f64, _>("rate_percent").unwrap_or(0.0),
+                "is_demo": true,
+                "label_en": "Demo commission - not decided yet",
+                "label_bn": "ডেমো কমিশন - আসল হার এখনো ঠিক হয়নি",
+            })
+        })
+        .collect();
+    let settings = load_settings(&state.pool).await;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "decided": false,
+        "notice_en": "Per-product commission is not decided yet. Rates below are demo only, not a promise.",
+        "notice_bn": "প্রতিটা প্রোডাক্টের কমিশন এখনো ঠিক হয়নি। নিচের হারগুলো শুধু ডেমো, কোনো প্রতিশ্রুতি নয়।",
+        "demo_rates": demo_rates,
+        "attribution_window_days": settings.attribution_window_days,
+        "attribution_model": settings.attribution_model,
+        "return_period_days": settings.return_period_days,
+        "min_withdrawal_taka": settings.min_withdrawal_taka,
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct CreativesQuery {
+    product_id: Option<String>,
+}
+
+async fn creatives(
+    State(state): State<AppState>,
+    Query(query): Query<CreativesQuery>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let link = sqlx::query(
+        "SELECT code, product_id FROM affiliate_links \
+         WHERE affiliate_id = ? AND status = 'active' \
+           AND (? IS NULL OR product_id = ?) ORDER BY created_at DESC LIMIT 1",
+    )
+    .bind(&affiliate_id)
+    .bind(&query.product_id)
+    .bind(&query.product_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (code, product_id) = match link {
+        Some(r) => (
+            r.try_get::<String, _>("code")?,
+            r.try_get::<Option<String>, _>("product_id")?,
+        ),
+        None => (String::new(), query.product_id.clone()),
+    };
+    let mut name = "Nook product".to_string();
+    let mut price: i64 = 0;
+    let mut category = "default".to_string();
+    if let Some(pid) = &product_id {
+        if let Some(r) = sqlx::query("SELECT name, price, category FROM products WHERE id = ?")
+            .bind(pid)
+            .fetch_optional(&state.pool)
+            .await?
+        {
+            name = r.try_get("name")?;
+            price = r.try_get("price")?;
+            category = r.try_get("category")?;
+        }
+    }
+    let demo_rate = demo_rate_for_category(&category);
+    let share_url = if code.is_empty() {
+        String::new()
+    } else {
+        format!("/api/v1/affiliate/track/{code}")
+    };
+    let share_text_en = format!(
+        "{name} - {price} taka on Nook. Order here: {share_url} (Demo commission {demo_rate}% - not decided yet)"
+    );
+    let share_text_bn = format!(
+        "{name} - Nook-এ {price} টাকা। অর্ডার করুন: {share_url} (ডেমো কমিশন {demo_rate}% - আসল হার এখনো ঠিক হয়নি)"
+    );
+    let banners: Vec<serde_json::Value> = [(1200, 628), (1080, 1080), (1080, 1920)]
+        .iter()
+        .map(|(w, h)| {
+            serde_json::json!({
+                "width": w, "height": h,
+                "headline_en": name, "headline_bn": name,
+                "sub_en": format!("{price} taka on Nook"),
+                "sub_bn": format!("Nook-এ {price} টাকা"),
+                "demo_label_en": "Demo commission - not decided yet",
+                "demo_label_bn": "ডেমো কমিশন - আসল হার এখনো ঠিক হয়নি",
+                "demo_rate_percent": demo_rate, "is_demo": true,
+                "share_url": share_url,
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "product_id": product_id, "product_name": name, "price_taka": price,
+        "category": category, "share_url": share_url,
+        "share_text_en": share_text_en, "share_text_bn": share_text_bn,
+        "banners": banners,
+        "demo_commission": {"rate_percent": demo_rate, "is_demo": true,
+            "label_en": "Demo commission - not decided yet",
+            "label_bn": "ডেমো কমিশন - আসল হার এখনো ঠিক হয়নি"},
+    }))))
+}
+
+async fn referral_info(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let existing: Option<Option<String>> =
+        sqlx::query_scalar("SELECT referral_code FROM affiliates WHERE id = ?")
+            .bind(&affiliate_id)
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or(None);
+    let code = match existing.flatten() {
+        Some(c) if !c.is_empty() => c,
+        _ => {
+            let suffix = Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase();
+            let c = format!("NK-REF-{suffix}");
+            let _ = sqlx::query("UPDATE affiliates SET referral_code = ? WHERE id = ?")
+                .bind(&c)
+                .bind(&affiliate_id)
+                .execute(&state.pool)
+                .await;
+            c
+        }
+    };
+    let referred: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM affiliate_referrals WHERE referrer_affiliate_id = ?",
+    )
+    .bind(&affiliate_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+    let referral_percent: Option<f64> = sqlx::query_scalar(
+        "SELECT referral_commission_percent FROM affiliate_settings WHERE id = 1",
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten()
+    .flatten();
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "referral_code": code,
+        "invite_path": format!("/affiliate.html?ref={code}"),
+        "referred_count": referred,
+        "referral_commission_percent": referral_percent,
+        "referral_commission_decided": referral_percent.is_some(),
+        "notice_en": "Referral commission percent is not decided yet.",
+        "notice_bn": "রেফারেল কমিশনের হার এখনো ঠিক হয়নি।",
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct ClaimReferralBody {
+    code: String,
+}
+
+async fn claim_referral(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<ClaimReferralBody>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    check_rate("affiliate-referral-claim", &auth.user_id, AFFILIATE_PER_MIN)?;
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let referrer: Option<String> =
+        sqlx::query_scalar("SELECT id FROM affiliates WHERE referral_code = ?")
+            .bind(body.code.trim())
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or(None);
+    let referrer = referrer.ok_or_else(|| ApiError::NotFound("referral code not found".into()))?;
+    if referrer == affiliate_id {
+        return Err(ApiError::BadRequest("you cannot refer yourself".into()));
+    }
+    sqlx::query(
+        "INSERT OR IGNORE INTO affiliate_referrals \
+         (id, referrer_affiliate_id, referred_affiliate_id) VALUES (?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&referrer)
+    .bind(&affiliate_id)
+    .execute(&state.pool)
+    .await?;
+    audit_best_effort(
+        &state.pool,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "referral_claimed",
+        Some("affiliate_referral"),
+        Some(&referrer),
+    )
+    .await;
+    let _ = sqlx::query(
+        "UPDATE affiliates SET referred_by_affiliate_id = ? WHERE id = ? \
+         AND referred_by_affiliate_id IS NULL",
+    )
+    .bind(&referrer)
+    .bind(&affiliate_id)
+    .execute(&state.pool)
+    .await;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "claimed": true, "referrer_affiliate_id": referrer,
+    }))))
+}
+
+async fn list_campaigns(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let _affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let rows = sqlx::query(
+        "SELECT id, name, description, bonus_percent, starts_at, ends_at, status \
+         FROM affiliate_campaigns WHERE status = 'active' ORDER BY created_at DESC",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    let campaigns: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.try_get::<String, _>("id").unwrap_or_default(),
+                "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                "description": r.try_get::<String, _>("description").unwrap_or_default(),
+                "bonus_percent": r.try_get::<Option<f64>, _>("bonus_percent").unwrap_or(None),
+                "bonus_decided": r.try_get::<Option<f64>, _>("bonus_percent").unwrap_or(None).is_some(),
+                "starts_at": r.try_get::<Option<String>, _>("starts_at").unwrap_or(None),
+                "ends_at": r.try_get::<Option<String>, _>("ends_at").unwrap_or(None),
+                "status": r.try_get::<String, _>("status").unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "campaigns": campaigns }),
+    )))
+}
+
+async fn admin_create_campaign(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    require_role(&auth, &["admin"])?;
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::BadRequest("body must be an object".into()))?;
+    let name = obj
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if name.is_empty() {
+        return Err(ApiError::BadRequest("name is required".into()));
+    }
+    let bonus = match obj.get("bonus_percent") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) => {
+            let n = v.as_f64().ok_or_else(|| {
+                ApiError::BadRequest("bonus_percent must be a number or null".into())
+            })?;
+            if !(0.0..=100.0).contains(&n) {
+                return Err(ApiError::BadRequest(
+                    "bonus_percent must be between 0 and 100".into(),
+                ));
+            }
+            Some(n)
+        }
+    };
+    let status = obj
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("draft");
+    if !matches!(status, "draft" | "active" | "ended") {
+        return Err(ApiError::BadRequest(
+            "status must be draft, active or ended".into(),
+        ));
+    }
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO affiliate_campaigns \
+         (id, name, description, bonus_percent, starts_at, ends_at, status, created_by) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(name)
+    .bind(
+        obj.get("description")
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+    )
+    .bind(bonus)
+    .bind(obj.get("starts_at").and_then(|v| v.as_str()))
+    .bind(obj.get("ends_at").and_then(|v| v.as_str()))
+    .bind(status)
+    .bind(&auth.user_id)
+    .execute(&state.pool)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(serde_json::json!({
+            "id": id, "name": name, "bonus_percent": bonus, "status": status,
+        }))),
+    ))
+}
+
+fn token_hash(token: &str) -> String {
+    // Stored hashed only; the plain token is shown once at creation.
+    visitor_hash(token)
+}
+
+async fn create_api_token(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    check_rate("affiliate-api-token", &auth.user_id, AFFILIATE_PER_MIN)?;
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("partner-api")
+        .trim()
+        .to_string();
+    let token = format!("nk_aff_{}", Uuid::new_v4().simple());
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO affiliate_api_tokens (id, affiliate_id, name, token_hash) VALUES (?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&affiliate_id)
+    .bind(&name)
+    .bind(token_hash(&token))
+    .execute(&state.pool)
+    .await?;
+    audit_best_effort(
+        &state.pool,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "api_token_created",
+        Some("affiliate_api_token"),
+        Some(&id),
+    )
+    .await;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(serde_json::json!({
+            "id": id, "name": name, "token": token,
+            "notice_en": "Save this token now. It will not be shown again.",
+            "notice_bn": "টোকেনটা এখনই সেভ করুন। আবার দেখানো হবে না।",
+        }))),
+    ))
+}
+
+async fn list_api_tokens(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let rows = sqlx::query(
+        "SELECT id, name, last_used_at, revoked_at, created_at FROM affiliate_api_tokens \
+         WHERE affiliate_id = ? ORDER BY created_at DESC",
+    )
+    .bind(&affiliate_id)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    let tokens: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.try_get::<String, _>("id").unwrap_or_default(),
+                "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                "last_used_at": r.try_get::<Option<String>, _>("last_used_at").unwrap_or(None),
+                "revoked_at": r.try_get::<Option<String>, _>("revoked_at").unwrap_or(None),
+                "created_at": r.try_get::<String, _>("created_at").unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "tokens": tokens }),
+    )))
+}
+
+async fn revoke_api_token(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let done = sqlx::query(
+        "UPDATE affiliate_api_tokens SET revoked_at = datetime('now') \
+         WHERE id = ? AND affiliate_id = ? AND revoked_at IS NULL",
+    )
+    .bind(&id)
+    .bind(&affiliate_id)
+    .execute(&state.pool)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(format!("token {id} not found")));
+    }
+    audit_best_effort(
+        &state.pool,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "api_token_revoked",
+        Some("affiliate_api_token"),
+        Some(&id),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "revoked": true }),
+    )))
+}
+
+async fn partner_stats(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .ok_or_else(|| ApiError::Forbidden("partner token required".into()))?;
+    // Per-token cap plus a global cap so token guessing is bounded
+    // even when every guess is a different token.
+    check_rate("affiliate-partner-stats", &token_hash(bearer.trim()), 60)?;
+    check_rate("affiliate-partner-stats-global", "all", 600)?;
+    let row = sqlx::query(
+        "SELECT id, affiliate_id FROM affiliate_api_tokens \
+         WHERE token_hash = ? AND revoked_at IS NULL",
+    )
+    .bind(token_hash(bearer.trim()))
+    .fetch_optional(&state.pool)
+    .await
+    .unwrap_or(None)
+    .ok_or_else(|| ApiError::Forbidden("invalid partner token".into()))?;
+    let token_id: String = row.try_get("id")?;
+    let affiliate_id: String = row.try_get("affiliate_id")?;
+    let _ =
+        sqlx::query("UPDATE affiliate_api_tokens SET last_used_at = datetime('now') WHERE id = ?")
+            .bind(&token_id)
+            .execute(&state.pool)
+            .await;
+    let clicks: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id = ? AND is_valid = 1",
+    )
+    .bind(&affiliate_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+    let links: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM affiliate_links WHERE affiliate_id = ? AND status = 'active'",
+    )
+    .bind(&affiliate_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+    let earnings: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(amount_taka), 0) FROM affiliate_commissions \
+         WHERE affiliate_id = ? AND status IN ('pending','approved','paid')",
+    )
+    .bind(&affiliate_id)
+    .fetch_one(&state.pool)
+    .await
+    .unwrap_or(0);
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "affiliate_id": affiliate_id, "active_links": links,
+        "valid_clicks": clicks, "earnings_taka": earnings,
+        "read_only": true,
+    }))))
+}
+
+async fn affiliate_help(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let _affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let settings = load_settings(&state.pool).await;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "sections": [
+            {"key": "how_it_works",
+             "title_en": "How affiliate earning works",
+             "title_bn": "অ্যাফিলিয়েট আয় যেভাবে কাজ করে",
+             "body_en": "Share your product link. When a buyer orders through it and the order is delivered, commission is recorded after the return period.",
+             "body_bn": "আপনার প্রোডাক্ট লিংক শেয়ার করুন। ক্রেতা অর্ডার করে ডেলিভারি পেলে, রিটার্ন সময় পার হলে কমিশন যোগ হয়।"},
+            {"key": "demo_commission",
+             "title_en": "Demo commission",
+             "title_bn": "ডেমো কমিশন",
+             "body_en": "Per-product commission is not decided yet. Any rate marked Demo is an example only, not a promise.",
+             "body_bn": "প্রতিটা প্রোডাক্টের কমিশন এখনো ঠিক হয়নি। ডেমো লেখা হার শুধু উদাহরণ, কোনো প্রতিশ্রুতি নয়।"},
+            {"key": "attribution",
+             "title_en": "Attribution window",
+             "title_bn": "অ্যাট্রিবিউশন সময়",
+             "body_en": format!("Orders are attributed for {} days, model: {}.", settings.attribution_window_days, settings.attribution_model),
+             "body_bn": format!("{} দিনের মধ্যে অর্ডার আপনার লিংকের হিসাবে ধরা হয়, মডেল: {}।", settings.attribution_window_days, settings.attribution_model)},
+            {"key": "payout",
+             "title_en": "Payout",
+             "title_bn": "পেআউট",
+             "body_en": "Withdrawal is a request. Payout method and schedule will be announced after decision.",
+             "body_bn": "উত্তোলন একটি অনুরোধ। পেআউটের মাধ্যম ও সময় সিদ্ধান্তের পর জানানো হবে।"},
+        ],
+        "terms_decided": false,
+        "notice_en": "Final affiliate terms will be published after CEO/Mahin decisions.",
+        "notice_bn": "চূড়ান্ত অ্যাফিলিয়েট শর্ত সিদ্ধান্তের পর প্রকাশ করা হবে।",
+    }))))
+}
+
+/// Admin affiliate ranking + report (CEO 2026-12-13): every
+/// affiliate ranked by sales amount, with clicks, orders,
+/// earnings and conversion. Display only; champion bonus payout
+/// is a later decision, nothing is paid from this endpoint.
+async fn admin_affiliate_ranking(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    lazy_sync(&state.pool, None).await;
+    let rows = sqlx::query(
+        "SELECT a.id, a.name, a.email, a.code, a.status, \
+            (SELECT COUNT(*) FROM affiliate_clicks c \
+              WHERE c.affiliate_id = a.id AND c.is_valid = 1) AS clicks, \
+            (SELECT COUNT(*) FROM affiliate_conversions cv \
+              WHERE cv.affiliate_id = a.id AND cv.status != 'reversed') AS orders, \
+            (SELECT COALESCE(SUM(cv.order_total_taka), 0) \
+               FROM affiliate_conversions cv \
+              WHERE cv.affiliate_id = a.id AND cv.status != 'reversed') AS sales_taka, \
+            (SELECT COALESCE(SUM(cm.amount_taka), 0) \
+               FROM affiliate_commissions cm \
+              WHERE cm.affiliate_id = a.id \
+                AND cm.status IN ('pending','approved','paid')) AS earnings_taka \
+         FROM affiliates a \
+         ORDER BY sales_taka DESC, orders DESC, clicks DESC, a.created_at ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::new();
+    let (mut tc, mut to, mut ts, mut te) = (0i64, 0i64, 0i64, 0i64);
+    for (i, row) in rows.iter().enumerate() {
+        let clicks: i64 = row.try_get("clicks").unwrap_or(0);
+        let orders: i64 = row.try_get("orders").unwrap_or(0);
+        let sales: i64 = row.try_get("sales_taka").unwrap_or(0);
+        let earnings: i64 = row.try_get("earnings_taka").unwrap_or(0);
+        tc += clicks;
+        to += orders;
+        ts += sales;
+        te += earnings;
+        items.push(serde_json::json!({
+            "rank": i + 1,
+            "id": row.try_get::<String, _>("id")?,
+            "name": row.try_get::<String, _>("name")?,
+            "email": row.try_get::<String, _>("email")?,
+            "code": row.try_get::<String, _>("code")?,
+            "status": row.try_get::<String, _>("status")?,
+            "clicks": clicks,
+            "orders": orders,
+            "sales_taka": sales,
+            "earnings_taka": earnings,
+            "conversion_percent": if clicks > 0 {
+                (orders as f64 * 10000.0 / clicks as f64).round() / 100.0
+            } else { 0.0 },
+        }));
+    }
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "items": items,
+        "totals": {
+            "affiliates": items.len(),
+            "clicks": tc, "orders": to,
+            "sales_taka": ts, "earnings_taka": te,
+        },
+        "ranked_by": "sales_taka",
+        "champion_bonus_decided": false,
+        "notice_en": "Ranking is display only. Champion bonus is not decided yet and nothing is paid from this screen.",
+        "notice_bn": "র‍্যাংক শুধু দেখানোর জন্য। চ্যাম্পিয়ন বোনাস এখনো ঠিক হয়নি, এই স্ক্রিন থেকে কোনো টাকা দেওয়া হয় না।",
+    }))))
+}
+
+/// Demo external-company connections (CEO 2026-12-13): option
+/// records only. Status is always not_connected_demo; saving
+/// non-secret config never connects anything and never reports
+/// fake success. Real keys are added later via secure process.
+async fn admin_demo_connections(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    let rows = sqlx::query(
+        "SELECT provider_key, display_name_en, display_name_bn, status, \
+                merchant_id, sender_id, note, updated_at \
+         FROM affiliate_demo_connections ORDER BY provider_key",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            serde_json::json!({
+                "provider_key": row.try_get::<String, _>("provider_key").unwrap_or_default(),
+                "display_name_en": row.try_get::<String, _>("display_name_en").unwrap_or_default(),
+                "display_name_bn": row.try_get::<String, _>("display_name_bn").unwrap_or_default(),
+                "status": row.try_get::<String, _>("status").unwrap_or_default(),
+                "is_demo": true,
+                "connected": false,
+                "merchant_id": row.try_get::<Option<String>, _>("merchant_id").unwrap_or(None),
+                "sender_id": row.try_get::<Option<String>, _>("sender_id").unwrap_or(None),
+                "note": row.try_get::<Option<String>, _>("note").unwrap_or(None),
+                "updated_at": row.try_get::<String, _>("updated_at").unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "items": items,
+        "is_demo": true,
+        "notice_en": "Demo options only. Nothing is connected. Add real company keys later to go live.",
+        "notice_bn": "শুধু ডেমো অপশন। কিছুই সংযুক্ত নয়। পরে আসল কোম্পানির key যোগ করলে চালু হবে।",
+    }))))
+}
+
+async fn admin_put_demo_connection(
+    State(state): State<AppState>,
+    Path(provider): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    if !matches!(
+        provider.as_str(),
+        "payout_gateway" | "bkash" | "nagad" | "bank" | "sms"
+    ) {
+        return Err(ApiError::NotFound(format!(
+            "demo connection {provider} not found"
+        )));
+    }
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::BadRequest("body must be an object".into()))?;
+    // Secrets are never accepted or stored here. Reject key-like
+    // fields so nobody pastes a real API key into a demo record.
+    for key in obj.keys() {
+        let k = key.to_lowercase();
+        if k.contains("key")
+            || k.contains("secret")
+            || k.contains("password")
+            || k.contains("token")
+        {
+            return Err(ApiError::BadRequest(
+                "do not store secret keys here; real keys are added later through a secure process"
+                    .into(),
+            ));
+        }
+    }
+    let text = |key: &str| -> Result<Option<String>> {
+        match obj.get(key) {
+            None => Ok(None),
+            Some(v) if v.is_null() => Ok(Some(String::new())),
+            Some(v) => v
+                .as_str()
+                .map(|s| Some(s.trim().chars().take(200).collect()))
+                .ok_or_else(|| ApiError::BadRequest(format!("{key} must be text"))),
+        }
+    };
+    let mut tx = state.pool.begin().await?;
+    for (key, column) in [
+        ("merchant_id", "merchant_id"),
+        ("sender_id", "sender_id"),
+        ("note", "note"),
+    ] {
+        if let Some(value) = text(key)? {
+            let value = if value.is_empty() { None } else { Some(value) };
+            sqlx::query(&format!(
+                "UPDATE affiliate_demo_connections SET {column} = ?, \
+                 updated_at = datetime('now') WHERE provider_key = ?"
+            ))
+            .bind(&value)
+            .bind(&provider)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    audit_tx(
+        &mut tx,
+        Some(&auth.user_id),
+        None,
+        "affiliate_demo_connection_updated",
+        Some("affiliate_demo_connections"),
+        Some(&provider),
+        Some(&body.to_string()),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "provider_key": provider,
+        "status": "not_connected_demo",
+        "is_demo": true,
+        "connected": false,
+        "notice_en": "Demo config saved. Nothing is connected yet.",
+        "notice_bn": "ডেমো তথ্য সংরক্ষিত। এখনো কিছুই সংযুক্ত নয়।",
+    }))))
+}
 
 #[cfg(test)]
 mod tests {
@@ -4345,6 +5567,361 @@ mod tests {
         assert_eq!(commission, "paid");
         assert_eq!(payout, "paid");
         assert_eq!(ledger, 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+    #[tokio::test]
+    async fn kyc_submit_review_and_min_withdrawal_setting() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "kyc").await;
+        let st = state(pool);
+        // Not submitted yet.
+        let res = get_kyc(State(st.clone()), auth("u1-kyc")).await.unwrap();
+        assert_eq!(res.0.data.status, "not_submitted");
+        // Invalid NID rejected.
+        let err = submit_kyc(
+            State(st.clone()),
+            auth("u1-kyc"),
+            Json(SubmitKycBody {
+                full_name: "Test Affiliate".into(),
+                nid_number: "123".into(),
+                phone: "01712345678".into(),
+                payment_kind: "bkash".into(),
+                payment_account: "01712345678".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        // Valid submit -> pending, masked NID.
+        let res = submit_kyc(
+            State(st.clone()),
+            auth("u1-kyc"),
+            Json(SubmitKycBody {
+                full_name: "Test Affiliate".into(),
+                nid_number: "1234567890123".into(),
+                phone: "01712345678".into(),
+                payment_kind: "bkash".into(),
+                payment_account: "01712345678".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data.status, "pending");
+        assert_eq!(res.0.data.nid_masked.as_deref(), Some("*********0123"));
+        // Other affiliate cannot see it as theirs.
+        let res = get_kyc(State(st.clone()), auth("u2-kyc")).await.unwrap();
+        assert_eq!(res.0.data.status, "not_submitted");
+        // Admin review: reject needs note, approve works.
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('admin-kyc', 'admin-kyc@t.test', 'x', 'Admin', 'admin')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let admin = AuthUser {
+            user_id: "admin-kyc".into(),
+            email: "a@t.test".into(),
+            role: "admin".into(),
+        };
+        let err = admin_review_kyc(
+            State(st.clone()),
+            Path("aff1-kyc".into()),
+            admin.clone(),
+            Json(ReviewKycBody {
+                status: "rejected".into(),
+                review_note: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let res = admin_review_kyc(
+            State(st.clone()),
+            Path("aff1-kyc".into()),
+            admin.clone(),
+            Json(ReviewKycBody {
+                status: "approved".into(),
+                review_note: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data["status"], "approved");
+        // Minimum withdrawal is configurable, not invented: set 500,
+        // a 100 request is refused, payments reports the setting.
+        seed_commission(&st.pool, "aff1-kyc", None, None, 1000, "approved").await;
+        let res = admin_put_settings(
+            State(st.clone()),
+            admin,
+            Json(serde_json::json!({"min_withdrawal_taka": 500})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data.min_withdrawal_taka, Some(500));
+        let pay = payments(State(st.clone()), auth("u1-kyc")).await.unwrap();
+        assert_eq!(pay.0.data.min_withdrawal_taka, Some(500));
+        let err = create_withdrawal(
+            State(st.clone()),
+            auth("u1-kyc"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 100,
+                method_id: Some("pm1-kyc".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Pre-launch link verification (CEO 2026-12-12, payment and
+    /// commission decisions excluded): code uniqueness, stored
+    /// fields, lowercase code, UTM storage, expiry window, and a
+    /// product deleted after link creation.
+    #[tokio::test]
+    async fn link_generation_and_tracking_prelaunch_e2e() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "e2e").await;
+        let st = state(pool);
+
+        // Generate many links: every code unique, stored fields exact.
+        let mut codes = std::collections::HashSet::new();
+        let mut first = None;
+        for i in 0..10 {
+            let (_, res) = create_link(
+                State(st.clone()),
+                auth("u1-e2e"),
+                Json(CreateLinkBody {
+                    product_id: Some("p1-e2e".into()),
+                    label: Some(format!("promo {i}")),
+                }),
+            )
+            .await
+            .unwrap();
+            assert!(codes.insert(res.0.data.code.clone()), "duplicate code");
+            if first.is_none() {
+                first = Some(res.0.data);
+            }
+        }
+        let link = first.unwrap();
+        let (aff, pid, label, status, clicks): (
+            String,
+            Option<String>,
+            Option<String>,
+            String,
+            i64,
+        ) = sqlx::query_as(
+            "SELECT affiliate_id, product_id, label, status, clicks \
+                 FROM affiliate_links WHERE id = ?",
+        )
+        .bind(&link.id)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(aff, "aff1-e2e");
+        assert_eq!(pid.as_deref(), Some("p1-e2e"));
+        assert_eq!(label.as_deref(), Some("promo 0"));
+        assert_eq!((status.as_str(), clicks), ("active", 0));
+
+        // Lowercase code still tracks; UTM stored on the click row.
+        let resp = track(
+            &st,
+            &link.code.to_ascii_lowercase(),
+            "Mozilla/5.0",
+            Some("nook_aff_visitor=visitor-e2e"),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::FOUND);
+        assert_eq!(
+            resp.headers().get(header::LOCATION).unwrap(),
+            "/commerce.html?view=product&id=p1-e2e"
+        );
+        let (utm, valid, unique): (Option<String>, i64, i64) = sqlx::query_as(
+            "SELECT utm_source, is_valid, is_unique FROM affiliate_clicks \
+             WHERE link_id = ?",
+        )
+        .bind(&link.id)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(utm.as_deref(), Some("fb"));
+        assert_eq!((valid, unique), (1, 1));
+
+        // Attribution live inside window, dead after expiry:
+        // order from the cookie attributes, expired does not.
+        let oid = seed_order(&st.pool, "one-e2e", "u3-e2e", "placed").await;
+        attribute_checkout(
+            &st.pool,
+            "u3-e2e",
+            Some("nook_aff_visitor=visitor-e2e"),
+            std::slice::from_ref(&oid),
+        )
+        .await
+        .unwrap();
+        let conv: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_conversions WHERE order_id = ?")
+                .bind(&oid)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(conv, 1, "order attributed from cookie");
+        sqlx::query(
+            "UPDATE affiliate_attributions \
+             SET expires_at = datetime('now', '-1 day')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        // Also age the click past the window so ref fallback is dead.
+        sqlx::query(
+            "UPDATE affiliate_clicks \
+             SET created_at = datetime('now', '-31 days')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let oid2 = seed_order(&st.pool, "two-e2e", "u3-e2e", "placed").await;
+        attribute_checkout(
+            &st.pool,
+            "u3-e2e",
+            Some("nook_aff_visitor=visitor-e2e"),
+            std::slice::from_ref(&oid2),
+        )
+        .await
+        .unwrap();
+        let conv2: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_conversions WHERE order_id = ?")
+                .bind(&oid2)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(conv2, 0, "expired attribution must not attribute");
+
+        // Product deleted after link creation: home, no new click.
+        sqlx::query("UPDATE products SET deleted = 1 WHERE id = 'p1-e2e'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_clicks")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+        let resp = track(&st, &link.code, "Mozilla/5.0", None).await;
+        assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/");
+        assert!(!set_cookies(&resp).contains("nook_aff_ref="));
+        let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_clicks")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after, "dead product click never counted");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn ranking_demo_settings_and_demo_connections() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "rank").await;
+        let st = state(pool);
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('admin-rank', 'admin-rank@t.test', 'x', 'Admin', 'admin')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let admin = AuthUser {
+            user_id: "admin-rank".into(),
+            email: "a@t.test".into(),
+            role: "admin".into(),
+        };
+        // aff2 outsells aff1: rank 1 must be aff2.
+        for (oid, aff, total) in [
+            ("o-rank-1", "aff1-rank", 1000i64),
+            ("o-rank-2", "aff2-rank", 5000i64),
+        ] {
+            sqlx::query(
+                "INSERT INTO orders (id, user_id, order_number, status, total) \
+                 VALUES (?, 'u3-rank', ?, 'delivered', ?)",
+            )
+            .bind(oid)
+            .bind(format!("NK-{oid}"))
+            .bind(total)
+            .execute(&st.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO affiliate_conversions \
+                    (id, order_id, affiliate_id, order_total_taka, status) \
+                 VALUES (?, ?, ?, ?, 'attributed')",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(oid)
+            .bind(aff)
+            .bind(total)
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        }
+        seed_commission(&st.pool, "aff2-rank", None, None, 250, "approved").await;
+        let res = admin_affiliate_ranking(State(st.clone()), admin.clone())
+            .await
+            .unwrap();
+        let items = res.0.data["items"].as_array().unwrap();
+        assert_eq!(items[0]["rank"], 1);
+        assert_eq!(items[0]["id"], "aff2-rank");
+        assert_eq!(items[0]["sales_taka"], 5000);
+        assert_eq!(items[0]["earnings_taka"], 250);
+        assert_eq!(res.0.data["totals"]["sales_taka"], 6000);
+        assert_eq!(res.0.data["champion_bonus_decided"], false);
+        // Non-admin refused.
+        assert!(admin_affiliate_ranking(State(st.clone()), auth("u1-rank"))
+            .await
+            .is_err());
+        // Demo settings: defaults labeled demo, editable, real
+        // minimum stays undecided (None).
+        let res = admin_put_settings(
+            State(st.clone()),
+            admin.clone(),
+            Json(serde_json::json!({
+                "demo_min_withdrawal_taka": 700,
+                "demo_payout_method": "nagad"
+            })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data.demo_min_withdrawal_taka, 700);
+        assert_eq!(res.0.data.demo_payout_method, "nagad");
+        assert!(res.0.data.is_demo);
+        assert_eq!(res.0.data.min_withdrawal_taka, None);
+        // Demo connections: five providers, none connected, secret
+        // fields rejected, non-secret config saves honestly.
+        let res = admin_demo_connections(State(st.clone()), admin.clone())
+            .await
+            .unwrap();
+        let items = res.0.data["items"].as_array().unwrap();
+        assert_eq!(items.len(), 5);
+        assert!(items
+            .iter()
+            .all(|i| i["connected"] == false && i["status"] == "not_connected_demo"));
+        let err = admin_put_demo_connection(
+            State(st.clone()),
+            Path("bkash".into()),
+            admin.clone(),
+            Json(serde_json::json!({"api_key": "should-not-store"})),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let res = admin_put_demo_connection(
+            State(st.clone()),
+            Path("bkash".into()),
+            admin,
+            Json(serde_json::json!({"merchant_id": "DEMO-MERCHANT"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data["connected"], false);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

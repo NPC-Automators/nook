@@ -65,8 +65,8 @@ use crate::models::order::{
 };
 use crate::models::{de_page, de_per_page, ApiResponse, Paginated, Pagination};
 use crate::pricing::{
-    apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total, shipping_fee_for_with_threshold,
-    subtotal, validate_stacking, Coupon, PricedLine,
+    apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total,
+    shipping_fee_for_with_threshold, subtotal, validate_stacking, Coupon, PricedLine,
 };
 use crate::ratelimit::{
     check_rate, check_rate_window_n_info, insert_rate_headers,

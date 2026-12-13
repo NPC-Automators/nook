@@ -195,10 +195,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/admin/backup/status", get(backup_status))
         .route("/api/v1/admin/backup", post(create_backup))
-        .route(
-            "/api/v1/admin/backup/download/:name",
-            get(download_backup),
-        )
+        .route("/api/v1/admin/backup/download/:name", get(download_backup))
 }
 
 // ---------------------------------------------------------------------------
@@ -875,13 +872,11 @@ async fn get_store(
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
     let cols = store_cols(crate::settings::commission_bp(&state.pool).await);
-    let row = sqlx::query(&format!(
-        "SELECT {cols} FROM stores st WHERE st.id = ?"
-    ))
-    .bind(&id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("store not found".into()))?;
+    let row = sqlx::query(&format!("SELECT {cols} FROM stores st WHERE st.id = ?"))
+        .bind(&id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("store not found".into()))?;
     let mut store = store_json(&row)?;
     let rows = sqlx::query(
         "SELECT id, amount, method, status, reference, created_at \
@@ -1610,14 +1605,13 @@ async fn patch_ipr_report(
     let why = reason(&body.reason)?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     // Accept the row id or the public ref (slice_b4 keys on ref).
-    let row = sqlx::query(
-        "SELECT id, status, listing FROM ipr_reports WHERE id = ? OR ref = ? LIMIT 1",
-    )
-        .bind(&id)
-        .bind(&id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("IPR report not found".into()))?;
+    let row =
+        sqlx::query("SELECT id, status, listing FROM ipr_reports WHERE id = ? OR ref = ? LIMIT 1")
+            .bind(&id)
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(|| ApiError::NotFound("IPR report not found".into()))?;
     let row_id: String = row.try_get("id")?;
     let current: String = row.try_get("status")?;
     let listing: String = row.try_get("listing")?;
@@ -1686,9 +1680,7 @@ fn order_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
     let placed_at = s(r, "placed_at")?;
     let status = s(r, "status")?;
     let age_hours = chrono::NaiveDateTime::parse_from_str(&placed_at, "%Y-%m-%d %H:%M:%S")
-        .map(|placed| {
-            (chrono::Utc::now().naive_utc() - placed).num_minutes() as f64 / 60.0
-        })
+        .map(|placed| (chrono::Utc::now().naive_utc() - placed).num_minutes() as f64 / 60.0)
         .unwrap_or(0.0);
     let sla_status = if age_hours > 48.0
         && !matches!(status.as_str(), "delivered" | "completed" | "cancelled")
@@ -3332,7 +3324,11 @@ async fn patch_coupon(
         "coupon.update",
         "product_coupon",
         &id,
-        Some(if current_active != 0 { "active" } else { "inactive" }),
+        Some(if current_active != 0 {
+            "active"
+        } else {
+            "inactive"
+        }),
         Some(match body.active {
             Some(true) => "active",
             Some(false) => "inactive",
@@ -3588,9 +3584,7 @@ async fn patch_contact_message(
                 Ok(()) => (true, Value::Null),
                 Err(category) => (
                     false,
-                    json!(format!(
-                        "reply stored; email not sent ({category})"
-                    )),
+                    json!(format!("reply stored; email not sent ({category})")),
                 ),
             }
         }
@@ -3838,7 +3832,10 @@ async fn put_settings(
         .bind(&auth.user_id)
         .execute(&mut *tx)
         .await?;
-        changed.push(format!("{key}: {} -> {value}", before.as_deref().unwrap_or("-")));
+        changed.push(format!(
+            "{key}: {} -> {value}",
+            before.as_deref().unwrap_or("-")
+        ));
     }
     audit(
         &mut tx,
@@ -4297,7 +4294,9 @@ struct BrandBody {
 fn brand_name(raw: &str) -> Result<String> {
     let name = raw.trim().to_string();
     if name.is_empty() || name.chars().count() > 120 {
-        return Err(ApiError::BadRequest("brand name must be 1-120 chars".into()));
+        return Err(ApiError::BadRequest(
+            "brand name must be 1-120 chars".into(),
+        ));
     }
     Ok(name)
 }
@@ -4340,12 +4339,11 @@ async fn create_brand(
     )
     .await?;
     tx.commit().await?;
-    let product_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM products WHERE brand = ? AND deleted = 0",
-    )
-    .bind(&name)
-    .fetch_one(&state.pool)
-    .await?;
+    let product_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE brand = ? AND deleted = 0")
+            .bind(&name)
+            .fetch_one(&state.pool)
+            .await?;
     Ok((
         StatusCode::CREATED,
         Json(ApiResponse::new(json!({
@@ -4387,11 +4385,10 @@ async fn rename_brand(
         .rows_affected();
     // Registry: rename in place, or drop the old row when the new
     // name is already registered (a merge).
-    let new_registered: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM brands WHERE name = ?")
-            .bind(&new_name)
-            .fetch_one(&mut *tx)
-            .await?;
+    let new_registered: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brands WHERE name = ?")
+        .bind(&new_name)
+        .fetch_one(&mut *tx)
+        .await?;
     if new_registered > 0 {
         sqlx::query("DELETE FROM brands WHERE name = ?")
             .bind(&old_name)
@@ -4441,12 +4438,11 @@ async fn delete_brand(
     let name = brand_name(q.name.as_deref().unwrap_or(""))?;
     let why = clean(&q.reason);
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let in_use: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM products WHERE brand = ? AND deleted = 0",
-    )
-    .bind(&name)
-    .fetch_one(&mut *tx)
-    .await?;
+    let in_use: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE brand = ? AND deleted = 0")
+            .bind(&name)
+            .fetch_one(&mut *tx)
+            .await?;
     if in_use > 0 {
         return Err(ApiError::Conflict(format!(
             "brand '{name}' is still used by {in_use} products; rename or move them first"
@@ -4499,18 +4495,14 @@ async fn post_dispute_message(
     admin(&auth)?;
     let text = body.body.trim().to_string();
     if text.is_empty() || text.chars().count() > 2000 {
-        return Err(ApiError::BadRequest(
-            "body must be 1-2000 chars".into(),
-        ));
+        return Err(ApiError::BadRequest("body must be 1-2000 chars".into()));
     }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let row = sqlx::query(
-        "SELECT user_id, store_id, order_id, status FROM disputes WHERE id = ?",
-    )
-    .bind(&id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("dispute not found".into()))?;
+    let row = sqlx::query("SELECT user_id, store_id, order_id, status FROM disputes WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("dispute not found".into()))?;
     let buyer_id: String = row.try_get("user_id")?;
     let store_id: Option<String> = row.try_get("store_id")?;
     let order_id: String = row.try_get("order_id")?;
@@ -4541,9 +4533,7 @@ async fn post_dispute_message(
     // Notify buyer + seller (best-effort, after commit).
     let mut recipients = vec![buyer_id.clone()];
     if let Some(sid) = &store_id {
-        if let Ok(Some(owner)) =
-            super::notifications::store_owner_id(&state.pool, sid).await
-        {
+        if let Ok(Some(owner)) = super::notifications::store_owner_id(&state.pool, sid).await {
             if owner != buyer_id {
                 recipients.push(owner);
             }
@@ -4563,12 +4553,11 @@ async fn post_dispute_message(
         )
         .await;
     }
-    let row = sqlx::query(
-        "SELECT id, author_role, body, created_at FROM dispute_messages WHERE id = ?",
-    )
-    .bind(&message_id)
-    .fetch_one(&state.pool)
-    .await?;
+    let row =
+        sqlx::query("SELECT id, author_role, body, created_at FROM dispute_messages WHERE id = ?")
+            .bind(&message_id)
+            .fetch_one(&state.pool)
+            .await?;
     Ok((
         StatusCode::CREATED,
         Json(ApiResponse::new(json!({
@@ -4804,7 +4793,11 @@ async fn create_coupon(
     // Coupons are decided OFF as a programme: a new coupon is
     // created inactive unless the admin explicitly sends
     // active: true. Nothing here seeds coupon data.
-    let active = if body.active.unwrap_or(false) { 1i64 } else { 0 };
+    let active = if body.active.unwrap_or(false) {
+        1i64
+    } else {
+        0
+    };
     sqlx::query(
         "INSERT INTO product_coupons \
          (id, product_id, store_id, code, kind, percent, off, min_spend, \
@@ -4862,18 +4855,16 @@ async fn delete_coupon(
         .and_then(|Json(b)| clean(&b.reason))
         .unwrap_or_default();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let code: Option<String> =
-        sqlx::query_scalar("SELECT code FROM product_coupons WHERE id = ?")
-            .bind(&id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let code: Option<String> = sqlx::query_scalar("SELECT code FROM product_coupons WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?;
     let code = code.ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
-    let redemptions: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = ?",
-    )
-    .bind(&id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let redemptions: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = ?")
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?;
     if redemptions > 0 {
         return Err(ApiError::Conflict(format!(
             "coupon has {redemptions} redemptions and cannot be deleted; deactivate it instead"
@@ -4954,7 +4945,11 @@ async fn patch_review(
         },
         "review",
         &id,
-        Some(if current_hidden != 0 { "hidden" } else { "visible" }),
+        Some(if current_hidden != 0 {
+            "hidden"
+        } else {
+            "visible"
+        }),
         Some(if body.hidden { "hidden" } else { "visible" }),
         ip_of(&ip).as_deref(),
         Some(&why),
@@ -5002,11 +4997,9 @@ async fn broadcast_notification(
     // skipped (they cannot sign in to read it).
     let recipients: Vec<String> = match audience.as_str() {
         "all" => {
-            sqlx::query_scalar(
-                "SELECT id FROM users WHERE suspended_at IS NULL LIMIT 100000",
-            )
-            .fetch_all(&state.pool)
-            .await?
+            sqlx::query_scalar("SELECT id FROM users WHERE suspended_at IS NULL LIMIT 100000")
+                .fetch_all(&state.pool)
+                .await?
         }
         "buyers" => {
             sqlx::query_scalar(
@@ -5182,15 +5175,16 @@ async fn create_backup(
     body: Option<Json<DeleteBody>>,
 ) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
     admin(&auth)?;
-    let why = body
-        .as_ref()
-        .and_then(|Json(b)| clean(&b.reason));
+    let why = body.as_ref().and_then(|Json(b)| clean(&b.reason));
     let db_path = db_file_path(&state.pool).await?;
     let dir = backups_dir(&db_path);
     std::fs::create_dir_all(&dir)
         .map_err(|e| ApiError::Internal(format!("could not create backups dir: {e}")))?;
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-    let name = format!("nook-backup-{stamp}-{}.db", &Uuid::new_v4().simple().to_string()[..8]);
+    let name = format!(
+        "nook-backup-{stamp}-{}.db",
+        &Uuid::new_v4().simple().to_string()[..8]
+    );
     let dest = dir.join(&name);
     // VACUUM INTO takes a string literal; the path is derived from
     // the DB location + a generated name (no request input), and
@@ -5241,8 +5235,7 @@ async fn download_backup(
     }
     let db_path = db_file_path(&state.pool).await?;
     let path = backups_dir(&db_path).join(&name);
-    let bytes = std::fs::read(&path)
-        .map_err(|_| ApiError::NotFound("backup not found".into()))?;
+    let bytes = std::fs::read(&path).map_err(|_| ApiError::NotFound("backup not found".into()))?;
     Ok((
         StatusCode::OK,
         [
@@ -5746,12 +5739,11 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0]["action"], "suspend");
         assert_eq!(items[0]["reason"], "fraud reports");
-        let audit_reason: Option<String> = sqlx::query_scalar(
-            "SELECT reason FROM admin_audit_log WHERE action = 'user.suspend'",
-        )
-        .fetch_one(&state.pool)
-        .await
-        .unwrap();
+        let audit_reason: Option<String> =
+            sqlx::query_scalar("SELECT reason FROM admin_audit_log WHERE action = 'user.suspend'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
         assert_eq!(audit_reason.as_deref(), Some("fraud reports"));
         // Reactivate restores user, via-user store and hidden product.
         let out = patch_user_suspension(
@@ -5799,12 +5791,11 @@ mod tests {
         assert_eq!(out.0.data["moderation_reason"], "blurry photos");
         assert_eq!(out.0.data["moderated_by"], "admin1");
         assert!(out.0.data["moderated_at"].is_string());
-        let action: String = sqlx::query_scalar(
-            "SELECT action FROM admin_audit_log WHERE target_id = 'prod1'",
-        )
-        .fetch_one(&state.pool)
-        .await
-        .unwrap();
+        let action: String =
+            sqlx::query_scalar("SELECT action FROM admin_audit_log WHERE target_id = 'prod1'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
         assert_eq!(action, "product_reject");
     }
 
@@ -5858,7 +5849,9 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(fin.0.data["commission_revenue"], 100);
-        let public = public_platform_settings(State(state.clone())).await.unwrap();
+        let public = public_platform_settings(State(state.clone()))
+            .await
+            .unwrap();
         assert_eq!(public.0.data["free_shipping_threshold"], 2000);
         assert_eq!(public.0.data["buyer_protection_days"], 20);
         assert_eq!(public.0.data["non_receipt_days"], 90);
@@ -6095,12 +6088,11 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(out.0.data["hidden"], true);
-        let (rating, count): (f64, i64) = sqlx::query_as(
-            "SELECT rating, reviews_count FROM products WHERE id = 'prod1'",
-        )
-        .fetch_one(&state.pool)
-        .await
-        .unwrap();
+        let (rating, count): (f64, i64) =
+            sqlx::query_as("SELECT rating, reviews_count FROM products WHERE id = 'prod1'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
         assert_eq!(rating, 5.0);
         assert_eq!(count, 1);
     }
@@ -6191,14 +6183,10 @@ mod tests {
         .unwrap();
         assert_eq!(out.0.data["sent_count"], 1);
         // Backup create + status + traversal guard.
-        let (status, out) = create_backup(
-            State(state.clone()),
-            auth("admin1", "admin"),
-            None,
-            None,
-        )
-        .await
-        .unwrap();
+        let (status, out) =
+            create_backup(State(state.clone()), auth("admin1", "admin"), None, None)
+                .await
+                .unwrap();
         assert_eq!(status, StatusCode::CREATED);
         assert!(out.0.data["size_bytes"].as_u64().unwrap() > 0);
         let name = out.0.data["name"].as_str().unwrap().to_string();
@@ -6214,13 +6202,9 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
-        let resp = download_backup(
-            State(state.clone()),
-            auth("admin1", "admin"),
-            Path(name),
-        )
-        .await
-        .unwrap();
+        let resp = download_backup(State(state.clone()), auth("admin1", "admin"), Path(name))
+            .await
+            .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
     }
 }

@@ -301,3 +301,13 @@
   .afl-skel::after { animation: none; }
   .afl-btn, .afl-icon-btn { transition: none; }
 }
+
+/* QR overlay (offline sharing, CEO 2026-12-13) */
+.afl-qr-overlay{position:fixed;inset:0;background:rgba(20,20,25,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:90}
+.afl-qr-card{background:#fff;color:#19191f;border-radius:16px;padding:20px;max-width:360px;width:100%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.25)}
+.afl-qr-card h3{margin:0 0 12px;font-size:18px}
+.afl-qr-img svg{width:220px;height:220px;max-width:100%}
+.afl-qr-url{word-break:break-all;font-size:12px;color:#555;margin:10px 0}
+.afl-qr-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+@media (max-width:480px){.afl-qr-card{padding:16px}.afl-qr-img svg{width:190px;height:190px}}
+.afl-qr-card{max-height:92vh;overflow-y:auto}

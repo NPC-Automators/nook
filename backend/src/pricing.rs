@@ -466,11 +466,7 @@ pub fn standard_shipping_fee(cart_subtotal: i64, city: &str) -> i64 {
 }
 
 /// Same, with an admin-configured free-shipping threshold (039).
-pub fn standard_shipping_fee_with_threshold(
-    cart_subtotal: i64,
-    city: &str,
-    threshold: i64,
-) -> i64 {
+pub fn standard_shipping_fee_with_threshold(cart_subtotal: i64, city: &str, threshold: i64) -> i64 {
     if cart_subtotal >= threshold {
         0
     } else if is_dhaka(city) {

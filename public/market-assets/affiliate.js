@@ -114,6 +114,8 @@ const SECTIONS = [
   { name: "links", icon: "link", label: () => t("My Links", "আমার লিংক"), title: () => t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক"), desc: () => t("Your links and how each one performs.", "আপনার লিংক ও প্রতিটির পারফরম্যান্স।"), module: "affiliate-links.js" },
   { name: "earnings", icon: "wallet", label: () => t("Earnings", "আয়"), title: () => t("Earnings", "আয়"), desc: () => t("Commission earned, pending, approved and rejected.", "অর্জিত, অপেক্ষমাণ, অনুমোদিত ও প্রত্যাখ্যাত কমিশন।"), module: "affiliate-links.js" },
   { name: "payments", icon: "card", label: () => t("Payments", "পেমেন্ট"), title: () => t("Payments", "পেমেন্ট"), desc: () => t("Payment methods and withdrawal requests.", "পেমেন্ট পদ্ধতি ও উত্তোলনের অনুরোধ।"), module: "affiliate-money.js" },
+  { name: "growth", icon: "link", label: () => t("Growth", "গ্রোথ"), title: () => t("Growth Tools", "গ্রোথ টুলস"), desc: () => t("Banners, referral, campaigns, API tokens and demo commission tiers.", "ব্যানার, রেফারেল, ক্যাম্পেইন, API টোকেন ও ডেমো কমিশন ধাপ।"), module: "affiliate-growth.js" },
+  { name: "guide", icon: "shield", label: () => t("Guide", "গাইড"), title: () => t("Affiliate Guide", "অ্যাফিলিয়েট গাইড"), desc: () => t("How to create a link, share it, track results and request a withdrawal.", "কীভাবে লিংক তৈরি, শেয়ার, ফলাফল দেখা ও উত্তোলনের অনুরোধ করবেন।"), module: "affiliate-guide.js" },
   { name: "account", icon: "user", label: () => t("Account", "অ্যাকাউন্ট"), title: () => t("Account", "অ্যাকাউন্ট"), desc: () => t("Profile, KYC, notifications and support.", "প্রোফাইল, KYC, বিজ্ঞপ্তি ও সহায়তা।"), module: "affiliate-account.js" },
 ];
 const sectionOf = (name) => SECTIONS.find((s) => s.name === name) || SECTIONS[0];
@@ -519,6 +521,7 @@ function applyHTML() {
         </select></label>
       <label class="af-field">${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}
         <textarea class="af-textarea" name="note" rows="3" maxlength="500" placeholder="${t("Your audience, page or site — optional", "আপনার দর্শক, পাতা বা সাইট — ঐচ্ছিক")}"></textarea></label>
+      <p class="af-note">${t("Before joining, read the", "যোগ দেওয়ার আগে পড়ুন")} <a href="/affiliate-terms.html" target="_blank" rel="noopener">${t("Affiliate Terms and Rules", "অ্যাফিলিয়েট শর্ত ও নিয়ম")}</a>. ${t("Demo rates shown anywhere are examples only, not a promise.", "কোথাও দেখানো ডেমো হার শুধু উদাহরণ, প্রতিশ্রুতি নয়।")}</p>
       <p class="af-form-error" id="af-apply-error" role="alert" hidden></p>
       <button class="af-btn" type="submit">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button>
     </form>`);

@@ -770,3 +770,8 @@ table.adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min
 /* users/kyc panels use inline display:grid on panel-body; same guard. */
 .ad-panel-body, .adm-panel-body { grid-template-columns: minmax(0, 1fr); }
 .ad-panel-body > *, .adm-panel-body > * { min-width: 0; }
+
+/* Affiliate demo/ranking mobile polish (CEO 2026-12-13) */
+.adm-panel-body label{display:block;margin:12px 0 6px;font-weight:600}
+.adm-panel-body .adm-input{width:100%;box-sizing:border-box}
+@media (max-width:640px){.adm-panel-body{padding:14px}.adm-table-wrap{overflow-x:auto}}

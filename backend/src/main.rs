@@ -148,6 +148,9 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/addresses/:id/set-default", "POST"),
     ("/api/v1/admin/admins", "GET,HEAD"),
     ("/api/v1/admin/affiliate-analytics", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-demo-connections", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-demo-connections/:provider", "PUT"),
+    ("/api/v1/admin/affiliate-ranking", "GET,HEAD"),
     ("/api/v1/admin/affiliate-audit-logs", "GET,HEAD"),
     ("/api/v1/admin/affiliate-commission-rules", "GET,HEAD,POST"),
     ("/api/v1/admin/affiliate-commission-rules/:id", "PUT,DELETE"),
@@ -892,7 +895,7 @@ async fn json_rejection_envelope(
     req: axum::http::Request<axum::body::Body>,
     next: Next,
 ) -> Response {
-    let mut res = next.run(req).await;
+    let res = next.run(req).await;
     let status = res.status();
     // Council Loop 5 (S-BE-1, E8-P3-3): axum's empty-body 405 goes
     // through the same envelope, whatever its content-type is (it has

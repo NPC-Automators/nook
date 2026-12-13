@@ -200,3 +200,9 @@ th.af-num { text-align: right; }
   .af-top h1 { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .af-top-right { flex: none; }
 }
+
+/* Affiliate guide (CEO 2026-12-13) */
+.af-guide{display:grid;gap:14px}
+.af-guide-step h3{margin:0 0 8px;font-size:17px}
+.af-guide-step p{margin:0;line-height:1.65}
+@media (max-width:640px){.af-guide{gap:10px}.af-guide-step h3{font-size:16px}}
