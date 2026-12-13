@@ -126,7 +126,12 @@ fn otp_email_text(code: &str) -> String {
 /// logging-in admin's own verified email (enforced by the
 /// caller), never request input.
 fn resend_payload(from: &str, recipient: &str, code: &str) -> serde_json::Value {
-    resend_payload_text(from, recipient, "Nook admin login code", &otp_email_text(code))
+    resend_payload_text(
+        from,
+        recipient,
+        "Nook admin login code",
+        &otp_email_text(code),
+    )
 }
 
 fn resend_payload_text(

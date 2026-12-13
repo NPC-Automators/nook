@@ -479,7 +479,17 @@ async fn deactivate_link(
 // ---------------------------------------------------------------------------
 
 fn redirect(location: String) -> Response {
-    (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
+    // no-store: a browser/CDN-cached 302 would skip the server and
+    // the click would never be counted.
+    (
+        StatusCode::FOUND,
+        [
+            (header::LOCATION, location),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+    )
+        .into_response()
 }
 
 /// Minimal percent-encoding for a product id in a query value.
@@ -631,14 +641,23 @@ async fn track_link(
                 // JS-readable on purpose (no HttpOnly): the buyer
                 // journey gate checks for an aff/ref cookie. Value
                 // is only the click id.
+                let secure = if headers
+                    .get("x-forwarded-proto")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.eq_ignore_ascii_case("https"))
+                {
+                    "; Secure"
+                } else {
+                    ""
+                };
                 for value in [
                     format!(
-                        "{REF_COOKIE}={}; Path=/; Max-Age={max_age}; SameSite=Lax",
+                        "{REF_COOKIE}={}; Path=/; Max-Age={max_age}; SameSite=Lax{secure}",
                         outcome.click_id
                     ),
                     format!(
                         "{VISITOR_COOKIE}={visitor_id}; Path=/; Max-Age={max_age}; \
-                         SameSite=Lax"
+                         SameSite=Lax{secure}"
                     ),
                 ] {
                     if let Ok(hv) = axum::http::HeaderValue::from_str(&value) {
@@ -1640,6 +1659,31 @@ pub fn is_bot_ua(ua: &str) -> bool {
     ]
     .iter()
     .any(|needle| ua.contains(needle))
+}
+
+/// Best-effort audit row outside a transaction (token/referral
+/// actions). Failure to log never blocks the action itself.
+async fn audit_best_effort(
+    pool: &SqlitePool,
+    actor: Option<&str>,
+    affiliate_id: Option<&str>,
+    action: &str,
+    entity: Option<&str>,
+    entity_id: Option<&str>,
+) {
+    let _ = sqlx::query(
+        "INSERT INTO affiliate_audit_logs \
+            (id, actor_user_id, affiliate_id, action, entity, entity_id, detail) \
+         VALUES (?, ?, ?, ?, ?, ?, NULL)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(actor)
+    .bind(affiliate_id)
+    .bind(action)
+    .bind(entity)
+    .bind(entity_id)
+    .execute(pool)
+    .await;
 }
 
 async fn audit_tx(
@@ -3856,6 +3900,7 @@ async fn claim_referral(
     auth: AuthUser,
     Json(body): Json<ClaimReferralBody>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    check_rate("affiliate-referral-claim", &auth.user_id, AFFILIATE_PER_MIN)?;
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
     let referrer: Option<String> =
         sqlx::query_scalar("SELECT id FROM affiliates WHERE referral_code = ?")
@@ -3876,6 +3921,15 @@ async fn claim_referral(
     .bind(&affiliate_id)
     .execute(&state.pool)
     .await?;
+    audit_best_effort(
+        &state.pool,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "referral_claimed",
+        Some("affiliate_referral"),
+        Some(&referrer),
+    )
+    .await;
     let _ = sqlx::query(
         "UPDATE affiliates SET referred_by_affiliate_id = ? WHERE id = ? \
          AND referred_by_affiliate_id IS NULL",
@@ -3999,6 +4053,7 @@ async fn create_api_token(
     auth: AuthUser,
     Json(body): Json<serde_json::Value>,
 ) -> Result<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
+    check_rate("affiliate-api-token", &auth.user_id, AFFILIATE_PER_MIN)?;
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
     let name = body
         .get("name")
@@ -4017,6 +4072,15 @@ async fn create_api_token(
     .bind(token_hash(&token))
     .execute(&state.pool)
     .await?;
+    audit_best_effort(
+        &state.pool,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "api_token_created",
+        Some("affiliate_api_token"),
+        Some(&id),
+    )
+    .await;
     Ok((
         StatusCode::CREATED,
         Json(ApiResponse::new(serde_json::json!({
@@ -4074,6 +4138,15 @@ async fn revoke_api_token(
     if done.rows_affected() == 0 {
         return Err(ApiError::NotFound(format!("token {id} not found")));
     }
+    audit_best_effort(
+        &state.pool,
+        Some(&auth.user_id),
+        Some(&affiliate_id),
+        "api_token_revoked",
+        Some("affiliate_api_token"),
+        Some(&id),
+    )
+    .await;
     Ok(Json(ApiResponse::new(
         serde_json::json!({ "revoked": true }),
     )))
@@ -4088,6 +4161,10 @@ async fn partner_stats(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .ok_or_else(|| ApiError::Forbidden("partner token required".into()))?;
+    // Per-token cap plus a global cap so token guessing is bounded
+    // even when every guess is a different token.
+    check_rate("affiliate-partner-stats", &token_hash(bearer.trim()), 60)?;
+    check_rate("affiliate-partner-stats-global", "all", 600)?;
     let row = sqlx::query(
         "SELECT id, affiliate_id FROM affiliate_api_tokens \
          WHERE token_hash = ? AND revoked_at IS NULL",

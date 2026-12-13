@@ -1914,7 +1914,10 @@ async fn review_kyc_admin(
             Some(&status),
             Some("approved"),
             client_ip.as_deref(),
-            req.reason.as_deref().map(str::trim).filter(|r| !r.is_empty()),
+            req.reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|r| !r.is_empty()),
         )
         .await?;
     } else {
@@ -5099,10 +5102,7 @@ fn combine_finances(
     let mut refunded = 0i64;
     let mut per_order = Vec::new();
     for (order_id, order_number, goods, refund, status) in completed {
-        let f = crate::settings::fee_for_bp(
-            goods.saturating_sub(refund).max(0),
-            commission_bp,
-        );
+        let f = crate::settings::fee_for_bp(goods.saturating_sub(refund).max(0), commission_bp);
         gross += goods;
         fee += f;
         refunded += refund;

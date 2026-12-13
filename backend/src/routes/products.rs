@@ -848,6 +848,7 @@ struct ParsedSearch {
 impl ParsedSearch {
     /// Every positive token, deduped, in first-seen order — the
     /// ranking / suggestions view of the pattern.
+    #[allow(dead_code)] // kept for ranking/suggestions; not wired yet
     fn positive_tokens(&self) -> Vec<String> {
         // Loop 54 (E7 P2-1): hash dedup — the linear
         // `contains` scan was quadratic in distinct tokens.
@@ -1847,7 +1848,7 @@ fn search_terms(q: &str) -> Vec<String> {
         &patterns[..]
     };
     for pat in patterns {
-        for tok in search_tokens(&pat) {
+        for tok in search_tokens(pat) {
             let t = tok.to_ascii_lowercase();
             if !terms.contains(&t) {
                 terms.push(t);
@@ -2934,8 +2935,7 @@ fn attr_filters(raw_query: &[(String, String)]) -> Result<Vec<(String, Vec<Strin
 // (migration 039); the store-status term is the belt-and-braces
 // filter so a suspended store can never surface publicly. Every
 // use joins `stores s`.
-const PUBLIC_PRODUCT: &str =
-    "p.deleted = 0 AND p.status = 'active' AND s.status <> 'suspended'";
+const PUBLIC_PRODUCT: &str = "p.deleted = 0 AND p.status = 'active' AND s.status <> 'suspended'";
 
 /// Does this filter set carry a `q` with at least one usable
 /// token in some pattern? (A stopword/single-char-only query
@@ -3290,13 +3290,14 @@ fn facet_brands(rows: &[(String, Option<String>)]) -> Vec<FacetValue> {
 /// keys/values excluded.
 fn facet_keys(attrs: &[(String, String, String)]) -> Vec<String> {
     // lowercased key -> (distinct products, casing variant -> products)
-    let mut groups: std::collections::BTreeMap<
+    type FacetGroups<'a> = std::collections::BTreeMap<
         String,
         (
-            std::collections::HashSet<&str>,
-            std::collections::BTreeMap<&str, std::collections::HashSet<&str>>,
+            std::collections::HashSet<&'a str>,
+            std::collections::BTreeMap<&'a str, std::collections::HashSet<&'a str>>,
         ),
-    > = std::collections::BTreeMap::new();
+    >;
+    let mut groups: FacetGroups = std::collections::BTreeMap::new();
     for (product_id, key, value) in attrs {
         if key.trim_matches(' ').is_empty() || value.trim_matches(' ').is_empty() {
             continue;
@@ -4062,7 +4063,8 @@ type Vocab = std::collections::HashMap<String, i64>;
 async fn catalogue_vocab(pool: &sqlx::SqlitePool) -> Result<std::sync::Arc<Vocab>> {
     use std::sync::{Arc, Mutex, OnceLock};
     use std::time::{Duration, Instant};
-    static CACHE: OnceLock<Mutex<Option<(String, Instant, Arc<Vocab>)>>> = OnceLock::new();
+    type VocabCache = OnceLock<Mutex<Option<(String, Instant, Arc<Vocab>)>>>;
+    static CACHE: VocabCache = OnceLock::new();
     let fingerprint: (i64, i64, i64, i64, i64, String, i64, i64) = sqlx::query_as(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(name)), 0), \
                 COALESCE(SUM(LENGTH(COALESCE(brand, ''))), 0), \
@@ -4893,9 +4895,9 @@ async fn list_reviews(
     let id = product_row_or_404(&state.pool, &id).await?.id;
     let total: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM reviews WHERE product_id = ? AND hidden = 0")
-        .bind(&id)
-        .fetch_one(&state.pool)
-        .await?;
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
     let (page, per_page) = pagination.normalized();
     let items: Vec<Review> = sqlx::query_as(
         "SELECT r.id, r.product_id, r.user_id, \

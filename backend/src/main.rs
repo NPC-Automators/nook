@@ -892,7 +892,7 @@ async fn json_rejection_envelope(
     req: axum::http::Request<axum::body::Body>,
     next: Next,
 ) -> Response {
-    let mut res = next.run(req).await;
+    let res = next.run(req).await;
     let status = res.status();
     // Council Loop 5 (S-BE-1, E8-P3-3): axum's empty-body 405 goes
     // through the same envelope, whatever its content-type is (it has

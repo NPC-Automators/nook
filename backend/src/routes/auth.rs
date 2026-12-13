@@ -1819,6 +1819,7 @@ fn is_admin_allowlisted(
 ///      identity to it and log it in.
 ///   3. Otherwise create a fresh `buyer` (random unknown password
 ///      hash; `password_hash` is NOT NULL) + identity.
+///
 /// A provider identity already linked to a DIFFERENT user than the
 /// email match is a hard error, never a silent merge.
 async fn find_or_create_social_user(
