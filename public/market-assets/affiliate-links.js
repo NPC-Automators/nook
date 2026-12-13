@@ -120,6 +120,60 @@
     }
   }
 
+
+  /* QR code for offline sharing (CEO 2026-12-13): generated in
+     the browser with the vendored MIT qrcode-generator library
+     (affiliate-qr-lib.js). No external service is called. */
+  function showQr(h, url) {
+    if (!url) return;
+    var svg = "";
+    try {
+      var qr = window.NookQrCode(0, "M");
+      qr.addData(url, "Byte");
+      qr.make();
+      svg = qr.createSvgTag({ cellSize: 6, margin: 16, scalable: true });
+    } catch (e) { svg = ""; }
+    var old = document.querySelector(".afl-qr-overlay");
+    if (old) old.remove();
+    var overlay = document.createElement("div");
+    overlay.className = "afl-qr-overlay";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.innerHTML =
+      '<div class="afl-qr-card">' +
+      "<h3>" + h.esc(h.t("Link QR code", "লিংকের QR কোড")) + "</h3>" +
+      (svg
+        ? '<div class="afl-qr-img">' + svg + "</div>"
+        : "<p>" + h.esc(h.t("QR code could not be made. Please copy the link instead.",
+            "QR কোড তৈরি করা যায়নি। লিংকটি কপি করে ব্যবহার করুন।")) + "</p>") +
+      '<p class="afl-qr-url">' + h.esc(url) + "</p>" +
+      "<p>" + h.esc(h.t(
+        "Print it or show it on your phone. Anyone who scans it opens your link, and clicks are tracked the same way.",
+        "ছাপিয়ে রাখুন বা ফোনে দেখান। স্ক্যান করলে আপনার লিংক খুলবে এবং ক্লিক একইভাবে গণনা হবে।")) + "</p>" +
+      '<div class="afl-qr-actions">' +
+      (svg ? '<button type="button" class="afl-btn" data-afl-qr-download>' +
+        h.esc(h.t("Download QR", "QR ডাউনলোড")) + "</button>" : "") +
+      '<button type="button" class="afl-btn afl-btn-primary" data-afl-qr-close>' +
+      h.esc(h.t("Close", "বন্ধ করুন")) + "</button></div></div>";
+    document.body.appendChild(overlay);
+    overlay.addEventListener("click", function (e) {
+      if (e.target === overlay || e.target.closest("[data-afl-qr-close]")) {
+        overlay.remove();
+      } else if (e.target.closest("[data-afl-qr-download]")) {
+        var blob = new Blob([svg], { type: "image/svg+xml" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "nook-affiliate-qr.svg";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+      }
+    });
+    var closeBtn = overlay.querySelector("[data-afl-qr-close]");
+    if (closeBtn) closeBtn.focus();
+  }
+
   function skeleton(h, label) {
     return '<div class="afl-skeleton" role="status" aria-label="' + h.esc(label) + '">' +
       '<div class="afl-skel"></div><div class="afl-skel"></div>' +
@@ -283,6 +337,8 @@
             h.esc(link.id) + '">' + h.esc(h.t("Copy", "কপি")) + "</button>" +
           '<button type="button" class="afl-btn afl-btn-sm" data-afl-action="share" data-id="' +
             h.esc(link.id) + '">' + h.esc(h.t("Share", "শেয়ার")) + "</button>" +
+        '<button type="button" class="afl-btn afl-btn-sm" data-afl-action="qr" data-id="' +
+            h.esc(link.id) + '">' + h.esc(h.t("QR code", "QR কোড")) + "</button>" +
         "</div>" +
         '<p class="afl-detail-note">' + h.esc(h.t(
           "How attribution works: clicks are tracked when someone opens this link. Orders and commission are attributed under the campaign rules set by Nook, so a click does not guarantee commission. Conversion rate here is orders ÷ clicks for this link. A daily breakdown is not available yet, so no chart is shown.",
@@ -494,6 +550,9 @@
           doShare(h, fullUrl(shareLink),
             shareLink.product_name || h.t("Nook affiliate link", "Nook অ্যাফিলিয়েট লিংক"));
         }
+      } else if (action === "qr") {
+        var qrLink = findLink(id);
+        if (qrLink) showQr(h, fullUrl(qrLink));
       } else if (action === "details") {
         state.expandedId = String(state.expandedId) === String(id) ? null : findLink(id).id;
         renderBody();

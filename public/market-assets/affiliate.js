@@ -115,6 +115,7 @@ const SECTIONS = [
   { name: "earnings", icon: "wallet", label: () => t("Earnings", "আয়"), title: () => t("Earnings", "আয়"), desc: () => t("Commission earned, pending, approved and rejected.", "অর্জিত, অপেক্ষমাণ, অনুমোদিত ও প্রত্যাখ্যাত কমিশন।"), module: "affiliate-links.js" },
   { name: "payments", icon: "card", label: () => t("Payments", "পেমেন্ট"), title: () => t("Payments", "পেমেন্ট"), desc: () => t("Payment methods and withdrawal requests.", "পেমেন্ট পদ্ধতি ও উত্তোলনের অনুরোধ।"), module: "affiliate-money.js" },
   { name: "growth", icon: "link", label: () => t("Growth", "গ্রোথ"), title: () => t("Growth Tools", "গ্রোথ টুলস"), desc: () => t("Banners, referral, campaigns, API tokens and demo commission tiers.", "ব্যানার, রেফারেল, ক্যাম্পেইন, API টোকেন ও ডেমো কমিশন ধাপ।"), module: "affiliate-growth.js" },
+  { name: "guide", icon: "shield", label: () => t("Guide", "গাইড"), title: () => t("Affiliate Guide", "অ্যাফিলিয়েট গাইড"), desc: () => t("How to create a link, share it, track results and request a withdrawal.", "কীভাবে লিংক তৈরি, শেয়ার, ফলাফল দেখা ও উত্তোলনের অনুরোধ করবেন।"), module: "affiliate-guide.js" },
   { name: "account", icon: "user", label: () => t("Account", "অ্যাকাউন্ট"), title: () => t("Account", "অ্যাকাউন্ট"), desc: () => t("Profile, KYC, notifications and support.", "প্রোফাইল, KYC, বিজ্ঞপ্তি ও সহায়তা।"), module: "affiliate-account.js" },
 ];
 const sectionOf = (name) => SECTIONS.find((s) => s.name === name) || SECTIONS[0];

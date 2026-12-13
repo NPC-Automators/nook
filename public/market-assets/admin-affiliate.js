@@ -832,12 +832,175 @@
       load();
     }
 
+
+    /* ================= affiliate/ranking (CEO 2026-12-13) =================
+       Rank by sales amount with clicks, orders, earnings and
+       conversion per affiliate. Display only: champion bonus is
+       not decided and nothing is paid from this screen. */
+    function viewRanking(arg) {
+      var el = mount(arg); if (!el) return;
+      var head = header(L('Affiliate Ranking & Report', 'অ্যাফিলিয়েট র‍্যাংক ও রিপোর্ট'),
+        L('Ranked by sales amount. Who sold how much, with clicks, orders and earnings.',
+          'বিক্রির পরিমাণ অনুযায়ী সাজানো। কে কত বিক্রি করেছে, ক্লিক, অর্ডার ও আয়সহ।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-ranking')
+          .then(render)
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(res) {
+        var items = (res && res.items) || [];
+        var totals = (res && res.totals) || {};
+        var rows = items.map(function (a) {
+          return '<tr><td class="adm-num">' + esc(a.rank) + '</td>' +
+            '<td>' + esc(a.name || a.email || '—') +
+            '<div class="adm-muted">' + esc(a.code || '') + '</div></td>' +
+            '<td>' + badge(a.status) + '</td>' +
+            '<td class="adm-num">' + cnt(a.clicks) + '</td>' +
+            '<td class="adm-num">' + cnt(a.orders) + '</td>' +
+            '<td class="adm-num">' + esc((a.conversion_percent || 0) + '%') + '</td>' +
+            '<td class="adm-num">' + money(a.sales_taka) + '</td>' +
+            '<td class="adm-num">' + money(a.earnings_taka) + '</td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          banner('info',
+            'Ranking is display only. Champion bonus is not decided yet and nothing is paid from this screen.',
+            'র‍্যাংক শুধু দেখানোর জন্য। চ্যাম্পিয়ন বোনাস এখনো ঠিক হয়নি, এই স্ক্রিন থেকে কোনো টাকা দেওয়া হয় না।') +
+          '<div class="adm-grid">' +
+          kpi(L('Total affiliates', 'মোট অ্যাফিলিয়েট'), cnt(totals.affiliates)) +
+          kpi(L('Clicks', 'ক্লিক'), cnt(totals.clicks)) +
+          kpi(L('Orders', 'অর্ডার'), cnt(totals.orders)) +
+          kpi(L('Sales', 'বিক্রি'), money(totals.sales_taka)) +
+          kpi(L('Earnings', 'আয়'), money(totals.earnings_taka)) +
+          '</div>' +
+          '<div class="adm-panel"><div class="adm-actions">' +
+          '<button type="button" class="adm-btn adm-btn-ghost" data-csv>' +
+          esc(L('Export CSV', 'CSV এক্সপোর্ট')) + '</button></div>' +
+          (items.length ? table([
+            { label: L('Rank', 'র‍্যাংক'), num: true },
+            { label: L('Affiliate', 'অ্যাফিলিয়েট') },
+            { label: L('Status', 'স্ট্যাটাস') },
+            { label: L('Clicks', 'ক্লিক'), num: true },
+            { label: L('Orders', 'অর্ডার'), num: true },
+            { label: L('Conv. rate', 'কনভার্সন হার'), num: true },
+            { label: L('Sales', 'বিক্রি'), num: true },
+            { label: L('Earnings', 'আয়'), num: true }
+          ], rows) : emptyHtml(L('No affiliates yet.', 'এখনো কোনো অ্যাফিলিয়েট নেই।'))) +
+          '</div></div>');
+        var csvBtn = el.querySelector('[data-csv]');
+        if (csvBtn) csvBtn.addEventListener('click', function () {
+          var out = [['rank', 'affiliate', 'email', 'code', 'status', 'clicks', 'orders', 'conversion_percent', 'sales_taka', 'earnings_taka']];
+          items.forEach(function (a) {
+            out.push([a.rank, a.name || '', a.email || '', a.code || '', a.status || '',
+              a.clicks || 0, a.orders || 0, a.conversion_percent || 0,
+              a.sales_taka || 0, a.earnings_taka || 0]);
+          });
+          csvDownload('affiliate-ranking-report.csv', out);
+        });
+      }
+      load();
+    }
+
+    /* ================= affiliate/demo-connections (CEO 2026-12-13) =================
+       Decision items stay demo; external company connections are
+       demo options only. Nothing is connected, no fake success,
+       secret keys are never entered here. */
+    function viewDemoConnections(arg) {
+      var el = mount(arg); if (!el) return;
+      var head = header(L('Affiliate Demo Settings & Connections', 'অ্যাফিলিয়েট ডেমো সেটিংস ও সংযোগ'),
+        L('Demo values and demo connection options. Add real decisions and company keys later to go live.',
+          'ডেমো মান ও ডেমো সংযোগের অপশন। পরে আসল সিদ্ধান্ত ও কোম্পানির key যোগ করলে চালু হবে।'));
+      function load() {
+        loading(el, head);
+        Promise.all([
+          A.api('/api/v1/admin/affiliate-settings'),
+          A.api('/api/v1/admin/affiliate-demo-connections')
+        ]).then(function (r) { render(r[0] || {}, r[1] || {}); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(settings, conn) {
+        var items = conn.items || [];
+        var cards = items.map(function (c) {
+          var key = esc(c.provider_key);
+          return '<div class="adm-panel" data-conn="' + key + '"><div class="adm-panel-body">' +
+            '<h3>' + esc(L(c.display_name_en, c.display_name_bn)) + '</h3>' +
+            '<p>' + badge(L('Demo - not connected', 'ডেমো - সংযুক্ত নয়')) + '</p>' +
+            '<label>' + esc(L('Merchant / account ID (demo)', 'মার্চেন্ট / অ্যাকাউন্ট ID (ডেমো)')) +
+            '<input class="adm-input" data-field="merchant_id" value="' + esc(c.merchant_id || '') + '"></label>' +
+            '<label>' + esc(L('Sender ID (demo, SMS)', 'সেন্ডার ID (ডেমো, SMS)')) +
+            '<input class="adm-input" data-field="sender_id" value="' + esc(c.sender_id || '') + '"></label>' +
+            '<label>' + esc(L('Note', 'নোট')) +
+            '<input class="adm-input" data-field="note" value="' + esc(c.note || '') + '"></label>' +
+            '<p class="adm-muted">' + esc(L(
+              'Do not paste secret API keys here. Real keys are added later through a secure process.',
+              'এখানে গোপন API key বসাবেন না। আসল key পরে নিরাপদ প্রক্রিয়ায় যোগ করা হবে।')) + '</p>' +
+            '<div class="adm-actions"><button type="button" class="adm-btn adm-btn-primary" data-save-conn="' + key + '">' +
+            esc(L('Save demo config', 'ডেমো তথ্য সংরক্ষণ')) + '</button></div></div></div>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          banner('info',
+            'Demo only. Commission, minimum withdrawal and payout method are not decided yet. Nothing here connects a company or moves money.',
+            'শুধু ডেমো। কমিশন, সর্বনিম্ন উত্তোলন ও পেআউটের মাধ্যম এখনো ঠিক হয়নি। এখান থেকে কোনো কোম্পানি সংযুক্ত হয় না, টাকাও যায় না।') +
+          '<div class="adm-panel"><div class="adm-panel-body"><h3>' +
+          esc(L('Demo decision settings', 'ডেমো সিদ্ধান্তের সেটিংস')) + '</h3>' +
+          '<label>' + esc(L('Demo minimum withdrawal (taka)', 'ডেমো সর্বনিম্ন উত্তোলন (টাকা)')) +
+          '<input class="adm-input" type="number" min="1" data-demo-min value="' +
+          esc(settings.demo_min_withdrawal_taka != null ? settings.demo_min_withdrawal_taka : 500) + '"></label>' +
+          '<label>' + esc(L('Demo payout method', 'ডেমো পেআউটের মাধ্যম')) +
+          '<select class="adm-input" data-demo-method>' +
+          ['bkash', 'nagad', 'bank'].map(function (m) {
+            return '<option value="' + m + '"' +
+              (settings.demo_payout_method === m ? ' selected' : '') + '>' +
+              esc(m === 'bank' ? L('Bank transfer (Demo)', 'ব্যাংক ট্রান্সফার (ডেমো)')
+                : m + ' (Demo)') + '</option>';
+          }).join('') + '</select></label>' +
+          '<p class="adm-muted">' + esc(L(
+            'Real minimum withdrawal: ' + (settings.min_withdrawal_taka != null
+              ? settings.min_withdrawal_taka + ' taka' : 'not decided yet') + '.',
+            'আসল সর্বনিম্ন উত্তোলন: ' + (settings.min_withdrawal_taka != null
+              ? settings.min_withdrawal_taka + ' টাকা' : 'এখনো ঠিক হয়নি') + '।')) + '</p>' +
+          '<div class="adm-actions"><button type="button" class="adm-btn adm-btn-primary" data-save-demo>' +
+          esc(L('Save demo settings', 'ডেমো সেটিংস সংরক্ষণ')) + '</button></div></div></div>' +
+          cards + '</div>');
+        var saveDemo = el.querySelector('[data-save-demo]');
+        if (saveDemo) saveDemo.addEventListener('click', function () {
+          var min = Number(el.querySelector('[data-demo-min]').value);
+          var method = el.querySelector('[data-demo-method]').value;
+          mutate(saveDemo, function () {
+            return A.api('/api/v1/admin/affiliate-settings', {
+              method: 'PUT',
+              body: { demo_min_withdrawal_taka: min, demo_payout_method: method }
+            });
+          }, L('Demo settings saved. Real decisions are still pending.',
+                'ডেমো সেটিংস সংরক্ষিত। আসল সিদ্ধান্ত এখনো বাকি।'), load);
+        });
+        el.querySelectorAll('[data-save-conn]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var provider = btn.getAttribute('data-save-conn');
+            var panel = el.querySelector('[data-conn="' + provider + '"]');
+            var body = {};
+            panel.querySelectorAll('[data-field]').forEach(function (input) {
+              body[input.getAttribute('data-field')] = input.value.trim();
+            });
+            mutate(btn, function () {
+              return A.api('/api/v1/admin/affiliate-demo-connections/' +
+                encodeURIComponent(provider), { method: 'PUT', body: body });
+            }, L('Demo config saved. Nothing is connected yet.',
+                 'ডেমো তথ্য সংরক্ষিত। এখনো কিছুই সংযুক্ত নয়।'), load);
+          });
+        });
+      }
+      load();
+    }
+
     A.register('affiliate/accounts', viewAccounts);
     A.register('affiliate/commission-settings', viewCommissionSettings);
     A.register('affiliate/tracking', viewTracking);
     A.register('affiliate/commission-approval', viewCommissionApproval);
     A.register('affiliate/reports', viewReports);
     A.register('affiliate/kyc-review', viewKycReview);
+    A.register('affiliate/ranking', viewRanking);
+    A.register('affiliate/demo-connections', viewDemoConnections);
   }
 
   if (window.NookAdmin && window.NookAdmin.register) boot(window.NookAdmin);

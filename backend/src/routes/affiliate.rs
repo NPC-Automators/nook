@@ -132,6 +132,18 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/affiliate/api-tokens/:id", delete(revoke_api_token))
         .route("/api/v1/affiliate/partner/stats", get(partner_stats))
         .route("/api/v1/affiliate/help", get(affiliate_help))
+        .route(
+            "/api/v1/admin/affiliate-ranking",
+            get(admin_affiliate_ranking),
+        )
+        .route(
+            "/api/v1/admin/affiliate-demo-connections",
+            get(admin_demo_connections),
+        )
+        .route(
+            "/api/v1/admin/affiliate-demo-connections/:provider",
+            put(admin_put_demo_connection),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -1379,6 +1391,10 @@ pub struct PaymentsOut {
     /// No payout rail exists yet: requests are recorded as
     /// `pending` and no money moves automatically.
     pub payouts_live: bool,
+    /// Demo examples only (CEO 2026-12-13), labeled demo in UI.
+    pub demo_min_withdrawal_taka: i64,
+    pub demo_payout_method: String,
+    pub is_demo: bool,
     pub methods: Vec<MethodOut>,
     pub withdrawals: Vec<WithdrawalOut>,
 }
@@ -1426,6 +1442,9 @@ async fn payments(
         pending_taka: summary.pending_taka,
         min_withdrawal_taka: settings.min_withdrawal_taka,
         payouts_live: false,
+        demo_min_withdrawal_taka: settings.demo_min_withdrawal_taka,
+        demo_payout_method: settings.demo_payout_method.clone(),
+        is_demo: true,
         methods,
         withdrawals,
     })))
@@ -1575,6 +1594,13 @@ pub struct Settings {
     /// Configurable minimum withdrawal. NULL until CEO/Mahin decide
     /// a number; never invented in code (migration 040).
     pub min_withdrawal_taka: Option<i64>,
+    /// DEMO minimum withdrawal (CEO 2026-12-13): display example
+    /// only until CEO/Mahin decide the real amount. Never used to
+    /// approve or block a real withdrawal.
+    pub demo_min_withdrawal_taka: i64,
+    /// DEMO payout method example: bkash | nagad | bank.
+    pub demo_payout_method: String,
+    pub is_demo: bool,
 }
 
 impl Default for Settings {
@@ -1585,6 +1611,9 @@ impl Default for Settings {
             cookie_days: 30,
             return_period_days: 15,
             min_withdrawal_taka: None,
+            demo_min_withdrawal_taka: 500,
+            demo_payout_method: "bkash".into(),
+            is_demo: true,
         }
     }
 }
@@ -1592,7 +1621,8 @@ impl Default for Settings {
 async fn load_settings(pool: &SqlitePool) -> Settings {
     let row = sqlx::query(
         "SELECT attribution_window_days, attribution_model, cookie_days, \
-                return_period_days, min_withdrawal_taka \
+                return_period_days, min_withdrawal_taka, \
+                demo_min_withdrawal_taka, demo_payout_method \
          FROM affiliate_settings WHERE id = 1",
     )
     .fetch_optional(pool)
@@ -1606,6 +1636,11 @@ async fn load_settings(pool: &SqlitePool) -> Settings {
             cookie_days: row.try_get("cookie_days").unwrap_or(30),
             return_period_days: row.try_get("return_period_days").unwrap_or(15),
             min_withdrawal_taka: row.try_get("min_withdrawal_taka").unwrap_or(None),
+            demo_min_withdrawal_taka: row.try_get("demo_min_withdrawal_taka").unwrap_or(500),
+            demo_payout_method: row
+                .try_get("demo_payout_method")
+                .unwrap_or_else(|_| "bkash".into()),
+            is_demo: true,
         },
         _ => Settings::default(),
     }
@@ -2744,18 +2779,41 @@ async fn admin_put_settings(
         }
         settings.attribution_model = model.to_string();
     }
+    if let Some(v) = obj.get("demo_min_withdrawal_taka") {
+        let n = v.as_i64().ok_or_else(|| {
+            ApiError::BadRequest("demo_min_withdrawal_taka must be a positive integer".into())
+        })?;
+        if n <= 0 {
+            return Err(ApiError::BadRequest(
+                "demo_min_withdrawal_taka must be a positive integer".into(),
+            ));
+        }
+        settings.demo_min_withdrawal_taka = n;
+    }
+    if let Some(v) = obj.get("demo_payout_method") {
+        let m = v.as_str().unwrap_or("");
+        if !matches!(m, "bkash" | "nagad" | "bank") {
+            return Err(ApiError::BadRequest(
+                "demo_payout_method must be bkash, nagad or bank".into(),
+            ));
+        }
+        settings.demo_payout_method = m.to_string();
+    }
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO affiliate_settings \
             (id, attribution_window_days, attribution_model, cookie_days, \
-             return_period_days, min_withdrawal_taka, updated_at) \
-         VALUES (1, ?, ?, ?, ?, ?, datetime('now')) \
+             return_period_days, min_withdrawal_taka, \
+             demo_min_withdrawal_taka, demo_payout_method, updated_at) \
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?, datetime('now')) \
          ON CONFLICT(id) DO UPDATE SET \
             attribution_window_days = excluded.attribution_window_days, \
             attribution_model = excluded.attribution_model, \
             cookie_days = excluded.cookie_days, \
             return_period_days = excluded.return_period_days, \
             min_withdrawal_taka = excluded.min_withdrawal_taka, \
+            demo_min_withdrawal_taka = excluded.demo_min_withdrawal_taka, \
+            demo_payout_method = excluded.demo_payout_method, \
             updated_at = datetime('now')",
     )
     .bind(settings.attribution_window_days)
@@ -2763,6 +2821,8 @@ async fn admin_put_settings(
     .bind(settings.cookie_days)
     .bind(settings.return_period_days)
     .bind(settings.min_withdrawal_taka)
+    .bind(settings.demo_min_withdrawal_taka)
+    .bind(&settings.demo_payout_method)
     .execute(&mut *tx)
     .await?;
     audit_tx(
@@ -4245,6 +4305,198 @@ async fn affiliate_help(
     }))))
 }
 
+/// Admin affiliate ranking + report (CEO 2026-12-13): every
+/// affiliate ranked by sales amount, with clicks, orders,
+/// earnings and conversion. Display only; champion bonus payout
+/// is a later decision, nothing is paid from this endpoint.
+async fn admin_affiliate_ranking(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    lazy_sync(&state.pool, None).await;
+    let rows = sqlx::query(
+        "SELECT a.id, a.name, a.email, a.code, a.status, \
+            (SELECT COUNT(*) FROM affiliate_clicks c \
+              WHERE c.affiliate_id = a.id AND c.is_valid = 1) AS clicks, \
+            (SELECT COUNT(*) FROM affiliate_conversions cv \
+              WHERE cv.affiliate_id = a.id AND cv.status != 'reversed') AS orders, \
+            (SELECT COALESCE(SUM(cv.order_total_taka), 0) \
+               FROM affiliate_conversions cv \
+              WHERE cv.affiliate_id = a.id AND cv.status != 'reversed') AS sales_taka, \
+            (SELECT COALESCE(SUM(cm.amount_taka), 0) \
+               FROM affiliate_commissions cm \
+              WHERE cm.affiliate_id = a.id \
+                AND cm.status IN ('pending','approved','paid')) AS earnings_taka \
+         FROM affiliates a \
+         ORDER BY sales_taka DESC, orders DESC, clicks DESC, a.created_at ASC",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::new();
+    let (mut tc, mut to, mut ts, mut te) = (0i64, 0i64, 0i64, 0i64);
+    for (i, row) in rows.iter().enumerate() {
+        let clicks: i64 = row.try_get("clicks").unwrap_or(0);
+        let orders: i64 = row.try_get("orders").unwrap_or(0);
+        let sales: i64 = row.try_get("sales_taka").unwrap_or(0);
+        let earnings: i64 = row.try_get("earnings_taka").unwrap_or(0);
+        tc += clicks;
+        to += orders;
+        ts += sales;
+        te += earnings;
+        items.push(serde_json::json!({
+            "rank": i + 1,
+            "id": row.try_get::<String, _>("id")?,
+            "name": row.try_get::<String, _>("name")?,
+            "email": row.try_get::<String, _>("email")?,
+            "code": row.try_get::<String, _>("code")?,
+            "status": row.try_get::<String, _>("status")?,
+            "clicks": clicks,
+            "orders": orders,
+            "sales_taka": sales,
+            "earnings_taka": earnings,
+            "conversion_percent": if clicks > 0 {
+                (orders as f64 * 10000.0 / clicks as f64).round() / 100.0
+            } else { 0.0 },
+        }));
+    }
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "items": items,
+        "totals": {
+            "affiliates": items.len(),
+            "clicks": tc, "orders": to,
+            "sales_taka": ts, "earnings_taka": te,
+        },
+        "ranked_by": "sales_taka",
+        "champion_bonus_decided": false,
+        "notice_en": "Ranking is display only. Champion bonus is not decided yet and nothing is paid from this screen.",
+        "notice_bn": "র‍্যাংক শুধু দেখানোর জন্য। চ্যাম্পিয়ন বোনাস এখনো ঠিক হয়নি, এই স্ক্রিন থেকে কোনো টাকা দেওয়া হয় না।",
+    }))))
+}
+
+/// Demo external-company connections (CEO 2026-12-13): option
+/// records only. Status is always not_connected_demo; saving
+/// non-secret config never connects anything and never reports
+/// fake success. Real keys are added later via secure process.
+async fn admin_demo_connections(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    let rows = sqlx::query(
+        "SELECT provider_key, display_name_en, display_name_bn, status, \
+                merchant_id, sender_id, note, updated_at \
+         FROM affiliate_demo_connections ORDER BY provider_key",
+    )
+    .fetch_all(&state.pool)
+    .await?;
+    let items: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|row| {
+            serde_json::json!({
+                "provider_key": row.try_get::<String, _>("provider_key").unwrap_or_default(),
+                "display_name_en": row.try_get::<String, _>("display_name_en").unwrap_or_default(),
+                "display_name_bn": row.try_get::<String, _>("display_name_bn").unwrap_or_default(),
+                "status": row.try_get::<String, _>("status").unwrap_or_default(),
+                "is_demo": true,
+                "connected": false,
+                "merchant_id": row.try_get::<Option<String>, _>("merchant_id").unwrap_or(None),
+                "sender_id": row.try_get::<Option<String>, _>("sender_id").unwrap_or(None),
+                "note": row.try_get::<Option<String>, _>("note").unwrap_or(None),
+                "updated_at": row.try_get::<String, _>("updated_at").unwrap_or_default(),
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "items": items,
+        "is_demo": true,
+        "notice_en": "Demo options only. Nothing is connected. Add real company keys later to go live.",
+        "notice_bn": "শুধু ডেমো অপশন। কিছুই সংযুক্ত নয়। পরে আসল কোম্পানির key যোগ করলে চালু হবে।",
+    }))))
+}
+
+async fn admin_put_demo_connection(
+    State(state): State<AppState>,
+    Path(provider): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    if !matches!(
+        provider.as_str(),
+        "payout_gateway" | "bkash" | "nagad" | "bank" | "sms"
+    ) {
+        return Err(ApiError::NotFound(format!(
+            "demo connection {provider} not found"
+        )));
+    }
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::BadRequest("body must be an object".into()))?;
+    // Secrets are never accepted or stored here. Reject key-like
+    // fields so nobody pastes a real API key into a demo record.
+    for key in obj.keys() {
+        let k = key.to_lowercase();
+        if k.contains("key")
+            || k.contains("secret")
+            || k.contains("password")
+            || k.contains("token")
+        {
+            return Err(ApiError::BadRequest(
+                "do not store secret keys here; real keys are added later through a secure process"
+                    .into(),
+            ));
+        }
+    }
+    let text = |key: &str| -> Result<Option<String>> {
+        match obj.get(key) {
+            None => Ok(None),
+            Some(v) if v.is_null() => Ok(Some(String::new())),
+            Some(v) => v
+                .as_str()
+                .map(|s| Some(s.trim().chars().take(200).collect()))
+                .ok_or_else(|| ApiError::BadRequest(format!("{key} must be text"))),
+        }
+    };
+    let mut tx = state.pool.begin().await?;
+    for (key, column) in [
+        ("merchant_id", "merchant_id"),
+        ("sender_id", "sender_id"),
+        ("note", "note"),
+    ] {
+        if let Some(value) = text(key)? {
+            let value = if value.is_empty() { None } else { Some(value) };
+            sqlx::query(&format!(
+                "UPDATE affiliate_demo_connections SET {column} = ?, \
+                 updated_at = datetime('now') WHERE provider_key = ?"
+            ))
+            .bind(&value)
+            .bind(&provider)
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    audit_tx(
+        &mut tx,
+        Some(&auth.user_id),
+        None,
+        "affiliate_demo_connection_updated",
+        Some("affiliate_demo_connections"),
+        Some(&provider),
+        Some(&body.to_string()),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "provider_key": provider,
+        "status": "not_connected_demo",
+        "is_demo": true,
+        "connected": false,
+        "notice_en": "Demo config saved. Nothing is connected yet.",
+        "notice_bn": "ডেমো তথ্য সংরক্ষিত। এখনো কিছুই সংযুক্ত নয়।",
+    }))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5563,6 +5815,113 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(before, after, "dead product click never counted");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn ranking_demo_settings_and_demo_connections() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "rank").await;
+        let st = state(pool);
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('admin-rank', 'admin-rank@t.test', 'x', 'Admin', 'admin')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let admin = AuthUser {
+            user_id: "admin-rank".into(),
+            email: "a@t.test".into(),
+            role: "admin".into(),
+        };
+        // aff2 outsells aff1: rank 1 must be aff2.
+        for (oid, aff, total) in [
+            ("o-rank-1", "aff1-rank", 1000i64),
+            ("o-rank-2", "aff2-rank", 5000i64),
+        ] {
+            sqlx::query(
+                "INSERT INTO orders (id, user_id, order_number, status, total) \
+                 VALUES (?, 'u3-rank', ?, 'delivered', ?)",
+            )
+            .bind(oid)
+            .bind(format!("NK-{oid}"))
+            .bind(total)
+            .execute(&st.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO affiliate_conversions \
+                    (id, order_id, affiliate_id, order_total_taka, status) \
+                 VALUES (?, ?, ?, ?, 'attributed')",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(oid)
+            .bind(aff)
+            .bind(total)
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        }
+        seed_commission(&st.pool, "aff2-rank", None, None, 250, "approved").await;
+        let res = admin_affiliate_ranking(State(st.clone()), admin.clone())
+            .await
+            .unwrap();
+        let items = res.0.data["items"].as_array().unwrap();
+        assert_eq!(items[0]["rank"], 1);
+        assert_eq!(items[0]["id"], "aff2-rank");
+        assert_eq!(items[0]["sales_taka"], 5000);
+        assert_eq!(items[0]["earnings_taka"], 250);
+        assert_eq!(res.0.data["totals"]["sales_taka"], 6000);
+        assert_eq!(res.0.data["champion_bonus_decided"], false);
+        // Non-admin refused.
+        assert!(admin_affiliate_ranking(State(st.clone()), auth("u1-rank"))
+            .await
+            .is_err());
+        // Demo settings: defaults labeled demo, editable, real
+        // minimum stays undecided (None).
+        let res = admin_put_settings(
+            State(st.clone()),
+            admin.clone(),
+            Json(serde_json::json!({
+                "demo_min_withdrawal_taka": 700,
+                "demo_payout_method": "nagad"
+            })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data.demo_min_withdrawal_taka, 700);
+        assert_eq!(res.0.data.demo_payout_method, "nagad");
+        assert!(res.0.data.is_demo);
+        assert_eq!(res.0.data.min_withdrawal_taka, None);
+        // Demo connections: five providers, none connected, secret
+        // fields rejected, non-secret config saves honestly.
+        let res = admin_demo_connections(State(st.clone()), admin.clone())
+            .await
+            .unwrap();
+        let items = res.0.data["items"].as_array().unwrap();
+        assert_eq!(items.len(), 5);
+        assert!(items
+            .iter()
+            .all(|i| i["connected"] == false && i["status"] == "not_connected_demo"));
+        let err = admin_put_demo_connection(
+            State(st.clone()),
+            Path("bkash".into()),
+            admin.clone(),
+            Json(serde_json::json!({"api_key": "should-not-store"})),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        let res = admin_put_demo_connection(
+            State(st.clone()),
+            Path("bkash".into()),
+            admin,
+            Json(serde_json::json!({"merchant_id": "DEMO-MERCHANT"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(res.0.data["connected"], false);
         std::fs::remove_dir_all(&dir).ok();
     }
 }
