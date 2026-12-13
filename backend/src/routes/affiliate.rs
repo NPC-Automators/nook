@@ -79,10 +79,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/admin/affiliate-kyc", get(admin_list_kyc))
         .route("/api/v1/admin/affiliate-kyc/:id", patch(admin_review_kyc))
         .route("/api/v1/admin/affiliates", get(admin_list_affiliates))
-        .route(
-            "/api/v1/admin/affiliates/:id",
-            get(admin_get_affiliate).patch(admin_patch_affiliate),
-        )
+        .route("/api/v1/admin/affiliates/:id", patch(admin_patch_affiliate))
         .route(
             "/api/v1/admin/affiliate-settings",
             get(admin_get_settings).put(admin_put_settings),
@@ -1173,7 +1170,7 @@ async fn dashboard(
     let delivered_orders: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM affiliate_conversions cv \
          JOIN orders o ON o.id = cv.order_id \
-         WHERE cv.affiliate_id = ? AND cv.is_self_purchase = 0 \
+         WHERE cv.affiliate_id = ? \
            AND o.status IN ('delivered', 'completed') \
            AND date(cv.created_at) >= date('now', ?)",
     )
@@ -2097,8 +2094,10 @@ pub(crate) async fn record_journey_event(
 /// commissions + ledger earn entries + order_placed event.
 /// Idempotent: affiliate_conversions.order_id is UNIQUE and every
 /// insert is OR IGNORE, so a replayed hook changes nothing.
-/// Self-purchase and no-rate conversions are recorded honestly with
-/// no commission. No attribution -> nothing is written.
+/// Self-purchase earns commission like any other order (CEO
+/// decision 2026-12-12: keep it, do not block); it is only flagged
+/// is_self_purchase for reporting. No-rate conversions are recorded
+/// honestly with no commission. No attribution -> nothing written.
 pub(crate) async fn attribute_checkout(
     pool: &SqlitePool,
     buyer_user_id: &str,
@@ -2155,7 +2154,7 @@ async fn attribute_order(
     // global rule > affiliate's own rate. NULL everywhere = no
     // commission (never invented).
     let mut planned: Vec<(String, Option<String>, String, i64, f64, i64)> = Vec::new();
-    if !self_purchase && aff_status == "approved" {
+    if aff_status == "approved" {
         for item in &items {
             let product_id: Option<String> = item.try_get("product_id")?;
             let rate =
@@ -2184,9 +2183,7 @@ async fn attribute_order(
             ));
         }
     }
-    let status = if self_purchase {
-        "self_purchase"
-    } else if planned.is_empty() {
+    let status = if planned.is_empty() {
         "no_commission_rule"
     } else {
         "attributed"
@@ -2269,21 +2266,20 @@ async fn attribute_order(
             .await?;
         }
     }
-    if !self_purchase {
-        sqlx::query(
-            "UPDATE affiliates SET orders = orders + 1, \
-             commissions = commissions + ? WHERE id = ?",
-        )
-        .bind(earned)
-        .bind(&attribution.affiliate_id)
-        .execute(&mut *tx)
-        .await?;
-    } else {
+    sqlx::query(
+        "UPDATE affiliates SET orders = orders + 1, \
+         commissions = commissions + ? WHERE id = ?",
+    )
+    .bind(earned)
+    .bind(&attribution.affiliate_id)
+    .execute(&mut *tx)
+    .await?;
+    if self_purchase {
         audit_tx(
             &mut tx,
             Some(buyer_user_id),
             Some(&attribution.affiliate_id),
-            "self_purchase_blocked",
+            "self_purchase_allowed",
             Some("order"),
             Some(order_id),
             None,
@@ -2360,8 +2356,7 @@ pub(crate) async fn sync_lifecycle(
                              AND h.status IN ('delivered', 'completed')), \
                          o.updated_at) AS delivered_at \
          FROM affiliate_conversions cv JOIN orders o ON o.id = cv.order_id \
-         WHERE cv.is_self_purchase = 0 \
-           AND (? IS NULL OR cv.affiliate_id = ?) \
+         WHERE (? IS NULL OR cv.affiliate_id = ?) \
            AND (? IS NULL OR cv.order_id = ?) \
            AND (o.status IN ('cancelled', 'delivered', 'completed') \
                 OR COALESCE(o.refund_total, 0) > 0)",
@@ -2722,44 +2717,6 @@ async fn admin_audit(
     Ok(())
 }
 
-/// GET one affiliate for the admin detail view. The admin UI has
-/// always called this; only PATCH existed, so detail loads failed
-/// (admin-affiliate bridge fix, 2026-12-13).
-async fn admin_get_affiliate(
-    State(state): State<AppState>,
-    Path(id): Path<String>,
-    auth: AuthUser,
-) -> Result<Json<ApiResponse<AdminAffiliate>>> {
-    require_role(&auth, &["admin"])?;
-    let row = sqlx::query(
-        "SELECT a.id, a.user_id, a.name, a.email, a.channel, a.code, a.status, \
-                a.commission_rate, a.clicks, a.orders, a.commissions, \
-                a.created_at, \
-                (SELECT COUNT(*) FROM affiliate_links l \
-                  WHERE l.affiliate_id = a.id) AS links \
-         FROM affiliates a WHERE a.id = ?",
-    )
-    .bind(&id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| ApiError::NotFound(format!("affiliate {id} not found")))?;
-    Ok(Json(ApiResponse::new(AdminAffiliate {
-        id: row.try_get("id")?,
-        user_id: row.try_get("user_id")?,
-        name: row.try_get("name")?,
-        email: row.try_get("email")?,
-        channel: row.try_get("channel")?,
-        code: row.try_get("code")?,
-        status: row.try_get("status")?,
-        commission_rate: row.try_get("commission_rate")?,
-        clicks: row.try_get("clicks")?,
-        orders: row.try_get("orders")?,
-        commissions_taka: row.try_get("commissions")?,
-        links: row.try_get("links")?,
-        created_at: row.try_get("created_at")?,
-    })))
-}
-
 /// PATCH {status?, commission_rate?} — commission_rate may be null
 /// (clear the rate); absent = unchanged. Parsed from raw JSON so
 /// null vs absent stays distinguishable.
@@ -2985,11 +2942,7 @@ async fn admin_affiliate_analytics(
          WHERE is_valid = 1 AND visitor_hash IS NOT NULL",
     )
     .await;
-    let conversions = scalar(
-        "SELECT COUNT(*) FROM affiliate_conversions \
-         WHERE is_self_purchase = 0",
-    )
-    .await;
+    let conversions = scalar("SELECT COUNT(*) FROM affiliate_conversions").await;
     let self_purchases = scalar(
         "SELECT COUNT(*) FROM affiliate_conversions \
          WHERE is_self_purchase = 1",
@@ -3046,7 +2999,8 @@ async fn admin_affiliate_analytics(
         "bot_clicks": bot_clicks,
         "unique_visitors": unique_visitors,
         "conversions": conversions,
-        "self_purchases_blocked": self_purchases,
+        "self_purchases": self_purchases,
+        "self_purchases_blocked": 0,
         "conversion_rate": conversion_rate(conversions, clicks),
         "events": events,
         "commissions": commissions,
@@ -5547,7 +5501,8 @@ mod tests {
         assert_eq!((conversions, commissions, amount), (1, 1, 90));
         assert_eq!(status, "pending");
 
-        // Self-purchase by the affiliate: recorded, no commission.
+        // Self-purchase by the affiliate: allowed, earns commission
+        // like any order (CEO decision), flagged is_self_purchase.
         let oid2 = seed_order(&st.pool, "two-cv", "u1-cv", "placed").await;
         attribute_checkout(
             &st.pool,
@@ -5563,12 +5518,12 @@ mod tests {
                 .fetch_one(&st.pool)
                 .await
                 .unwrap();
-        assert_eq!(self_status, "self_purchase");
+        assert_eq!(self_status, "attributed");
         let commissions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_commissions")
             .fetch_one(&st.pool)
             .await
             .unwrap();
-        assert_eq!(commissions, 1);
+        assert_eq!(commissions, 2);
 
         // Cancel -> commission reversed + ledger reverse + event.
         sqlx::query("UPDATE orders SET status = 'cancelled' WHERE id = ?")
@@ -5579,12 +5534,13 @@ mod tests {
         sync_lifecycle(&st.pool, None, Some(&oid)).await.unwrap();
         sync_lifecycle(&st.pool, None, Some(&oid)).await.unwrap();
         let (status, reverses, events): (String, i64, i64) = sqlx::query_as(
-            "SELECT (SELECT status FROM affiliate_commissions), \
+            "SELECT (SELECT status FROM affiliate_commissions WHERE order_id = ?), \
                     (SELECT COUNT(*) FROM affiliate_commission_ledger \
                       WHERE kind = 'reverse'), \
                     (SELECT COUNT(*) FROM affiliate_events \
                       WHERE kind = 'cancelled' AND order_id = ?)",
         )
+        .bind(&oid)
         .bind(&oid)
         .fetch_one(&st.pool)
         .await
@@ -5978,21 +5934,6 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(tiers.0.data["decided"], false);
-        // Admin detail bridge: enrolled affiliate loads, unknown 404s.
-        let admin = AuthUser {
-            user_id: "admin-br".into(),
-            email: "admin@t.test".into(),
-            role: "admin".into(),
-        };
-        let one = admin_get_affiliate(State(st.clone()), Path("aff1-br".into()), admin.clone())
-            .await
-            .unwrap();
-        assert_eq!(one.0.data.id, "aff1-br");
-        assert!(!one.0.data.code.is_empty());
-        let err = admin_get_affiliate(State(st.clone()), Path("nope".into()), admin)
-            .await
-            .unwrap_err();
-        assert!(matches!(err, ApiError::NotFound(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 

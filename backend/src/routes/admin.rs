@@ -2466,11 +2466,12 @@ async fn get_affiliate(
         links.push(affiliate_link_json(r)?);
     }
     aff["links"] = json!(links);
-    let clicks: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_click_events WHERE affiliate_id = ?")
-            .bind(&id)
-            .fetch_one(&state.pool)
-            .await?;
+    let clicks: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id = ? AND is_valid = 1",
+    )
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
     aff["clicks_total"] = json!(clicks);
     let rows = sqlx::query(
         "SELECT status, COALESCE(SUM(amount_taka), 0) AS total, COUNT(*) AS n \
