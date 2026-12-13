@@ -27,7 +27,6 @@
  * market.css (--red #F45116 family). The small injected <style> is
  * layout for this page's two columns + method rows + field errors,
  * same approach as help.js's ensureHelpTapCSS(). */
-import { icons } from "./icons.js";
 import { label as local, t, bnDigits } from "./store-language.js";
 import { esc, read } from "./suite-data.js";
 import { isLoggedIn } from "./api.js";
@@ -45,10 +44,22 @@ const isSeller = () => {
   }
 };
 
-const glyph = (name) =>
-  icons[name]
-    ? `<span class="glyph contact-method-icon" style="--icon:url('${icons[name]}')" aria-hidden="true"></span>`
-    : "";
+/* Inline outline icons (same stroke family as rtn-/hlp- redesigns). */
+const svgIcon = (paths) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const CTC_ICONS = {
+  headset: svgIcon('<path d="M4 13a8 8 0 0 1 16 0"/><rect x="2.5" y="13" width="4" height="7" rx="2"/><rect x="17.5" y="13" width="4" height="7" rx="2"/><path d="M19.5 20a3 3 0 0 1-3 2h-2.5"/>'),
+  chat: svgIcon('<path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" stroke-width="2.6"/>'),
+  help: svgIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.4V14"/><path d="M12 17.2h.01" stroke-width="2.6"/>'),
+  package: svgIcon('<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>'),
+  shield: svgIcon('<path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/>'),
+  storefront: svgIcon('<path d="M4 10l1.2-5h13.6L20 10"/><path d="M4 10a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 13.5V20h13v-6.5M9.5 20v-4h5v4"/>'),
+  user: svgIcon('<circle cx="12" cy="8" r="3.6"/><path d="M5 20a7 7 0 0 1 14 0"/>'),
+  mail: svgIcon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/>'),
+  order: svgIcon('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>'),
+  send: svgIcon('<path d="m21 3-7.5 18-3.7-7.8L2 9.5z"/><path d="M21 3 9.8 13.2"/>'),
+};
+const glyph = (name) => CTC_ICONS[name] ?? "";
 
 /* ---- Page CSS (layout only; every colour is an existing token) ---- */
 let contactCssDone = false;
@@ -58,32 +69,98 @@ function ensureContactCSS() {
   const style = document.createElement("style");
   style.id = "contact-css";
   style.textContent = [
-    /* 38% methods / 62% form on desktop (brief §4), one column on
-       narrow screens with methods first (DOM order). */
-    ".contact-layout{display:grid;grid-template-columns:minmax(0,38fr) minmax(0,62fr);gap:16px;align-items:start}",
-    "@media (max-width:850px){.contact-layout{grid-template-columns:minmax(0,1fr)}}",
-    ".contact-methods{list-style:none;margin:14px 0 0;padding:0;display:grid}",
-    ".contact-method{display:flex;gap:12px;padding:14px 0;border-top:1px solid var(--line);min-width:0}",
-    ".contact-method:first-child{border-top:0;padding-top:2px}",
-    ".contact-method:last-child{padding-bottom:2px}",
-    ".contact-method-icon{width:20px;height:20px;color:var(--red-text);background:currentColor;margin-top:2px}",
-    ".contact-method-body{min-width:0;display:grid;gap:3px;justify-items:start}",
-    ".contact-method-body h3{margin:0}",
-    ".contact-method-body p{margin:0;color:var(--muted);overflow-wrap:anywhere}",
-    /* Method links are standalone actions, not inline text: 24px floor. */
-    ".contact-method-body a{display:inline-flex;align-items:center;min-height:24px;color:var(--red-text);font-weight:750;text-decoration:underline}",
-    ".contact-no-channel{margin:0 0 4px}",
-    ".contact-form-note{margin:0 0 4px}",
-    /* Inline field errors: error token + text (never colour alone). */
+    /* Contact visual QA V2 2026-12-13: approved-reference geometry,
+       supplied hero SVG + transparent support cutout, and a dark
+       footer variant scoped to this page only. ctc- prefix. */
+    "body.ctc-contact-view #suite-main{padding-top:12px;padding-bottom:22px}",
+    ".ctc-page{max-width:1320px;margin:0 auto}",
+    ".ctc-page .crumb{margin-bottom:12px}",
+    ".ctc-hero{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,520px);align-items:center;gap:24px;min-height:198px;margin-inline:calc(50% - 50vw);padding:12px max(var(--gutter),calc((100vw - 1320px)/2));overflow:hidden;background:radial-gradient(620px 240px at 88% 8%,#FFE7DA 0,rgba(255,231,218,0) 68%),radial-gradient(520px 220px at 58% 115%,#FFEDE4 0,rgba(255,237,228,0) 70%),linear-gradient(100deg,#FFF8F4 0%,#FFF1E9 58%,#FFE9DD 100%)}",
+    ".ctc-hero::after{content:'';position:absolute;right:-90px;bottom:-118px;width:520px;height:220px;border-radius:50%;background:rgba(255,255,255,.38);pointer-events:none}",
+    ".ctc-hero-copy{position:relative;z-index:1;min-width:0}",
+    ".ctc-hero h1{margin:0 0 12px;font-size:clamp(34px,3.2vw,46px);line-height:1.05}",
+    ".ctc-hero p{margin:0;color:#4F4F58;font-size:15.5px;line-height:1.5;max-width:620px}",
+    ".ctc-hero-art{position:relative;z-index:1;min-width:0;display:flex;justify-content:flex-end}",
+    ".ctc-hero-svg{width:min(100%,470px);height:auto;max-height:174px;object-fit:contain;display:block}",
+    ".ctc-layout{display:grid;grid-template-columns:minmax(0,40fr) minmax(0,60fr);gap:14px;align-items:stretch;margin-top:16px}",
+    ".ctc-card{background:#fff;border:1px solid #EDE3DE;border-radius:14px;padding:24px 26px;min-width:0;box-shadow:0 8px 24px rgba(84,38,18,.035)}",
+    ".ctc-card-head{display:flex;gap:14px;align-items:flex-start;margin-bottom:4px}",
+    ".ctc-card-icon{flex:none;width:44px;height:44px;color:var(--red);display:grid;place-items:center}",
+    ".ctc-card-icon svg{width:36px;height:36px}",
+    ".ctc-card h2{margin:3px 0 6px;font-size:22px}",
+    ".ctc-card-sub{margin:0;color:var(--muted);font-size:13.5px;line-height:1.5}",
+    ".ctc-methods{list-style:none;margin:6px 0 0;padding:0;display:grid}",
+    ".ctc-method{display:flex;gap:16px;align-items:center;padding:15px 0;border-top:1px solid var(--line);min-width:0}",
+    ".ctc-method:first-child{border-top:0}",
+    ".ctc-method:last-child{padding-bottom:0}",
+    ".ctc-method-icon{flex:none;width:70px;height:70px;border-radius:50%;background:#FFF0E7;color:var(--red);display:grid;place-items:center}",
+    ".ctc-method-icon svg{width:34px;height:34px}",
+    ".ctc-method-body{min-width:0;display:grid;gap:3px;justify-items:start}",
+    ".ctc-method-body h3{margin:0;font-size:15.5px}",
+    ".ctc-method-body p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}",
+    ".ctc-method-body a{display:inline-flex;align-items:center;gap:6px;min-height:24px;color:var(--red-text);font-weight:750;text-decoration:none}",
+    ".ctc-method-body a:hover{text-decoration:underline}",
+    ".ctc-form-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:13px 16px;margin-top:16px}",
+    ".ctc-field{display:grid;gap:5px;min-width:0;align-content:start}",
+    ".ctc-field-wide{grid-column:1/-1}",
+    ".ctc-control{position:relative;display:block;min-width:0}",
+    ".ctc-control>svg{position:absolute;left:13px;top:50%;width:18px;height:18px;transform:translateY(-50%);color:#8A8A93;pointer-events:none}",
+    ".ctc-form input,.ctc-form select,.ctc-form textarea{border:1px solid #E4E4E7;border-radius:9px;width:100%;background:#fff}",
+    ".ctc-form .ctc-control input{padding-left:40px}",
+    ".ctc-form textarea{min-height:128px;resize:vertical;padding:12px 14px}",
+    ".ctc-form .ctc-submit{justify-self:start;border-radius:999px;padding:13px 30px;font-size:15px;display:inline-flex;align-items:center;gap:9px;min-height:48px;min-width:196px;justify-content:center}",
+    ".ctc-submit svg{width:18px;height:18px}",
     ".contact-field-error{color:var(--error);font-weight:700;font-size:13px}",
     ".contact-form [aria-invalid=\"true\"]{border-color:var(--error)}",
-    ".contact-status{border:1px solid var(--ax-yellow);background:var(--ax-cream);border-radius:8px;padding:12px 14px;display:grid;gap:8px;justify-items:start}",
+    ".contact-status{border:1px solid var(--ax-yellow);background:var(--ax-cream);border-radius:10px;padding:12px 14px;display:grid;gap:8px;justify-items:start}",
     ".contact-status[data-kind=\"success\"]{border-color:var(--ax-green);background:var(--ax-green-soft)}",
     ".contact-status[data-kind=\"error\"]{border-color:var(--error-border);background:var(--error-bg)}",
     ".contact-form button[type=\"submit\"][disabled]{opacity:.6;cursor:wait}",
     ".contact-status p{margin:0;overflow-wrap:anywhere}",
     ".contact-status-links{display:flex;flex-wrap:wrap;gap:8px}",
-    "@media (prefers-reduced-motion:reduce){.contact-layout *{transition:none!important;animation:none!important}}",
+    ".ctc-support{position:relative;display:flex;align-items:center;gap:24px;min-height:154px;background:linear-gradient(100deg,#FFF3EC,#FFEDE3);border:1px solid #FFE0D0;border-radius:16px;padding:0 28px;margin-top:16px;overflow:hidden}",
+    ".ctc-support-icon{flex:none;width:58px;height:58px;color:var(--red);display:grid;place-items:center;margin-bottom:18px}",
+    ".ctc-support-icon svg{width:52px;height:52px}",
+    ".ctc-support-copy{flex:1;min-width:0;margin-bottom:18px}",
+    ".ctc-support-copy h2{margin:0 0 5px;font-size:22px}",
+    ".ctc-support-copy p{margin:0;color:#55555F;font-size:14px;line-height:1.5;max-width:430px}",
+    ".ctc-support-cta{flex:none;border:1.5px solid var(--red);color:var(--red-text);background:transparent;border-radius:999px;padding:12px 26px;font:inherit;font-weight:800;font-size:14.5px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:48px;margin-bottom:18px}",
+    ".ctc-support-cta:hover{background:#fff}",
+    ".ctc-support-agent{flex:none;align-self:flex-end;display:flex;align-items:flex-end;gap:14px;height:154px}",
+    ".ctc-support-bubble{position:relative;background:#FFE3D3;border-radius:16px;padding:14px 18px;font-weight:800;font-size:15px;line-height:1.3;color:var(--ink);max-width:132px;margin-bottom:38px}",
+    ".ctc-support-bubble::after{content:'';position:absolute;right:-7px;bottom:22px;width:16px;height:16px;background:#FFE3D3;transform:rotate(45deg);border-radius:3px}",
+    ".ctc-support-img{height:154px;width:auto;max-width:170px;object-fit:contain;object-position:bottom right;background:transparent;border:0;display:block}",
+    ".ctc-page a:focus-visible,.ctc-page button:focus-visible,.ctc-form input:focus-visible,.ctc-form select:focus-visible,.ctc-form textarea:focus-visible{outline:2px solid var(--red);outline-offset:2px}",
+    /* Dark footer: contact page only. Existing links are moved, not
+       duplicated, by ensureContactFooter(); restore on view change. */
+    "body.ctc-contact-view .suite-footer.ctc-dark-footer{background:#202027;color:#C9C9D1;border-top:0;padding:28px max(var(--gutter),calc((100vw - 1320px)/2)) 0;font-size:13px}",
+    ".ctc-footer-main{display:grid;grid-template-columns:1.35fr 1fr 1.08fr 1fr 1.02fr 1.12fr;gap:30px;align-items:start;padding-bottom:20px}",
+    ".ctc-footer-brand{min-width:0}",
+    ".ctc-footer-logo{display:inline-block;color:#fff;font-size:39px;line-height:1;font-weight:850;letter-spacing:-.055em;text-decoration:none}",
+    ".ctc-footer-logo span{color:var(--red)}",
+    ".ctc-footer-copy{margin:12px 0 0;color:#D8D8DE;font-size:12.5px}",
+    ".ctc-dark-footer .footer-seo{max-width:250px;margin:12px 0 0;padding:0;border:0;color:#A9A9B3;font-size:11.5px;line-height:1.55}",
+    ".ctc-footer-col{min-width:0}",
+    ".ctc-footer-col h2{margin:4px 0 12px;color:#fff;font-size:14px;font-weight:800;letter-spacing:-.01em}",
+    ".ctc-footer-col a{display:flex;align-items:center;min-height:28px;color:#C9C9D1;text-decoration:none;line-height:1.35}",
+    ".ctc-footer-col a:hover{color:#fff;text-decoration:underline}",
+    ".ctc-footer-pay{margin-top:8px}",
+    ".ctc-footer-pay h2{margin-bottom:4px}",
+    ".ctc-footer-pay span{display:block;color:#A9A9B3;font-size:11.5px;line-height:1.35;padding:1px 0}",
+    ".ctc-footer-trending .search-chips{display:flex;flex-wrap:wrap;gap:7px}",
+    ".ctc-footer-trending .search-chips a{display:inline-flex;min-height:30px;padding:5px 10px;border:1px solid #3A3A44;border-radius:999px;background:#26262F;color:#D8D8DE;font-size:12px}",
+    ".ctc-footer-trending .search-chips a:hover{border-color:#777784;text-decoration:none}",
+    ".ctc-footer-badges{display:grid;gap:9px}",
+    ".ctc-footer-badges span{display:flex;align-items:center;min-height:40px;padding:8px 12px;border:1px solid #4A4A55;border-radius:8px;background:#17171D;color:#fff;font-size:12.5px;font-weight:700;line-height:1.3}",
+    ".ctc-dark-footer .footer-legal{border-top:1px solid #34343E;padding:12px 0 14px;display:flex;gap:8px 22px;flex-wrap:wrap;justify-content:center;align-items:center;color:#C9C9D1}",
+    "body.ctc-contact-view .suite-footer.ctc-dark-footer .footer-legal a,body.ctc-contact-view .suite-footer.ctc-dark-footer .footer-legal button{display:inline-flex;align-items:center;min-height:30px;color:#D8D8DE;text-decoration:none;background:none;border:0;font:inherit;cursor:pointer}",
+    ".ctc-dark-footer .footer-legal>span{color:#fff;font-weight:750}",
+    "body.ctc-contact-view .suite-footer.ctc-dark-footer .footer-legal button{min-height:30px!important;padding:0!important;color:#D8D8DE!important;font-size:13px!important}",
+    ".ctc-dark-footer .footer-legal a:hover,.ctc-dark-footer .footer-legal button:hover{color:#fff;text-decoration:underline}",
+    "@media (max-width:1099px){.ctc-layout{grid-template-columns:minmax(0,1fr)}.ctc-hero{grid-template-columns:minmax(0,1fr) minmax(240px,380px)}.ctc-footer-main{grid-template-columns:repeat(3,minmax(0,1fr))}.ctc-support{display:grid;grid-template-columns:auto minmax(230px,1fr) auto;gap:18px;padding-top:22px}.ctc-support-icon,.ctc-support-copy,.ctc-support-cta{margin-bottom:0}.ctc-support-agent{grid-column:1/-1;justify-content:flex-end;height:140px}.ctc-support-img{height:140px}.ctc-support-bubble{margin-bottom:30px}}",
+    "@media (max-width:767px){body.ctc-contact-view #suite-main{padding-top:8px}.ctc-hero{grid-template-columns:minmax(0,1fr);min-height:0;padding-top:26px;padding-bottom:18px;gap:8px}.ctc-hero h1{font-size:34px}.ctc-hero p{font-size:14px}.ctc-hero-art{justify-content:flex-end}.ctc-hero-svg{width:190px;max-height:110px}.ctc-card{padding:20px 18px}.ctc-method-icon{width:56px;height:56px}.ctc-method-icon svg{width:28px;height:28px}.ctc-form-grid{grid-template-columns:minmax(0,1fr)}.ctc-form .ctc-submit{justify-self:stretch;width:100%}.ctc-support{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;padding:20px 18px 0}.ctc-support-icon{width:46px;height:46px;margin:0}.ctc-support-icon svg{width:42px;height:42px}.ctc-support-copy{margin:0}.ctc-support-cta{grid-column:1/-1;justify-content:center;margin:0}.ctc-support-agent{grid-column:1/-1;justify-content:flex-end;height:132px;width:100%}.ctc-support-bubble{margin-bottom:30px}.ctc-support-img{height:132px}.ctc-footer-main{grid-template-columns:repeat(2,minmax(0,1fr));gap:26px 20px}.ctc-footer-brand,.ctc-footer-download{grid-column:1/-1}.ctc-dark-footer .footer-seo{max-width:none}.ctc-footer-col a,.ctc-dark-footer .footer-legal a{min-height:44px}body.ctc-contact-view .suite-footer.ctc-dark-footer .footer-legal button{min-height:44px!important}.ctc-footer-trending .search-chips a{min-height:38px}}",
+    "@media (max-width:380px){.ctc-method{gap:12px}.ctc-method-icon{width:48px;height:48px}.ctc-card-head{gap:10px}.ctc-card-icon{width:36px;height:36px}.ctc-support-bubble{font-size:13.5px;padding:11px 13px}}",
+    "@media (prefers-reduced-motion:reduce){.ctc-page *{transition:none!important;animation:none!important}}",
   ].join("\n");
   document.head.append(style);
 }
@@ -102,7 +179,7 @@ const TOPICS = [
 function methodsHTML() {
   const methods = [
     {
-      icon: "list",
+      icon: "help",
       title: t("Help Center", "সহায়তা কেন্দ্র"),
       body: t(
         "Guides and answers for tracking an order, returns, refunds, cancelling and account questions.",
@@ -122,7 +199,7 @@ function methodsHTML() {
       link: t("Go to my orders", "আমার অর্ডারে যান"),
     },
     {
-      icon: "heart",
+      icon: "shield",
       title: t("Buyer Protection", "ক্রেতা সুরক্ষা"),
       body: t(
         "What is covered, and for how long: 15 days after delivery for general issues, 90 days if the order never arrives.",
@@ -144,17 +221,18 @@ function methodsHTML() {
       link: t("Open seller support", "বিক্রেতা সহায়তা খুলুন"),
     });
   }
-  return `<section class="surface pad" aria-labelledby="contact-methods-heading">
+  return `<section class="ctc-card" aria-labelledby="contact-methods-heading">
+    <div class="ctc-card-head"><span class="ctc-card-icon">${CTC_ICONS.headset}</span><div>
     <h2 id="contact-methods-heading">${t("Ways to reach Nook", "Nook-এর কাছে পৌঁছানোর উপায়")}</h2>
-    <p class="muted contact-no-channel">${t(
-      "Nook has no support email address or phone number yet — please do not write to any address you find for another marketplace; it will not reach Nook. Use the message form on this page, or the live routes below.",
-      "Nook-এর এখনো কোনো সহায়তার ইমেইল ঠিকানা বা ফোন নম্বর নেই — অন্য কোনো মার্কেটপ্লেসের ঠিকানায় লিখবেন না; তা Nook-এ পৌঁছাবে না। এই পেজের বার্তার ফর্ম ব্যবহার করুন, অথবা নিচের চালু পথগুলো।",
-    )}</p>
-    <ul class="contact-methods">${methods
+    <p class="ctc-card-sub">${t(
+      "Find the right option for your question — we're here to help. Nook has no public support email or phone number yet.",
+      "আপনার প্রশ্নের জন্য সঠিক পথটি বেছে নিন — আমরা সাহায্যের জন্য আছি। Nook-এর এখনো কোনো প্রকাশ্য সহায়তার ইমেইল বা ফোন নম্বর নেই।",
+    )}</p></div></div>
+    <ul class="ctc-methods">${methods
       .map(
-        (m) => `<li class="contact-method">${glyph(m.icon)}<div class="contact-method-body">
+        (m) => `<li class="ctc-method"><span class="ctc-method-icon">${glyph(m.icon)}</span><div class="ctc-method-body">
           <h3>${esc(m.title)}</h3><p>${esc(m.body)}</p>
-          <a href="${m.href}">${esc(m.link)}</a></div></li>`,
+          <a href="${m.href}">${esc(m.link)} <span aria-hidden="true">→</span></a></div></li>`,
       )
       .join("")}</ul>
   </section>`;
@@ -175,47 +253,162 @@ let lastCopyText = "";
 function formHTML() {
   const v = formSnapshot ?? {};
   const topic = TOPICS.some(([id]) => id === v.topic) ? v.topic : "";
-  const field = (id, labelText, control, hint = "") => `
-    <label for="contact-${id}">${esc(labelText)}${control}</label>
+  const field = (id, labelText, control, hint = "", wide = false, icon = "") => `
+    <div class="ctc-field${wide ? " ctc-field-wide" : ""}">
+    <label for="contact-${id}">${esc(labelText)}${icon ? `<span class="ctc-control">${glyph(icon)}${control}</span>` : control}</label>
     ${hint ? `<small class="muted" id="contact-${id}-hint">${esc(hint)}</small>` : ""}
-    <small class="contact-field-error" id="contact-${id}-error"${lastErrors[id] ? "" : " hidden"}>${esc(lastErrors[id] ?? "")}</small>`;
-  return `<section class="surface pad" aria-labelledby="contact-form-heading">
+    <small class="contact-field-error" id="contact-${id}-error"${lastErrors[id] ? "" : " hidden"}>${esc(lastErrors[id] ?? "")}</small>
+    </div>`;
+  return `<section class="ctc-card" aria-labelledby="contact-form-heading">
+    <div class="ctc-card-head"><span class="ctc-card-icon">${CTC_ICONS.chat}</span><div>
     <h2 id="contact-form-heading">${t("Send a message", "বার্তা পাঠান")}</h2>
-    <p class="muted contact-form-note">${t(
+    <p class="ctc-card-sub">${t(
       "Your message goes to Nook's contact inbox. If Nook replies, it will be to the email address you give below. For an order problem, a dispute from the order is faster — the seller sees it too.",
       "আপনার বার্তা Nook-এর যোগাযোগ ইনবক্সে যাবে। Nook উত্তর দিলে তা নিচে দেওয়া ইমেইল ঠিকানায় পাঠানো হবে। অর্ডারের সমস্যার জন্য অর্ডার থেকে বিরোধ খোলা দ্রুততর — বিক্রেতাও তা দেখতে পায়।",
-    )}</p>
-    <form class="suite-form contact-form" data-contact-form novalidate>
+    )}</p></div></div>
+    <form class="suite-form contact-form ctc-form" data-contact-form novalidate>
+      <div class="ctc-form-grid">
       ${field("name", t("Full name *", "পুরো নাম *"),
-        `<input id="contact-name" name="name" required maxlength="80" autocomplete="name" value="${esc(v.name ?? "")}" aria-describedby="contact-name-error">`)}
+        `<input id="contact-name" name="name" required maxlength="80" autocomplete="name" placeholder="${esc(t("Your full name", "আপনার পুরো নাম"))}" value="${esc(v.name ?? "")}" aria-describedby="contact-name-error">`, "", false, "user")}
       ${field("email", t("Email address *", "ইমেইল ঠিকানা *"),
-        `<input id="contact-email" name="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@example.com" value="${esc(v.email ?? "")}" aria-describedby="contact-email-error">`)}
+        `<input id="contact-email" name="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@example.com" value="${esc(v.email ?? "")}" aria-describedby="contact-email-error">`, "", false, "mail")}
       ${field("topic", t("Topic *", "বিষয় *"),
         `<select id="contact-topic" name="topic" required aria-describedby="contact-topic-error">${TOPICS.map(
           ([id, en, bn]) => `<option value="${id}"${id === topic ? " selected" : ""}>${esc(t(en, bn))}</option>`,
         ).join("")}</select>`)}
       ${field("order", t("Order number (optional)", "অর্ডার নম্বর (ঐচ্ছিক)"),
-        `<input id="contact-order" name="order" maxlength="40" autocomplete="off" value="${esc(v.order ?? "")}" aria-describedby="contact-order-hint contact-order-error">`,
-        t("Only if your message is about an order.", "শুধু আপনার বার্তা কোনো অর্ডার নিয়ে হলে।"))}
+        `<input id="contact-order" name="order" maxlength="40" autocomplete="off" placeholder="e.g. NK-20260101-0001" value="${esc(v.order ?? "")}" aria-describedby="contact-order-hint contact-order-error">`,
+        t("Only if your message is about an order.", "শুধু আপনার বার্তা কোনো অর্ডার নিয়ে হলে।"), false, "order")}
       ${field("message", t("Message *", "বার্তা *"),
-        `<textarea id="contact-message" name="message" required rows="6" maxlength="2000" aria-describedby="contact-message-hint contact-message-error">${esc(v.message ?? "")}</textarea>`,
+        `<textarea id="contact-message" name="message" required rows="6" maxlength="2000" placeholder="${esc(t("Tell us how we can help you…", "বলুন, আমরা কীভাবে সাহায্য করতে পারি…"))}" aria-describedby="contact-message-hint contact-message-error">${esc(v.message ?? "")}</textarea>`,
         t("At least 20 characters. Do not include passwords or payment details.",
-          "কমপক্ষে ২০ অক্ষর। পাসওয়ার্ড বা পেমেন্টের তথ্য লিখবেন না।"))}
-      <div class="contact-status" data-contact-status data-kind="${esc(lastStatusKind)}" role="status" aria-live="polite"${lastStatusHTML ? "" : " hidden"}>${lastStatusHTML}</div>
-      <button class="solid" type="submit" data-contact-submit>${t("Send message", "বার্তা পাঠান")}</button>
+          "কমপক্ষে ২০ অক্ষর। পাসওয়ার্ড বা পেমেন্টের তথ্য লিখবেন না।"), true)}
+      <div class="contact-status ctc-field-wide" data-contact-status data-kind="${esc(lastStatusKind)}" role="status" aria-live="polite"${lastStatusHTML ? "" : " hidden"}>${lastStatusHTML}</div>
+      <div class="ctc-field-wide"><button class="solid ctc-submit" type="submit" data-contact-submit>${CTC_ICONS.send}${t("Send message", "বার্তা পাঠান")} <span aria-hidden="true">→</span></button></div>
+      </div>
     </form>
   </section>`;
 }
 
+/* ---- Contact-only dark footer (approved reference) ----
+   The shared commerce footer stays untouched on every other view.
+   On Contact, its existing link/badge/legal nodes are MOVED into
+   the reference's dark column layout (no duplicated or invented
+   links, no fake social/store destinations), then restored to
+   their exact original parents if the view changes without a
+   reload. App badges say "coming soon" because that is the real
+   state; there is no separate app strip on this page. */
+let contactFooterState = null;
+
+function ensureContactFooter() {
+  if (typeof document === "undefined" || !document.body) return;
+  if (new URLSearchParams(location.search).get("view") !== "contact") return;
+  document.body.classList.add("ctc-contact-view");
+  const footer = document.querySelector(".suite-footer");
+  if (!footer || contactFooterState) return;
+
+  const moves = [];
+  const move = (node, parent) => {
+    if (!node || !parent) return;
+    moves.push({ node, parent: node.parentNode, next: node.nextSibling });
+    parent.append(node);
+  };
+  const byI18n = (key) => footer.querySelector(`[data-i18n="${CSS.escape(key)}"]`);
+  const make = (tag, className, text = "") => {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text) el.textContent = text;
+    return el;
+  };
+  const column = (className = "") => make("div", `ctc-footer-col ${className}`.trim());
+  const heading = (text) => make("h2", "", text);
+
+  const main = make("div", "ctc-footer-main");
+
+  const brand = make("div", "ctc-footer-brand");
+  const logo = make("a", "ctc-footer-logo");
+  logo.href = "/";
+  logo.setAttribute("aria-label", t("Nook Market home", "Nook Market হোম"));
+  logo.innerHTML = "nook<span>.</span>";
+  brand.append(logo, make("p", "ctc-footer-copy", t("© 2026 Nook. All rights reserved.", "© ২০২৬ Nook। সর্বস্বত্ব সংরক্ষিত।")));
+  move(footer.querySelector(".footer-seo"), brand);
+
+  const quick = column();
+  quick.append(heading(t("Quick Links", "দ্রুত লিঙ্ক")));
+  for (const key of ["What is Nook Market?", "Contact", "All categories", "Today's deals", "Wholesale", "Suppliers"]) {
+    move(byI18n(key), quick);
+  }
+
+  const customer = column();
+  move(byI18n("Customer service"), customer);
+  for (const key of ["Help center", "Buyer protection", "Shipping Policy", "Return & refund", "Track your order"]) {
+    move(byI18n(key), customer);
+  }
+
+  const shop = column();
+  move(byI18n("Shopping with us"), shop);
+  /* storefront.js may already have relabelled the seller link and
+     removed its data-i18n; its data-seller-footer hook is stable. */
+  move(footer.querySelector("[data-seller-footer]") ?? byI18n("Sell on Nook"), shop);
+  for (const key of ["Affiliate programme", "Seller Center"]) {
+    move(byI18n(key), shop);
+  }
+  const pay = make("div", "ctc-footer-pay");
+  move(byI18n("Pay with"), pay);
+  move(byI18n("Cash on delivery · Card · Mobile wallet"), pay);
+  move(byI18n("No live payments are collected."), pay);
+  shop.append(pay);
+
+  const trending = column("ctc-footer-trending");
+  move(byI18n("Trending searches"), trending);
+  move(footer.querySelector(".footer-trending .search-chips"), trending);
+
+  const download = column("ctc-footer-download");
+  download.append(heading(t("Download Our App", "আমাদের অ্যাপ ডাউনলোড করুন")));
+  const badges = footer.querySelector(".app-promo .footer-app-badges");
+  if (badges) badges.classList.add("ctc-footer-badges");
+  move(badges, download);
+
+  main.append(brand, quick, customer, shop, trending, download);
+  const legal = footer.querySelector(".footer-legal");
+  contactFooterState = { footer, moves, originalChildren: [...footer.childNodes] };
+  footer.classList.add("ctc-dark-footer");
+  footer.replaceChildren(main, ...(legal ? [legal] : []));
+}
+
+function restoreContactFooter() {
+  document.body?.classList.remove("ctc-contact-view");
+  if (!contactFooterState) return;
+  const { footer, moves, originalChildren } = contactFooterState;
+  contactFooterState = null;
+  for (const { node, parent, next } of [...moves].reverse()) {
+    if (!parent) continue;
+    if (next && next.parentNode === parent) parent.insertBefore(node, next);
+    else parent.append(node);
+  }
+  footer.querySelector(".ctc-footer-badges")?.classList.remove("ctc-footer-badges");
+  footer.classList.remove("ctc-dark-footer");
+  footer.replaceChildren(...originalChildren);
+}
+
 export function contactPage() {
   ensureContactCSS();
-  return `<div data-contact-root>
+  ensureContactFooter();
+  return `<div class="ctc-page" data-contact-root>
     <nav class="crumb" aria-label="${esc(local("Breadcrumb"))}"><a href="/">${esc(local("Home"))}</a><span aria-hidden="true">›</span><span>${t("Contact", "যোগাযোগ")}</span></nav>
-    <div class="suite-heading"><div><h1>${t("Contact Nook", "Nook-এর সঙ্গে যোগাযোগ")}</h1><p>${t(
-      "Find the right route for your question — order problems, returns and refunds are handled from your order, so they reach the seller and Nook with the order attached.",
-      "আপনার প্রশ্নের জন্য সঠিক পথটি বেছে নিন — অর্ডারের সমস্যা, ফেরত ও রিফান্ড আপনার অর্ডার থেকেই পরিচালিত হয়, যাতে সেগুলো অর্ডারের তথ্যসহ বিক্রেতা ও Nook-এর কাছে পৌঁছায়।",
-    )}</p></div></div>
-    <div class="contact-layout">${methodsHTML()}${formHTML()}</div>
+    <section class="ctc-hero"><div class="ctc-hero-copy"><h1>${t("Contact Nook", "Nook-এর সঙ্গে যোগাযোগ")}</h1><p>${t(
+      "We're here to help! Reach out to us for any questions, support, or feedback.",
+      "আমরা সাহায্যের জন্য আছি! যেকোনো প্রশ্ন, সহায়তা বা মতামতের জন্য আমাদের সঙ্গে যোগাযোগ করুন।",
+    )}</p></div><div class="ctc-hero-art"><img class="ctc-hero-svg" src="/market-assets/contact-hero-illustration.svg" alt="${esc(t("Support headset, message bubble and envelope illustration", "সাপোর্ট হেডসেট, বার্তা ও খামের ছবি"))}" width="520" height="220"></div></section>
+    <div class="ctc-layout">${methodsHTML()}${formHTML()}</div>
+    <section class="ctc-support"><span class="ctc-support-icon">${CTC_ICONS.headset}</span>
+      <div class="ctc-support-copy"><h2>${t("Need help?", "সাহায্য দরকার?")}</h2><p>${t(
+        "For a specific order, opening a dispute from that order is the fastest route. For general questions, send a message using the form above.",
+        "নির্দিষ্ট অর্ডারের জন্য সেই অর্ডার থেকে বিরোধ খোলাই সবচেয়ে দ্রুত পথ। সাধারণ প্রশ্নের জন্য উপরের ফর্মে বার্তা পাঠান।",
+      )}</p></div>
+      <button type="button" class="ctc-support-cta" data-ctc-scroll>${t("Contact Support", "সাপোর্টে যোগাযোগ করুন")} <span aria-hidden="true">→</span></button>
+      <div class="ctc-support-agent"><span class="ctc-support-bubble">${t("We're here to help!", "আমরা সাহায্যের জন্য আছি!")}</span><img class="ctc-support-img" src="/market-assets/contact-support-agent-cutout.webp" alt="${esc(t("Nook customer support agent wearing an orange uniform and headset", "কমলা পোশাক ও হেডসেট পরা Nook গ্রাহক সাপোর্ট এজেন্ট"))}" width="558" height="640" loading="lazy"></div>
+    </section>
   </div>`;
 }
 
@@ -290,7 +483,7 @@ async function handleContactSubmit(form) {
     return;
   }
   const button = form.querySelector("[data-contact-submit]");
-  const buttonLabel = button?.textContent;
+  const buttonLabel = button?.innerHTML;
   contactSubmitting = true;
   if (button) {
     button.disabled = true;
@@ -322,7 +515,7 @@ async function handleContactSubmit(form) {
     if (button) {
       button.disabled = false;
       button.removeAttribute("aria-busy");
-      if (buttonLabel) button.textContent = buttonLabel;
+      if (buttonLabel) button.innerHTML = buttonLabel;
     }
   }
   if (httpStatus === 200) {
@@ -387,6 +580,12 @@ function bindContact() {
     event.preventDefault();
     handleContactSubmit(form);
   });
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest?.("[data-ctc-scroll]")) return;
+    const form = document.querySelector("[data-contact-form]");
+    form?.scrollIntoView({ behavior: "smooth", block: "center" });
+    form?.querySelector("#contact-name")?.focus({ preventScroll: true });
+  });
   document.addEventListener("click", async (event) => {
     const btn = event.target.closest?.("[data-contact-copy]");
     if (!btn || !lastCopyText) return;
@@ -433,6 +632,7 @@ function watchMain() {
   if (!main) return;
   watchObs = new MutationObserver(() => {
     if (new URLSearchParams(location.search).get("view") !== "contact") {
+      restoreContactFooter();
       watchObs.disconnect();
       watchObs = null;
       return;
@@ -446,6 +646,7 @@ function boot() {
   bindContact();
   if (new URLSearchParams(location.search).get("view") !== "contact") return;
   ensureContactCSS();
+  ensureContactFooter();
   if (mountContact()) {
     watchMain();
     return;

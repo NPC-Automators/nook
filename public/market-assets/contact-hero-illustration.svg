@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 220" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Nook customer support illustration</title>
+  <desc id="desc">Minimal orange headset, message bubble and envelope illustration.</desc>
+  <ellipse cx="276" cy="194" rx="210" ry="13" fill="#F45116" opacity=".07"/>
+  <path d="M290 190c-15-30-20-56-12-82 9-31 34-54 67-62 30-8 59-1 82 19 22 20 34 48 31 78" stroke="#F45116" stroke-width="17" stroke-linecap="round" opacity=".96"/>
+  <path d="M291 190c-15-30-20-56-12-82 9-31 34-54 67-62 30-8 59-1 82 19 22 20 34 48 31 78" stroke="#FF7A43" stroke-width="5" stroke-linecap="round" opacity=".55"/>
+  <rect x="275" y="126" width="43" height="67" rx="17" fill="#F45116"/>
+  <rect x="438" y="126" width="43" height="67" rx="17" fill="#F45116"/>
+  <rect x="286" y="137" width="21" height="43" rx="10" fill="#FF8A59" opacity=".55"/>
+  <rect x="449" y="137" width="21" height="43" rx="10" fill="#FF8A59" opacity=".55"/>
+  <path d="M459 183c-4 21-19 30-42 30h-24" stroke="#202027" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="388" cy="213" r="7" fill="#202027"/>
+  <path d="M331 26l-8-13M360 16V1M389 23l10-12" stroke="#F45116" stroke-width="6" stroke-linecap="round"/>
+  <path d="M63 58c0-12 10-22 22-22h111c12 0 22 10 22 22v44c0 12-10 22-22 22h-57l-29 25v-25H85c-12 0-22-10-22-22V58Z" fill="#FFFFFF" stroke="#F6E5DE" stroke-width="2"/>
+  <circle cx="112" cy="80" r="8" fill="#F45116"/>
+  <circle cx="142" cy="80" r="8" fill="#FFB18F"/>
+  <circle cx="172" cy="80" r="8" fill="#F45116"/>
+  <g transform="translate(-34 4) scale(1.04)"><path d="M459 62h40c9 0 16 7 16 16v27c0 9-7 16-16 16h-5l-18 17v-17h-17c-9 0-16-7-16-16V78c0-9 7-16 16-16Z" fill="#F45116"/></g>
+  <path d="m438 89 26 20 26-20" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M233 175c-16-8-26-20-31-36" stroke="#F45116" stroke-width="3" stroke-linecap="round" opacity=".18"/>
+  <circle cx="226" cy="134" r="5" fill="#F45116" opacity=".35"/>
+</svg>
