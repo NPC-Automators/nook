@@ -176,6 +176,26 @@ async fn optional_affiliate(pool: &SqlitePool, user_id: &str) -> Result<Option<(
     }
 }
 
+/// KYC status for one affiliate: `not_submitted` until they send
+/// the form, then `pending` / `approved` / `rejected` from manual
+/// admin review (migration 040).
+async fn kyc_status(pool: &SqlitePool, affiliate_id: &str) -> Result<String> {
+    let status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM affiliate_kyc WHERE affiliate_id = ?")
+            .bind(affiliate_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(status.unwrap_or_else(|| "not_submitted".into()))
+}
+
+/// CEO rule (2026-12-14): a new affiliate reaches the dashboard at
+/// once, but earning and withdrawal both stay locked until the
+/// account is approved AND KYC is approved. Dashboard, links and
+/// click tracking stay open while pending.
+fn earning_ready(affiliate_status: &str, kyc_status: &str) -> bool {
+    affiliate_status == "approved" && kyc_status == "approved"
+}
+
 /// Orders/clicks as a percentage, 2dp; 0 when there are no clicks
 /// (never NaN, never a divide-by-zero).
 fn conversion_rate(orders: i64, clicks: i64) -> f64 {
@@ -972,6 +992,11 @@ pub struct Activity {
 pub struct DashboardOut {
     pub enrolled: bool,
     pub affiliate_status: Option<String>,
+    /// `not_submitted` / `pending` / `approved` / `rejected`.
+    pub kyc_status: Option<String>,
+    /// True only when account approval AND KYC approval are done;
+    /// commission and withdrawal stay locked until then.
+    pub can_earn: bool,
     pub days: i64,
     /// Clicks in the window, from real click events.
     pub clicks: i64,
@@ -1009,6 +1034,8 @@ async fn dashboard(
         return Ok(Json(ApiResponse::new(DashboardOut {
             enrolled: false,
             affiliate_status: None,
+            kyc_status: None,
+            can_earn: false,
             days,
             clicks: 0,
             orders: 0,
@@ -1187,8 +1214,11 @@ async fn dashboard(
     .fetch_one(pool)
     .await?;
 
+    let kyc = kyc_status(pool, &affiliate_id).await?;
     Ok(Json(ApiResponse::new(DashboardOut {
         enrolled: true,
+        can_earn: earning_ready(&affiliate_status, &kyc),
+        kyc_status: Some(kyc),
         affiliate_status: Some(affiliate_status),
         days,
         clicks,
@@ -1470,6 +1500,9 @@ pub struct PaymentsOut {
     pub withdrawals: Vec<WithdrawalOut>,
     pub enrolled: bool,
     pub affiliate_status: Option<String>,
+    pub kyc_status: Option<String>,
+    /// True only when account approval AND KYC approval are done.
+    pub can_withdraw: bool,
 }
 
 async fn payments(
@@ -1520,6 +1553,15 @@ async fn payments(
         .map(withdrawal_from_row)
         .collect::<Result<Vec<_>>>()?;
     let settings = load_settings(pool).await;
+    let kyc = if affiliate.is_some() {
+        Some(kyc_status(pool, &affiliate_id).await?)
+    } else {
+        None
+    };
+    let can_withdraw = match (&affiliate_status, &kyc) {
+        (Some(status), Some(kyc)) => earning_ready(status, kyc),
+        _ => false,
+    };
     Ok(Json(ApiResponse::new(PaymentsOut {
         available_taka: available,
         pending_taka: summary.pending_taka,
@@ -1532,6 +1574,8 @@ async fn payments(
         withdrawals,
         enrolled: affiliate.is_some(),
         affiliate_status,
+        kyc_status: kyc,
+        can_withdraw,
     })))
 }
 
@@ -1552,6 +1596,23 @@ async fn create_withdrawal(
     Json(body): Json<CreateWithdrawalBody>,
 ) -> Result<(StatusCode, Json<ApiResponse<WithdrawalOut>>)> {
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    // Approval + KYC gate (CEO 2026-12-14): pending/rejected/
+    // suspended accounts and unapproved KYC cannot withdraw, even
+    // with an approved balance from earlier.
+    let (_, affiliate_status) = optional_affiliate(&state.pool, &auth.user_id)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))?;
+    if affiliate_status != "approved" {
+        return Err(ApiError::Forbidden(format!(
+            "affiliate account is {affiliate_status}: approval is required before withdrawal"
+        )));
+    }
+    let kyc = kyc_status(&state.pool, &affiliate_id).await?;
+    if kyc != "approved" {
+        return Err(ApiError::Forbidden(format!(
+            "KYC verification is {kyc}: approved KYC is required before withdrawal"
+        )));
+    }
     if body.amount_taka <= 0 {
         return Err(ApiError::BadRequest(
             "amount_taka must be a positive integer".into(),
@@ -2154,7 +2215,11 @@ async fn attribute_order(
     // global rule > affiliate's own rate. NULL everywhere = no
     // commission (never invented).
     let mut planned: Vec<(String, Option<String>, String, i64, f64, i64)> = Vec::new();
-    if aff_status == "approved" {
+    // Approval + KYC gate (CEO 2026-12-14): clicks/conversions are
+    // still recorded while pending, but no commission is created
+    // until the account and KYC are both approved.
+    let kyc = kyc_status(pool, &attribution.affiliate_id).await?;
+    if earning_ready(&aff_status, &kyc) {
         for item in &items {
             let product_id: Option<String> = item.try_get("product_id")?;
             let rate =
@@ -4668,6 +4733,24 @@ mod tests {
             .await
             .unwrap();
         }
+        // Approved KYC by default (earning/withdrawal gate); the KYC
+        // lifecycle test uses tag "kyc" and starts unsubmitted.
+        for aff in if tag == "kyc" {
+            Vec::new()
+        } else {
+            vec![format!("aff1-{tag}"), format!("aff2-{tag}")]
+        } {
+            sqlx::query(
+                "INSERT INTO affiliate_kyc (affiliate_id, full_name, nid_number, \
+                    phone, payment_kind, payment_account, status) \
+                 VALUES (?, 'Aff Test', '1234567890', '01700000000', 'bkash', \
+                    '01700000000', 'approved')",
+            )
+            .bind(&aff)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
         for (id, user) in [
             (format!("pm1-{tag}"), format!("u1-{tag}")),
             (format!("pm2-{tag}"), format!("u2-{tag}")),
@@ -6041,6 +6124,98 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(res.0.data["connected"], false);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn approval_and_kyc_gate_earning_and_withdrawal() {
+        // CEO 2026-12-14: dashboard opens at signup, but earning and
+        // withdrawal need account approval AND approved KYC.
+        assert!(!earning_ready("pending", "approved"));
+        assert!(!earning_ready("approved", "not_submitted"));
+        assert!(!earning_ready("approved", "pending"));
+        assert!(!earning_ready("suspended", "approved"));
+        assert!(earning_ready("approved", "approved"));
+
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "gate").await;
+        let st = state(pool);
+        seed_commission(&st.pool, "aff1-gate", None, None, 1000, "approved").await;
+
+        // Pending account: withdrawal refused even with balance.
+        sqlx::query("UPDATE affiliates SET status = 'pending' WHERE id = 'aff1-gate'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let err = create_withdrawal(
+            State(st.clone()),
+            auth("u1-gate"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 500,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        let dash = dashboard(
+            State(st.clone()),
+            Query(DashboardQuery { days: None }),
+            auth("u1-gate"),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert!(!dash.can_earn);
+        assert_eq!(dash.affiliate_status.as_deref(), Some("pending"));
+
+        // Approved account, KYC back to pending: still refused.
+        sqlx::query("UPDATE affiliates SET status = 'approved' WHERE id = 'aff1-gate'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE affiliate_kyc SET status = 'pending' WHERE affiliate_id = 'aff1-gate'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let err = create_withdrawal(
+            State(st.clone()),
+            auth("u1-gate"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 500,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        let pay = payments(State(st.clone()), auth("u1-gate"))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(!pay.can_withdraw);
+        assert_eq!(pay.kyc_status.as_deref(), Some("pending"));
+
+        // Both approved: withdrawal request goes through.
+        sqlx::query(
+            "UPDATE affiliate_kyc SET status = 'approved' WHERE affiliate_id = 'aff1-gate'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let (code, _) = create_withdrawal(
+            State(st.clone()),
+            auth("u1-gate"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 500,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

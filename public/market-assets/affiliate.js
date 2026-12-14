@@ -557,13 +557,22 @@ function bindApply() {
 function pendingBanner() {
   if (!state.me?.already_signed_up) return "";
   const status = String(state.me?.status || "").toLowerCase();
-  if (status === "approved" || status === "active") return "";
+  const kyc = String(state.me?.kyc_status || "").toLowerCase();
+  // CEO 2026-12-14: dashboard opens at signup; earning and
+  // withdrawal stay locked until approval AND KYC are approved.
+  if ((status === "approved" || status === "active") && kyc === "approved") return "";
+  if (status === "approved" || status === "active") {
+    const kycLabel = kyc === "pending"
+      ? t("Your account is approved. KYC verification is under review. Commission and withdrawal unlock once KYC is approved.", "আপনার অ্যাকাউন্ট অনুমোদিত। KYC যাচাই চলছে। KYC অনুমোদিত হলে কমিশন ও উত্তোলন খুলবে।")
+      : t("Your account is approved. Complete KYC verification to unlock commission and withdrawal.", "আপনার অ্যাকাউন্ট অনুমোদিত। কমিশন ও উত্তোলন খুলতে KYC যাচাই সম্পূর্ণ করুন।");
+    return `<div class="af-banner" role="status">${icon("alert")}<p>${kycLabel} <a href="/affiliate.html?section=account&sub=kyc">${t("Open KYC", "KYC খুলুন")}</a></p></div>`;
+  }
   const codeEn = state.me?.code ? ` Your code is <strong>${esc(state.me.code)}</strong>.` : "";
   const codeBn = state.me?.code ? ` আপনার কোড <strong>${esc(state.me.code)}</strong>।` : "";
   const label = status === "rejected"
     ? t("Your affiliate application was not approved. Contact support if you think this is a mistake.", "আপনার অ্যাফিলিয়েট আবেদন অনুমোদিত হয়নি। ভুল মনে হলে সহায়তায় যোগাযোগ করুন।")
-    : t(`Your affiliate signup is <strong>${esc(state.me?.status || "pending")}</strong> — approval is manual.${codeEn} Clicks on your links are tracked now; commission starts once approval and a campaign rate are in place.`,
-        `আপনার অ্যাফিলিয়েট নিবন্ধন <strong>${esc(state.me?.status || "pending")}</strong> অবস্থায় আছে — অনুমোদন ম্যানুয়াল।${codeBn} আপনার লিংকের ক্লিক এখনই ট্র্যাক হয়; অনুমোদন ও ক্যাম্পেইনের হার ঠিক হলে কমিশন শুরু হবে।`);
+    : t(`Your affiliate signup is <strong>${esc(state.me?.status || "pending")}</strong> — approval is manual.${codeEn} Clicks on your links are tracked now; commission and withdrawal start once your account and KYC are approved and a campaign rate is in place. Complete KYC in Account.`,
+        `আপনার অ্যাফিলিয়েট নিবন্ধন <strong>${esc(state.me?.status || "pending")}</strong> অবস্থায় আছে — অনুমোদন ম্যানুয়াল।${codeBn} আপনার লিংকের ক্লিক এখনই ট্র্যাক হয়; অ্যাকাউন্ট ও KYC অনুমোদিত হলে এবং ক্যাম্পেইনের হার ঠিক হলে কমিশন ও উত্তোলন শুরু হবে। Account থেকে KYC সম্পূর্ণ করুন।`);
   return `<div class="af-banner" role="status">${icon("alert")}<p>${label}</p></div>`;
 }
 function notEnrolledCard() {
@@ -851,6 +860,10 @@ async function boot(fetchIdentity = true) {
     }
     try { state.me = await api("/api/v1/affiliate/me"); }
     catch { state.me = null; }
+    if (state.me?.already_signed_up) {
+      try { state.me.kyc_status = (await api("/api/v1/affiliate/kyc"))?.status || "not_submitted"; }
+      catch { state.me.kyc_status = "not_submitted"; }
+    }
   }
   root.innerHTML = shellHTML();
   bindShell();
