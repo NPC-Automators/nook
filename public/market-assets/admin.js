@@ -192,6 +192,14 @@ const NAV = [
     ["affiliate/audit-log", "Affiliate Audit Log", "অ্যাফিলিয়েট অডিট লগ"],
     ["affiliate/demo-connections", "Affiliate Demo Settings & Connections", "অ্যাফিলিয়েট ডেমো সেটিংস ও সংযোগ"],
   ]},
+  { id: "seller", icon: "store", en: "Seller Management", bn: "বিক্রেতা ব্যবস্থাপনা", children: [
+    ["seller/overview", "Seller Overview", "বিক্রেতা সারসংক্ষেপ"],
+    ["seller/accounts", "Seller Accounts", "বিক্রেতা অ্যাকাউন্ট"],
+    ["seller/health", "Seller Account Health", "বিক্রেতা অ্যাকাউন্টের অবস্থা"],
+    ["seller/ranking", "Seller Ranking & Report", "বিক্রেতা র‍্যাংক ও রিপোর্ট"],
+    ["seller/commission-settings", "Seller Commission Settings", "বিক্রেতা কমিশন সেটিংস"],
+    ["seller/withdrawals", "Seller Withdrawal Queue", "বিক্রেতা উত্তোলনের তালিকা"],
+  ]},
   { id: "finance", icon: "wallet", en: "Financial Management", bn: "আর্থিক ব্যবস্থাপনা", children: [
     ["finance/payments", "Payment Management", "পেমেন্ট ব্যবস্থাপনা"],
     ["finance/seller-settlements", "Seller Commission & Settlements", "বিক্রেতা কমিশন ও নিষ্পত্তি"],
@@ -711,7 +719,7 @@ function bindGateLogout() {
 }
 
 /* Module files from other specialists; missing = honest placeholder. */
-const MODULE_FILES = ["admin-catalog.js", "admin-orders.js", "admin-affiliate.js", "admin-finance.js", "admin-marketing.js", "admin-support.js"];
+const MODULE_FILES = ["admin-catalog.js", "admin-orders.js", "admin-affiliate.js", "admin-seller.js", "admin-finance.js", "admin-marketing.js", "admin-support.js"];
 async function loadModules() {
   await Promise.allSettled(MODULE_FILES.map((f) => import(`/market-assets/${f}`)));
 }
