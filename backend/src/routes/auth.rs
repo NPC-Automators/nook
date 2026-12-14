@@ -79,6 +79,7 @@ pub fn router() -> Router<AppState> {
         .route("/refresh", post(refresh))
         .route("/me", get(get_me).patch(update_me))
         .route("/change-password", post(change_password))
+        .route("/set-password", post(set_password))
         .route("/password-reset/request", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
         .route("/account", axum::routing::delete(delete_account))
@@ -143,6 +144,13 @@ const MAX_TRACKED_KEYS: usize = 10_000;
 #[derive(Debug, Clone, Copy)]
 struct AttemptRecord {
     failures: u32,
+    /// In-flight credential checks holding a reserved slot
+    /// (logical scan 2026-12-14): check->verify->record let a
+    /// concurrent burst all pass the lockout check before any
+    /// failure landed (~60 guesses vs the 5 budget). A slot is
+    /// reserved BEFORE Argon2 and settled after, so
+    /// failures + reserved never exceeds the budget.
+    reserved: u32,
     locked_until: Option<Instant>,
     /// Last recorded failure. A partial counter (1..max-1) older
     /// than the lockout window is stale and restarts from zero —
@@ -183,16 +191,19 @@ impl AttemptTracker {
             return;
         }
         let lockout = self.lockout;
-        self.records.retain(|_, r| match r.locked_until {
-            Some(until) => until > now,
-            None => now.duration_since(r.last_failure) < lockout,
+        self.records.retain(|_, r| {
+            r.reserved > 0
+                || match r.locked_until {
+                    Some(until) => until > now,
+                    None => now.duration_since(r.last_failure) < lockout,
+                }
         });
         while self.records.len() >= MAX_TRACKED_KEYS {
             // Oldest unlocked first; if all locked, soonest expiry.
             let victim = self
                 .records
                 .iter()
-                .filter(|(_, r)| r.locked_until.is_none())
+                .filter(|(_, r)| r.locked_until.is_none() && r.reserved == 0)
                 .min_by_key(|(_, r)| r.last_failure)
                 .map(|(k, _)| k.clone())
                 .or_else(|| {
@@ -220,6 +231,7 @@ impl AttemptTracker {
             .entry(key.to_string())
             .or_insert(AttemptRecord {
                 failures: 0,
+                reserved: 0,
                 locked_until: None,
                 last_failure: now,
             });
@@ -242,6 +254,75 @@ impl AttemptTracker {
             true
         } else {
             false
+        }
+    }
+
+
+    /// Atomically reserve one in-flight attempt slot for every key
+    /// (all-or-nothing under the caller's lock). Err(secs) = the
+    /// Retry-After for a 429: real remaining lock, or a short wait
+    /// when the budget is merely held by in-flight checks.
+    pub fn try_reserve(&mut self, keys: &[String]) -> std::result::Result<(), u64> {
+        let now = Instant::now();
+        for key in keys {
+            if let Some(rec) = self.records.get_mut(key) {
+                let lockout = self.lockout;
+                // inline refresh (borrow rules)
+                match rec.locked_until {
+                    Some(until) if until <= now => {
+                        rec.failures = 0;
+                        rec.locked_until = None;
+                    }
+                    None if rec.failures > 0
+                        && now.duration_since(rec.last_failure) >= lockout =>
+                    {
+                        rec.failures = 0;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(secs) = self.locked_remaining_secs(key) {
+                return Err(secs);
+            }
+            if let Some(rec) = self.records.get(key) {
+                if rec.failures + rec.reserved >= self.max_failures {
+                    return Err(5);
+                }
+            }
+        }
+        for key in keys {
+            if !self.records.contains_key(key) {
+                self.evict_for_new_key(now);
+            }
+            let rec = self.records.entry(key.clone()).or_insert(AttemptRecord {
+                failures: 0,
+                reserved: 0,
+                locked_until: None,
+                last_failure: now,
+            });
+            rec.reserved += 1;
+        }
+        Ok(())
+    }
+
+    pub fn release_reservation(&mut self, key: &str) {
+        if let Some(rec) = self.records.get_mut(key) {
+            rec.reserved = rec.reserved.saturating_sub(1);
+            if rec.reserved == 0 && rec.failures == 0 && rec.locked_until.is_none() {
+                self.records.remove(key);
+            }
+        }
+    }
+
+    /// Clear the failure budget without dropping other in-flight
+    /// reservations on the same key (unlike `clear`).
+    pub fn clear_failures(&mut self, key: &str) {
+        if let Some(rec) = self.records.get_mut(key) {
+            rec.failures = 0;
+            rec.locked_until = None;
+            if rec.reserved == 0 {
+                self.records.remove(key);
+            }
         }
     }
 
@@ -284,37 +365,77 @@ fn lock_tracker() -> std::sync::MutexGuard<'static, AttemptTracker> {
     AUTH_ATTEMPTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// 429 when the per-email or the per-IP counter is locked.
-fn check_auth_lockout(ip: Option<&str>, email: &str) -> Result<()> {
-    // Loop 28 (E7 P2-1): Retry-After is the real remaining
-    // lock (max of the account/IP locks — both must open),
-    // up to 900 s, never the old hardcoded 60.
-    let tracker = lock_tracker();
-    let mut remaining: Option<u64> = None;
-    remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("email", email)));
-    if let Some(ip) = ip {
-        remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("ip", ip)));
+/// RAII reservation for one in-flight credential check. Dropping
+/// without settling releases the slots (DB error, suspended, any
+/// early return) so a reservation can never leak and permanently
+/// eat the budget; `fail` converts slots to recorded failures;
+/// `succeed` clears the account key's budget.
+struct AttemptGuard {
+    keys: Vec<String>,
+    settled: bool,
+}
+
+impl AttemptGuard {
+    fn fail(mut self) {
+        self.settled = true;
+        let mut tracker = lock_tracker();
+        for key in &self.keys {
+            tracker.release_reservation(key);
+            tracker.record_failure(key);
+        }
     }
-    match remaining {
-        Some(secs) => Err(ApiError::too_many_requests(
+    fn succeed(mut self, clear_key: &str) {
+        self.settled = true;
+        let mut tracker = lock_tracker();
+        for key in &self.keys {
+            tracker.release_reservation(key);
+        }
+        tracker.clear_failures(clear_key);
+    }
+}
+
+impl Drop for AttemptGuard {
+    fn drop(&mut self) {
+        if !self.settled {
+            let mut tracker = lock_tracker();
+            for key in &self.keys {
+                tracker.release_reservation(key);
+            }
+        }
+    }
+}
+
+/// Reserve attempt slots for `keys` or 429. This replaces the old
+/// check-then-record pair on every credential-guessing path.
+fn reserve_attempts(keys: Vec<String>) -> Result<AttemptGuard> {
+    match lock_tracker().try_reserve(&keys) {
+        Ok(()) => Ok(AttemptGuard {
+            keys,
+            settled: false,
+        }),
+        Err(secs) => Err(ApiError::too_many_requests(
             "too many failed attempts; try again later",
             secs,
         )),
-        None => Ok(()),
     }
 }
 
-fn record_auth_failure(ip: Option<&str>, email: &str) {
-    let mut tracker = lock_tracker();
-    tracker.record_failure(&auth_key("email", email));
+fn reserve_auth_attempt(ip: Option<&str>, email: &str) -> Result<AttemptGuard> {
+    let mut keys = vec![auth_key("email", email)];
     if let Some(ip) = ip {
-        tracker.record_failure(&auth_key("ip", ip));
+        keys.push(auth_key("ip", ip));
     }
+    reserve_attempts(keys)
 }
 
-fn clear_auth_failures(email: &str) {
-    lock_tracker().clear(&auth_key("email", email));
+fn reserve_password_action_attempt(ip: Option<&str>, user_id: &str) -> Result<AttemptGuard> {
+    let mut keys = vec![auth_key("pwd-action-user", user_id)];
+    if let Some(ip) = ip {
+        keys.push(auth_key("pwd-action-ip", ip));
+    }
+    reserve_attempts(keys)
 }
+
 
 // FX4 (full scan 2026-12-06, W01-P2-2): the same per-account /
 // per-IP failure budget for password-guessing behind an already
@@ -328,25 +449,8 @@ fn clear_auth_failures(email: &str) {
 // trusted-proxy middleware in `main.rs` rewrites `ConnectInfo` to
 // the real client IP, and keying on `SocketAddr` (with its ephemeral
 // port) would give every connection a fresh key.
-fn check_password_action_lockout(ip: Option<&str>, user_id: &str) -> Result<()> {
-    // Loop 28 (E7 P2-1): Retry-After is the real remaining
-    // lock (max of the account/IP locks — both must open),
-    // up to 900 s, never the old hardcoded 60.
-    let tracker = lock_tracker();
-    let mut remaining: Option<u64> = None;
-    remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("pwd-action-user", user_id)));
-    if let Some(ip) = ip {
-        remaining = remaining.max(tracker.locked_remaining_secs(&auth_key("pwd-action-ip", ip)));
-    }
-    match remaining {
-        Some(secs) => Err(ApiError::too_many_requests(
-            "too many failed attempts; try again later",
-            secs,
-        )),
-        None => Ok(()),
-    }
-}
 
+#[cfg(test)]
 fn record_password_action_failure(ip: Option<&str>, user_id: &str) {
     let mut tracker = lock_tracker();
     tracker.record_failure(&auth_key("pwd-action-user", user_id));
@@ -355,9 +459,6 @@ fn record_password_action_failure(ip: Option<&str>, user_id: &str) {
     }
 }
 
-fn clear_password_action_failures(user_id: &str) {
-    lock_tracker().clear(&auth_key("pwd-action-user", user_id));
-}
 
 // The dummy Argon2 hash for unknown-account paths (B1-12) lives in
 // `crate::auth` and is precomputed at startup (Loop 27, E8 P2) so the
@@ -377,6 +478,73 @@ async fn fetch_user_by_id(pool: &sqlx::SqlitePool, user_id: &str) -> Result<User
     .await?
     .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     Ok(user)
+}
+
+/// Marker prefix on `password_hash` for accounts created by social
+/// login, whose stored hash is of a random unknown password. It
+/// lets set-password / delete distinguish "no password was ever
+/// set" from a password account that later linked Google/Facebook
+/// (logical scan 2026-12-14: social-only users could neither set a
+/// password nor delete their account). No schema change needed:
+/// the column is TEXT and every verify path goes through
+/// `verify_stored_password`, which treats the marker as no-match.
+const SOCIAL_ONLY_HASH_PREFIX: &str = "!social-only!";
+
+fn is_social_only_hash(hash: &str) -> bool {
+    hash.starts_with(SOCIAL_ONLY_HASH_PREFIX)
+}
+
+/// Verify against a stored hash, marker-aware. A malformed stored
+/// hash is a no-match here rather than a 500 (the marker is
+/// deliberately not a parseable Argon2 hash).
+async fn verify_stored_password(password: String, hash: String) -> Result<bool> {
+    if is_social_only_hash(&hash) {
+        // Still pay an Argon2 verify so timing matches a real check.
+        let _ = verify_password_async(password, dummy_password_hash().to_string()).await;
+        return Ok(false);
+    }
+    verify_password_async(password, hash).await
+}
+
+/// Is this account social-only (never set a password)? Marker for
+/// accounts created after this fix; for pre-fix social accounts
+/// (plain random hash, no marker) an identity row created in the
+/// same instant as the user row is the tell — a password account
+/// that links social later has a much newer identity row.
+/// `mark_password_set` moves identity timestamps out of that
+/// window once a real password exists, so the heuristic can never
+/// re-open the no-password path afterwards.
+async fn is_social_only_user(pool: &sqlx::SqlitePool, user_id: &str) -> Result<bool> {
+    let hash: Option<String> =
+        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    let Some(hash) = hash else { return Ok(false) };
+    if is_social_only_hash(&hash) {
+        return Ok(true);
+    }
+    let legacy: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM user_identities i JOIN users u ON u.id = i.user_id          WHERE i.user_id = ? AND i.created_at <= datetime(u.created_at, '+2 seconds'))",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(legacy == 1)
+}
+
+/// A real password now exists: move identity rows out of the
+/// legacy social-only heuristic window (see above). Best-effort.
+async fn mark_password_set(pool: &sqlx::SqlitePool, user_id: &str) {
+    let _ = sqlx::query(
+        "UPDATE user_identities SET created_at =            MAX(datetime('now'), datetime((SELECT created_at FROM users WHERE id = ?), '+3 seconds'))          WHERE user_id = ? \
+           AND created_at <= datetime((SELECT created_at FROM users WHERE id = ?), '+2 seconds')",
+    )
+    .bind(user_id)
+    .bind(user_id)
+    .bind(user_id)
+    .execute(pool)
+    .await;
 }
 
 /// Row used only by login: the public fields plus the stored hash.
@@ -457,7 +625,26 @@ pub async fn register(
 ) -> Result<(StatusCode, Json<ApiResponse<AuthResponse>>)> {
     let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
-    check_auth_lockout(ip_str.as_deref(), &email)?;
+    // Logical scan 2026-12-14: validation errors must NOT count
+    // toward the login lockout (victim DoS: junk register calls
+    // with someone else's email locked them out). Validate first,
+    // before reserving an attempt slot; only a wrong-password
+    // duplicate (409 below) is a credential failure.
+    if !is_valid_email(&email) {
+        return Err(ApiError::BadRequest("invalid email address".into()));
+    }
+    validate_password(&req.password)?;
+    validate_name(&req.name)?;
+    if let Some(phone) = req.phone.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        if !valid_bd_phone(phone) {
+            return Err(ApiError::BadRequest(
+                "phone must be a BD mobile number (01XXXXXXXXX)".into(),
+            ));
+        }
+    }
+    // Reserve before the credential check inside register_inner so
+    // concurrent wrong-password duplicates cannot bypass the budget.
+    let guard = reserve_auth_attempt(ip_str.as_deref(), &email)?;
     // Backend phase, F-04: cap account creation per IP (10/hour).
     // Loop 43: counted in the `ratelimit` middleware BEFORE this
     // handler (key `register:{ip}`), so malformed bodies that
@@ -466,20 +653,21 @@ pub async fn register(
     // Do not re-add a handler-side check: it would double-count.
     match register_inner(&state, req, &email).await {
         Ok(ok) => {
-            clear_auth_failures(&email);
+            mark_password_set(&state.pool, &ok.1 .data.user.id).await;
+            guard.succeed(&auth_key("email", &email));
             Ok(ok)
         }
         Err(err) => {
-            // Account-fix 2026-12-09: a duplicate-email 409 is NOT a
-            // credential failure and must not feed the 5-failure /
-            // 15-minute auth lockout. A slow first register (debug
-            // Argon2) made users retry; the retry 409'd, five of
-            // those locked the email AND the IP, and then even a
-            // correct sign-in was refused — "account creation is
-            // broken". The 10/hour per-IP register cap above still
-            // bounds duplicate probing; login failures still lock.
-            if !matches!(err, ApiError::Conflict(_)) {
-                record_auth_failure(ip_str.as_deref(), &email);
+            // Google-style existing-account flow (2026-12-13): a
+            // duplicate email with the CORRECT password signs in
+            // (register_inner), so a 409 here means the password did
+            // not verify — that is a credential failure and counts
+            // toward the same lockout as login, otherwise register
+            // would be a lockout-free password-guessing path. Any
+            // other error (validation already passed above; DB)
+            // just releases the reservation via Drop.
+            if matches!(err, ApiError::Conflict(_)) {
+                guard.fail();
             }
             Err(err)
         }
@@ -491,39 +679,46 @@ async fn register_inner(
     req: RegisterRequest,
     email: &str,
 ) -> Result<(StatusCode, Json<ApiResponse<AuthResponse>>)> {
-    if !is_valid_email(email) {
-        return Err(ApiError::BadRequest("invalid email address".into()));
-    }
-    validate_password(&req.password)?;
+    // Email/password/name/phone already validated by `register`
+    // (before the lockout reservation, so validation errors never
+    // count as credential failures).
     let name = validate_name(&req.name)?;
     let phone = req
         .phone
         .as_deref()
         .map(str::trim)
         .filter(|p| !p.is_empty());
-    // FX4 (W23-H2): buyer phone is validated exactly like the seller
-    // side (`valid_bd_phone`: 11 digits, 01[3-9]XXXXXXXX) — register
-    // used to store any non-empty string ("abc" → 201).
-    if let Some(p) = phone {
-        if !valid_bd_phone(p) {
-            return Err(ApiError::BadRequest(
-                "phone must be a BD mobile number (01XXXXXXXXX)".into(),
+
+    // Google-style existing-account flow (owner order 2026-12-13):
+    // creating an account with an email that already has one must
+    // not dead-end. If the password verifies against the existing
+    // account, sign that account in (200, same token as login; the
+    // form's name/phone never overwrite the stored profile). If it
+    // does not verify, 409 points at sign-in and the frontend
+    // switches to the sign-in form with the email prefilled.
+    // Suspended accounts never sign in through this path either.
+    let existing = sqlx::query_as::<_, LoginRow>(
+        "SELECT id, email, name, phone, role, created_at, token_version, password_hash, \
+                suspended_at \
+         FROM users WHERE email = ?",
+    )
+    .bind(email)
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some(row) = existing {
+        if verify_stored_password(req.password.clone(), row.password_hash.clone()).await? {
+            if row.suspended_at.is_some() && row.role != ROLE_ADMIN {
+                return Err(ApiError::Forbidden(
+                    "your account is suspended; contact support".into(),
+                ));
+            }
+            let user: User = row.into();
+            let token = issue_token(state, &user)?;
+            return Ok((
+                StatusCode::OK,
+                Json(ApiResponse::new(AuthResponse { user, token })),
             ));
         }
-    }
-
-    // Duplicate check first, for a clear 409 (the UNIQUE constraint is the
-    // backstop — its violation also maps to Conflict via ApiError::from).
-    // 2026-12-08 owner decision: the message names the real reason.
-    // The old generic wording ("Could not create the account…") left a
-    // returning user with no idea their account already existed and no
-    // path to sign-in. Trade-off accepted: this confirms the email is
-    // registered (the 409 status already leaked that anyway).
-    let existing: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
-        .bind(email)
-        .fetch_optional(&state.pool)
-        .await?;
-    if existing.is_some() {
         return Err(ApiError::Conflict(
             "An account with this email already exists. Sign in instead.".into(),
         ));
@@ -562,7 +757,10 @@ pub async fn login(
 ) -> Result<Json<ApiResponse<AuthResponse>>> {
     let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
-    check_auth_lockout(ip_str.as_deref(), &email)?;
+    // Reserve the attempt slot BEFORE Argon2 (logical scan
+    // 2026-12-14): concurrent guesses can no longer all pass the
+    // lockout check before the first failure is recorded.
+    let guard = reserve_auth_attempt(ip_str.as_deref(), &email)?;
     let row = sqlx::query_as::<_, LoginRow>(
         "SELECT id, email, name, phone, role, created_at, token_version, password_hash, \
                 suspended_at \
@@ -581,12 +779,27 @@ pub async fn login(
             // the enumeration the generic 401 prevents).
             let _ = verify_password_async(req.password.clone(), dummy_password_hash().to_string())
                 .await;
-            record_auth_failure(ip_str.as_deref(), &email);
+            guard.fail();
             return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
         }
     };
-    if !verify_password_async(req.password.clone(), row.password_hash.clone()).await? {
-        record_auth_failure(ip_str.as_deref(), &email);
+    if !verify_stored_password(req.password.clone(), row.password_hash.clone()).await? {
+        guard.fail();
+        // Google-created accounts have a random unknown password
+        // hash, so password sign-in can never succeed for them and
+        // the generic error left the owner stuck (2026-12-13).
+        // Point at the Google button when a Google identity exists.
+        let has_google: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM user_identities WHERE user_id = ? AND provider = 'google'",
+        )
+        .bind(&row.id)
+        .fetch_optional(&state.pool)
+        .await?;
+        if has_google.is_some() {
+            return Err(ApiError::Unauthorized(
+                "password did not match; if you signed up with Google, use the Google button".into(),
+            ));
+        }
         return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
     }
     // Admin suspension (migration 039): checked only AFTER the
@@ -596,7 +809,10 @@ pub async fn login(
             "your account is suspended; contact support".into(),
         ));
     }
-    clear_auth_failures(&email);
+    guard.succeed(&auth_key("email", &email));
+    // Password proven: a legacy social-only heuristic match (see
+    // is_social_only_user) must not survive a real password login.
+    mark_password_set(&state.pool, &row.id).await;
     let user: User = row.into();
     let token = issue_token(&state, &user)?;
     Ok(Json(ApiResponse::new(AuthResponse { user, token })))
@@ -639,12 +855,18 @@ pub async fn get_me(
     // Account-type model: `account_type` is the primary portal
     // (users.role, also the JWT role); `roles` lists every portal
     // this one identity may use (buyer/seller/affiliate/admin).
+    // user_roles is insert-only (triggers never revoke), so a
+    // demoted admin kept 'admin' here and frontend gating lied
+    // (logical scan 2026-12-14). Never report admin unless it is
+    // still the primary role; full revocation on demote belongs
+    // to the admin role-patch path.
     let roles: Vec<String> = sqlx::query_scalar(
-        "SELECT role FROM user_roles WHERE user_id = ? \
+        "SELECT role FROM user_roles WHERE user_id = ? AND (role <> 'admin' OR ? = 'admin') \
          ORDER BY CASE role WHEN 'buyer' THEN 0 WHEN 'seller' THEN 1 \
          WHEN 'affiliate' THEN 2 ELSE 3 END",
     )
     .bind(&auth.user_id)
+    .bind(&user.role)
     .fetch_all(&state.pool)
     .await?;
     let mut value = serde_json::to_value(&user)
@@ -733,15 +955,22 @@ pub async fn change_password(
     // session — 5 wrong current-password guesses lock this account
     // (and IP) out for 15 minutes.
     let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
-    check_password_action_lockout(ip_str.as_deref(), &auth.user_id)?;
+    let guard = reserve_password_action_attempt(ip_str.as_deref(), &auth.user_id)?;
     let row = sqlx::query("SELECT password_hash FROM users WHERE id = ?")
         .bind(&auth.user_id)
         .fetch_optional(&state.pool)
         .await?
         .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     let stored: String = row.try_get("password_hash")?;
-    if !verify_password_async(req.current_password.clone(), stored).await? {
-        record_password_action_failure(ip_str.as_deref(), &auth.user_id);
+    // Social-only accounts have no current password to verify:
+    // an empty current password sets the first one (same as
+    // POST /set-password). A non-empty guess still must verify.
+    let social_only = req.current_password.is_empty()
+        && is_social_only_user(&state.pool, &auth.user_id).await?;
+    if !social_only
+        && !verify_stored_password(req.current_password.clone(), stored).await?
+    {
+        guard.fail();
         return Err(ApiError::Unauthorized(
             "current password is incorrect".into(),
         ));
@@ -761,7 +990,42 @@ pub async fn change_password(
     .await?;
     // A successful change proves the password, so the failure budget
     // for this account resets.
-    clear_password_action_failures(&auth.user_id);
+    mark_password_set(&state.pool, &auth.user_id).await;
+    guard.succeed(&auth_key("pwd-action-user", &auth.user_id));
+    Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetPasswordRequest {
+    pub new_password: String,
+}
+
+/// POST /set-password (AuthUser) — first password for a
+/// social-only account (Google/Facebook signup, random unknown
+/// hash). Accounts that already have a password must use
+/// /change-password with the current one: a stolen session token
+/// alone must not be able to replace a real password. Bumps
+/// token_version like change-password.
+pub async fn set_password(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<SetPasswordRequest>,
+) -> Result<Json<ApiResponse<ChangePasswordResponse>>> {
+    validate_password(&req.new_password)?;
+    if !is_social_only_user(&state.pool, &auth.user_id).await? {
+        return Err(ApiError::Conflict(
+            "a password is already set; use change-password".into(),
+        ));
+    }
+    let new_hash = hash_password_async(req.new_password.clone()).await?;
+    sqlx::query(
+        "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
+    )
+    .bind(&new_hash)
+    .bind(&auth.user_id)
+    .execute(&state.pool)
+    .await?;
+    mark_password_set(&state.pool, &auth.user_id).await;
     Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
 }
 
@@ -827,15 +1091,17 @@ pub struct PasswordResetRequest {
 #[derive(Debug, Serialize)]
 pub struct PasswordResetResponse {
     pub message: String,
-    /// No email/SMS service exists yet, so no reset link is actually
-    /// sent and NO token is returned here (2026-11-29 security audit:
-    /// returning the token in the response let anyone who can call the
-    /// endpoint take over any account). The token is stored hashed-only
-    /// and must be delivered by email once an email service exists.
-    /// Until then password reset is effectively unavailable to real
-    /// users — see BACKEND.md. The shape is identical for unknown
-    /// emails so the response never confirms whether an account exists.
+    /// NO token is ever returned here (2026-11-29 security audit:
+    /// returning the token let anyone take over any account). The
+    /// raw token goes only into the email sent via
+    /// `crate::admin_otp::send_email` (Resend/SMTP, same sender as
+    /// admin OTP); only its hash is stored.
     pub expires_in_secs: i64,
+    /// True ONLY when the mailer accepted the email for a real
+    /// account (logical scan 2026-12-14: reset was dead despite a
+    /// working mailer). False for unknown email / unconfigured /
+    /// failed send — reported honestly, never faked.
+    pub email_sent: bool,
     pub email_delivery: String,
 }
 
@@ -861,6 +1127,23 @@ pub async fn request_password_reset(
     ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<PasswordResetRequest>,
 ) -> Result<Json<ApiResponse<PasswordResetResponse>>> {
+    request_password_reset_core(&state, ip, req, |to, text| async move {
+        crate::admin_otp::send_email(&to, "Nook password reset", &text).await
+    })
+    .await
+}
+
+/// Core with injectable sender (tests capture instead of mailing).
+async fn request_password_reset_core<F, Fut>(
+    state: &AppState,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    req: PasswordResetRequest,
+    send: F,
+) -> Result<Json<ApiResponse<PasswordResetResponse>>>
+where
+    F: FnOnce(String, String) -> Fut,
+    Fut: std::future::Future<Output = std::result::Result<(), &'static str>>,
+{
     let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
     if !is_valid_email(&email) {
@@ -879,8 +1162,8 @@ pub async fn request_password_reset(
     // so response timing revealed whether the email had an account
     // despite the neutral body. The hash is discarded when there is
     // no account.
-    let token_hash = hash_password_async(token).await?;
-    if let Some(user_id) = user_id {
+    let token_hash = hash_password_async(token.clone()).await?;
+    if let Some(ref user_id) = user_id {
         let expires_at =
             (chrono::Utc::now() + chrono::Duration::seconds(RESET_TOKEN_TTL_SECS)).to_rfc3339();
         let mut tx = state.pool.begin().await?;
@@ -901,18 +1184,34 @@ pub async fn request_password_reset(
         .await?;
         tx.commit().await?;
     }
-    // The raw token is NEVER returned: it exists only in the caller's
-    // head (never stored, never logged) and must reach the user by
-    // email once an email service exists. Until then the endpoint
-    // stores a valid token nobody can retrieve — reset is unavailable
-    // to real users, by design, rather than account-takeover-able.
+    // Deliver the raw token by email to the account's own address
+    // (the stored email, which is the normalized request email).
+    // email_sent is true only when the mailer accepted it.
+    let mut email_sent = false;
+    if user_id.is_some() {
+        let text = format!(
+            "Someone requested a password reset for your Nook account.\n\n\
+             Your reset token is: {token}\n\n\
+             It expires in 1 hour and can be used once. If you did not \
+             request this, ignore this email — your password is unchanged.\n"
+        );
+        match send(email.clone(), text).await {
+            Ok(()) => email_sent = true,
+            Err(category) => {
+                eprintln!("password_reset send failed category={category}");
+            }
+        }
+    }
     Ok(Json(ApiResponse::new(PasswordResetResponse {
-        message: "if an account exists for this email, a password reset link has been generated"
+        message: "if an account exists for this email, a password reset email has been sent"
             .into(),
         expires_in_secs: RESET_TOKEN_TTL_SECS,
-        email_delivery: "not_configured — no email service exists yet, so no reset email is sent; \
-             password reset is unavailable until email delivery is added"
-            .into(),
+        email_sent,
+        email_delivery: if email_sent {
+            "sent".into()
+        } else {
+            "not_sent".into()
+        },
     })))
 }
 
@@ -1013,6 +1312,7 @@ pub async fn confirm_password_reset(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    mark_password_set(&state.pool, &user.id).await;
     clear_reset_attempts(&email, "confirm");
     Ok(Json(ApiResponse::new(PasswordResetConfirmResponse {
         ok: true,
@@ -1026,7 +1326,10 @@ pub async fn confirm_password_reset(
 #[derive(Debug, Deserialize)]
 pub struct DeleteAccountRequest {
     /// Current password, required as a confirmation step so a stolen
-    /// session token alone cannot wipe the account.
+    /// session token alone cannot wipe the account. May be empty
+    /// ONLY for social-only accounts, which have no password
+    /// (logical scan 2026-12-14: they could never delete).
+    #[serde(default)]
     pub password: String,
 }
 
@@ -1080,19 +1383,23 @@ pub async fn delete_account(
     // FX4 (W01-P2-2): same throttle as change-password — the password
     // check here is the same guessing surface behind a valid session.
     let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
-    check_password_action_lockout(ip_str.as_deref(), &auth.user_id)?;
-    let row = sqlx::query("SELECT password_hash FROM users WHERE id = ?")
+    let guard = reserve_password_action_attempt(ip_str.as_deref(), &auth.user_id)?;
+    let row = sqlx::query("SELECT password_hash, role FROM users WHERE id = ?")
         .bind(&auth.user_id)
         .fetch_optional(&state.pool)
         .await?
         .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     let stored: String = row.try_get("password_hash")?;
-    if !verify_password_async(req.password.clone(), stored).await? {
-        record_password_action_failure(ip_str.as_deref(), &auth.user_id);
+    let social_only = req.password.is_empty()
+        && is_social_only_user(&state.pool, &auth.user_id).await?;
+    if !social_only && !verify_stored_password(req.password.clone(), stored).await? {
+        guard.fail();
         return Err(ApiError::Unauthorized(
             "current password is incorrect".into(),
         ));
     }
+    // Password (or social-only status) proven; release the slot
+    // without recording a failure. The guard's Drop does that.
     // Block when any owned store has a live (non-cancelled) order.
     let store_ids: Vec<String> =
         sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
@@ -1124,6 +1431,26 @@ pub async fn delete_account(
     // store created after the pre-check is covered too. The shadowed
     // `store_ids` is what the rest of the tx deletes.
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // Last-admin guard (logical scan 2026-12-14): the final admin
+    // deleting themselves strands the platform with no admin.
+    // Checked inside the write tx so two admins deleting at once
+    // cannot both pass. (Demotion guard lives in admin.rs role
+    // patch — outside this file; see fix report.)
+    let my_role: String = sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
+        .bind(&auth.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if my_role == ROLE_ADMIN {
+        let admins: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+                .fetch_one(&mut *tx)
+                .await?;
+        if admins <= 1 {
+            return Err(ApiError::Conflict(
+                "cannot delete the last admin account; promote another admin first".into(),
+            ));
+        }
+    }
     let store_ids: Vec<String> =
         sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
             .bind(&auth.user_id)
@@ -1365,6 +1692,34 @@ pub async fn delete_account(
         .bind(&auth.user_id)
         .execute(&mut *tx)
         .await?;
+    // Affiliate rows (logical scan 2026-12-14): affiliates.user_id
+    // cascades, but affiliate_kyc.affiliate_id (040) and other
+    // affiliates' referred_by_affiliate_id (041) are NO ACTION, so
+    // deleting an affiliate with KYC/referrals 500'd on FK 787.
+    // Detach referrals pointing at me, drop my KYC row, then my
+    // affiliate row (its links/commissions/referrals cascade).
+    let affiliate_ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM affiliates WHERE user_id = ?")
+            .bind(&auth.user_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for affiliate_id in &affiliate_ids {
+        sqlx::query(
+            "UPDATE affiliates SET referred_by_affiliate_id = NULL \
+             WHERE referred_by_affiliate_id = ?",
+        )
+        .bind(affiliate_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM affiliate_kyc WHERE affiliate_id = ?")
+            .bind(affiliate_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("DELETE FROM affiliates WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM users WHERE id = ?")
         .bind(&auth.user_id)
         .execute(&mut *tx)
@@ -1575,15 +1930,24 @@ fn redirect_302(location: String) -> axum::response::Response {
 }
 
 fn auth_error_redirect(code: &str) -> axum::response::Response {
+    // Code only, never provider details/tokens/emails. Added
+    // 2026-12-13: a Google return failed with no log line at all,
+    // so the failing stage could not be identified.
+    eprintln!("oauth_callback auth_error code={code}");
     redirect_302(format!("{FRONTEND_ORIGIN}/#auth_error={code}"))
 }
 
 /// Provider consent URL for the start endpoints.
 fn oauth_authorize_url(provider: OAuthProvider, cfg: &OAuthConfig, state: &str) -> String {
     match provider {
+        // prompt=select_account: always show the Google account
+        // chooser so a browser signed into someone else's Gmail
+        // never silently logs that account in (2026-12-14: admin
+        // OTP went to the browser's existing account, not the
+        // admin trying to sign in). Portal logins stay separate.
         OAuthProvider::Google => format!(
             "https://accounts.google.com/o/oauth2/v2/auth?client_id={}&redirect_uri={}\
-             &response_type=code&scope={}&state={}",
+             &response_type=code&scope={}&state={}&prompt=select_account",
             percent_encode(&cfg.client_id),
             percent_encode(&cfg.redirect_uri),
             percent_encode("openid email profile"),
@@ -1870,7 +2234,21 @@ async fn find_or_create_social_user(
     .fetch_optional(&mut *tx)
     .await?;
     let user = match existing {
-        Some(user) => user,
+        Some(user) => {
+            // Logical scan 2026-12-14: never link/login an existing
+            // account on an UNVERIFIED provider email (Facebook
+            // asserts none) — whoever controls a Facebook account
+            // claiming that email would take over the Nook account.
+            // Known-identity logins above are unaffected (that
+            // identity was linked when it was created/verified).
+            if !profile.email_verified {
+                return Err(ApiError::Conflict(
+                    "an account with this email already exists; sign in with your password or Google instead"
+                        .into(),
+                ));
+            }
+            user
+        }
         None => {
             // 3. Fresh buyer account.
             let display_name = profile
@@ -1888,8 +2266,13 @@ async fn find_or_create_social_user(
                         .to_string()
                 });
             // 256-bit random password nobody knows; only its Argon2id
-            // hash is stored. Set a real one later via password reset.
-            let password_hash = hash_password_async(generate_reset_token()).await?;
+            // hash is stored, marker-prefixed so set-password/delete
+            // know no real password exists yet (see
+            // SOCIAL_ONLY_HASH_PREFIX).
+            let password_hash = format!(
+                "{SOCIAL_ONLY_HASH_PREFIX}{}",
+                hash_password_async(generate_reset_token()).await?
+            );
             let id = Uuid::new_v4().to_string();
             sqlx::query(
                 "INSERT INTO users (id, email, password_hash, name, phone, role, avatar_url) \
@@ -2130,12 +2513,17 @@ async fn oauth_callback(
                 provider.as_str(),
                 code
             );
+            eprintln!("oauth_callback auth_error code={code}");
             return redirect_302(format!("{origin}/#auth_error={code}"));
         }
     };
     let allowlist = admin_google_emails();
     let user = match find_or_create_social_user(&state, provider, &profile, &allowlist).await {
         Ok(user) => user,
+        Err(ApiError::Conflict(_)) => {
+            // Unverified provider email matching an existing account.
+            return redirect_302(format!("{origin}/#auth_error=email_already_registered"));
+        }
         Err(_) => {
             eprintln!(
                 "oauth_callback provider={} error=server_error stage=find_or_create",
@@ -2146,14 +2534,21 @@ async fn oauth_callback(
     };
     // Admin suspension (migration 039): no token (and no OTP
     // challenge) is issued to a suspended account via OAuth either.
-    let suspended_at: Option<String> =
-        sqlx::query_scalar("SELECT suspended_at FROM users WHERE id = ?")
-            .bind(&user.id)
-            .fetch_optional(&state.pool)
-            .await
-            .ok()
-            .flatten();
-    if suspended_at.is_some() && user.role != ROLE_ADMIN {
+    // NOTE: query the boolean, not the nullable column — the
+    // Option<String> scalar pattern decoded NULL as Some("")
+    // here (verified live 2026-12-13), which suspended every
+    // Google/Facebook login for non-admins.
+    let suspended: i64 = sqlx::query_scalar(
+        "SELECT suspended_at IS NOT NULL FROM users WHERE id = ?",
+    )
+    .bind(&user.id)
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(0);
+    if suspended == 1 && user.role != ROLE_ADMIN {
+        eprintln!("oauth_callback auth_error code=account_suspended");
         return redirect_302(format!("{origin}/#auth_error=account_suspended"));
     }
     // Admin OTP second factor: the allowlisted admin Google login
@@ -2301,6 +2696,21 @@ async fn issue_admin_otp(
     recipient: &str,
     now: i64,
 ) -> Result<()> {
+    issue_admin_otp_inner(state, mailer, user_id, recipient, now, false).await
+}
+
+/// `enforce_cooldown` (resend path): the cooldown check and the
+/// new row land in ONE BEGIN IMMEDIATE transaction, so concurrent
+/// resends cannot both pass the check and spam codes (logical
+/// scan 2026-12-14 resend race).
+async fn issue_admin_otp_inner(
+    state: &AppState,
+    mailer: &dyn OtpMailer,
+    user_id: &str,
+    recipient: &str,
+    now: i64,
+    enforce_cooldown: bool,
+) -> Result<()> {
     let recipient = normalize_email(recipient);
     if !is_valid_email(&recipient) {
         return Err(ApiError::Internal("otp email could not be sent".into()));
@@ -2308,7 +2718,23 @@ async fn issue_admin_otp(
     let code = generate_otp_code();
     let code_hash = hash_password_async(code.clone()).await?;
     let id = Uuid::new_v4().to_string();
-    let mut tx = state.pool.begin().await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if enforce_cooldown {
+        let last_created: Option<i64> =
+            sqlx::query_scalar("SELECT MAX(created_at) FROM admin_login_otps WHERE user_id = ?")
+                .bind(user_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if let Some(last) = last_created {
+            let wait = OTP_RESEND_COOLDOWN_SECS - (now - last);
+            if wait > 0 {
+                return Err(ApiError::TooManyRequests(
+                    "otp resend cooldown".into(),
+                    wait as u64,
+                ));
+            }
+        }
+    }
     sqlx::query(
         "UPDATE admin_login_otps SET consumed_at = ? \
          WHERE user_id = ? AND consumed_at IS NULL",
@@ -2383,13 +2809,30 @@ async fn verify_admin_otp_code(
             (expires_at - now).max(1) as u64,
         ));
     }
+    // Atomically claim one attempt BEFORE verifying (logical scan
+    // 2026-12-14): the old read-check-verify-write let concurrent
+    // guesses all pass with attempts < 5. Only OTP_MAX_ATTEMPTS
+    // claims can ever succeed on this row.
+    let claimed = sqlx::query(
+        "UPDATE admin_login_otps SET attempts = attempts + 1 \
+         WHERE id = ? AND consumed_at IS NULL AND expires_at > ? AND attempts < ?",
+    )
+    .bind(&id)
+    .bind(now)
+    .bind(OTP_MAX_ATTEMPTS)
+    .execute(&state.pool)
+    .await?;
+    if claimed.rows_affected() != 1 {
+        return Err(ApiError::TooManyRequests(
+            "too many otp attempts".into(),
+            (expires_at - now).max(1) as u64,
+        ));
+    }
     if !verify_password_async(code.to_string(), code_hash).await? {
-        let attempts = attempts + 1;
-        if attempts >= OTP_MAX_ATTEMPTS {
+        if attempts + 1 >= OTP_MAX_ATTEMPTS {
             let _ = sqlx::query(
-                "UPDATE admin_login_otps SET attempts = ?, consumed_at = ? WHERE id = ?",
+                "UPDATE admin_login_otps SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
             )
-            .bind(attempts)
             .bind(now)
             .bind(&id)
             .execute(&state.pool)
@@ -2399,11 +2842,6 @@ async fn verify_admin_otp_code(
                 OTP_RESEND_COOLDOWN_SECS as u64,
             ));
         }
-        let _ = sqlx::query("UPDATE admin_login_otps SET attempts = ? WHERE id = ?")
-            .bind(attempts)
-            .bind(&id)
-            .execute(&state.pool)
-            .await;
         return Err(ApiError::Unauthorized("invalid otp code".into()));
     }
     // Single-use: exactly one concurrent verify can consume the row.
@@ -2420,6 +2858,28 @@ async fn verify_admin_otp_code(
     Ok(())
 }
 
+/// Pending-token jtis already spent on a SUCCESSFUL verify
+/// (logical scan 2026-12-14: the pending token was reusable —
+/// after verifying, the same token could resend fresh codes and
+/// verify again for its whole 10-minute life). Process-local like
+/// the attempt tracker; the OTP row itself is also consumed, so a
+/// restart cannot replay the same code, only (within 10 min)
+/// resend with a spent pending token. Entries prune on expiry.
+static SPENT_OTP_PENDING: LazyLock<Mutex<HashMap<String, i64>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn otp_pending_is_spent(jti: &str, now: i64) -> bool {
+    let mut spent = SPENT_OTP_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    spent.retain(|_, exp| *exp > now);
+    spent.contains_key(jti)
+}
+
+fn spend_otp_pending(jti: &str, exp: i64, now: i64) {
+    let mut spent = SPENT_OTP_PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    spent.retain(|_, e| *e > now);
+    spent.insert(jti.to_string(), exp);
+}
+
 /// Resolve a pending token to its admin user, re-checking every
 /// invariant server-side: user exists, primary role is admin,
 /// token_version matches, and the email is STILL an allowlisted
@@ -2431,6 +2891,9 @@ async fn admin_otp_pending_user(
     now: i64,
 ) -> Result<User> {
     let claims = verify_admin_otp_pending(state, pending_token, now)?;
+    if otp_pending_is_spent(&claims.jti, now) {
+        return Err(ApiError::Unauthorized("invalid otp session".into()));
+    }
     let user = fetch_user_by_id(&state.pool, &claims.sub)
         .await
         .map_err(|_| ApiError::Unauthorized("invalid otp session".into()))?;
@@ -2458,6 +2921,9 @@ async fn admin_otp_verify_core(
 ) -> Result<AuthResponse> {
     let user = admin_otp_pending_user(state, pending_token, allowlist, now).await?;
     verify_admin_otp_code(state, &user.id, code.trim(), now).await?;
+    // Single-use: this pending token can never verify or resend again.
+    let claims = verify_admin_otp_pending(state, pending_token, now)?;
+    spend_otp_pending(&claims.jti, claims.exp as i64, now);
     let token = encode_token_scoped(
         &user.id,
         &user.email,
@@ -2483,21 +2949,7 @@ async fn admin_otp_resend_core(
     now: i64,
 ) -> Result<()> {
     let user = admin_otp_pending_user(state, pending_token, allowlist, now).await?;
-    let last_created: Option<i64> =
-        sqlx::query_scalar("SELECT MAX(created_at) FROM admin_login_otps WHERE user_id = ?")
-            .bind(&user.id)
-            .fetch_one(&state.pool)
-            .await?;
-    if let Some(last) = last_created {
-        let wait = OTP_RESEND_COOLDOWN_SECS - (now - last);
-        if wait > 0 {
-            return Err(ApiError::TooManyRequests(
-                "otp resend cooldown".into(),
-                wait as u64,
-            ));
-        }
-    }
-    issue_admin_otp(state, mailer, &user.id, &user.email, now).await
+    issue_admin_otp_inner(state, mailer, &user.id, &user.email, now, true).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -2814,7 +3266,7 @@ mod tests {
             None,
             Json(RegisterRequest {
                 email: "DUP@nook.test".into(), // case-insensitive duplicate
-                password: TEST_PASSWORD.into(),
+                password: "WrongPassword123!".into(),
                 name: "Dup 2".into(),
                 phone: None,
             }),
@@ -2830,12 +3282,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn duplicate_register_409s_do_not_lock_out_login() {
-        // Account-fix 2026-12-09: duplicate-email 409s used to count
-        // as auth failures, so retrying a slow register locked the
-        // email (and IP) for 15 minutes and a correct sign-in then
-        // 429'd. Six duplicates (> the 5-failure budget) must leave
-        // login working.
+    async fn login_wrong_password_google_account_points_at_google() {
+        let (state, _dir) = test_state().await;
+        let auth = register_user(&state, "gonly@nook.test", TEST_PASSWORD, "G").await;
+        sqlx::query(
+            "INSERT INTO user_identities (id, user_id, provider, provider_user_id, email) \
+             VALUES (?, ?, 'google', 'g-1', 'gonly@nook.test')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&auth.user.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let err = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "gonly@nook.test".into(),
+                password: "WrongPassword123!".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::Unauthorized(ref m) if m.contains("Google button")),
+            "got {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn register_existing_email_correct_password_signs_in() {
+        // Google-style flow: create-account with an existing email +
+        // correct password returns the existing account (200), never
+        // a duplicate, and never overwrites the stored name.
+        let (state, _dir) = test_state().await;
+        register_user(&state, "again@nook.test", TEST_PASSWORD, "Original").await;
+        let (status, Json(body)) = register(
+            state_arg(&state),
+            None,
+            Json(RegisterRequest {
+                email: "AGAIN@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+                name: "Changed".into(),
+                phone: None,
+            }),
+        )
+        .await
+        .expect("existing email + correct password signs in");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.data.user.email, "again@nook.test");
+        assert_eq!(body.data.user.name, "Original");
+        assert!(!body.data.token.is_empty());
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[tokio::test]
+    async fn duplicate_register_wrong_password_counts_toward_lockout() {
+        // Google-style flow 2026-12-13: duplicate + correct password
+        // signs in, so a duplicate 409 means a wrong password and
+        // must count toward the login lockout (no guessing bypass).
         let (state, _dir) = test_state().await;
         register_user(&state, "dup-lock@nook.test", TEST_PASSWORD, "Dup").await;
         for _ in 0..6 {
@@ -2844,16 +3353,21 @@ mod tests {
                 None,
                 Json(RegisterRequest {
                     email: "dup-lock@nook.test".into(),
-                    password: TEST_PASSWORD.into(),
+                    password: "WrongPassword123!".into(),
                     name: "Dup Again".into(),
                     phone: None,
                 }),
             )
             .await
             .unwrap_err();
-            assert!(matches!(err, ApiError::Conflict(_)));
+            // First failures 409; once the budget is spent the
+            // lockout check at the top returns 429 instead.
+            assert!(matches!(
+                err,
+                ApiError::Conflict(_) | ApiError::TooManyRequests(..)
+            ));
         }
-        let Json(body) = login(
+        let err = login(
             state_arg(&state),
             None,
             Json(LoginRequest {
@@ -2862,8 +3376,8 @@ mod tests {
             }),
         )
         .await
-        .expect("correct login must not be locked out by duplicate 409s");
-        assert_eq!(body.data.user.email, "dup-lock@nook.test");
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(..)));
     }
 
     #[tokio::test]
@@ -2933,13 +3447,13 @@ mod tests {
         .await
         .expect("normalized login must succeed");
         assert_eq!(body.data.user.id, auth.user.id);
-        // The normalized duplicate is a conflict.
+        // The normalized duplicate with a wrong password is a conflict.
         let err = register(
             state_arg(&state),
             None,
             Json(RegisterRequest {
                 email: "alice@example.com".into(),
-                password: TEST_PASSWORD.into(),
+                password: "WrongPassword123!".into(),
                 name: "Alice 2".into(),
                 phone: None,
             }),
@@ -4544,10 +5058,10 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(user_count, 1);
-        // An existing password account with the same email is linked
-        // (logged in), keeping its role and password.
+        // Logical scan 2026-12-14: an existing password account must
+        // NOT be linked/logged in via an UNVERIFIED Facebook email.
         let registered = register_user(&state, "linked@nook.test", TEST_PASSWORD, "Linked").await;
-        let linked = find_or_create_social_user(
+        let fb = find_or_create_social_user(
             &state,
             OAuthProvider::Facebook,
             &SocialProfile {
@@ -4559,9 +5073,40 @@ mod tests {
             },
             &[],
         )
+        .await;
+        assert!(matches!(fb, Err(ApiError::Conflict(_))), "{fb:?}");
+        // A VERIFIED email (Google) still links the same account.
+        let linked = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "linked@nook.test".into(),
+                email_verified: true,
+                name: Some("Linked".into()),
+                provider_user_id: Some("google-linked-1".into()),
+                avatar_url: None,
+            },
+            &[],
+        )
         .await
         .unwrap();
         assert_eq!(linked.id, registered.user.id);
+        // Facebook with a NEW email still creates its own account.
+        let fb_new = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &SocialProfile {
+                email: "fbnew@nook.test".into(),
+                email_verified: false,
+                name: Some("Fb New".into()),
+                provider_user_id: Some("fb-id-2".into()),
+                avatar_url: None,
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(fb_new.email, "fbnew@nook.test");
         let login_resp = login(
             state_arg(&state),
             None,
@@ -5139,5 +5684,424 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(live_otps, 0);
+    }
+    #[test]
+    fn attempt_tracker_reservation_blocks_concurrent_burst() {
+        // Logical scan 2026-12-14: 5 in-flight reservations exhaust
+        // the budget; the 6th concurrent guess is refused before
+        // any failure is recorded.
+        let mut tracker = AttemptTracker::with_limits(5, Duration::from_secs(900));
+        let keys = vec!["email:burst@nook.test".to_string()];
+        for _ in 0..5 {
+            assert!(tracker.try_reserve(&keys).is_ok());
+        }
+        assert!(tracker.try_reserve(&keys).is_err());
+        // Settling one as a failure keeps the budget spent.
+        tracker.release_reservation(&keys[0]);
+        tracker.record_failure(&keys[0]);
+        assert!(tracker.try_reserve(&keys).is_err());
+        // Releasing the rest + clearing failures frees it again.
+        for _ in 0..4 {
+            tracker.release_reservation(&keys[0]);
+        }
+        tracker.clear_failures(&keys[0]);
+        assert!(tracker.try_reserve(&keys).is_ok());
+    }
+
+    #[tokio::test]
+    async fn register_validation_errors_do_not_lock_out_victim() {
+        let (state, _dir) = test_state().await;
+        register_user(&state, "victim@nook.test", TEST_PASSWORD, "Victim").await;
+        // 6 junk register calls with the victim's email (bad password
+        // policy / bad phone / empty name): none may count.
+        for _ in 0..6 {
+            let err = register(
+                state_arg(&state),
+                None,
+                Json(RegisterRequest {
+                    email: "victim@nook.test".into(),
+                    password: "short".into(),
+                    name: "Junk".into(),
+                    phone: Some("abc".into()),
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::BadRequest(_)));
+        }
+        // Victim can still log in with the correct password.
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "victim@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_ok());
+    }
+
+    #[tokio::test]
+    async fn password_reset_email_sent_flag_is_honest() {
+        let (state, _dir) = test_state().await;
+        register_user(&state, "mailreset@nook.test", TEST_PASSWORD, "Mail").await;
+        // Success: flag true, token only in the email body, and it works.
+        let captured: std::sync::Arc<Mutex<Vec<(String, String)>>> =
+            std::sync::Arc::new(Mutex::new(Vec::new()));
+        let cap = captured.clone();
+        let Json(body) = request_password_reset_core(
+            &state,
+            None,
+            PasswordResetRequest {
+                email: "mailreset@nook.test".into(),
+            },
+            move |to, text| {
+                let cap = cap.clone();
+                async move {
+                    cap.lock().unwrap().push((to, text));
+                    Ok(())
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert!(body.data.email_sent);
+        assert_eq!(body.data.email_delivery, "sent");
+        let sent = captured.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].0, "mailreset@nook.test");
+        let token = sent[0]
+            .1
+            .split("reset token is: ")
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string();
+        assert!(!serde_json::to_string(&body.data).unwrap().contains(&token));
+        let Json(ok) = confirm_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetConfirm {
+                email: "mailreset@nook.test".into(),
+                token,
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(ok.data.ok);
+        // Unknown email: flag false, sender never called.
+        let Json(body) = request_password_reset_core(
+            &state,
+            None,
+            PasswordResetRequest {
+                email: "nobody-reset@nook.test".into(),
+            },
+            |_, _| async { panic!("must not send for unknown email") },
+        )
+        .await
+        .unwrap();
+        assert!(!body.data.email_sent);
+        // Mailer failure: flag false, honestly.
+        let Json(body) = request_password_reset_core(
+            &state,
+            None,
+            PasswordResetRequest {
+                email: "mailreset@nook.test".into(),
+            },
+            |_, _| async { Err("mail_send_failed") },
+        )
+        .await
+        .unwrap();
+        assert!(!body.data.email_sent);
+        assert_eq!(body.data.email_delivery, "not_sent");
+    }
+
+    #[tokio::test]
+    async fn social_only_set_password_and_delete_paths() {
+        let (state, _dir) = test_state().await;
+        let social = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "socialonly@nook.test".into(),
+                email_verified: true,
+                name: Some("Social Only".into()),
+                provider_user_id: Some("google-social-only".into()),
+                avatar_url: None,
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: social.id.clone(),
+            email: social.email.clone(),
+            role: "buyer".into(),
+        };
+        // Set first password, then password login works.
+        set_password(
+            auth.clone(),
+            state_arg(&state),
+            Json(SetPasswordRequest {
+                new_password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "socialonly@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_ok());
+        // Second set-password refused; empty-password delete refused now.
+        assert!(set_password(
+            auth.clone(),
+            state_arg(&state),
+            Json(SetPasswordRequest {
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .map(|_| ())
+        .is_err());
+        assert!(delete_account(
+            auth.clone(),
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: String::new(),
+            }),
+        )
+        .await
+        .map(|_| ()).is_err());
+        // A fresh social-only account CAN delete with no password.
+        let social2 = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "socialdel@nook.test".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-social-del".into()),
+                avatar_url: None,
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        let Json(res) = delete_account(
+            AuthUser {
+                user_id: social2.id.clone(),
+                email: social2.email.clone(),
+                role: "buyer".into(),
+            },
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: String::new(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+    }
+
+    #[tokio::test]
+    async fn delete_account_affiliate_with_kyc_and_referrals() {
+        let (state, _dir) = test_state().await;
+        let me = register_user(&state, "affdel@nook.test", TEST_PASSWORD, "Aff").await;
+        let other = register_user(&state, "affother@nook.test", TEST_PASSWORD, "Other").await;
+        for (id, uid, code) in [
+            ("aff-me", me.user.id.as_str(), "NK-AF-ME"),
+            ("aff-other", other.user.id.as_str(), "NK-AF-OTHER"),
+        ] {
+            sqlx::query(
+                "INSERT INTO affiliates (id, user_id, name, email, channel, code, status) \
+                 VALUES (?, ?, 'A', 'a@nook.test', 'fb', ?, 'approved')",
+            )
+            .bind(id)
+            .bind(uid)
+            .bind(code)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO affiliate_kyc (affiliate_id, full_name, nid_number, phone, payment_kind, payment_account) \
+             VALUES ('aff-me', 'Aff', '123', '01712345678', 'bkash', '01712345678')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE affiliates SET referred_by_affiliate_id = 'aff-me' WHERE id = 'aff-other'",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_referrals (id, referrer_affiliate_id, referred_affiliate_id) \
+             VALUES ('ref-1', 'aff-me', 'aff-other')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        // Previously FK 787 -> 500.
+        let Json(res) = delete_account(
+            AuthUser {
+                user_id: me.user.id.clone(),
+                email: me.user.email.clone(),
+                role: "buyer".into(),
+            },
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+        let referred_by: Option<String> = sqlx::query_scalar(
+            "SELECT referred_by_affiliate_id FROM affiliates WHERE id = 'aff-other'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(referred_by, None);
+    }
+
+    #[tokio::test]
+    async fn last_admin_cannot_delete_self() {
+        let (state, _dir) = test_state().await;
+        let allow = vec!["onlyadmin@nook.test".to_string()];
+        let admin = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "onlyadmin@nook.test".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-only-admin".into()),
+                avatar_url: None,
+            },
+            &allow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(admin.role, ROLE_ADMIN);
+        let err = delete_account(
+            AuthUser {
+                user_id: admin.id.clone(),
+                email: admin.email.clone(),
+                role: "admin".into(),
+            },
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: String::new(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        // With a second admin present, deletion is allowed.
+        let allow2 = vec!["secondadmin@nook.test".to_string()];
+        find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "secondadmin@nook.test".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-second-admin".into()),
+                avatar_url: None,
+            },
+            &allow2,
+        )
+        .await
+        .unwrap();
+        let Json(res) = delete_account(
+            AuthUser {
+                user_id: admin.id.clone(),
+                email: admin.email.clone(),
+                role: "admin".into(),
+            },
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: String::new(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted);
+    }
+
+    #[tokio::test]
+    async fn admin_otp_pending_single_use_and_concurrent_attempts_capped() {
+        let (state, _dir) = test_state().await;
+        let admin = otp_admin_user(&state).await;
+        let allow = vec!["namikazeminato11318@gmail.com".to_string()];
+        let mailer = MockMailer::default();
+        let now = chrono::Utc::now().timestamp();
+        issue_admin_otp(&state, &mailer, &admin.id, &admin.email, now)
+            .await
+            .unwrap();
+        let code = mailer.sent.lock().unwrap()[0].1.clone();
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        let pending = sign_admin_otp_pending(&state, &admin, now).unwrap();
+        // 10 concurrent wrong guesses: attempts never exceed the cap.
+        let mut handles = Vec::new();
+        for _ in 0..10 {
+            let st = state.clone();
+            let pend = pending.clone();
+            let allow_c = allow.clone();
+            handles.push(tokio::spawn(async move {
+                admin_otp_verify_core(&st, &pend, wrong, &allow_c, now + 1).await
+            }));
+        }
+        for h in handles {
+            assert!(h.await.unwrap().is_err());
+        }
+        let attempts: i64 =
+            sqlx::query_scalar("SELECT MAX(attempts) FROM admin_login_otps WHERE user_id = ?")
+                .bind(&admin.id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(attempts, OTP_MAX_ATTEMPTS);
+        // Fresh code + pending: verify once, then the SAME pending
+        // token can neither resend nor verify again.
+        let mailer2 = MockMailer::default();
+        issue_admin_otp(&state, &mailer2, &admin.id, &admin.email, now + 100)
+            .await
+            .unwrap();
+        let code2 = mailer2.sent.lock().unwrap()[0].1.clone();
+        let pending2 = sign_admin_otp_pending(&state, &admin, now + 100).unwrap();
+        assert!(admin_otp_verify_core(&state, &pending2, &code2, &allow, now + 101)
+            .await
+            .is_ok());
+        assert!(admin_otp_resend_core(
+            &state,
+            &mailer2,
+            &pending2,
+            &allow,
+            now + 100 + OTP_RESEND_COOLDOWN_SECS + 1,
+        )
+        .await
+        .is_err());
+        assert!(admin_otp_verify_core(&state, &pending2, &code2, &allow, now + 102)
+            .await
+            .is_err());
     }
 }

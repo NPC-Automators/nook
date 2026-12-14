@@ -1,10 +1,13 @@
 //! Buyer disputes (W6, buyer side only).
 //!
 //! A buyer may open a dispute only on their OWN order, and only while the
-//! order is `placed | confirmed | shipped | delivered`, or `completed`
+//! order is `placed | confirmed | shipped`, or `delivered | completed`
 //! while inside the buyer-protection window after delivery (15 days for
 //! general issues, 90 days for non-receipt — slice B2, X-09; not
-//! `cancelled`, not `completed` past the window for that dispute type).
+//! `cancelled`, and not past the window for that dispute type — a
+//! delivered order is not disputable forever). The window clock starts
+//! at the EARLIEST delivered/completed history row, so later status
+//! writes cannot reset it.
 //! Foreign orders answer 404 (existence is not leaked). New disputes
 //! start `open` with a 5-day seller-response clock (`response_due_at`);
 //! past the clock with no seller response the dispute auto-escalates
@@ -36,7 +39,6 @@ use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::ratelimit::check_rate;
 use crate::state::AppState;
 
-use super::cart::coins_balance;
 use super::notifications::{notify, store_owner_id};
 
 /// Order statuses a dispute may be opened on. `completed` is allowed
@@ -65,6 +67,19 @@ pub const SELLER_RESPONSE_DAYS: i64 = 5;
 /// Local const because `ratelimit.rs` is BE-C-owned this wave; move it
 /// into `ratelimit::limits` when that file is next touched.
 const DISPUTE_REPLY_PER_MIN: u32 = 20;
+
+/// Dispute-creation throttle + reopen limit (logical scan
+/// 2026-12-14, orders P2): creation was unthrottled and a resolved
+/// dispute could be reopened forever by filing a fresh one on the
+/// same order — each filing notifies the seller and restarts the
+/// 5-day clock. Now: at most 10 creations per user per rolling
+/// hour (far above any real dispute pace; counted in the DB from
+/// `disputes.created_at`, so it survives restarts and only counts
+/// filings that actually landed), and at most 3 disputes per order
+/// over its lifetime (initial filing + two reopens after a
+/// resolution the buyer disputes again).
+const DISPUTE_CREATES_PER_HOUR: i64 = 10;
+const DISPUTES_PER_ORDER_MAX: i64 = 3;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -316,7 +331,7 @@ async fn create_dispute_row(
     // Own order only — a foreign order is indistinguishable from missing.
     // A soft-deleted order cannot take a new dispute either.
     let order = sqlx::query(
-        "SELECT id, store_id, status, updated_at, order_number FROM orders WHERE id = ? AND user_id = ? AND deleted = 0",
+        "SELECT id, store_id, status, placed_at, order_number FROM orders WHERE id = ? AND user_id = ? AND deleted = 0",
     )
     .bind(&req.order_id)
     .bind(user_id)
@@ -335,11 +350,16 @@ async fn create_dispute_row(
             "cannot open a dispute for an order in status '{status}'"
         )));
     }
-    // B5-06 (slice B2, X-09): a `completed` order is disputable only
-    // inside the buyer-protection window after delivery — 15 days for
-    // general issues, 90 days for non-receipt (delivered/completed
-    // history row, else the order's updated_at).
-    if status == "completed" {
+    // B5-06 (slice B2, X-09): a `delivered`/`completed` order is
+    // disputable only inside the buyer-protection window after
+    // delivery — 15 days for general issues, 90 days for
+    // non-receipt. (Delivered used to skip this check entirely and
+    // stay disputable forever.) The clock starts at the EARLIEST
+    // delivered/completed history row — a later completed row
+    // (confirm-receipt) or a seller re-marking delivered must not
+    // reset it — falling back to the immutable placed_at, never
+    // the bumpable updated_at.
+    if status == "delivered" || status == "completed" {
         // Admin-editable windows (migration 039 platform_settings);
         // defaults are the PROTECTION_DAYS_* constants (15/90).
         let window_days = if req.dispute_type == "not_received" {
@@ -350,14 +370,14 @@ async fn create_dispute_row(
         let delivered_at: Option<String> = sqlx::query_scalar(
             "SELECT at FROM order_status_history
              WHERE order_id = ? AND status IN ('delivered', 'completed')
-             ORDER BY at DESC, rowid DESC LIMIT 1",
+             ORDER BY at ASC, rowid ASC LIMIT 1",
         )
         .bind(&req.order_id)
         .fetch_optional(pool)
         .await?;
         let delivered_at = delivered_at.as_deref().and_then(parse_db_time).or_else(|| {
-            let updated: String = order.try_get("updated_at").unwrap_or_default();
-            parse_db_time(&updated)
+            let placed: String = order.try_get("placed_at").unwrap_or_default();
+            parse_db_time(&placed)
         });
         let covered = delivered_at
             .map(|d| Utc::now() <= d + chrono::Duration::days(window_days))
@@ -380,6 +400,34 @@ async fn create_dispute_row(
     if open > 0 {
         return Err(ApiError::Conflict(
             "an open dispute already exists for this order".into(),
+        ));
+    }
+    // Orders P2: reopen limit + creation throttle (see the
+    // DISPUTE_CREATES_PER_HOUR const). Both counts are DB-backed;
+    // a concurrent filing on a DIFFERENT order can slip one past
+    // the hourly count (no write tx here), which only softens the
+    // throttle by the concurrency degree — the per-order cap is
+    // backstopped by the one-open-dispute rule above.
+    let on_order: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM disputes WHERE order_id = ?")
+        .bind(&req.order_id)
+        .fetch_one(pool)
+        .await?;
+    if on_order >= DISPUTES_PER_ORDER_MAX {
+        return Err(ApiError::Conflict(format!(
+            "this order has already had {DISPUTES_PER_ORDER_MAX} disputes; contact support instead of opening another"
+        )));
+    }
+    let recent: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM disputes \
+         WHERE user_id = ? AND created_at > datetime('now', '-1 hour')",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await?;
+    if recent >= DISPUTE_CREATES_PER_HOUR {
+        return Err(ApiError::too_many_requests(
+            "too many disputes opened in the last hour; try again later",
+            3600,
         ));
     }
     let store_id: Option<String> = order.try_get("store_id")?;
@@ -485,57 +533,6 @@ pub(crate) async fn escalate_overdue_disputes(pool: &SqlitePool) -> Result<u64> 
     Ok(n)
 }
 
-/// Restore product + variant stock for an order's items, inside the
-/// caller's transaction (same rule as the seller resolve path: a refund
-/// returns the item to inventory). Mirrors
-/// `routes::seller::restore_order_stock` — kept local so the buyer
-/// counter-offer accept path does not depend on seller internals.
-async fn restore_order_stock(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    order_id: &str,
-) -> Result<()> {
-    let items = sqlx::query(
-        "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
-    )
-    .bind(order_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    for r in &items {
-        let product_id: Option<String> = r.try_get("product_id")?;
-        let qty: i64 = r.try_get("qty")?;
-        let Some(pid) = product_id else { continue };
-        sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
-            .bind(qty)
-            .bind(&pid)
-            .execute(&mut **tx)
-            .await?;
-        let variant_id: Option<String> = r.try_get("variant_id").unwrap_or(None);
-        let variant_id = match variant_id {
-            Some(vid) => Some(vid),
-            None => match r.try_get::<Option<String>, _>("variant_name")? {
-                Some(vname) => {
-                    sqlx::query_scalar(
-                        "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
-                    )
-                    .bind(&pid)
-                    .bind(&vname)
-                    .fetch_optional(&mut **tx)
-                    .await?
-                }
-                None => None,
-            },
-        };
-        if let Some(vid) = variant_id {
-            sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
-                .bind(qty)
-                .bind(&vid)
-                .execute(&mut **tx)
-                .await?;
-        }
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // Handlers (all auth required via `AuthUser`)
 // ---------------------------------------------------------------------------
@@ -583,7 +580,25 @@ async fn reply_dispute(
     // user id, not dispute id, so rotating across disputes cannot
     // bypass it. `check_rate` returns the standard 429 envelope.
     check_rate("buyer-dispute-reply", &auth.user_id, DISPUTE_REPLY_PER_MIN)?;
-    let mut tx = state.pool.begin().await?;
+    // Guarded transition inside BEGIN IMMEDIATE: the status flip
+    // only lands from open/waiting_seller, so a reply racing a
+    // resolve/close/escalate can never resurrect the dispute back
+    // to 'open' (which would allow a second refund). The message
+    // row is inserted only after the flip succeeds, same tx.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let flipped = sqlx::query(
+        "UPDATE disputes SET status = 'open', updated_at = datetime('now') \
+         WHERE id = ? AND user_id = ? AND status IN ('open', 'waiting_seller')",
+    )
+    .bind(&id)
+    .bind(&auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+    if flipped.rows_affected() != 1 {
+        return Err(ApiError::Conflict(
+            "cannot reply to a dispute that is no longer open".into(),
+        ));
+    }
     sqlx::query(
         "INSERT INTO dispute_messages (id, dispute_id, author_role, body) VALUES (?, ?, 'buyer', ?)",
     )
@@ -592,10 +607,6 @@ async fn reply_dispute(
     .bind(message)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("UPDATE disputes SET status = 'open', updated_at = datetime('now') WHERE id = ?")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     if let Some(sid) = &dispute.store_id {
         if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
@@ -738,13 +749,22 @@ async fn escalate_dispute(
             dispute.status
         )));
     }
-    sqlx::query(
+    // Guarded single-statement transition: an escalate racing a
+    // resolve/close must not resurrect the dispute into mediation.
+    let flipped = sqlx::query(
         "UPDATE disputes SET status = 'escalated', escalated_at = datetime('now'), \
-         updated_at = datetime('now') WHERE id = ?",
+         updated_at = datetime('now') \
+         WHERE id = ? AND user_id = ? AND status IN ('open', 'waiting_seller')",
     )
     .bind(&id)
+    .bind(&auth.user_id)
     .execute(&state.pool)
     .await?;
+    if flipped.rows_affected() != 1 {
+        return Err(ApiError::Conflict(
+            "cannot escalate a dispute that is no longer open".into(),
+        ));
+    }
     if let Some(sid) = &dispute.store_id {
         if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
             let order_number = order_number_for(&state.pool, &dispute.order_id).await;
@@ -830,52 +850,13 @@ async fn accept_counter_offer(
             ));
         }
     };
-    let order = sqlx::query(
-        "SELECT user_id, status, refund_total, coins_used, \
-         subtotal - discount_total - coins_discount AS goods \
-         FROM orders WHERE id = ?",
-    )
-    .bind(&dispute.order_id)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("order not found".into()))?;
-    let order_status: String = order.try_get("status")?;
-    if order_status == "cancelled" {
-        return Err(ApiError::Conflict(
-            "cannot accept a counter-offer for a cancelled order".into(),
-        ));
-    }
-    // FIX2-B1 (L2-D N1): the offer is capped at the unrefunded GOODS
-    // total, not the order total — a stale offer made before the cap
-    // (or above the goods total) must not land a refund that includes
-    // shipping and drives the seller's net negative.
-    let goods: i64 = order.try_get("goods")?;
-    let refund_total: i64 = order.try_get("refund_total")?;
-    let unrefunded_goods = (goods - refund_total).max(0);
-    let coins_used: i64 = order.try_get("coins_used")?;
-    let buyer_id: String = order.try_get("user_id")?;
-    if amount <= 0 || amount > unrefunded_goods {
-        return Err(ApiError::BadRequest(
-            "counter-offer amount is no longer valid for this order".into(),
-        ));
-    }
-    // Pro-rata coins refund, same rule as the seller resolve path: a
-    // full refund returns all remaining coins, a partial refund its
-    // share of them.
-    let already_refunded_coins: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
-         WHERE order_id = ? AND reason = 'refund'",
-    )
-    .bind(&dispute.order_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let remaining_coins = (coins_used - already_refunded_coins).max(0);
-    let unrefunded = unrefunded_goods.max(1);
-    let refund_coins = if amount >= unrefunded {
-        remaining_coins
-    } else {
-        remaining_coins * amount / unrefunded
-    };
+    // Guarded flip first, then the shared refund path
+    // (orders::apply_order_refund_in_tx — the same logic seller
+    // resolve and admin resolve must use): it caps the amount at
+    // the unrefunded goods total, rejects a cancelled order,
+    // restores stock/decrements `sold` for the refunded fraction
+    // only, and returns the pro-rata coins. Any error drops `tx`,
+    // rolling the flip back with it.
     let flipped = sqlx::query(
         "UPDATE disputes SET status = 'resolved', resolution = 'refund', \
          resolution_note = 'Counter-offer accepted by buyer', refund_amount = ?, \
@@ -891,26 +872,7 @@ async fn accept_counter_offer(
     if flipped.rows_affected() != 1 {
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
-    sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
-        .bind(amount)
-        .bind(&dispute.order_id)
-        .execute(&mut *tx)
-        .await?;
-    restore_order_stock(&mut tx, &dispute.order_id).await?;
-    if refund_coins > 0 {
-        let balance = coins_balance(&mut *tx, &buyer_id).await?;
-        sqlx::query(
-            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
-             VALUES (?, ?, ?, 'refund', ?, ?)",
-        )
-        .bind(uuid::Uuid::new_v4().to_string())
-        .bind(&buyer_id)
-        .bind(refund_coins)
-        .bind(&dispute.order_id)
-        .bind(balance + refund_coins)
-        .execute(&mut *tx)
-        .await?;
-    }
+    super::orders::apply_order_refund_in_tx(&mut tx, &dispute.order_id, amount).await?;
     tx.commit().await?;
     if let Some(sid) = &dispute.store_id {
         if let Ok(Some(owner)) = store_owner_id(&state.pool, sid).await {
@@ -1717,7 +1679,10 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(stock, 10, "stock must be restored exactly once");
+        // Proportional: a ৳40 refund on a ৳100, 2-unit line
+        // restores floor(2 * 40/100) = 0 units (the old code
+        // restored the full line on any refund). Stock stays 8.
+        assert_eq!(stock, 8, "partial refund must not restore the full line");
         let refunded_coins: i64 = sqlx::query_scalar(
             "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
              WHERE order_id = 'o1' AND reason = 'refund'",
@@ -1864,5 +1829,212 @@ mod tests {
                 i64::from(DISPUTE_REPLY_PER_MIN) + 1
             )
         );
+    }
+
+    #[tokio::test]
+    async fn delivered_order_dispute_window_and_clock_not_resettable() {
+        let (pool, _dir) = test_pool().await;
+        // o7: delivered 20 days ago, then a completed row today
+        // (confirm-receipt) — the later row must not reset the
+        // 15-day general clock. o8: delivered 100 days ago.
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o7','u1','s1','N-7','delivered',100,100), \
+                    ('o8','u1','s1','N-8','delivered',100,100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status, at) VALUES \
+             ('h7a','o7','delivered',datetime('now','-20 days')), \
+             ('h7b','o7','completed',datetime('now')), \
+             ('h8','o8','delivered',datetime('now','-100 days'))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // General issue on o7: past 15 days from first delivery.
+        let err = create_dispute_row(&pool, "u1", &req("o7"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        // Non-receipt on o7: still inside 90 days.
+        let mut nr = req("o7");
+        nr.dispute_type = "not_received".to_string();
+        assert_eq!(
+            create_dispute_row(&pool, "u1", &nr).await.unwrap().status,
+            "open"
+        );
+        // o8 delivered is not disputable forever, even non-receipt.
+        let mut late = req("o8");
+        late.dispute_type = "not_received".to_string();
+        let err = create_dispute_row(&pool, "u1", &late).await.unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn reply_and_escalate_cannot_resurrect_resolved_dispute() {
+        let (pool, _dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        sqlx::query("UPDATE disputes SET status = 'resolved' WHERE id = ?")
+            .bind(&view.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let err = reply_dispute(
+            State(state.clone()),
+            buyer_auth(),
+            Path(view.id.clone()),
+            Json(ReplyDisputeRequest {
+                message: "hello?".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        let err = escalate_dispute(State(state), buyer_auth(), Path(view.id.clone()))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        let (status, messages): (String, i64) = sqlx::query_as(
+            "SELECT status, (SELECT COUNT(*) FROM dispute_messages WHERE dispute_id = ?) \
+             FROM disputes WHERE id = ?",
+        )
+        .bind(&view.id)
+        .bind(&view.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(status, "resolved");
+        assert_eq!(messages, 0, "rejected reply must not store a message");
+    }
+
+    #[tokio::test]
+    async fn sequential_partial_refunds_restore_stock_and_coins_once_total() {
+        // 2 units, goods ৳100, 50 coins used; stock 8/10, sold 2.
+        // Refund 40 then 60 (second dispute): stock restores
+        // 0 then 2 units, sold ends 0, coins 20 + 30 = 50 total —
+        // never more than was bought/spent.
+        let (pool, _dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        sqlx::query("UPDATE orders SET coins_used = 50 WHERE id = 'o1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, sold) \
+             VALUES ('p1', 's1', 'women', 'Scarf', 50, 50, 8, 2)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi1', 'o1', 'p1', 'Scarf', 50, 2, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for offer in [40, 60] {
+            let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+            sqlx::query(
+                "UPDATE disputes SET counter_offer_amount = ?, counter_offer_by = 'seller', \
+                 counter_offer_status = 'pending' WHERE id = ?",
+            )
+            .bind(offer)
+            .bind(&view.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            accept_counter_offer(State(state.clone()), buyer_auth(), Path(view.id))
+                .await
+                .unwrap();
+            let (stock, sold): (i64, i64) =
+                sqlx::query_as("SELECT stock, sold FROM products WHERE id = 'p1'")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            if offer == 40 {
+                assert_eq!((stock, sold), (8, 2), "40% refund restores 0 of 2 units");
+            } else {
+                assert_eq!(
+                    (stock, sold),
+                    (10, 0),
+                    "full cumulative refund restores both"
+                );
+            }
+        }
+        let refunded_coins: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(delta),0) FROM coins_ledger \
+             WHERE order_id = 'o1' AND reason = 'refund'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(refunded_coins, 50);
+    }
+
+    #[tokio::test]
+    async fn dispute_creation_throttle_and_reopen_limit() {
+        // Orders P2: at most DISPUTES_PER_ORDER_MAX filings per
+        // order over its lifetime, and at most
+        // DISPUTE_CREATES_PER_HOUR per user per rolling hour.
+        let (pool, _dir) = test_pool().await;
+        // Reopen limit: resolve each filing, the 4th is a 409.
+        for _ in 0..DISPUTES_PER_ORDER_MAX {
+            let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+            sqlx::query("UPDATE disputes SET status = 'resolved' WHERE id = ?")
+                .bind(&view.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let err = create_dispute_row(&pool, "u1", &req("o1"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        assert!(err.to_string().contains("already had"), "{err}");
+        // Hourly throttle: seed the allowance as already filed on
+        // other orders, then a fresh order's filing is a 429 and
+        // inserts nothing.
+        for i in 0..DISPUTE_CREATES_PER_HOUR {
+            sqlx::query(
+                "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+                 VALUES (?, 'u1', 's1', ?, 'placed', 100, 100)",
+            )
+            .bind(format!("o-throttle-{i}"))
+            .bind(format!("N-throttle-{i}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, evidence_urls) \
+                 VALUES (?, ?, 'u1', 's1', 'damaged', 'resolved', 'x', '[]')",
+            )
+            .bind(format!("d-throttle-{i}"))
+            .bind(format!("o-throttle-{i}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-fresh', 'u1', 's1', 'N-fresh', 'placed', 100, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let err = create_dispute_row(&pool, "u1", &req("o-fresh"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(..)), "{err:?}");
+        let filed: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM disputes WHERE order_id = 'o-fresh'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(filed, 0);
     }
 }

@@ -134,7 +134,7 @@ where
                 p.store_id, s.name AS store_name, p.name AS product_name,
                 p.image_path, p.price, p.bundle_qty, p.bundle_unit,
                 p.stock, p.max_per_shopper, p.free_shipping, p.choice,
-                p.deleted, p.status,
+                p.deleted, p.status, s.status AS store_status,
                 v.name AS variant_name, v.price_delta, v.stock AS variant_stock
          FROM carts c
          LEFT JOIN products p ON p.id = c.product_id
@@ -155,12 +155,19 @@ where
         let store_id: Option<String> = r.try_get("store_id")?;
         let deleted: Option<i64> = r.try_get("deleted")?;
         let status: Option<String> = r.try_get("status")?;
+        let store_status: Option<String> = r.try_get("store_status")?;
         let reason = if store_id.is_none() {
             Some("product no longer exists".to_string())
         } else if deleted.unwrap_or(0) != 0 {
             Some("product was removed by the seller".to_string())
         } else if status.as_deref() != Some("active") {
             Some("product is no longer available".to_string())
+        } else if store_status.as_deref() == Some("suspended") {
+            // A suspended store must not sell even when the buyer
+            // reaches checkout with the product already in the cart
+            // (direct product id / added before suspension). Mirrors
+            // the public catalogue rule (`s.status <> 'suspended'`).
+            Some("this seller is not accepting orders right now".to_string())
         } else {
             None
         };
@@ -200,16 +207,109 @@ where
     Ok((out, unavailable))
 }
 
-/// Current SPENDABLE coins balance = sum of the user's `coins_ledger`
-/// deltas, excluding expired earnings (migration 007).
+/// Replay the user's `coins_ledger` as FIFO lots and return
+/// `(spendable_balance, expired_unspent)`.
 ///
-/// A row counts when it is a spend/refund (delta <= 0 rows are spends;
-/// positive refund rows are non-expiring restorations) or when it is
-/// an earning that has not expired: `expires_at IS NULL` (grandfathered
-/// pre-007 earnings, which carry no expiry) or still in the future.
-/// Expired positive earnings are simply not spendable — they are never
-/// deleted, so the ledger stays a complete audit trail.
-/// Shared by checkout, cancel-refunds and the coins wallet.
+/// Each positive delta is a lot carrying its own `expires_at`
+/// (NULL = non-expiring: grandfathered pre-007 earnings and refund
+/// restorations). Each spend (negative delta) consumes lots that
+/// were still valid AT THE SPEND'S timestamp, earliest-expiring
+/// first (non-expiring lots last, oldest first within an expiry) —
+/// so coins spent before they expired are gone from that lot, and
+/// the lot's later expiry can only remove what was actually left
+/// unspent. The old `SUM(delta)`-minus-expired-earnings formula
+/// double-counted exactly that case (earn 100 expiring soon, spend
+/// 100, earn 100 fresh: after the first lot's expiry it reported
+/// 0 — or negative with no fresh earning — instead of 100).
+/// Expiry alone can therefore never drive the balance negative;
+/// only a ledger whose spends truly exceed its earnings can.
+/// `expired_unspent` is the unspent remainder sitting in expired
+/// lots, for the wallet's transparency line.
+async fn coins_lots<'e, E>(
+    executor: E,
+    user_id: &str,
+) -> std::result::Result<(i64, i64), sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    // `datetime(...)` normalises stored timestamps for string
+    // comparison; an unparsable expiry normalises to NULL and is
+    // treated as already expired (fail closed, as the old SQL did).
+    let rows = sqlx::query(
+        "SELECT delta, datetime(at) AS at_norm, expires_at,                 datetime(expires_at) AS expires_norm,                 datetime('now') AS now_norm          FROM coins_ledger WHERE user_id = ? ORDER BY at ASC, rowid ASC",
+    )
+    .bind(user_id)
+    .fetch_all(executor)
+    .await?;
+    // (remaining, expires_norm, has_expiry) in earn order.
+    let mut lots: Vec<(i64, Option<String>, bool)> = Vec::new();
+    let mut deficit: i64 = 0;
+    let mut now_norm = String::new();
+    for r in &rows {
+        let delta: i64 = r.try_get("delta")?;
+        if let Some(n) = r.try_get::<Option<String>, _>("now_norm")? {
+            now_norm = n;
+        }
+        if delta > 0 {
+            // A fresh earning first repays any true overdraw.
+            let repay = deficit.min(delta);
+            deficit -= repay;
+            let rest = delta - repay;
+            if rest > 0 {
+                let has_expiry = r.try_get::<Option<String>, _>("expires_at")?.is_some();
+                lots.push((rest, r.try_get("expires_norm")?, has_expiry));
+            }
+        } else if delta < 0 {
+            let mut spend = -delta;
+            let at: Option<String> = r.try_get("at_norm")?;
+            // Earliest-expiring valid lot first; non-expiring last.
+            let mut order: Vec<usize> = (0..lots.len())
+                .filter(|&i| lots[i].0 > 0)
+                .filter(|&i| match (&lots[i].1, lots[i].2, &at) {
+                    // Expiring lot: spendable only before its expiry.
+                    (Some(exp), _, Some(at)) => exp > at,
+                    (Some(_), _, None) => true,
+                    // Unparsable expiry: already expired, never spendable.
+                    (None, true, _) => false,
+                    // Non-expiring lot.
+                    (None, false, _) => true,
+                })
+                .collect();
+            order.sort_by(|&a, &b| {
+                let key = |i: usize| (lots[i].1.is_none(), lots[i].1.clone(), i);
+                key(a).cmp(&key(b))
+            });
+            for i in order {
+                if spend == 0 {
+                    break;
+                }
+                let take = lots[i].0.min(spend);
+                lots[i].0 -= take;
+                spend -= take;
+            }
+            deficit += spend;
+        }
+    }
+    let mut spendable: i64 = 0;
+    let mut expired: i64 = 0;
+    for (remaining, expires_norm, has_expiry) in &lots {
+        let is_expired = match (expires_norm, has_expiry) {
+            (Some(exp), _) => exp.as_str() <= now_norm.as_str(),
+            (None, true) => true,
+            (None, false) => false,
+        };
+        if is_expired {
+            expired += remaining;
+        } else {
+            spendable += remaining;
+        }
+    }
+    Ok((spendable - deficit, expired))
+}
+
+/// Current SPENDABLE coins balance: unspent, unexpired coin lots
+/// (see [`coins_lots`]). Shared by checkout, cancel-refunds and the
+/// coins wallet, so every spender agrees.
 ///
 /// Returns `sqlx::Error` (not `ApiError`) on purpose: callers in
 /// `sqlx::Error`-typed transaction helpers (`do_check_in_once`,
@@ -222,20 +322,14 @@ pub(crate) async fn coins_balance<'e, E>(
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
-    let bal: Option<i64> = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ? \
-         AND (delta <= 0 OR expires_at IS NULL OR expires_at > datetime('now'))",
-    )
-    .bind(user_id)
-    .fetch_one(executor)
-    .await?;
-    Ok(bal.unwrap_or(0))
+    Ok(coins_lots(executor, user_id).await?.0)
 }
 
-/// Coins earned but now expired (positive deltas whose `expires_at` is
-/// past). Reported by `GET /coins` for transparency; these coins are
-/// already excluded from [`coins_balance`]. `sqlx::Error` return type
-/// for the same reason as [`coins_balance`].
+/// Coins earned, never spent, and now expired (the unspent
+/// remainder of expired lots — coins spent before expiry are not
+/// counted here). Reported by `GET /coins` for transparency; these
+/// coins are already excluded from [`coins_balance`].
+/// `sqlx::Error` return type for the same reason as [`coins_balance`].
 pub(crate) async fn expired_coins<'e, E>(
     executor: E,
     user_id: &str,
@@ -243,14 +337,7 @@ pub(crate) async fn expired_coins<'e, E>(
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
-    let expired: Option<i64> = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger WHERE user_id = ? \
-         AND delta > 0 AND expires_at IS NOT NULL AND expires_at <= datetime('now')",
-    )
-    .bind(user_id)
-    .fetch_one(executor)
-    .await?;
-    Ok(expired.unwrap_or(0))
+    Ok(coins_lots(executor, user_id).await?.1)
 }
 
 /// Owners of user-bound coupons (migration 007 `user_coupons`): maps
@@ -301,7 +388,13 @@ pub(crate) fn normalize_code(code: &str) -> String {
     code.trim().to_ascii_uppercase()
 }
 
-/// Fetch coupons by code (normalised). Returns them in request order;
+/// Fetch coupons by code (normalised). Matching is case-insensitive
+/// on BOTH sides and the returned `coupon.code` is normalised, so a
+/// coupon stored lowercase (e.g. created in admin without
+/// normalisation) validates AND checks out under any casing —
+/// `POST /coupons/validate` already matched `UPPER(code)`, checkout
+/// used to exact-match and reject the same code. Returns them in
+/// request order;
 /// unknown, inactive or expired codes are silently absent — callers must
 /// check the count and reject unknown codes with a 400.
 /// Single query (via QueryBuilder) so the executor is used once — this
@@ -313,14 +406,15 @@ where
     if codes.is_empty() {
         return Ok(vec![]);
     }
+    let codes: Vec<String> = codes.iter().map(|c| normalize_code(c)).collect();
     let mut qb = sqlx::QueryBuilder::new(
         "SELECT id, code, kind, percent, off, min_spend, scope, max_discount,
                 product_id, store_id, expires_at, active, is_select
-         FROM product_coupons WHERE code IN (",
+         FROM product_coupons WHERE UPPER(code) IN (",
     );
     {
         let mut separated = qb.separated(", ");
-        for code in codes {
+        for code in &codes {
             separated.push_bind(code);
         }
     }
@@ -328,10 +422,10 @@ where
     let rows = qb.build().fetch_all(executor).await?;
     // Restore request order; drop inactive / expired rows.
     let mut out = Vec::with_capacity(codes.len());
-    for code in codes {
+    for code in &codes {
         let Some(r) = rows.iter().find(|r| {
             r.try_get::<String, _>("code")
-                .map(|c| c == *code)
+                .map(|c| normalize_code(&c) == *code)
                 .unwrap_or(false)
         }) else {
             continue;
@@ -349,7 +443,7 @@ where
         out.push(DbCoupon {
             id: r.try_get("id")?,
             coupon: Coupon {
-                code: r.try_get("code")?,
+                code: normalize_code(&r.try_get::<String, _>("code")?),
                 kind: CouponKind::parse(&r.try_get::<String, _>("kind")?),
                 percent: r.try_get("percent")?,
                 off: r.try_get("off")?,
@@ -579,6 +673,51 @@ async fn add_to_cart(
     ))))
 }
 
+/// Effective per-shopper allowance for THIS cart line (orders P2):
+/// `max_per_shopper` is per shopper, not per checkout/line — prior
+/// non-cancelled purchases and the shopper's OTHER cart lines for
+/// the same product (variant split) already consume the cap.
+/// Returns the cap to clamp this line to, or the original
+/// `max_per_shopper` when uncapped. May be <= 0 (allowance spent);
+/// callers must not pass that to `clamp_qty` (it treats 0 as
+/// uncapped) — they reject instead. Checkout re-checks the same
+/// rule authoritatively inside its transaction.
+async fn effective_line_cap(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+    product_id: &str,
+    variant_id: Option<&str>,
+    max_per_shopper: Option<i64>,
+) -> Result<Option<i64>> {
+    let Some(cap) = max_per_shopper.filter(|m| *m > 0) else {
+        return Ok(max_per_shopper);
+    };
+    let prior: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi \
+         JOIN orders o ON o.id = oi.order_id \
+         WHERE o.user_id = ? AND oi.product_id = ? \
+           AND o.status <> 'cancelled'",
+    )
+    .bind(user_id)
+    .bind(product_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let other_lines: i64 = sqlx::query_scalar(
+        // `IS ?` is null-safe equality in SQLite: it matches
+        // IS NULL for a null bind and = for a value bind, unlike
+        // `variant_id = ?` which is NULL (never true) for null.
+        "SELECT COALESCE(SUM(qty), 0) FROM carts \
+         WHERE user_id = ? AND product_id = ? \
+           AND NOT (variant_id IS ?)",
+    )
+    .bind(user_id)
+    .bind(product_id)
+    .bind(variant_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(Some(cap - prior - other_lines))
+}
+
 /// The add-to-cart transaction: merge with the existing line for the
 /// same (product, variant), then clamp (scan bug #7). Returns the clamp
 /// notice, if the merge was clamped down. Runs inside
@@ -596,8 +735,10 @@ async fn add_to_cart_tx(
     let mut tx = begin_write_tx(&state.pool).await?;
     // Product must exist and be sellable; variant (if given) must belong to it.
     let product = sqlx::query(
-        "SELECT price, stock, max_per_shopper FROM products
-         WHERE id = ? AND deleted = 0 AND status = 'active'",
+        "SELECT p.price, p.stock, p.max_per_shopper FROM products p
+         JOIN stores s ON s.id = p.store_id
+         WHERE p.id = ? AND p.deleted = 0 AND p.status = 'active'
+           AND s.status <> 'suspended'",
     )
     .bind(&body.product_id)
     .fetch_optional(&mut *tx)
@@ -653,20 +794,32 @@ async fn add_to_cart_tx(
         .fetch_optional(&mut *tx)
         .await?
     };
-    let merged = clamp_qty(
-        existing.unwrap_or(0) + requested,
+    let line_cap = effective_line_cap(
+        &mut tx,
+        &auth.user_id,
+        &body.product_id,
+        body.variant_id.as_deref(),
         max_per_shopper,
-        avail_stock,
-    );
+    )
+    .await?;
+    if line_cap.is_some_and(|c| c <= 0) {
+        return Err(ApiError::BadRequest(format!(
+            "limited to {} per shopper — you have already reached that limit for this item",
+            max_per_shopper.unwrap_or(0)
+        )));
+    }
+    let merged = clamp_qty(existing.unwrap_or(0) + requested, line_cap, avail_stock);
     if merged <= 0 {
         return Err(ApiError::BadRequest("this item is out of stock".into()));
     }
     // FIX2-B1 (L2-D N2): when the merge was clamped down, say so —
     // the response carries the requested line quantity + a notice.
+    // The notice names the effective remaining allowance, which is
+    // what actually clamped the line.
     let clamp = clamp_notice(
         existing.unwrap_or(0) + requested,
         merged,
-        max_per_shopper,
+        line_cap,
         avail_stock,
     );
     if existing.is_some() {
@@ -890,11 +1043,25 @@ async fn update_cart_item_tx(
         )
         .await?;
     } else {
-        let clamped = clamp_qty(body.qty, max_per_shopper, stock);
+        let line_cap = effective_line_cap(
+            &mut tx,
+            &auth.user_id,
+            product_id,
+            body.variant_id.as_deref(),
+            max_per_shopper,
+        )
+        .await?;
+        if line_cap.is_some_and(|c| c <= 0) {
+            return Err(ApiError::BadRequest(format!(
+                "limited to {} per shopper — you have already reached that limit for this item",
+                max_per_shopper.unwrap_or(0)
+            )));
+        }
+        let clamped = clamp_qty(body.qty, line_cap, stock);
         if clamped <= 0 {
             return Err(ApiError::BadRequest("this item is out of stock".into()));
         }
-        clamp = clamp_notice(body.qty, clamped, max_per_shopper, stock);
+        clamp = clamp_notice(body.qty, clamped, line_cap, stock);
         if let Some(v) = &body.variant_id {
             sqlx::query(
                 "UPDATE carts SET qty = ? WHERE user_id = ? AND product_id = ? AND variant_id = ?",
@@ -1666,5 +1833,219 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn coins_spent_before_expiry_do_not_go_negative_after_it() {
+        // FIFO lots: earn 100 that expires yesterday, spend it the
+        // day before expiry, then earn 100 fresh. The old
+        // SUM-minus-expired formula reported 0 (and -100 without
+        // the fresh earning); the spendable balance is 100 and
+        // nothing expired unspent.
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let uid = "00000000-0000-4000-8000-000000000001";
+        for (id, delta, reason, at, expires) in [
+            (
+                "lot1",
+                100,
+                "checkin",
+                "datetime('now','-3 days')",
+                "datetime('now','-1 day')",
+            ),
+            (
+                "spend1",
+                -100,
+                "redeem",
+                "datetime('now','-2 days')",
+                "NULL",
+            ),
+            (
+                "lot2",
+                100,
+                "checkin",
+                "datetime('now')",
+                "datetime('now','+12 months')",
+            ),
+            // 50 earned and never spent, now expired.
+            (
+                "lot3",
+                50,
+                "bonus",
+                "datetime('now','-3 days')",
+                "datetime('now','-1 day')",
+            ),
+        ] {
+            sqlx::query(&format!(
+                "INSERT INTO coins_ledger (id, user_id, delta, reason, balance_after, at, expires_at) \
+                 VALUES (?, ?, ?, ?, 0, {at}, {expires})"
+            ))
+            .bind(id)
+            .bind(uid)
+            .bind(delta)
+            .bind(reason)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        assert_eq!(coins_balance(&pool, uid).await.unwrap(), 100);
+        assert_eq!(expired_coins(&pool, uid).await.unwrap(), 50);
+    }
+
+    #[tokio::test]
+    async fn lowercase_stored_coupon_fetches_under_any_casing() {
+        // Admin-created lowercase coupon: validate matched
+        // UPPER(code) but checkout exact-matched and rejected it.
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, max_discount, active) \
+             VALUES ('c-lower', 'lower10', 'percent', 10, 0, 0, 'sitewide', 500, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for sent in ["LOWER10", "lower10", "Lower10"] {
+            let fetched = fetch_coupons(&pool, &[sent.to_string()]).await.unwrap();
+            assert_eq!(fetched.len(), 1, "sent {sent}");
+            assert_eq!(fetched[0].coupon.code, "LOWER10");
+        }
+    }
+
+    #[tokio::test]
+    async fn suspended_store_product_cannot_be_carted_or_checked_out() {
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let state = test_state(pool.clone());
+        // In the cart before suspension (direct insert, as a
+        // pre-suspension add would leave it).
+        sqlx::query(
+            "INSERT INTO carts (user_id, product_id, variant_id, qty) \
+             VALUES ('00000000-0000-4000-8000-000000000001', 'p-stock', NULL, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE stores SET status = 'suspended' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (lines, unavailable) =
+            load_cart_lines_with_unavailable(&pool, "00000000-0000-4000-8000-000000000001")
+                .await
+                .unwrap();
+        assert!(
+            lines.is_empty(),
+            "suspended store line must not be sellable"
+        );
+        assert_eq!(unavailable.len(), 1);
+        assert!(unavailable[0].reason.contains("not accepting orders"));
+        // And a fresh add by direct product id is rejected too.
+        let err = add_to_cart(
+            State(state),
+            buyer(),
+            axum::http::HeaderMap::new(),
+            Json(AddToCartBody {
+                product_id: "p-stock".into(),
+                variant_id: None,
+                qty: Some(1),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn max_per_shopper_counts_prior_purchases_and_variant_lines() {
+        // Orders P2: the cap is per shopper — a prior non-cancelled
+        // purchase (cancelled does not count) and other variant
+        // cart lines consume it, so the cart cannot promise what
+        // checkout will refuse.
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let uid = "00000000-0000-4000-8000-000000000001";
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-prior', ?, 'urban', 'N-prior', 'delivered', 100, 100), \
+                    ('o-cancelled', ?, 'urban', 'N-cancelled', 'cancelled', 500, 500)",
+        )
+        .bind(uid)
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi-prior', 'o-prior', 'p-capped', 'Capped Widget', 100, 1, 100), \
+                    ('oi-cancelled', 'o-cancelled', 'p-capped', 'Capped Widget', 100, 5, 500)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let state = test_state(pool.clone());
+        // Cap 2 - prior 1 = 1 left: asking for 5 stores 1.
+        let resp = add_to_cart(
+            State(state.clone()),
+            buyer(),
+            axum::http::HeaderMap::new(),
+            Json(AddToCartBody {
+                product_id: "p-capped".into(),
+                variant_id: None,
+                qty: Some(5),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data.stores[0].lines[0].qty, 1);
+        assert_eq!(resp.data.clamped_from, Some(5));
+        // The qty stepper is bound by the same remaining allowance.
+        let updated = update_cart_item(
+            State(state.clone()),
+            buyer(),
+            Path("p-capped".to_string()),
+            Json(UpdateCartBody {
+                qty: 5,
+                variant_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated.data.stores[0].lines[0].qty, 1);
+        // Variant split: prior 1 + a variant line of 1 spends the
+        // cap, so a second line cannot be added at all.
+        sqlx::query("DELETE FROM carts WHERE user_id = ?")
+            .bind(uid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO product_variants (id, product_id, name, price_delta, stock) \
+             VALUES ('v-cap', 'p-capped', 'M', 0, 10)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO carts (user_id, product_id, variant_id, qty) VALUES (?, 'p-capped', 'v-cap', 1)",
+        )
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let err = add_to_cart(
+            State(state),
+            buyer(),
+            axum::http::HeaderMap::new(),
+            Json(AddToCartBody {
+                product_id: "p-capped".into(),
+                variant_id: None,
+                qty: Some(1),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        assert!(err.to_string().contains("per shopper"), "{err}");
     }
 }

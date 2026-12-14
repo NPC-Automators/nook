@@ -523,6 +523,12 @@ pub struct UpdateStoreRequest {
     /// S-BE-4).
     #[serde(default)]
     pub since: Option<i64>,
+    /// Step-up proof for a payout-destination change (logical scan
+    /// 2026-12-14, seller P1): required when `payout_method` /
+    /// `payout_account` actually change and the account has a
+    /// password. Never stored, never echoed.
+    #[serde(default)]
+    pub current_password: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -772,13 +778,22 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
         ));
     }
     if let Some(original) = req.original {
-        if original < 0 {
-            return Err(ApiError::BadRequest("original price must be >= 0".into()));
-        }
-        // B4-15: an original below the price is a 400, not a silent fix.
-        if original < req.price {
+        // Logical scan 2026-12-14 (seller P1): `original` was
+        // unbounded, so `(original - price) * 100` overflowed i64
+        // (panic in debug, wrapped discount in release) and a
+        // 14x "was" price advertised a fake 92% off. The was-price
+        // now shares the platform price ceiling and the implied
+        // discount is capped at 90% (original <= 10x price); the
+        // arithmetic below is i128 regardless, so no input can
+        // overflow it.
+        if !(req.price..=1_000_000).contains(&original) {
             return Err(ApiError::BadRequest(
-                "original price must be >= price".into(),
+                "original price must be between price and 1,000,000 BDT".into(),
+            ));
+        }
+        if original > req.price.saturating_mul(10) {
+            return Err(ApiError::BadRequest(
+                "original price must not imply a discount over 90%".into(),
             ));
         }
         if let Some(d) = req.discount {
@@ -788,7 +803,7 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             // B4-15: a supplied discount must agree with price/original
             // (within 1 point for integer-division rounding).
             let expected = if original > req.price {
-                (original - req.price) * 100 / original
+                ((original - req.price) as i128 * 100 / original as i128) as i64
             } else {
                 0
             };
@@ -799,8 +814,13 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             }
         }
     } else if let Some(d) = req.discount {
-        if !(0..=100).contains(&d) {
-            return Err(ApiError::BadRequest("discount must be 0–100".into()));
+        // A discount with no original price is unverifiable — the
+        // insert path stored original = price next to e.g. 90%,
+        // a fake 90%-off badge. Only 0 is meaningful without one.
+        if d != 0 {
+            return Err(ApiError::BadRequest(
+                "discount requires an original price".into(),
+            ));
         }
     }
     if let Some(stock) = req.stock {
@@ -1014,32 +1034,51 @@ pub fn validate_coupon_input(c: &CouponInput, _product_id: Option<&str>) -> Resu
     Ok(())
 }
 
+/// Distinguish an absent PATCH field (`None`, keep current) from an
+/// explicit JSON `null` (`Some(None)`, clear the field). Plain
+/// `Option<T>` collapses the two, so clearing a field resurrected
+/// its old value (logical scan 2026-12-14, seller P1).
+fn deserialize_double_option<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Ok(Some(Option::deserialize(deserializer)?))
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpdateProductRequest {
     #[serde(default)]
     pub category: Option<String>,
-    #[serde(default)]
-    pub sub: Option<String>,
+    /// Clearable: explicit `null` (or `""`) removes the subcategory.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub sub: Option<Option<String>>,
     #[serde(default)]
     pub name: Option<String>,
-    #[serde(default)]
-    pub description: Option<String>,
+    /// Clearable: explicit `null` empties the description.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub description: Option<Option<String>>,
     #[serde(default)]
     pub price: Option<i64>,
-    #[serde(default)]
-    pub original: Option<i64>,
-    #[serde(default)]
-    pub discount: Option<i64>,
+    /// Clearable: explicit `null` resets original to the price
+    /// (discount recomputes to 0).
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub original: Option<Option<i64>>,
+    /// Clearable: explicit `null` recomputes from price/original.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub discount: Option<Option<i64>>,
     #[serde(default)]
     pub stock: Option<i64>,
-    #[serde(default)]
-    pub brand: Option<String>,
+    /// Clearable: explicit `null` (or `""`) removes the brand.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub brand: Option<Option<String>>,
     #[serde(default)]
     pub choice: Option<bool>,
     #[serde(default)]
     pub free_shipping: Option<bool>,
-    #[serde(default)]
-    pub max_per_shopper: Option<i64>,
+    /// Clearable: explicit `null` removes the per-shopper cap.
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub max_per_shopper: Option<Option<i64>>,
     #[serde(default)]
     pub status: Option<String>,
     #[serde(default)]
@@ -1576,6 +1615,40 @@ mod tests {
                 "https://example.com/a.jpg".into(),
                 "/uploads/abc.png".into(),
             ]),
+            ..base.clone()
+        };
+        assert!(validate_product(&ok).is_ok());
+        // Logical scan 2026-12-14: unbounded original overflowed the
+        // discount math; a discount without an original was a fake
+        // badge; >90% implied discounts are rejected.
+        for bad in [
+            CreateProductRequest {
+                original: Some(i64::MAX),
+                discount: None,
+                ..base.clone()
+            },
+            CreateProductRequest {
+                original: Some(1_000_001),
+                discount: None,
+                ..base.clone()
+            },
+            CreateProductRequest {
+                original: Some(14_000),
+                discount: Some(92),
+                ..base.clone()
+            },
+            CreateProductRequest {
+                original: None,
+                discount: Some(90),
+                ..base.clone()
+            },
+        ] {
+            assert!(validate_product(&bad).is_err(), "{bad:?}");
+        }
+        // Exactly 90% off is the bound and stays legal.
+        let ok = CreateProductRequest {
+            original: Some(10_000),
+            discount: Some(90),
             ..base.clone()
         };
         assert!(validate_product(&ok).is_ok());

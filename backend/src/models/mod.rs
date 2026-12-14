@@ -337,7 +337,7 @@ impl Default for Pagination {
 impl Pagination {
     /// Clamped page (min 1) and per_page (1..=100).
     pub fn normalized(&self) -> (u32, u32) {
-        (self.page.max(1), self.per_page.clamp(1, 100))
+        (self.page.clamp(1, 1_000_000), self.per_page.clamp(1, 100)) // logical scan: cap page, offset overflow mislabelled pages
     }
 
     pub fn offset(&self) -> u32 {

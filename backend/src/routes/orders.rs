@@ -223,6 +223,14 @@ struct CheckoutBody {
     /// field 422, never a silent pick.
     #[serde(default, alias = "note", alias = "order_note", alias = "gift_note")]
     buyer_note: Option<String>,
+    /// Expected-total consent (logical scan 2026-12-14, orders P2):
+    /// the grand total the buyer saw at preview. When supplied,
+    /// checkout rejects (409) if the server-computed total differs
+    /// — a price/shipping/coupon change between preview and place-
+    /// order must never silently charge a different total. Absent
+    /// keeps the old behaviour (older clients send nothing).
+    #[serde(default)]
+    expected_total: Option<i64>,
 }
 
 /// Max buyer-note length: the checkout textarea's maxlength.
@@ -840,13 +848,17 @@ async fn checkout(
     // Admin suspension (039): suspended accounts cannot place orders
     // (sessions are also revoked at suspend time; this is the belt
     // to that braces for any token issued before the column existed).
-    let suspended: Option<String> =
-        sqlx::query_scalar("SELECT suspended_at FROM users WHERE id = ?")
+    // Boolean query: the Option<String> scalar pattern decoded
+    // NULL as Some("") (verified live 2026-12-13 in OAuth), which
+    // would block every checkout as "suspended".
+    let suspended: i64 =
+        sqlx::query_scalar("SELECT suspended_at IS NOT NULL FROM users WHERE id = ?")
             .bind(&auth.user_id)
             .fetch_optional(&state.pool)
             .await?
-            .flatten();
-    if suspended.is_some() {
+            .flatten()
+            .unwrap_or(0);
+    if suspended == 1 {
         return Err(ApiError::Forbidden(
             "your account is suspended; contact support".into(),
         ));
@@ -1014,6 +1026,57 @@ async fn checkout(
         use_coins,
     )
     .await?;
+
+    // 3b. Expected-total consent (orders P2): when the client sent
+    // the total it previewed, any drift (price, shipping, coupon,
+    // coins) is a 409 naming both totals — no order, no stock move,
+    // cart untouched — instead of a silent bait-switch charge.
+    if let Some(expected) = body.expected_total {
+        if expected != breakdown.total {
+            return Err(ApiError::Conflict(format!(
+                "total changed since preview: expected {expected}, now {} — review the updated total and try again",
+                breakdown.total
+            )));
+        }
+    }
+    // 3c. max_per_shopper is per SHOPPER, not per checkout (orders
+    // P2): prior non-cancelled purchases of the same product plus
+    // this cart's aggregated qty (all variant lines together) must
+    // stay within the cap. The per-line clamp in section 4 alone
+    // let a shopper re-buy the cap on every checkout, and split it
+    // across variant lines in one checkout. Cancelled orders do
+    // not count (the goods came back); refunded-but-completed
+    // orders still count (no per-item refund qty is stored).
+    {
+        let mut wanted: BTreeMap<&str, (i64, i64, &str)> = BTreeMap::new();
+        for line in &lines {
+            if let Some(cap) = line.max_per_shopper.filter(|m| *m > 0) {
+                let e = wanted.entry(line.product_id.as_str()).or_insert((
+                    cap,
+                    0,
+                    line.product_name.as_str(),
+                ));
+                e.1 += line.qty;
+            }
+        }
+        for (product_id, (cap, qty, name)) in wanted {
+            let prior: i64 = sqlx::query_scalar(
+                "SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi \
+                 JOIN orders o ON o.id = oi.order_id \
+                 WHERE o.user_id = ? AND oi.product_id = ? \
+                   AND o.status <> 'cancelled'",
+            )
+            .bind(&auth.user_id)
+            .bind(product_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if prior + qty > cap {
+                return Err(ApiError::Conflict(format!(
+                    "limited to {cap} per shopper for {name}: you already bought {prior}"
+                )));
+            }
+        }
+    }
 
     // 4. Stock check + decrement (409 if stock changed since the cart was
     // built). Sold counts rise with the decrement. B3-08: re-clamp every
@@ -2378,14 +2441,39 @@ async fn delete_order(
     }))))
 }
 
-/// Restore product + variant stock and decrement `sold` for one order's
-/// items, inside the caller's transaction. Stock-only: no coin movement.
-/// Shared by [`restore_cancelled_order`] and by
-/// [`restore_orders_for_deleted_user`].
-async fn restore_order_stock(
+/// Units of an item line that a cumulative refund of `refunded`
+/// (out of `goods` refundable taka) has restored: the same fraction
+/// of the line's quantity, floored. Cumulative — not per-refund —
+/// so sequential partial refunds restore 1, then 2, then 3 units
+/// of a 3-unit line and can never pass the quantity bought; a full
+/// refund restores the whole line. A 1-unit line restores only on
+/// a full refund (the item either comes back or it does not).
+fn restored_qty(qty: i64, refunded: i64, goods: i64) -> i64 {
+    if qty <= 0 || refunded <= 0 {
+        return 0;
+    }
+    if goods <= 0 || refunded >= goods {
+        return qty;
+    }
+    ((qty as i128 * refunded as i128) / goods as i128) as i64
+}
+
+/// Restore the stock for the slice of an order refunded between
+/// `refund_before` and `refund_after` (cumulative refunded taka out
+/// of `goods`), inside the caller's transaction. `sold` falls by
+/// the restored quantity, floored at 0; variant stock follows the
+/// same quantity (by `variant_id`, falling back to the variant
+/// name for legacy/renamed rows — B3-11).
+async fn restore_order_stock_fraction(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     order_id: &str,
+    refund_before: i64,
+    refund_after: i64,
+    goods: i64,
 ) -> Result<()> {
+    if refund_after <= refund_before {
+        return Ok(());
+    }
     let items = sqlx::query(
         "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
     )
@@ -2396,10 +2484,15 @@ async fn restore_order_stock(
         let product_id: Option<String> = r.try_get("product_id")?;
         let qty: i64 = r.try_get("qty")?;
         let Some(pid) = product_id else { continue };
+        let delta =
+            restored_qty(qty, refund_after, goods) - restored_qty(qty, refund_before, goods);
+        if delta <= 0 {
+            continue;
+        }
         // `sold` falls by the restored quantity, floored at 0.
         sqlx::query("UPDATE products SET stock = stock + ?, sold = MAX(sold - ?, 0) WHERE id = ?")
-            .bind(qty)
-            .bind(qty)
+            .bind(delta)
+            .bind(delta)
             .bind(&pid)
             .execute(&mut **tx)
             .await?;
@@ -2410,7 +2503,7 @@ async fn restore_order_stock(
         let mut vid = variant_id.clone();
         if let Some(id) = &vid {
             let hit = sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
-                .bind(qty)
+                .bind(delta)
                 .bind(id)
                 .execute(&mut **tx)
                 .await?;
@@ -2429,7 +2522,7 @@ async fn restore_order_stock(
                 .await?;
                 if let Some(id) = &vid {
                     sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
-                        .bind(qty)
+                        .bind(delta)
                         .bind(id)
                         .execute(&mut **tx)
                         .await?;
@@ -2438,6 +2531,132 @@ async fn restore_order_stock(
         }
     }
     Ok(())
+}
+
+/// Restore whatever stock a cancelled order has NOT already had
+/// restored by dispute refunds, inside the caller's transaction.
+/// The already-refunded fraction (`orders.refund_total` of the
+/// goods total) is treated as already back in inventory, so a
+/// refund-then-cancel restores each unit (and decrements `sold`)
+/// exactly once in total. Stock-only: no coin movement. Shared by
+/// [`restore_cancelled_order`],
+/// [`restore_orders_for_deleted_user`] and the seller dispute
+/// `replace` resolution (which restores the unrefunded remainder).
+pub(crate) async fn restore_order_stock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+) -> Result<()> {
+    let row = sqlx::query(
+        "SELECT refund_total, subtotal - discount_total - coins_discount AS goods \
+         FROM orders WHERE id = ?",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (refund_total, goods) = match row {
+        Some(r) => (
+            r.try_get::<i64, _>("refund_total").unwrap_or(0),
+            r.try_get::<i64, _>("goods").unwrap_or(0),
+        ),
+        None => (0, 0),
+    };
+    // Cancel = refund the rest: fraction refund_total -> goods
+    // (goods <= 0 still restores the whole line via restored_qty).
+    restore_order_stock_fraction(
+        tx,
+        order_id,
+        refund_total,
+        goods.max(refund_total + 1),
+        goods,
+    )
+    .await
+}
+
+/// Apply a dispute refund of `amount` taka to an order, inside the
+/// caller's transaction — THE shared refund path for buyer
+/// counter-offer accept, seller resolve and admin resolve, so all
+/// three move stock/coins identically. The caller must already
+/// have flipped the dispute to `resolved` with a guarded UPDATE in
+/// the same transaction (that flip is what makes the refund
+/// once-only per dispute); this helper then, atomically:
+///   * rejects a cancelled order / amount past the unrefunded
+///     goods total (shipping excluded, as before),
+///   * adds `amount` to `orders.refund_total`,
+///   * restores stock + decrements `sold` for the refunded
+///     fraction only (cumulative, see [`restored_qty`]) — a ৳40
+///     refund on a ৳100 order no longer restores the whole line,
+///     and repeat partial refunds can never restore past the
+///     quantity bought,
+///   * returns the cumulative pro-rata share of `coins_used`
+///     (full refund = all coins not yet returned).
+/// Returns the coins returned. A later cancel restores only the
+/// remainder (see [`restore_cancelled_order`]), so refund-then-
+/// cancel cannot double-restore stock or coins.
+pub(crate) async fn apply_order_refund_in_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+    amount: i64,
+) -> Result<i64> {
+    let order = sqlx::query(
+        "SELECT user_id, status, coins_used, refund_total, \
+                subtotal - discount_total - coins_discount AS goods \
+         FROM orders WHERE id = ?",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("order not found".into()))?;
+    let order_status: String = order.try_get("status")?;
+    if order_status == "cancelled" {
+        return Err(ApiError::Conflict("cannot refund a cancelled order".into()));
+    }
+    let buyer_id: String = order.try_get("user_id")?;
+    let coins_used: i64 = order.try_get("coins_used")?;
+    let refund_before: i64 = order.try_get("refund_total").unwrap_or(0);
+    let goods: i64 = order.try_get("goods")?;
+    let unrefunded_goods = (goods - refund_before).max(0);
+    if amount <= 0 || amount > unrefunded_goods {
+        return Err(ApiError::BadRequest(format!(
+            "refund_amount must be > 0 and no more than the unrefunded goods total ({unrefunded_goods}, excluding shipping)"
+        )));
+    }
+    let refund_after = refund_before + amount;
+    sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
+        .bind(amount)
+        .bind(order_id)
+        .execute(&mut **tx)
+        .await?;
+    restore_order_stock_fraction(tx, order_id, refund_before, refund_after, goods).await?;
+    // Cumulative pro-rata coins: target share of coins_used for the
+    // refunded fraction, minus what earlier refunds already returned.
+    let already_refunded_coins: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
+         WHERE order_id = ? AND reason = 'refund'",
+    )
+    .bind(order_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let target_coins = if goods > 0 {
+        ((coins_used as i128 * refund_after.min(goods) as i128) / goods as i128) as i64
+    } else {
+        coins_used
+    };
+    let refund_coins = (target_coins - already_refunded_coins).max(0);
+    if refund_coins > 0 {
+        let balance = coins_balance(&mut **tx, &buyer_id).await?;
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
+             VALUES (?, ?, ?, 'refund', ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&buyer_id)
+        .bind(refund_coins)
+        .bind(order_id)
+        .bind(balance + refund_coins)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(refund_coins)
 }
 
 /// Restore stock for a user whose account is being hard-deleted.
@@ -2476,15 +2695,26 @@ pub(crate) async fn restore_orders_for_deleted_user(
     Ok(())
 }
 
-/// Restore stock + refund coins for a cancelled order, inside the
-/// caller's transaction. Shared by the buyer cancel below and by the
-/// seller cancel in `routes::seller` (B3-03 / B4-02): FX-B4 calls this
-/// after its own atomic status flip, so both cancel paths restore the
-/// same way. Variant stock is restored by `variant_id` when stored
-/// (B3-11); when that id matches 0 rows the (product_id, name) match
-/// is the fallback — for legacy rows written before migration 005
-/// added the column, and for variants renamed after the order was
-/// placed. `sold` is decremented by the restored quantity.
+/// Restore stock + refund coins + release coupons for a cancelled
+/// order, inside the caller's transaction. Shared by the buyer
+/// cancel below, the ship-by sweep, buyer delete and the admin
+/// cancel (all flip the status atomically first — that flip is the
+/// once-only guard). Everything restores only the REMAINDER not
+/// already returned by a dispute refund, so refund-then-cancel
+/// cannot double-restore:
+///   * stock/`sold`: the unrefunded fraction (see
+///     [`restore_order_stock`]);
+///   * coins: `coins_used` minus refund-ledger rows already paid
+///     for this order;
+///   * coupons: the redemption is released (deleted) so the buyer
+///     can use the coupon again — including a coins-exchanged
+///     coupon, which stays bound to them in `user_coupons` (the
+///     exchange coins are NOT also refunded; the coupon itself is
+///     the restoration). On a multi-store checkout the coupon is
+///     released only once every order sharing it is cancelled, so
+///     cancelling one store's order cannot free a coupon another
+///     live order already discounted. `order_coupons` rows stay
+///     for the cancelled order's invoice history.
 pub(crate) async fn restore_cancelled_order(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     order_id: &str,
@@ -2492,8 +2722,17 @@ pub(crate) async fn restore_cancelled_order(
     coins_used: i64,
 ) -> Result<()> {
     restore_order_stock(tx, order_id).await?;
-    // Refund coins spent on this order (recorded in coins_used, coin units).
-    if coins_used > 0 {
+    // Refund the coins spent on this order that a dispute refund
+    // has not already returned.
+    let already_refunded_coins: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
+         WHERE order_id = ? AND reason = 'refund'",
+    )
+    .bind(order_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let refund_coins = (coins_used - already_refunded_coins).max(0);
+    if refund_coins > 0 {
         let balance = coins_balance(&mut **tx, user_id).await?;
         sqlx::query(
             "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
@@ -2501,11 +2740,51 @@ pub(crate) async fn restore_cancelled_order(
         )
         .bind(Uuid::new_v4().to_string())
         .bind(user_id)
-        .bind(coins_used)
+        .bind(refund_coins)
         .bind(order_id)
-        .bind(balance + coins_used)
+        .bind(balance + refund_coins)
         .execute(&mut **tx)
         .await?;
+    }
+    // Release coupons applied to this order (per-order shares in
+    // order_coupons; legacy orders fall back to the redemption row
+    // sitting on this order).
+    let mut coupon_ids: Vec<String> =
+        sqlx::query_scalar("SELECT coupon_id FROM order_coupons WHERE order_id = ?")
+            .bind(order_id)
+            .fetch_all(&mut **tx)
+            .await?;
+    if coupon_ids.is_empty() {
+        coupon_ids = sqlx::query_scalar(
+            "SELECT coupon_id FROM coupons_redemptions \
+             WHERE user_id = ? AND order_id = ?",
+        )
+        .bind(user_id)
+        .bind(order_id)
+        .fetch_all(&mut **tx)
+        .await?;
+    }
+    for coupon_id in &coupon_ids {
+        // Another still-live order of this buyer discounted by the
+        // same coupon (multi-store split) keeps it burned.
+        let live_shares: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM order_coupons oc \
+             JOIN orders o ON o.id = oc.order_id \
+             WHERE oc.coupon_id = ? AND o.user_id = ? \
+               AND o.id <> ? AND o.status <> 'cancelled'",
+        )
+        .bind(coupon_id)
+        .bind(user_id)
+        .bind(order_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if live_shares == 0 {
+            sqlx::query("DELETE FROM coupons_redemptions WHERE user_id = ? AND coupon_id = ?")
+                .bind(user_id)
+                .bind(coupon_id)
+                .execute(&mut **tx)
+                .await?;
+        }
     }
     Ok(())
 }
@@ -2676,16 +2955,19 @@ async fn protection(
 ) -> Result<Json<ApiResponse<ProtectionInfo>>> {
     let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
     let detail = load_order_detail(&state.pool, order.clone()).await?;
-    // Delivery time = the `delivered` history row; `completed` counts as
-    // delivered (frontend rule). Fall back to updated_at when the history
-    // has no delivery row (should not happen for live orders).
+    // Delivery time = the EARLIEST `delivered`/`completed` history
+    // row, so a later status write (confirm-receipt, a seller
+    // re-marking delivered) can never reset the protection clock.
+    // Fall back to the immutable placed_at — never updated_at,
+    // which any order write bumps — when history has no delivery
+    // row (legacy orders). Matches create_dispute_row in disputes.rs.
     let delivered_at = detail
         .history
         .iter()
-        .find(|h| h.status == "delivered")
-        .or_else(|| detail.history.iter().find(|h| h.status == "completed"))
-        .and_then(|h| parse_db_time(&h.at))
-        .or_else(|| parse_db_time(&order.updated_at));
+        .filter(|h| h.status == "delivered" || h.status == "completed")
+        .filter_map(|h| parse_db_time(&h.at))
+        .min()
+        .or_else(|| parse_db_time(&order.placed_at));
     let now = Utc::now();
     // Slice B2 (X-09) windows, admin-editable via platform_settings
     // (migration 039); defaults 15-day general / 90-day non-receipt.
@@ -2738,9 +3020,9 @@ async fn protection(
                         false,
                         "expired",
                         Some(fmt_ts(general)),
-                        vec!["dispute".to_string()],
+                        vec![],
                         format!(
-                            "Buyer protection ended {} (non-receipt window ended {}). You can still open a dispute and support will check.",
+                            "Buyer protection ended {} (non-receipt window ended {}). Disputes can no longer be opened for this order.",
                             fmt_date(general),
                             fmt_date(non_receipt)
                         ),
@@ -2980,6 +3262,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3033,6 +3316,7 @@ mod tests {
                 use_coins: Some(true),
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3139,6 +3423,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: Some("  Please call before delivery  ".into()),
+                expected_total: None,
             }),
         )
         .await
@@ -3263,6 +3548,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("bkash".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3305,6 +3591,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3358,6 +3645,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3383,6 +3671,7 @@ mod tests {
             use_coins: None,
             payment_method: Some("cod".into()),
             buyer_note: None,
+            expected_total: None,
         };
         let placed = checkout(
             State(state.clone()),
@@ -3530,6 +3819,7 @@ mod tests {
             use_coins: None,
             payment_method: Some("cod".into()),
             buyer_note: None,
+            expected_total: None,
         };
         // Preview promises the discount and placeable:true.
         let preview = checkout_preview(
@@ -3709,6 +3999,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3756,6 +4047,7 @@ mod tests {
                 use_coins: Some(true),
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3795,6 +4087,7 @@ mod tests {
             use_coins: None,
             payment_method: Some("cod".into()),
             buyer_note: None,
+            expected_total: None,
         };
         let first = checkout(
             State(state.clone()),
@@ -3810,6 +4103,7 @@ mod tests {
                 use_coins: None,
                 payment_method: body.payment_method.clone(),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3830,6 +4124,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -3887,6 +4182,7 @@ mod tests {
             use_coins: None,
             payment_method: Some("cod".into()),
             buyer_note: None,
+            expected_total: None,
         };
         let (a, b) = tokio::join!(
             checkout(
@@ -3935,6 +4231,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4318,6 +4615,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4380,6 +4678,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4457,6 +4756,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4535,6 +4835,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4651,6 +4952,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4671,6 +4973,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4696,6 +4999,7 @@ mod tests {
                 use_coins: None,
                 payment_method: None,
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4716,6 +5020,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4814,6 +5119,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("bkash".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4865,6 +5171,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4922,6 +5229,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -4966,6 +5274,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -5208,6 +5517,7 @@ mod tests {
                 use_coins: None,
                 payment_method: Some("cod".into()),
                 buyer_note: None,
+                expected_total: None,
             }),
         )
         .await
@@ -5438,5 +5748,242 @@ mod tests {
         assert_eq!(res.headers().get("ratelimit-remaining").unwrap(), "0");
         assert!(res.headers().contains_key("ratelimit-reset"));
         assert!(res.headers().contains_key(header::RETRY_AFTER));
+    }
+
+    #[tokio::test]
+    async fn refund_then_cancel_restores_once_and_releases_coupon() {
+        // Goods 1520 (1800 - 180 coupon - 100 coins), 2 units,
+        // 1000 coins used. Partial refunds 760 + 380, then cancel:
+        // stock/sold/coins each restore exactly once in total and
+        // the coupon is released for reuse.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        seed_buyer2(&pool).await;
+        let uid = "00000000-0000-4000-8000-000000000002";
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, balance_after) \
+             VALUES ('l2', ?, 1000, 'checkin', 1000)",
+        )
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_cart_as(&pool, uid, "p1", 2).await;
+        let body = |codes: Option<Vec<String>>, coins: Option<bool>| {
+            Json(CheckoutBody {
+                address_id: Some("a2".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: codes,
+                coupon_code: None,
+                use_coins: coins,
+                payment_method: Some("cod".into()),
+                buyer_note: None,
+                expected_total: None,
+            })
+        };
+        let placed = checkout(
+            State(state.clone()),
+            test_user2(),
+            HeaderMap::new(),
+            body(Some(vec!["NOOK10".into()]), Some(true)),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        assert_eq!(product_stock(&pool, "p1").await, 8);
+        assert_eq!(product_sold(&pool, "p1").await, 2);
+
+        for amount in [760, 380] {
+            let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+            apply_order_refund_in_tx(&mut tx, &order_id, amount)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            // 50% then 75% refunded: 1 of 2 units back, sold 1.
+            assert_eq!(product_stock(&pool, "p1").await, 9);
+            assert_eq!(product_sold(&pool, "p1").await, 1);
+        }
+        assert_eq!(coins_balance(&pool, uid).await.unwrap(), 750);
+
+        cancel_order(State(state.clone()), test_user2(), Path(order_id))
+            .await
+            .unwrap();
+        assert_eq!(
+            product_stock(&pool, "p1").await,
+            10,
+            "cancel restores only the remainder"
+        );
+        assert_eq!(product_sold(&pool, "p1").await, 0);
+        assert_eq!(
+            coins_balance(&pool, uid).await.unwrap(),
+            1000,
+            "coins returned once total"
+        );
+        let redemptions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'c-nook10' AND user_id = ?",
+        )
+        .bind(uid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(redemptions, 0, "coupon released on cancel");
+
+        // The released coupon checks out again.
+        add_cart_as(&pool, uid, "p1", 1).await;
+        let placed = checkout(
+            State(state),
+            test_user2(),
+            HeaderMap::new(),
+            body(Some(vec!["nook10".into()]), None),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders[0].order.discount_total, 100);
+    }
+
+    #[tokio::test]
+    async fn suspended_store_checkout_and_lowercase_coupon() {
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        seed_buyer2(&pool).await;
+        let uid = "00000000-0000-4000-8000-000000000002";
+        add_cart_as(&pool, uid, "p1", 1).await;
+        sqlx::query("UPDATE stores SET status = 'suspended' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mk = |codes: Option<Vec<String>>| {
+            Json(CheckoutBody {
+                address_id: Some("a2".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: codes,
+                coupon_code: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+                buyer_note: None,
+                expected_total: None,
+            })
+        };
+        let err = checkout(
+            State(state.clone()),
+            test_user2(),
+            HeaderMap::new(),
+            mk(None),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        assert_eq!(product_stock(&pool, "p1").await, 10, "no stock moved");
+        // Reactivate + a lowercase-stored admin coupon: checkout
+        // must honour it under any casing, like validate does.
+        sqlx::query("UPDATE stores SET status = 'active' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO product_coupons (id, code, kind, percent, off, min_spend, scope, max_discount, active) \
+             VALUES ('c-lower', 'lower10', 'percent', 10, 0, 0, 'sitewide', 500, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let placed = checkout(
+            State(state),
+            test_user2(),
+            HeaderMap::new(),
+            mk(Some(vec!["Lower10".into()])),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders[0].order.discount_total, 100);
+    }
+
+    #[tokio::test]
+    async fn expected_total_consent_and_max_per_shopper_cumulative() {
+        // Orders P2: (1) a supplied expected_total that no longer
+        // matches the server total is a 409 with nothing placed;
+        // the matching total places. (2) max_per_shopper counts
+        // prior non-cancelled purchases, not just this checkout.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        seed_buyer2(&pool).await;
+        let uid = "00000000-0000-4000-8000-000000000002";
+        sqlx::query("UPDATE products SET max_per_shopper = 2 WHERE id = 'p2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let body = |expected_total: Option<i64>| {
+            Json(CheckoutBody {
+                address_id: Some("a2".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+                buyer_note: None,
+                expected_total,
+            })
+        };
+        // p2 = 500 + 60 Dhaka standard shipping = 560.
+        add_cart_as(&pool, uid, "p2", 1).await;
+        let err = checkout(
+            State(state.clone()),
+            test_user2(),
+            HeaderMap::new(),
+            body(Some(999)),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        assert!(err.to_string().contains("560"), "{err}");
+        assert_eq!(product_stock(&pool, "p2").await, 5, "no stock moved");
+        let placed = checkout(
+            State(state.clone()),
+            test_user2(),
+            HeaderMap::new(),
+            body(Some(560)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders[0].order.total, 560);
+        // Prior 1 + this checkout 2 = 3 > cap 2, even though the
+        // single checkout itself is within the cap.
+        add_cart_as(&pool, uid, "p2", 2).await;
+        let err = checkout(
+            State(state.clone()),
+            test_user2(),
+            HeaderMap::new(),
+            body(None),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        assert!(err.to_string().contains("per shopper"), "{err}");
+        // One more reaches exactly the cap and places; the next
+        // single unit is refused.
+        sqlx::query("UPDATE carts SET qty = 1 WHERE user_id = ? AND product_id = 'p2'")
+            .bind(uid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let _ = checkout(
+            State(state.clone()),
+            test_user2(),
+            HeaderMap::new(),
+            body(None),
+        )
+        .await
+        .unwrap();
+        add_cart_as(&pool, uid, "p2", 1).await;
+        let err = checkout(State(state), test_user2(), HeaderMap::new(), body(None))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
     }
 }

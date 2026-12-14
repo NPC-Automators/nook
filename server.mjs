@@ -473,6 +473,8 @@ const baseHeaders = {
   "Permissions-Policy":
     "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
   "Cross-Origin-Opener-Policy": "same-origin",
+  // Logical scan 2026-12-14: HSTS (public site is HTTPS-only via tunnel).
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 };
 // Council Loop 30 (fix-server): a static CSP that is safe for this
 // app as built. The pages run inline head scripts, inline styles /
@@ -4827,9 +4829,14 @@ createServer(async (request, response) => {
       // Loop 41 round 2: the apple-touch alias also makes
       // servedPath !== path, but it is NOT content-versioned —
       // exclude it from the immutable policy above.
+      // Logical scan 2026-12-14: immutable ONLY for the current
+      // CACHE_VERSION; a future/foreign version URL must not poison
+      // caches for a year with today's bytes.
       "Cache-Control": cacheControl(
         type,
-        servedPath !== path && path !== "/apple-touch-icon.png",
+        servedPath !== path &&
+          path !== "/apple-touch-icon.png" &&
+          path.startsWith(`/market-assets/${await assetVersion()}/`),
       ),
       // Loop 28 (E7 P3): strong ETag per variant — gzip gets
       // `"<inner>-gz"`, identity keeps the base tag, so a strong

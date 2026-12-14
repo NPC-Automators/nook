@@ -53,8 +53,8 @@ use std::path::PathBuf;
 use uuid::Uuid;
 
 use crate::auth::{
-    decode_token, encode_token, hash_password_async, require_role, verify_password_async, AuthUser,
-    ROLE_SELLER,
+    decode_token, encode_token_full, hash_password_async, require_role, verify_password_async,
+    AuthUser, ROLE_SELLER,
 };
 use crate::error::{ApiError, Result};
 use crate::models::seller::*;
@@ -74,7 +74,6 @@ use crate::uploads::{
     video_extension_from_bytes, KYC_UPLOAD_DIR, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, UPLOAD_DIR,
 };
 
-use super::cart::coins_balance;
 use super::coins::grant_delivery_coins;
 use super::notifications::notify;
 use super::products::escape_like;
@@ -453,21 +452,28 @@ async fn register(
     // account that owns this email proves ownership, so the form
     // password is not required (social-login accounts have none).
     // Look the account up before validation to know which applies.
-    let existing: Option<(String, String, String)> =
-        sqlx::query_as("SELECT id, role, password_hash FROM users WHERE email = ?")
-            .bind(&email)
-            .fetch_optional(&state.pool)
-            .await?;
+    let existing: Option<(String, String, String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT id, role, password_hash, token_version, suspended_at FROM users WHERE email = ?",
+    )
+    .bind(&email)
+    .fetch_optional(&state.pool)
+    .await?;
+    // Logical scan 2026-12-14 (seller P1): the bearer proof only
+    // checked `sub`, so a revoked (token_version-bumped) or
+    // suspended account's old token still proved ownership. Mirror
+    // the AuthUser extractor: ver must match live token_version
+    // and the account must not be suspended.
     let bearer_ok = existing
         .as_ref()
-        .map(|(existing_id, _, _)| {
-            headers
-                .get(axum::http::header::AUTHORIZATION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.strip_prefix("Bearer "))
-                .and_then(|t| decode_token(t, &state.jwt_secret).ok())
-                .map(|claims| claims.sub == *existing_id)
-                .unwrap_or(false)
+        .map(|(existing_id, _, _, token_version, suspended_at)| {
+            suspended_at.is_none()
+                && headers
+                    .get(axum::http::header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.strip_prefix("Bearer "))
+                    .and_then(|t| decode_token(t, &state.jwt_secret).ok())
+                    .map(|claims| claims.sub == *existing_id && claims.ver == *token_version)
+                    .unwrap_or(false)
         })
         .unwrap_or(false);
     let slug = validate_register_with_password(&req, !bearer_ok)?;
@@ -483,7 +489,7 @@ async fn register(
     // current password in the form. Existing sellers/admins and
     // unproven claims keep the neutral conflict (no email/slug leak).
     let mut upgrade_user_id: Option<String> = None;
-    if let Some((existing_id, existing_role, existing_hash)) = &existing {
+    if let Some((existing_id, existing_role, existing_hash, _, suspended_at)) = &existing {
         let password_ok = !bearer_ok
             && verify_password_async(req.account.password.clone(), existing_hash.clone())
                 .await
@@ -493,7 +499,11 @@ async fn register(
                 .bind(existing_id)
                 .fetch_one(&state.pool)
                 .await?;
-        if existing_role == "admin" || has_store > 0 || !(bearer_ok || password_ok) {
+        if existing_role == "admin"
+            || suspended_at.is_some()
+            || has_store > 0
+            || !(bearer_ok || password_ok)
+        {
             return Err(ApiError::Conflict(
                 "an account with those details already exists".into(),
             ));
@@ -590,7 +600,24 @@ async fn register(
         .execute(&state.pool)
         .await?;
     let store = fetch_store(&state.pool, &slug).await?;
-    let token = encode_token(&user_id, &email, ROLE_SELLER, &state.jwt_secret, None)?;
+    // Logical scan 2026-12-14 (seller P1): an upgraded buyer whose
+    // token_version had ever been bumped got a dead ver:0 token
+    // (the extractor rejects ver != live). Mint with the account's
+    // real token_version; a brand-new account is 0.
+    let token_version = existing
+        .as_ref()
+        .filter(|_| upgrade_user_id.is_some())
+        .map(|(_, _, _, ver, _)| *ver)
+        .unwrap_or(0);
+    let token = encode_token_full(
+        &user_id,
+        &email,
+        ROLE_SELLER,
+        &state.jwt_secret,
+        None,
+        token_version,
+        None,
+    )?;
     Ok(Json(ApiResponse::new(RegisterResponse {
         user: UserView {
             id: user_id,
@@ -949,6 +976,8 @@ async fn update_store(
         }
     }
     let store_id = require_own_store(&state.pool, &auth).await?;
+    // Suspended sellers cannot edit the store (incl. payout).
+    require_seller_not_suspended(&auth, &state.pool, &store_id).await?;
     // Loop 19 (E8 §15): own-row PATCH churn cap, after ownership.
     check_write_churn(&auth.user_id)?;
     let current = fetch_store(&state.pool, &store_id).await?;
@@ -984,6 +1013,67 @@ async fn update_store(
     if req.payout_method.is_some() || req.payout_account.is_some() {
         validate_payout(merged_method, merged_account)?;
     }
+    // Logical scan 2026-12-14 (seller P1, P0 once a payout rail
+    // connects): the payout destination was changeable with a
+    // stolen session alone — no step-up, audit or alert. Smallest
+    // safe fix, chosen deliberately over a hold flag (no column /
+    // migration in this batch, and no rail to hold against yet):
+    //  * an actual destination change by a password account
+    //    requires `current_password` (verified, wrong = 401);
+    //  * social-created accounts have only a random unknown hash
+    //    (auth.rs) and no set-password path, so they cannot step
+    //    up — identified by a `user_identities` row; a password
+    //    account that later linked social is treated the same
+    //    (known residual, still audited + alerted below);
+    //  * every change writes an audit row in the same transaction
+    //    (masked account, never the full destination) and alerts
+    //    the owner + all admins after commit.
+    // Echoing the current destination back is not a change.
+    let payout_changed = (req.payout_method.is_some() || req.payout_account.is_some())
+        && (merged_method != current.payout_method.as_deref().unwrap_or("")
+            || merged_account != current.payout_account.as_deref());
+    if payout_changed && !is_admin(&auth) {
+        let password_hash: String =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+                .bind(&auth.user_id)
+                .fetch_one(&state.pool)
+                .await?;
+        let social_identities: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM user_identities WHERE user_id = ?")
+                .bind(&auth.user_id)
+                .fetch_one(&state.pool)
+                .await?;
+        match req.current_password.as_deref() {
+            Some(pw) if !pw.is_empty() => {
+                if !verify_password_async(pw.to_string(), password_hash)
+                    .await
+                    .unwrap_or(false)
+                {
+                    return Err(ApiError::Unauthorized(
+                        "current password is incorrect".into(),
+                    ));
+                }
+            }
+            _ if social_identities == 0 => {
+                return Err(ApiError::Unauthorized(
+                    "current password is required to change the payout destination".into(),
+                ));
+            }
+            _ => {}
+        }
+    }
+    let mask_account = |account: Option<&str>| -> String {
+        let a = account.unwrap_or("");
+        let tail: String = a
+            .chars()
+            .rev()
+            .take(4)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        format!("***{tail}")
+    };
     // Registration profile fields (migration 011): validated by the
     // same rules as `validate_register`, against the merged values so
     // a partial patch cannot leave an invalid combination behind.
@@ -1007,6 +1097,43 @@ async fn update_store(
     let categories_json = merged_categories
         .as_ref()
         .map(|c| serde_json::to_string(c).unwrap_or_else(|_| "[]".to_string()));
+    // Seller P2 (store-profile PATCH overwrites address with
+    // city): the profile form's City select sends `address: <city>`
+    // (seller.js seller-store-profile), and when the stored address
+    // is a fuller address the select cannot represent it, defaults
+    // to the first city, and saving any profile field silently
+    // replaced the full address with e.g. "Dhaka". Guard: a bare
+    // known-city value never overwrites a stored address that is
+    // more than a bare city (optionally ", Bangladesh" suffixed, the
+    // registration mirror shape). City-to-city changes and full-
+    // address writes behave exactly as before; clearing a full
+    // address to a bare city needs a fuller value first (deliberate
+    // data-loss prevention over that edge).
+    const PROFILE_CITIES: [&str; 9] = [
+        "Dhaka",
+        "Chattogram",
+        "Sylhet",
+        "Rajshahi",
+        "Khulna",
+        "Barishal",
+        "Rangpur",
+        "Mymensingh",
+        "Other district",
+    ];
+    let bare_city = |v: &str| -> bool {
+        let v = v.trim();
+        let v = v.strip_suffix(", Bangladesh").unwrap_or(v).trim();
+        PROFILE_CITIES.iter().any(|c| c.eq_ignore_ascii_case(v))
+    };
+    let merged_address: Option<String> = match (&req.address, &current.address) {
+        (Some(incoming), Some(stored))
+            if bare_city(incoming) && !stored.trim().is_empty() && !bare_city(stored) =>
+        {
+            Some(stored.clone())
+        }
+        _ => req.address.clone().or_else(|| current.address.clone()),
+    };
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "UPDATE stores SET name = ?, description = ?, phone = ?, address = ?,
          payout_method = ?, payout_account = ?,
@@ -1021,7 +1148,7 @@ async fn update_store(
             .or(current.description.as_deref()),
     )
     .bind(req.phone.as_deref().or(current.phone.as_deref()))
-    .bind(req.address.as_deref().or(current.address.as_deref()))
+    .bind(merged_address.as_deref())
     .bind(
         req.payout_method
             .as_deref()
@@ -1058,8 +1185,65 @@ async fn update_store(
     // `since` — a partial update must not wipe it back to NULL.
     .bind(req.since)
     .bind(&store_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    if payout_changed {
+        record_admin_audit(
+            &mut tx,
+            &auth.user_id,
+            "payout_destination_change",
+            "store",
+            &store_id,
+            Some(&format!(
+                "{}:{}",
+                current.payout_method.as_deref().unwrap_or(""),
+                mask_account(current.payout_account.as_deref())
+            )),
+            Some(&format!(
+                "{}:{}",
+                merged_method,
+                mask_account(merged_account)
+            )),
+            None,
+            Some("seller changed payout destination via PATCH /seller/store"),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    if payout_changed {
+        // Alert the owner (a hijacked session changing the
+        // destination must be visible to the real owner) and every
+        // admin. Best-effort after commit, like other notify sites.
+        let mut recipients = vec![auth.user_id.clone()];
+        let admin_ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin'")
+                .fetch_all(&state.pool)
+                .await
+                .unwrap_or_default();
+        for id in admin_ids {
+            if !recipients.contains(&id) {
+                recipients.push(id);
+            }
+        }
+        for recipient in recipients {
+            let _ = notify(
+                &state.pool,
+                &recipient,
+                "payout",
+                "Payout destination changed",
+                &format!(
+                    "Store {store_id} payout destination changed to {merged_method} {}. \
+                     If this was not you, contact support immediately.",
+                    mask_account(merged_account)
+                ),
+                None,
+                None,
+                Some("payout_destination_changed"),
+                &json!({"store_id": store_id, "method": merged_method}),
+            )
+            .await;
+        }
+    }
     Ok(Json(ApiResponse::new(
         fetch_store(&state.pool, &store_id).await?,
     )))
@@ -1113,6 +1297,59 @@ async fn require_store_not_suspended(pool: &SqlitePool, store_id: &str) -> Resul
         ));
     }
     Ok(())
+}
+
+/// Logical scan 2026-12-14 (seller, loops 5-10): suspension barely
+/// suspended — a suspended seller could still edit products/store,
+/// ship orders and withdraw. Every seller write path now calls
+/// this (admins acting on a store are exempt; KYC upload/resubmit
+/// and order cancel deliberately stay open as the appeal /
+/// buyer-protection paths).
+async fn require_seller_not_suspended(
+    auth: &AuthUser,
+    pool: &SqlitePool,
+    store_id: &str,
+) -> Result<()> {
+    if is_admin(auth) {
+        return Ok(());
+    }
+    require_store_not_suspended(pool, store_id).await
+}
+
+/// Unpublish every live product of a store inside the caller's
+/// transaction (KYC demotion/rejection, logical scan 2026-12-14).
+/// Status only — `moderation_*` is NOT touched, so this is not a
+/// moderation hold: once KYC is approved again the seller may
+/// republish without an admin product decision.
+async fn unpublish_store_products_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    store_id: &str,
+) -> Result<()> {
+    sqlx::query("UPDATE products SET status = 'draft' WHERE store_id = ? AND status = 'active'")
+        .bind(store_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// True when an admin decision holds this product down: it is a
+/// draft carrying a moderation record (admin reject = draft->draft
+/// with `moderation_reason`, admin unpublish = active->draft), or
+/// it was hidden by a store suspension. The seller may edit it but
+/// may not republish until an admin approves (draft->active in
+/// admin.rs, which also clears `hidden_by_suspension`). A seller's
+/// own voluntary unpublish clears `moderation_*` in
+/// `update_product`, so it never creates a hold.
+async fn product_moderation_held(pool: &SqlitePool, product_id: &str) -> Result<bool> {
+    let held: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM products WHERE id = ? AND status = 'draft' \
+         AND (hidden_by_suspension != 0 \
+              OR (moderation_reason IS NOT NULL AND moderated_at IS NOT NULL))",
+    )
+    .bind(product_id)
+    .fetch_one(pool)
+    .await?;
+    Ok(held > 0)
 }
 
 fn kyc_doc_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<KycDocumentView> {
@@ -1504,6 +1741,10 @@ async fn upload_kyc_document(
                 .bind(&store_id)
                 .execute(&mut *tx)
                 .await?;
+                // Demotion unpublishes (logical scan 2026-12-14):
+                // live products must not stay sellable while the
+                // evidence behind approval is being re-reviewed.
+                unpublish_store_products_tx(&mut tx, &store_id).await?;
             }
             _ => {}
         }
@@ -1640,13 +1881,18 @@ async fn resubmit_kyc(
         }
         _ => {}
     }
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "UPDATE seller_kyc SET status = 'under_review', rejection_reason = NULL,
          submitted_at = datetime('now'), updated_at = datetime('now') WHERE store_id = ?",
     )
     .bind(&store_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    // A rejected store must have nothing live (legacy rows from
+    // before rejection unpublished products are caught here too).
+    unpublish_store_products_tx(&mut tx, &store_id).await?;
+    tx.commit().await?;
     Ok(Json(ApiResponse::new(
         fetch_kyc_view(&state.pool, &store_id).await?,
     )))
@@ -1811,7 +2057,12 @@ async fn record_admin_audit(
 
 /// `POST /api/v1/seller/admin/kyc/:store_id/review` — approve or reject.
 /// Review does NOT change `stores.status`: the KYC gate works at
-/// publish time, not by suspending the store.
+/// publish time, not by suspending the store. Rejecting an
+/// `approved` store is the revocation path (logical scan
+/// 2026-12-14: approved KYC was irrevocable and demotion left
+/// products live); any rejection unpublishes the store's live
+/// products in the same transaction. Approval does not
+/// auto-republish — the seller republishes through the gate.
 async fn review_kyc_admin(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -1842,14 +2093,10 @@ async fn review_kyc_admin(
             _ => {}
         },
         "reject" => {
-            match status.as_str() {
-                KYC_STATUS_APPROVED => {
-                    return Err(ApiError::Conflict("kyc already approved".into()));
-                }
-                KYC_STATUS_REJECTED => {
-                    return Err(ApiError::Conflict("kyc already rejected".into()));
-                }
-                _ => {}
+            // Approved -> rejected is allowed: it is how an admin
+            // revokes verification. Only re-rejecting is a conflict.
+            if status == KYC_STATUS_REJECTED {
+                return Err(ApiError::Conflict("kyc already rejected".into()));
             }
             let reason = req.reason.as_deref().unwrap_or("").trim();
             if reason.is_empty() {
@@ -1944,6 +2191,7 @@ async fn review_kyc_admin(
             Some(&reason),
         )
         .await?;
+        unpublish_store_products_tx(&mut tx, &store_id).await?;
     }
     tx.commit().await?;
     Ok(Json(ApiResponse::new(
@@ -2224,6 +2472,26 @@ fn product_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<ProductRow> {
     })
 }
 
+/// Normalise a coupon `expires_at` for storage (seller P2: expiry
+/// string compare). Sellers may send RFC 3339 with an offset, a
+/// `T`-separated datetime, or a bare date; stored verbatim, those
+/// strings compare wrongly against SQLite `datetime('now')`
+/// (`YYYY-MM-DD HH:MM:SS` UTC) in the product-listing query — a
+/// bare date read as expired from 00:00 that day, a +06:00 offset
+/// shifted by six hours. Store the canonical UTC form the shared
+/// parser (`parse_coupon_expires`, bare date = end of day) yields,
+/// so string comparison and parsed comparison agree. Unparsable
+/// values pass through unchanged: validation rejects them on the
+/// create/update paths before storage, and a legacy unparsable row
+/// keeps failing closed at checkout.
+fn normalize_coupon_expires(expires_at: Option<&str>) -> Option<String> {
+    let raw = expires_at?;
+    match parse_coupon_expires(raw.trim()) {
+        Some(dt) => Some(dt.format("%Y-%m-%d %H:%M:%S").to_string()),
+        None => Some(raw.to_string()),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn insert_coupon_row(
     pool: &SqlitePool,
@@ -2257,7 +2525,7 @@ async fn insert_coupon_row(
     // promise) — normalize it to NULL on write so a 0-cap row is
     // never stored. A genuine cap is always > 0.
     .bind(max_discount.filter(|m| *m != 0))
-    .bind(expires_at)
+    .bind(normalize_coupon_expires(expires_at))
     .bind(is_select as i64)
     .execute(pool)
     .await?;
@@ -2282,7 +2550,14 @@ async fn insert_product(
         )));
     }
     // B4-15: `sub`, when supplied, must be a subcategory of the category.
-    if let Some(sub) = &req.sub {
+    // An empty string is a clear, not a subcategory id.
+    let sub = req
+        .sub
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
+    if let Some(sub) = &sub {
         let sub_ok: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id = ?")
                 .bind(sub)
@@ -2299,9 +2574,10 @@ async fn insert_product(
     // B4-15: validate_product already 400s when original < price, so no
     // silent raise here any more.
     let original = req.original.unwrap_or(req.price);
+    // validate_product has bounded original/discount; i128 anyway.
     let discount = req.discount.unwrap_or_else(|| {
         if original > req.price {
-            (original - req.price) * 100 / original
+            ((original - req.price) as i128 * 100 / original as i128) as i64
         } else {
             0
         }
@@ -2322,15 +2598,26 @@ async fn insert_product(
     .bind(&id)
     .bind(store_id)
     .bind(&req.category)
-    .bind(&req.sub)
+    .bind(&sub)
     .bind(req.name.trim())
     .bind(req.description.clone().unwrap_or_default())
     .bind(req.price)
     .bind(original)
     .bind(discount)
     .bind(req.stock.unwrap_or(0))
-    .bind(&req.brand)
-    .bind(req.choice.unwrap_or(false))
+    .bind(
+        req.brand
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty()),
+    )
+    // Logical scan 2026-12-14 (seller P1): Nook Choice is a
+    // platform-awarded badge; a seller-supplied `choice: true`
+    // was stored unchecked (self-award). Creation always starts
+    // unbadged — only an admin/platform path may award it. The
+    // field is ignored rather than 400d because the current
+    // seller form always sends it.
+    .bind(false)
     .bind(req.free_shipping.unwrap_or(false))
     .bind(req.max_per_shopper)
     .bind(&status)
@@ -2393,7 +2680,7 @@ async fn insert_product(
         // L11 P0: a product coupon's max_discount 0 also means "no
         // cap" — normalize to NULL, same as insert_coupon_row.
         .bind(c.max_discount.filter(|m| *m != 0))
-        .bind(&c.expires_at)
+        .bind(normalize_coupon_expires(c.expires_at.as_deref()))
         .execute(&mut *tx)
         .await?;
     }
@@ -3084,6 +3371,7 @@ async fn upload_product_image(
         return Err(ApiError::NotFound("product not found".into()));
     };
     check_store_ownership(&auth, &own, &Some(store_id.clone()))?;
+    require_seller_not_suspended(&auth, &state.pool, &store_id).await?;
     // Council Loop 18 (BE-C, E8 §12): parallel-upload gate (4 per
     // store / 12 global, try-acquire only), taken after ownership
     // (probing another store's product burns none of its slots)
@@ -3209,6 +3497,8 @@ async fn update_product(
         return Err(ApiError::NotFound("product not found".into()));
     };
     check_store_ownership(&auth, &own, &Some(s.clone()))?;
+    // Suspended sellers cannot edit products at all.
+    require_seller_not_suspended(&auth, &state.pool, &s).await?;
     // Loop 19 (E8 §15): heaviest uncapped write (full variant/
     // attribute/image rewrite) — per-store heavy-write cap, after
     // ownership so probing other stores burns no quota.
@@ -3252,9 +3542,85 @@ async fn update_product(
     // a seller mid-edit.
     if req.status.as_deref() == Some("active") && current.row.status != "active" {
         require_publish_allowed(&state.pool, &s).await?;
+        // Moderation hold (logical scan 2026-12-14, seller P1):
+        // admin reject stored draft + moderation_reason and the
+        // seller could republish instantly. A held product stays
+        // down until an admin approves it; editing it is allowed.
+        if !is_admin(&auth) && product_moderation_held(&state.pool, &id).await? {
+            return Err(ApiError::Forbidden(
+                "this product was rejected by moderation and cannot be republished \
+                 until Nook approves it"
+                    .into(),
+            ));
+        }
     }
     let price = req.price.unwrap_or(current.row.price);
-    let original = req.original.unwrap_or(current.row.original);
+    // Explicit clears (logical scan 2026-12-14): clearable fields
+    // are double-options — absent keeps, explicit null clears.
+    let original = match req.original {
+        None => current.row.original,
+        Some(None) => price,
+        Some(Some(o)) => o,
+    };
+    let merged_category = req
+        .category
+        .clone()
+        .unwrap_or_else(|| current.row.category.clone());
+    let merged_sub: Option<String> = match &req.sub {
+        Some(None) => None,
+        Some(Some(v)) if v.trim().is_empty() => None,
+        Some(Some(v)) => Some(v.trim().to_string()),
+        None => {
+            if merged_category == current.row.category {
+                current.row.sub.clone()
+            } else {
+                // Category changed without a new sub: keep the old
+                // subcategory only if it actually belongs to the
+                // new category — otherwise it is the wrong
+                // subcategory and is cleared, not kept.
+                match &current.row.sub {
+                    Some(old_sub) => {
+                        let belongs: i64 = sqlx::query_scalar(
+                            "SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id = ?",
+                        )
+                        .bind(old_sub)
+                        .bind(&merged_category)
+                        .fetch_one(&state.pool)
+                        .await?;
+                        if belongs > 0 {
+                            Some(old_sub.clone())
+                        } else {
+                            None
+                        }
+                    }
+                    None => None,
+                }
+            }
+        }
+    };
+    let merged_description = match &req.description {
+        None => current.description.clone(),
+        Some(None) => String::new(),
+        Some(Some(d)) => d.clone(),
+    };
+    let merged_brand: Option<String> = match &req.brand {
+        None => current.row.brand.clone(),
+        Some(None) => None,
+        Some(Some(b)) if b.trim().is_empty() => None,
+        Some(Some(b)) => Some(b.clone()),
+    };
+    let supplied_discount: Option<i64> = match req.discount {
+        Some(Some(d)) => Some(d),
+        _ => None,
+    };
+    let merged_max_per_shopper: Option<i64> = match req.max_per_shopper {
+        None => current.max_per_shopper,
+        Some(v) => v,
+    };
+    // Nook Choice cannot be self-awarded on update either: the
+    // seller may keep an awarded badge or turn it off, never gain
+    // one. (Ignored, not 400d — the seller form always sends it.)
+    let merged_choice = current.row.choice && req.choice.unwrap_or(true);
     // B4-07: run the same validation as create on the MERGED
     // (current + patch) product — including variant bounds and
     // max_per_shopper — and return 400s before the transaction starts.
@@ -3277,71 +3643,81 @@ async fn update_product(
         ),
     };
     validate_product(&CreateProductRequest {
-        category: req
-            .category
-            .clone()
-            .unwrap_or_else(|| current.row.category.clone()),
-        sub: req.sub.clone().or_else(|| current.row.sub.clone()),
+        category: merged_category.clone(),
+        sub: merged_sub.clone(),
         name: req.name.clone().unwrap_or_else(|| current.row.name.clone()),
-        description: req
-            .description
-            .clone()
-            .or(Some(current.description.clone())),
+        description: Some(merged_description.clone()),
         price,
         original: Some(original),
-        discount: req.discount,
+        discount: supplied_discount,
         stock: Some(req.stock.unwrap_or(current.row.stock)),
-        brand: req.brand.clone().or_else(|| current.row.brand.clone()),
-        choice: Some(req.choice.unwrap_or(current.row.choice)),
+        brand: merged_brand.clone(),
+        choice: Some(merged_choice),
         free_shipping: Some(req.free_shipping.unwrap_or(current.row.free_shipping)),
-        max_per_shopper: req.max_per_shopper.or(current.max_per_shopper),
+        max_per_shopper: merged_max_per_shopper,
         attributes: req.attributes.clone(),
         variants: merged_variants,
         images: req.images.clone(),
         coupon: None,
         status: req.status.clone().or(Some(current.row.status.clone())),
     })?;
-    // B4-15: `sub`, when supplied, must belong to the merged category.
-    if let Some(sub) = &req.sub {
-        let category = req.category.as_deref().unwrap_or(&current.row.category);
+    // B4-15: the merged `sub`, when present, must belong to the
+    // merged category (covers a supplied sub and a kept one).
+    if let Some(sub) = &merged_sub {
         let sub_ok: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM categories WHERE id = ? AND parent_id = ?")
                 .bind(sub)
-                .bind(category)
+                .bind(&merged_category)
                 .fetch_one(&state.pool)
                 .await?;
         if sub_ok == 0 {
             return Err(ApiError::BadRequest(format!(
-                "unknown subcategory '{sub}' for category '{category}'"
+                "unknown subcategory '{sub}' for category '{merged_category}'"
             )));
         }
     }
-    let discount = req.discount.unwrap_or_else(|| {
+    let discount = supplied_discount.unwrap_or_else(|| {
         if original > price {
-            (original - price) * 100 / original
+            ((original - price) as i128 * 100 / original as i128) as i64
         } else {
             0
         }
     });
+    let merged_status = req
+        .status
+        .clone()
+        .unwrap_or_else(|| current.row.status.clone());
+    // A seller voluntarily unpublishing clears the moderation
+    // record, so an old admin-approve reason cannot later read as
+    // a rejection hold. Draft->draft edits keep it (the hold).
+    let clear_moderation =
+        !is_admin(&auth) && current.row.status == "active" && merged_status == "draft";
     let mut tx = state.pool.begin().await?;
     sqlx::query(
         "UPDATE products SET category = ?, sub = ?, name = ?, description = ?, price = ?,
          original = ?, discount = ?, stock = ?, brand = ?, choice = ?, free_shipping = ?,
-         max_per_shopper = ?, status = ? WHERE id = ?",
+         max_per_shopper = ?, status = ?,
+         moderation_reason = CASE WHEN ? THEN NULL ELSE moderation_reason END,
+         moderated_at = CASE WHEN ? THEN NULL ELSE moderated_at END,
+         moderated_by = CASE WHEN ? THEN NULL ELSE moderated_by END
+         WHERE id = ?",
     )
-    .bind(req.category.as_deref().unwrap_or(&current.row.category))
-    .bind(req.sub.as_ref().or(current.row.sub.as_ref()))
+    .bind(&merged_category)
+    .bind(&merged_sub)
     .bind(req.name.as_deref().unwrap_or(&current.row.name))
-    .bind(req.description.as_deref().unwrap_or(&current.description))
+    .bind(&merged_description)
     .bind(price)
     .bind(original)
     .bind(discount)
     .bind(req.stock.unwrap_or(current.row.stock))
-    .bind(req.brand.as_ref().or(current.row.brand.as_ref()))
-    .bind(req.choice.unwrap_or(current.row.choice))
+    .bind(&merged_brand)
+    .bind(merged_choice)
     .bind(req.free_shipping.unwrap_or(current.row.free_shipping))
-    .bind(req.max_per_shopper.or(current.max_per_shopper))
-    .bind(req.status.as_deref().unwrap_or(&current.row.status))
+    .bind(merged_max_per_shopper)
+    .bind(&merged_status)
+    .bind(clear_moderation)
+    .bind(clear_moderation)
+    .bind(clear_moderation)
     .bind(&id)
     .execute(&mut *tx)
     .await?;
@@ -3480,7 +3856,8 @@ async fn delete_product(
     let Some(s) = store else {
         return Err(ApiError::NotFound("product not found".into()));
     };
-    check_store_ownership(&auth, &own, &Some(s))?;
+    check_store_ownership(&auth, &own, &Some(s.clone()))?;
+    require_seller_not_suspended(&auth, &state.pool, &s).await?;
     // Soft delete only when no non-cancelled order references the product.
     let referencing: i64 = sqlx::query_scalar(
         "SELECT COUNT(DISTINCT o.id) FROM order_items oi JOIN orders o ON o.id = oi.order_id
@@ -3664,6 +4041,7 @@ async fn update_inventory(
         return Err(ApiError::NotFound("product not found".into()));
     };
     check_store_ownership(&auth, &own, &Some(s.clone()))?;
+    require_seller_not_suspended(&auth, &state.pool, &s).await?;
     // Loop 19 (E8 §15): inventory PATCH shares the per-store
     // heavy-write bucket with product PATCH.
     check_seller_heavy_write(&s)?;
@@ -3679,8 +4057,13 @@ async fn update_inventory(
                 .await?;
         }
         (Some(stock), Some(variant_id)) => {
-            if stock < 0 {
-                return Err(ApiError::BadRequest("variant stock must be >= 0".into()));
+            // Seller P2: variant stock was unbounded above here
+            // (only >= 0) while product stock caps at 999,999 —
+            // same bound as validate_product's variant check.
+            if !(0..=999_999).contains(&stock) {
+                return Err(ApiError::BadRequest(
+                    "variant stock must be 0–999,999".into(),
+                ));
             }
             let n = sqlx::query(
                 "UPDATE product_variants SET stock = ? WHERE id = ? AND product_id = ?",
@@ -3747,8 +4130,11 @@ async fn update_variant_stock(
     let stock = req
         .stock
         .ok_or_else(|| ApiError::BadRequest("stock is required".into()))?;
-    if stock < 0 {
-        return Err(ApiError::BadRequest("variant stock must be >= 0".into()));
+    // Seller P2: same 0–999,999 bound as product/variant creation.
+    if !(0..=999_999).contains(&stock) {
+        return Err(ApiError::BadRequest(
+            "variant stock must be 0–999,999".into(),
+        ));
     }
     let row = sqlx::query(
         "SELECT v.*, p.store_id FROM product_variants v
@@ -3764,6 +4150,9 @@ async fn update_variant_stock(
     let own = own_store_id(&state.pool, &auth).await?;
     let store_id: Option<String> = row.try_get("store_id")?;
     check_store_ownership(&auth, &own, &store_id)?;
+    if let Some(sid) = &store_id {
+        require_seller_not_suspended(&auth, &state.pool, sid).await?;
+    }
     // Loop 19 (E8 §15): variant stock PATCH shares the per-store
     // heavy-write bucket; a storeless (seeded) product edited by
     // an admin keys on the admin instead.
@@ -4021,97 +4410,13 @@ async fn get_order(
     }
 }
 
-/// Restore product + variant stock for every item of an order, inside
-/// the caller's transaction (mirrors the buyer-cancel path in
-/// `orders.rs`). Variants are matched by `variant_id` when recorded
-/// (migration 005); when that id matches 0 rows — e.g. the variant was
-/// renamed after a variant-UUID-preserving update, or the row predates
-/// the id — fall back to a variant-name match (B3-11). `sold` is
-/// decremented by the restored quantity, floored at 0.
-async fn restore_order_stock(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    order_id: &str,
-) -> Result<()> {
-    let items = sqlx::query(
-        "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
-    )
-    .bind(order_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    for r in &items {
-        let product_id: Option<String> = r.try_get("product_id")?;
-        let qty: i64 = r.try_get("qty")?;
-        let Some(pid) = product_id else { continue };
-        // `sold` falls by the restored quantity, floored at 0.
-        sqlx::query("UPDATE products SET stock = stock + ?, sold = MAX(sold - ?, 0) WHERE id = ?")
-            .bind(qty)
-            .bind(qty)
-            .bind(&pid)
-            .execute(&mut **tx)
-            .await?;
-        let variant_id: Option<String> = r.try_get("variant_id").unwrap_or(None);
-        let variant_name: Option<String> = r.try_get("variant_name").unwrap_or(None);
-        // Variant first by id; a 0-row id match falls back to the name
-        // (renamed variant / legacy row without a recorded id).
-        let mut vid = variant_id.clone();
-        if let Some(id) = &vid {
-            let hit = sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
-                .bind(qty)
-                .bind(id)
-                .execute(&mut **tx)
-                .await?;
-            if hit.rows_affected() == 0 {
-                vid = None;
-            }
-        }
-        if vid.is_none() {
-            if let Some(vname) = variant_name {
-                vid = sqlx::query_scalar(
-                    "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
-                )
-                .bind(&pid)
-                .bind(&vname)
-                .fetch_optional(&mut **tx)
-                .await?;
-                if let Some(id) = &vid {
-                    sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
-                        .bind(qty)
-                        .bind(id)
-                        .execute(&mut **tx)
-                        .await?;
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Refund `coins` (coin units) to a user inside the caller's
-/// transaction: a `coins_ledger` row (reason `refund`) with a
-/// recomputed `balance_after`. No-op when `coins <= 0`.
-async fn refund_coins_in_tx(
-    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    user_id: &str,
-    order_id: &str,
-    coins: i64,
-) -> Result<()> {
-    if coins <= 0 {
-        return Ok(());
-    }
-    let balance = coins_balance(&mut **tx, user_id).await?;
-    sqlx::query(
-        "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
-         VALUES (?, ?, ?, 'refund', ?, ?)",
-    )
-    .bind(Uuid::new_v4().to_string())
-    .bind(user_id)
-    .bind(coins)
-    .bind(order_id)
-    .bind(balance + coins)
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
+// Stock/coin restoration on cancel and dispute refund lives in
+// `routes::orders` (`restore_cancelled_order` /
+// `apply_order_refund_in_tx` / `restore_order_stock`): one shared,
+// refund_total-aware implementation, so a partial refund followed
+// by a cancel (or another refund) restores each unit and coin
+// exactly once. The seller-local full-restore copies that used to
+// sit here double-restored after a partial refund.
 
 async fn update_order_status(
     State(state): State<AppState>,
@@ -4126,6 +4431,13 @@ async fn update_order_status(
         return Err(ApiError::NotFound("order not found".into()));
     };
     check_store_ownership(&auth, &own, &store)?;
+    // Suspended sellers cannot ship (cancel stays open so buyers
+    // are not stranded). Logical scan 2026-12-14.
+    if req.status == "shipped" {
+        if let Some(sid) = &store {
+            require_seller_not_suspended(&auth, &state.pool, sid).await?;
+        }
+    }
     if !ORDER_STATUSES.contains(&req.status.as_str()) {
         return Err(ApiError::BadRequest(format!(
             "unknown order status '{}'",
@@ -4143,6 +4455,31 @@ async fn update_order_status(
             "cannot move order from '{}' to '{}'",
             current.row.status, req.status
         )));
+    }
+    // Self-complete (logical scan 2026-12-14, orders P1): the
+    // seller could mark delivered then completed immediately,
+    // starting finance/protection clocks with no buyer receipt.
+    // Completion is the buyer's confirm-receipt (orders.rs), or —
+    // if the buyer never confirms — the seller may complete only
+    // after the delivered timestamp is older than the buyer
+    // protection window (platform setting, default 15 days).
+    if req.status == "completed" && !is_admin(&auth) {
+        let protection_days = crate::settings::buyer_protection_days(&state.pool).await;
+        let window_passed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM order_status_history \
+             WHERE order_id = ? AND status = 'delivered' \
+             AND datetime(at, '+' || ? || ' days') <= datetime('now')",
+        )
+        .bind(&id)
+        .bind(protection_days)
+        .fetch_one(&state.pool)
+        .await?;
+        if window_passed == 0 {
+            return Err(ApiError::Conflict(format!(
+                "order cannot be completed by the seller until the buyer confirms \
+                 receipt or {protection_days} days pass after delivery"
+            )));
+        }
     }
     // Slice B2 (PK-E C-19): tracking is stored on the order row when
     // the seller ships it (carrier + tracking_number columns, migration
@@ -4222,16 +4559,18 @@ async fn update_order_status(
         .await?;
     }
     if req.status == "cancelled" {
-        // Seller-cancel mirrors buyer-cancel: restore product + variant
-        // stock and refund the buyer's spent coins, in the same tx.
+        // Seller-cancel mirrors buyer-cancel via the shared
+        // orders.rs path, in the same tx (the guarded status flip
+        // above is the once-only guard): restores only the stock/
+        // coins a prior dispute refund has not already returned,
+        // and releases coupons like buyer/admin cancel.
         let order_meta = sqlx::query("SELECT user_id, coins_used FROM orders WHERE id = ?")
             .bind(&id)
             .fetch_one(&mut *tx)
             .await?;
         let buyer_id: String = order_meta.try_get("user_id")?;
         let coins_used: i64 = order_meta.try_get("coins_used")?;
-        restore_order_stock(&mut tx, &id).await?;
-        refund_coins_in_tx(&mut tx, &buyer_id, &id, coins_used).await?;
+        super::orders::restore_cancelled_order(&mut tx, &id, &buyer_id, coins_used).await?;
     }
     if req.status == "delivered" {
         // B5-14: +5 delivery grant to the order's buyer, once per order
@@ -4295,6 +4634,9 @@ async fn update_order_shipping(
         return Err(ApiError::NotFound("order not found".into()));
     };
     check_store_ownership(&auth, &own, &store)?;
+    if let Some(sid) = &store {
+        require_seller_not_suspended(&auth, &state.pool, sid).await?;
+    }
     let current = fetch_order_detail(&state.pool, &id).await?;
     if current.row.status != "placed" && current.row.status != "confirmed" {
         return Err(ApiError::Conflict(format!(
@@ -4341,6 +4683,18 @@ async fn update_order_shipping(
     let old_fee: i64 = money.try_get("shipping_fee")?;
     let old_method: String = money.try_get("shipping_method")?;
     let new_fee = req.shipping_fee.unwrap_or(old_fee);
+    // Logical scan 2026-12-14 (orders P1): the fee could be raised
+    // to ৳100,000 after placement with no buyer consent, inflating
+    // the total the buyer agreed to. Smallest safe rule (no
+    // consent state exists): the seller may only lower the fee
+    // (or change method at the same/lower fee), never raise it
+    // above the amount on the placed order.
+    if new_fee > old_fee {
+        return Err(ApiError::BadRequest(format!(
+            "shipping_fee cannot be increased after the order is placed \
+             (placed fee is ৳{old_fee}); it can only be lowered"
+        )));
+    }
     let new_method = method.clone().unwrap_or_else(|| old_method.clone());
     // Council Loop 18 (BE-C, E8 §13): a no-op override used to
     // insert an order_status_history row on every call, unlimited
@@ -4610,35 +4964,40 @@ async fn reply_dispute(
         DISPUTE_REPLIES_PER_MIN,
         std::time::Duration::from_secs(60),
     )?;
-    let reply = match &current.seller_reply {
-        Some(prev) if !prev.is_empty() => format!("{prev}\n{}", req.message.trim()),
-        _ => req.message.trim().to_string(),
-    };
-    // A seller reply moves an open dispute to waiting_seller (waiting on
-    // the buyer); other statuses are left alone.
-    let new_status = if current.status == "open" {
-        "waiting_seller"
-    } else {
-        current.status.as_str()
-    };
-    // B5-12: the reply is also stored as a timestamped thread row in
-    // dispute_messages (005); seller_reply keeps the appended legacy
-    // string for existing readers.
-    let mut tx = state.pool.begin().await?;
+    // Guarded transition inside BEGIN IMMEDIATE, mirroring the
+    // buyer reply in disputes.rs: the UPDATE only lands from a
+    // non-terminal status, so a reply racing a resolve/close can
+    // never resurrect the dispute (which would allow a second
+    // refund). The legacy `seller_reply` append and the
+    // open → waiting_seller move (waiting on the buyer; other
+    // statuses left alone) happen in the same statement, so
+    // parallel replies cannot lose each other's append either.
+    // The message row is inserted only after the flip succeeds,
+    // same tx (B5-12: timestamped thread row in dispute_messages
+    // (005); seller_reply keeps the appended legacy string).
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let flipped = sqlx::query(
+        "UPDATE disputes SET \
+         seller_reply = CASE WHEN seller_reply IS NULL OR seller_reply = '' \
+                             THEN ? ELSE seller_reply || char(10) || ? END, \
+         status = CASE WHEN status = 'open' THEN 'waiting_seller' ELSE status END, \
+         updated_at = datetime('now') \
+         WHERE id = ? AND status NOT IN ('resolved', 'closed')",
+    )
+    .bind(req.message.trim())
+    .bind(req.message.trim())
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    if flipped.rows_affected() != 1 {
+        return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
     sqlx::query(
         "INSERT INTO dispute_messages (id, dispute_id, author_role, body) VALUES (?, ?, 'seller', ?)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(&id)
     .bind(req.message.trim())
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "UPDATE disputes SET seller_reply = ?, status = ?, updated_at = datetime('now') WHERE id = ?",
-    )
-    .bind(&reply)
-    .bind(new_status)
-    .bind(&id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -4732,7 +5091,7 @@ async fn resolve_dispute(
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
     let order = sqlx::query(
-        "SELECT user_id, order_number, status, coins_used,
+        "SELECT order_number, status,
          subtotal - discount_total - coins_discount AS goods, refund_total
          FROM orders WHERE id = ?",
     )
@@ -4742,7 +5101,6 @@ async fn resolve_dispute(
     let Some(order) = order else {
         return Err(ApiError::NotFound("order not found".into()));
     };
-    let buyer_id: String = order.try_get("user_id")?;
     let order_number: String = order.try_get("order_number")?;
     let order_status: String = order.try_get("status")?;
     // B4-10: a dispute on an already-cancelled order cannot be resolved
@@ -4755,7 +5113,6 @@ async fn resolve_dispute(
             "cannot resolve a dispute for a cancelled order".into(),
         ));
     }
-    let coins_used: i64 = order.try_get("coins_used")?;
     // A refund defaults to the UNREFUNDED GOODS remainder (goods −
     // already refunded), not the full order total: the goods cap
     // (FIX2-B1 / N1) means shipping is never refunded through this
@@ -4777,30 +5134,6 @@ async fn resolve_dispute(
     } else {
         None
     };
-    // B4-10/B5-13: coins to return. A full refund returns all coins not
-    // already refunded; a partial refund returns a pro-rata share of
-    // the remaining coins.
-    let refund_coins = match refund_amount {
-        Some(amount) if coins_used > 0 => {
-            let already_refunded: i64 = sqlx::query_scalar(
-                "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger
-                 WHERE order_id = ? AND reason = 'refund'",
-            )
-            .bind(&current.order_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let remaining_coins = (coins_used - already_refunded).max(0);
-            // Pro-rata against the unrefunded GOODS total (FIX2-B1):
-            // a full goods refund returns all remaining coins.
-            let unrefunded = unrefunded_goods.max(1);
-            if amount >= unrefunded {
-                remaining_coins
-            } else {
-                remaining_coins * amount / unrefunded
-            }
-        }
-        _ => 0,
-    };
     let flipped = sqlx::query(
         "UPDATE disputes SET status = 'resolved', resolution = ?, resolution_note = ?,
          refund_amount = ?, resolved_at = datetime('now'), updated_at = datetime('now')
@@ -4816,17 +5149,34 @@ async fn resolve_dispute(
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
     if let Some(amount) = refund_amount {
-        sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
-            .bind(amount)
-            .bind(&current.order_id)
-            .execute(&mut *tx)
-            .await?;
+        // Shared refund path, after the guarded flip above (the
+        // flip is the once-only guard): refund_total, stock/`sold`
+        // for the refunded fraction only (a partial refund no
+        // longer restores the whole line) and the cumulative
+        // pro-rata coins move together — identical to buyer
+        // counter-offer accept and admin resolve. The helper
+        // re-checks the cap/cancelled rules in-tx; an error drops
+        // `tx`, rolling the flip back with it.
+        super::orders::apply_order_refund_in_tx(&mut tx, &current.order_id, amount).await?;
+    } else if req.resolution == "replace" {
+        // B4-10: a replace returns the item to inventory in full —
+        // minus whatever fraction a prior dispute refund already
+        // restored, which `restore_order_stock` derives from
+        // refund_total, so refund-then-replace cannot double-count
+        // the refunded slice.
+        //
+        // Residual, documented not faked: a replace records no
+        // refund, so refund_total does not move, and a LATER cancel
+        // or dispute refund on this order would restore the same
+        // units again (those paths key their remainder off
+        // refund_total). Guarding that needs dedicated
+        // stock-restored accounting (a column/migration); bumping
+        // refund_total here instead would falsify the money —
+        // finances would subtract a refund never paid and the
+        // refund cap would block a later legitimate refund.
+        super::orders::restore_order_stock(&mut tx, &current.order_id).await?;
     }
-    // B4-10: refund/replace resolutions return the item to inventory.
-    if req.resolution == "refund" || req.resolution == "replace" {
-        restore_order_stock(&mut tx, &current.order_id).await?;
-    }
-    refund_coins_in_tx(&mut tx, &buyer_id, &current.order_id, refund_coins).await?;
+    // "reject" restores nothing and returns no coins.
     tx.commit().await?;
     let _ = notify(
         &state.pool,
@@ -4872,13 +5222,22 @@ async fn escalate_dispute(
             current.status
         )));
     }
-    sqlx::query(
+    // Guarded single-statement transition, mirroring the buyer
+    // escalate in disputes.rs: an escalate racing a resolve/close
+    // must not resurrect the dispute into mediation.
+    let flipped = sqlx::query(
         "UPDATE disputes SET status = 'escalated', escalated_at = datetime('now'), \
-         updated_at = datetime('now') WHERE id = ?",
+         updated_at = datetime('now') \
+         WHERE id = ? AND status IN ('open', 'waiting_seller')",
     )
     .bind(&id)
     .execute(&state.pool)
     .await?;
+    if flipped.rows_affected() != 1 {
+        return Err(ApiError::Conflict(
+            "cannot escalate a dispute that is no longer open".into(),
+        ));
+    }
     // Loop 3, E4 P2: title/params show the human order number, never
     // the raw order UUID (see the seller-reply site above).
     let order_number = current.order_number.as_deref().unwrap_or(&current.order_id);
@@ -5316,6 +5675,8 @@ async fn withdraw(
         }
     }
     let store_id = require_own_store(&state.pool, &auth).await?;
+    // Suspended sellers cannot withdraw.
+    require_seller_not_suspended(&auth, &state.pool, &store_id).await?;
     let store = fetch_store(&state.pool, &store_id).await?;
     // B4-04: the balance check and the insert happen inside ONE
     // transaction, and the balance is re-read inside that transaction.
@@ -5734,6 +6095,7 @@ async fn create_coupon(
 ) -> Result<Json<ApiResponse<CouponView>>> {
     require_seller(&auth)?;
     let store_id = require_own_store(&state.pool, &auth).await?;
+    require_seller_not_suspended(&auth, &state.pool, &store_id).await?;
     let input = CouponInput {
         code: req.code.clone(),
         kind: req.kind.clone(),
@@ -5852,6 +6214,10 @@ async fn update_coupon(
 ) -> Result<Json<ApiResponse<CouponView>>> {
     require_seller(&auth)?;
     let current = own_coupon(&state.pool, &auth, &id).await?;
+    if !is_admin(&auth) {
+        let sid = require_own_store(&state.pool, &auth).await?;
+        require_seller_not_suspended(&auth, &state.pool, &sid).await?;
+    }
     // Loop 19 (E8 §15): own-row PATCH churn cap, after ownership.
     check_write_churn(&auth.user_id)?;
     if let Some(kind) = &req.kind {
@@ -5861,6 +6227,12 @@ async fn update_coupon(
             ));
         }
     }
+    // Seller P2 (expired coupon uneditable): when the patch does
+    // not touch `expires_at`, the stored expiry is not re-validated
+    // — validate_coupon_input requires a FUTURE expiry, so an
+    // already-expired coupon could not even be deactivated or
+    // repriced without inventing a new expiry. A supplied expiry
+    // is still validated (parsable + future) exactly as before.
     let merged = CouponInput {
         code: current.code.clone(),
         kind: current.kind.clone(),
@@ -5868,10 +6240,12 @@ async fn update_coupon(
         off: Some(req.off.unwrap_or(current.off)),
         min_spend: Some(req.min_spend.unwrap_or(current.min_spend)),
         max_discount: req.max_discount.or(current.max_discount),
-        expires_at: req.expires_at.clone().or(current.expires_at.clone()),
+        expires_at: req.expires_at.clone(),
         is_select: req.is_select.or(Some(current.is_select)),
     };
     validate_coupon_input(&merged, current.product_id.as_deref())?;
+    let merged_expires_at =
+        normalize_coupon_expires(req.expires_at.as_deref().or(current.expires_at.as_deref()));
     sqlx::query(
         "UPDATE product_coupons SET percent = ?, off = ?, min_spend = ?,
          max_discount = ?, expires_at = ?, active = ?, is_select = ? WHERE id = ?",
@@ -5882,7 +6256,7 @@ async fn update_coupon(
     // L11 P0: max_discount 0 means "no cap" — normalize to NULL so
     // PATCHing a cap to 0 removes the cap instead of capping to ৳0.
     .bind(merged.max_discount.filter(|m| *m != 0))
-    .bind(merged.expires_at.as_deref())
+    .bind(merged_expires_at.as_deref())
     .bind(req.active.unwrap_or(current.active) as i64)
     .bind(merged.is_select.unwrap_or(false) as i64)
     .bind(&id)
@@ -5896,13 +6270,24 @@ async fn update_coupon(
 }
 
 /// DELETE /seller/coupons/:id (B4-05, L3-B-5) — ownership-scoped.
-/// Rule: a coupon that was NEVER redeemed is HARD-DELETED — the row
-/// is gone, so the same code can be created again (no more 409). A
-/// coupon WITH redemptions is only deactivated (active = 0): the row
-/// is kept for redemption history and the code stays reserved, so
+/// Rule: a coupon with NO history is HARD-DELETED — the row is
+/// gone, so the same code can be created again (no more 409). A
+/// coupon WITH history is only deactivated (active = 0, soft
+/// delete): the row is kept and the code stays reserved, so
 /// re-creating the same code still 409s. The response is the coupon
 /// view with `active: false`; `deleted: true` marks the hard-delete
 /// case (the UI can then say "code freed" vs "code stays reserved").
+///
+/// Seller P2 (logical scan 2026-12-14): the history count used to
+/// run OUTSIDE any transaction and only counted
+/// `coupons_redemptions`, so a checkout redeeming the coupon
+/// between the count and the DELETE had its redemption row erased
+/// by the ON DELETE CASCADE — and `order_coupons` /
+/// `user_coupons` history cascaded away even without a race
+/// (e.g. after a cancel released the redemption). Like the admin
+/// delete path, the count now runs inside BEGIN IMMEDIATE (a
+/// concurrent checkout blocks on the write lock, then sees the
+/// coupon gone/inactive) and counts every history table.
 async fn delete_coupon(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -5910,24 +6295,32 @@ async fn delete_coupon(
 ) -> Result<Json<ApiResponse<CouponView>>> {
     require_seller(&auth)?;
     let mut view = own_coupon(&state.pool, &auth, &id).await?;
-    let redemptions: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = ?")
-            .bind(&id)
-            .fetch_one(&state.pool)
-            .await?;
-    if redemptions == 0 {
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let history: i64 = sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = ?) \
+              + (SELECT COUNT(*) FROM order_coupons WHERE coupon_id = ?) \
+              + (SELECT COUNT(*) FROM user_coupons WHERE coupon_id = ?)",
+    )
+    .bind(&id)
+    .bind(&id)
+    .bind(&id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if history == 0 {
         sqlx::query("DELETE FROM product_coupons WHERE id = ?")
             .bind(&id)
-            .execute(&state.pool)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         view.active = false;
         view.deleted = true;
         return Ok(Json(ApiResponse::new(view)));
     }
     sqlx::query("UPDATE product_coupons SET active = 0 WHERE id = ?")
         .bind(&id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
     view.active = false;
     view.deleted = false;
     Ok(Json(ApiResponse::new(view)))
@@ -6594,6 +6987,124 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn partial_refund_then_replace_restores_each_unit_once() {
+        // Shared-helper wiring: a 50% seller refund restores 1 of 2
+        // units and half the coins (not the whole line, as the old
+        // seller-local full restore did); a later `replace` on a
+        // second dispute restores only the unrefunded remainder and
+        // records no refund money. Replying to the resolved dispute
+        // is a 409 and writes no message row.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "pr@nook.test", "pr-store").await;
+        let buyer_id = make_buyer(&pool, "pr-buyer@nook.test").await;
+        let seller = auth(&seller_id, "pr@nook.test", "seller");
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        sqlx::query("UPDATE orders SET coins_used = 50 WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let product_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, sold) \
+             VALUES (?, ?, 'women', 'Partial Scarf', 250, 250, 8, 2)",
+        )
+        .bind(&product_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES (?, ?, ?, 'Partial Scarf', 250, 2, 500)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .bind(&product_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let stock_sold = |pool: SqlitePool, pid: String| async move {
+            sqlx::query_as::<_, (i64, i64)>("SELECT stock, sold FROM products WHERE id = ?")
+                .bind(&pid)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+
+        let d1 = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let _ = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d1),
+            Json(DisputeResolveRequest {
+                resolution: "refund".into(),
+                note: None,
+                refund_amount: Some(250),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(stock_sold(pool.clone(), product_id.clone()).await, (9, 1));
+
+        let d2 = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
+        let _ = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d2.clone()),
+            Json(DisputeResolveRequest {
+                resolution: "replace".into(),
+                note: None,
+                refund_amount: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            stock_sold(pool.clone(), product_id.clone()).await,
+            (10, 0),
+            "replace restores only the remainder"
+        );
+        let refund_total: i64 = sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
+            .bind(&order_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(refund_total, 250, "replace records no refund money");
+        let refunded_coins: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
+             WHERE order_id = ? AND reason = 'refund'",
+        )
+        .bind(&order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(refunded_coins, 25, "half the coins, once");
+
+        assert!(matches!(
+            reply_dispute(
+                State(state.clone()),
+                seller.clone(),
+                Path(d2.clone()),
+                Json(DisputeReplyRequest {
+                    message: "too late".into(),
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        let messages: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM dispute_messages WHERE dispute_id = ?")
+                .bind(&d2)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(messages, 0, "rejected reply writes no message row");
+    }
+
+    #[tokio::test]
     async fn cancel_withdrawal_pending_only() {
         // FIX2-B1 (L2-D N11) + L3-B-2/L3-B-8: a pending withdrawal
         // cancels (200, kept as status 'cancelled' so the amount frees
@@ -6992,7 +7503,7 @@ mod tests {
             ApiError::BadRequest(_)
         ));
         let mut bad = base();
-        bad.discount = Some(90); // price == original → implies 0%
+        bad.discount = Some(Some(90)); // price == original → implies 0%
         assert!(matches!(
             patch(bad).await.unwrap_err(),
             ApiError::BadRequest(_)
@@ -7008,7 +7519,7 @@ mod tests {
             ApiError::BadRequest(_)
         ));
         let mut bad = base();
-        bad.max_per_shopper = Some(0);
+        bad.max_per_shopper = Some(Some(0));
         assert!(matches!(
             patch(bad).await.unwrap_err(),
             ApiError::BadRequest(_)
@@ -7016,7 +7527,7 @@ mod tests {
         // A consistent patch succeeds and recomputes the discount.
         let mut good = base();
         good.price = Some(1200);
-        good.original = Some(2000);
+        good.original = Some(Some(2000));
         let ok = patch(good).await.unwrap();
         assert_eq!(ok.data.row.price, 1200);
         assert_eq!(ok.data.row.discount, 40);
@@ -9519,12 +10030,12 @@ mod tests {
                 category: Some("electronics".into()),
                 sub: None,
                 name: Some("Renamed Kurta".into()),
-                description: Some("New description".into()),
+                description: Some(Some("New description".into())),
                 price: Some(1800),
-                original: Some(2400),
+                original: Some(Some(2400)),
                 discount: None,
                 stock: Some(42),
-                brand: Some("BrandB".into()),
+                brand: Some(Some("BrandB".into())),
                 choice: Some(true),
                 free_shipping: Some(true),
                 max_per_shopper: None,
@@ -9555,6 +10066,9 @@ mod tests {
         assert_eq!(patched.data.row.stock, 42);
         assert_eq!(patched.data.row.category, "electronics");
         assert_eq!(patched.data.row.brand.as_deref(), Some("BrandB"));
+        // Nook Choice is platform-awarded: choice:true in the patch
+        // does not self-award the badge (logical scan 2026-12-14).
+        assert!(!patched.data.row.choice);
         assert_eq!(patched.data.row.status, "active");
         assert_eq!(patched.data.description, "New description");
         assert_eq!(
@@ -9664,6 +10178,7 @@ mod tests {
                 brand_type: Some("Both".into()),
                 categories: Some(vec!["women".into(), "electronics".into()]),
                 since: Some(2019),
+                current_password: None,
             }),
         )
         .await
@@ -9704,6 +10219,7 @@ mod tests {
                 brand_type: None,
                 categories: None,
                 since: Some(1999),
+                current_password: None,
             }),
         )
         .await
@@ -9732,6 +10248,7 @@ mod tests {
                 brand_type: None,
                 categories: None,
                 since: None,
+                current_password: None,
             }),
         )
         .await
@@ -9759,6 +10276,7 @@ mod tests {
                 brand_type: None,
                 categories: None,
                 since: None,
+                current_password: None,
             }),
         )
         .await
@@ -9800,6 +10318,7 @@ mod tests {
                 brand_type: None,
                 categories: None,
                 since: None,
+                current_password: None,
             }),
         )
         .await
@@ -9838,6 +10357,7 @@ mod tests {
                 brand_type: None,
                 categories: None,
                 since: None,
+                current_password: None,
             }),
         )
         .await
@@ -9866,6 +10386,7 @@ mod tests {
                 brand_type: None,
                 categories: None,
                 since: None,
+                current_password: None,
             }),
         )
         .await
@@ -10442,9 +10963,11 @@ mod tests {
             0,
             "no-op writes no history row"
         );
-        // 20 genuine changes (alternating fee), each one row.
+        // 20 genuine changes (fee only ever lowered — raising it
+        // after placement is rejected, logical scan 2026-12-14),
+        // each one row.
         for i in 0..SHIPPING_OVERRIDES_PER_MIN {
-            let fee = if i % 2 == 0 { 61 } else { 62 };
+            let fee = 59 - i as i64;
             let out = update_order_shipping(
                 State(state.clone()),
                 seller.clone(),
@@ -10467,7 +10990,7 @@ mod tests {
                 Path(order_id.clone()),
                 Json(UpdateShippingRequest {
                     shipping_method: None,
-                    shipping_fee: Some(63),
+                    shipping_fee: Some(39),
                 }),
             )
             .await
@@ -10484,7 +11007,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(fee, 62, "429 leaves the stored fee untouched");
+        assert_eq!(fee, 40, "429 leaves the stored fee untouched");
         // No-op is not charged: still succeeds with the window full.
         let out = update_order_shipping(
             State(state.clone()),
@@ -10492,12 +11015,12 @@ mod tests {
             Path(order_id.clone()),
             Json(UpdateShippingRequest {
                 shipping_method: Some("standard".into()),
-                shipping_fee: Some(62),
+                shipping_fee: Some(40),
             }),
         )
         .await
         .unwrap();
-        assert_eq!(out.data.row.shipping_fee, 62);
+        assert_eq!(out.data.row.shipping_fee, 40);
         assert_eq!(history_count(&pool, &order_id).await, 20);
     }
 
@@ -10743,20 +11266,36 @@ mod tests {
         let buyer_id = make_buyer(&pool, "ship-buyer@nook.test").await;
         let order_id = make_order(&pool, &buyer_id, &store_id, "placed").await;
         let seller = auth(&seller_id, "ship@nook.test", "seller");
+        // Raising the fee above the placed ৳60 is rejected (no
+        // buyer consent state exists); lowering is allowed.
+        assert!(matches!(
+            update_order_shipping(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateShippingRequest {
+                    shipping_method: Some("express".into()),
+                    shipping_fee: Some(150),
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
         let updated = update_order_shipping(
             State(state.clone()),
             seller.clone(),
             Path(order_id.clone()),
             Json(UpdateShippingRequest {
                 shipping_method: Some("express".into()),
-                shipping_fee: Some(150),
+                shipping_fee: Some(50),
             }),
         )
         .await
         .unwrap();
-        assert_eq!(updated.data.row.shipping_fee, 150);
+        assert_eq!(updated.data.row.shipping_fee, 50);
         assert_eq!(updated.data.shipping_method, "express");
-        assert_eq!(updated.data.row.total, 500 + 150);
+        assert_eq!(updated.data.row.total, 500 + 50);
         // Bad method → 400.
         assert!(matches!(
             update_order_shipping(
@@ -11035,7 +11574,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let token = encode_token(
+        let token = crate::auth::encode_token(
             &buyer_id,
             "bearer@nook.test",
             "buyer",
@@ -11372,7 +11911,9 @@ mod tests {
         );
         // Cancel-time restore: variant stock 3 → 5, sold 2 → 0.
         let mut tx = pool.begin().await.unwrap();
-        restore_order_stock(&mut tx, &order_id).await.unwrap();
+        crate::routes::orders::restore_order_stock(&mut tx, &order_id)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         let variant_stock: i64 =
             sqlx::query_scalar("SELECT stock FROM product_variants WHERE id = ?")
@@ -12505,5 +13046,715 @@ mod tests {
             .await
             .unwrap();
         let _ = split(1).await.unwrap();
+    }
+
+    // --- Logical scan 2026-12-14 seller batch ---------------------------
+
+    fn blank_update_store() -> UpdateStoreRequest {
+        UpdateStoreRequest {
+            name: None,
+            description: None,
+            phone: None,
+            address: None,
+            slug: None,
+            payout_method: None,
+            payout_account: None,
+            country: None,
+            seller_type: None,
+            company_name: None,
+            company_address: None,
+            tax_number: None,
+            rep_name: None,
+            rep_id: None,
+            brand_auth: None,
+            brand_type: None,
+            categories: None,
+            since: None,
+            current_password: None,
+        }
+    }
+
+    fn blank_update_product() -> UpdateProductRequest {
+        UpdateProductRequest {
+            category: None,
+            sub: None,
+            name: None,
+            description: None,
+            price: None,
+            original: None,
+            discount: None,
+            stock: None,
+            brand: None,
+            choice: None,
+            free_shipping: None,
+            max_per_shopper: None,
+            status: None,
+            attributes: None,
+            variants: None,
+            images: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn payout_change_requires_password_and_audits_and_alerts() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        // make_seller's password is "password123".
+        let (seller_id, store_id) = make_seller(&pool, "pay@nook.test", "pay-store").await;
+        sqlx::query(
+            "UPDATE stores SET payout_method = 'bKash', payout_account = '01712345678' WHERE id = ?",
+        )
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "pay@nook.test", "seller");
+        let change = |pw: Option<&str>| {
+            let mut req = blank_update_store();
+            req.payout_account = Some("01812345678".into());
+            req.current_password = pw.map(str::to_string);
+            update_store(State(state.clone()), seller.clone(), Json(req))
+        };
+        // No password / wrong password: 401, destination untouched.
+        assert!(matches!(
+            change(None).await.unwrap_err(),
+            ApiError::Unauthorized(_)
+        ));
+        assert!(matches!(
+            change(Some("wrong-password")).await.unwrap_err(),
+            ApiError::Unauthorized(_)
+        ));
+        let account: Option<String> =
+            sqlx::query_scalar("SELECT payout_account FROM stores WHERE id = ?")
+                .bind(&store_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(account.as_deref(), Some("01712345678"));
+        // Correct password: change lands, audit row + owner alert.
+        let ok = change(Some("password123")).await.unwrap();
+        assert_eq!(ok.data.payout_account.as_deref(), Some("01812345678"));
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_audit_log \
+             WHERE action = 'payout_destination_change' AND target_id = ?",
+        )
+        .bind(&store_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 1);
+        let alerts: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND kind = 'payout'",
+        )
+        .bind(&seller_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(alerts, 1);
+        // Echoing the current destination is not a change: no
+        // step-up, no second audit row.
+        let mut echo = blank_update_store();
+        echo.payout_method = Some("bKash".into());
+        echo.payout_account = Some("01812345678".into());
+        let _ = update_store(State(state.clone()), seller.clone(), Json(echo))
+            .await
+            .unwrap();
+        // Social-created account (identity row, unknown random
+        // hash): cannot step up, change allowed but still audited.
+        sqlx::query(
+            "INSERT INTO user_identities (id, user_id, provider, provider_user_id) \
+             VALUES (?, ?, 'google', 'g-1')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&seller_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut social = blank_update_store();
+        social.payout_account = Some("01912345678".into());
+        let _ = update_store(State(state), seller, Json(social))
+            .await
+            .unwrap();
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_audit_log \
+             WHERE action = 'payout_destination_change' AND target_id = ?",
+        )
+        .bind(&store_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 2, "echo wrote none, social change wrote one");
+    }
+
+    #[tokio::test]
+    async fn moderation_rejected_product_cannot_republish_until_admin_approves() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "mod@nook.test", "mod-store").await;
+        approve_kyc(&pool, &store_id).await;
+        let seller = auth(&seller_id, "mod@nook.test", "seller");
+        let pid = make_product(&state, &seller_id, "mod@nook.test").await;
+        // Admin reject exactly as admin.rs writes it: draft +
+        // moderation record.
+        sqlx::query(
+            "UPDATE products SET status = 'draft', moderation_reason = 'blurry photos', \
+             moderated_at = datetime('now'), moderated_by = 'admin-1' WHERE id = ?",
+        )
+        .bind(&pid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Editing the held product is allowed...
+        let mut edit = blank_update_product();
+        edit.name = Some("Fixed Kurta".into());
+        let _ = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(edit),
+        )
+        .await
+        .unwrap();
+        // ...republishing it is not.
+        let mut publish = blank_update_product();
+        publish.status = Some("active".into());
+        assert!(matches!(
+            update_product(
+                State(state.clone()),
+                seller.clone(),
+                Path(pid.clone()),
+                Json(publish)
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        // Admin approves (draft->active); seller may then
+        // unpublish and republish freely (voluntary draft clears
+        // the moderation record, so no stale hold).
+        sqlx::query(
+            "UPDATE products SET status = 'active', moderation_reason = 'ok', \
+             moderated_at = datetime('now'), hidden_by_suspension = 0 WHERE id = ?",
+        )
+        .bind(&pid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut unpublish = blank_update_product();
+        unpublish.status = Some("draft".into());
+        let _ = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(unpublish),
+        )
+        .await
+        .unwrap();
+        let mut publish = blank_update_product();
+        publish.status = Some("active".into());
+        let ok = update_product(State(state), seller, Path(pid), Json(publish))
+            .await
+            .unwrap();
+        assert_eq!(ok.data.row.status, "active");
+    }
+
+    #[tokio::test]
+    async fn kyc_rejection_and_revocation_unpublish_live_products() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "kycx@nook.test", "kycx-store").await;
+        approve_kyc(&pool, &store_id).await;
+        let pid = make_product(&state, &seller_id, "kycx@nook.test").await;
+        let status: String = sqlx::query_scalar("SELECT status FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "active");
+        let admin_id = make_admin(&pool, "kycx-admin@nook.test").await;
+        let admin = auth(&admin_id, "kycx-admin@nook.test", "admin");
+        // Revoking approved KYC (reject from approved) unpublishes.
+        let rejected = review_kyc_admin(
+            State(state.clone()),
+            admin.clone(),
+            Path(store_id.clone()),
+            None,
+            Json(KycReviewRequest {
+                decision: "reject".into(),
+                reason: Some("documents do not match".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(rejected.data.status, "rejected");
+        let status: String = sqlx::query_scalar("SELECT status FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "draft", "KYC revocation unpublishes live products");
+        // Re-approve (direct helper), republish, reject again from
+        // approved: same unpublish, no irrevocable approval.
+        approve_kyc(&pool, &store_id).await;
+        sqlx::query("UPDATE products SET status = 'active' WHERE id = ?")
+            .bind(&pid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let _ = review_kyc_admin(
+            State(state),
+            admin,
+            Path(store_id),
+            None,
+            Json(KycReviewRequest {
+                decision: "reject".into(),
+                reason: Some("revoked again".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let status: String = sqlx::query_scalar("SELECT status FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "draft");
+    }
+
+    #[tokio::test]
+    async fn buyer_upgrade_token_carries_real_token_version() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let buyer_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role, token_version) \
+             VALUES (?, 'ver@nook.test', ?, 'Ver Buyer', 'buyer', 3)",
+        )
+        .bind(&buyer_id)
+        .bind(crate::auth::hash_password("Str0ng-Passw0rd!").unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let ok = register(
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
+            Json(register_req("ver@nook.test", "Ver Store")),
+        )
+        .await
+        .unwrap();
+        let claims = decode_token(&ok.data.token, &state.jwt_secret).unwrap();
+        assert_eq!(claims.ver, 3, "upgraded token must not be dead ver:0");
+        // A revoked bearer (ver 0 against live ver 2) no longer
+        // proves ownership for a passwordless upgrade.
+        let buyer2 = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role, token_version) \
+             VALUES (?, 'ver2@nook.test', ?, 'Ver2', 'buyer', 2)",
+        )
+        .bind(&buyer2)
+        .bind(crate::auth::hash_password("Str0ng-Passw0rd!").unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let stale =
+            crate::auth::encode_token(&buyer2, "ver2@nook.test", "buyer", &state.jwt_secret, None)
+                .unwrap();
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::AUTHORIZATION,
+            format!("Bearer {stale}").parse().unwrap(),
+        );
+        let mut req = register_req("ver2@nook.test", "Ver2 Store");
+        req.account.password = String::new();
+        assert!(
+            register(State(state), None, headers, Json(req))
+                .await
+                .is_err(),
+            "revoked token must not prove ownership"
+        );
+    }
+
+    #[tokio::test]
+    async fn update_product_explicit_clears_and_wrong_sub_dropped() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        for (id, parent) in [("women-tops", Some("women")), ("electronics", None)] {
+            sqlx::query("INSERT OR IGNORE INTO categories (id, name, parent_id) VALUES (?, ?, ?)")
+                .bind(id)
+                .bind(id)
+                .bind(parent)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let (seller_id, store_id) = make_seller(&pool, "clr@nook.test", "clr-store").await;
+        approve_kyc(&pool, &store_id).await;
+        let seller = auth(&seller_id, "clr@nook.test", "seller");
+        let mut req = product_req(Some("active"));
+        req.sub = Some("women-tops".into());
+        req.description = Some("nice".into());
+        req.brand = Some("BrandA".into());
+        req.original = Some(3000);
+        req.max_per_shopper = Some(5);
+        req.choice = Some(true);
+        let (_, created) = create_product(State(state.clone()), seller.clone(), Json(req))
+            .await
+            .unwrap();
+        // Choice self-award on create is ignored.
+        assert!(!created.data.choice);
+        assert_eq!(created.data.discount, 50);
+        let pid = created.data.id.clone();
+        // Explicit JSON nulls clear; absent fields keep.
+        let patch: UpdateProductRequest = serde_json::from_value(json!({
+            "sub": null, "description": null, "brand": null,
+            "original": null, "max_per_shopper": null
+        }))
+        .unwrap();
+        let ok = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(patch),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.row.sub, None);
+        assert_eq!(ok.data.description, "");
+        assert_eq!(ok.data.row.brand, None);
+        assert_eq!(ok.data.row.original, ok.data.row.price);
+        assert_eq!(ok.data.row.discount, 0);
+        assert_eq!(ok.data.max_per_shopper, None);
+        // Category change without a sub drops the now-wrong sub.
+        let mut set_sub = blank_update_product();
+        set_sub.sub = Some(Some("women-tops".into()));
+        let _ = update_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+            Json(set_sub),
+        )
+        .await
+        .unwrap();
+        let mut move_cat = blank_update_product();
+        move_cat.category = Some("electronics".into());
+        let ok = update_product(State(state), seller, Path(pid), Json(move_cat))
+            .await
+            .unwrap();
+        assert_eq!(ok.data.row.category, "electronics");
+        assert_eq!(ok.data.row.sub, None, "wrong subcategory is not kept");
+    }
+
+    #[tokio::test]
+    async fn seller_cannot_self_complete_before_protection_window() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "comp@nook.test", "comp-store").await;
+        let buyer_id = make_buyer(&pool, "comp-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status) VALUES (?, ?, 'delivered')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&order_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = auth(&seller_id, "comp@nook.test", "seller");
+        let complete = |state: AppState| {
+            update_order_status(
+                State(state),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateOrderStatusRequest {
+                    status: "completed".into(),
+                    note: None,
+                    courier: None,
+                    tracking_number: None,
+                }),
+            )
+        };
+        assert!(matches!(
+            complete(state.clone()).await.unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // After the protection window (default 15 days) the seller
+        // may complete an order the buyer never confirmed.
+        sqlx::query(
+            "UPDATE order_status_history SET at = datetime('now', '-16 days') \
+             WHERE order_id = ?",
+        )
+        .bind(&order_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let ok = complete(state).await.unwrap();
+        assert_eq!(ok.data.row.status, "completed");
+    }
+
+    #[tokio::test]
+    async fn suspended_seller_cannot_edit_ship_or_withdraw() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "susp@nook.test", "susp-store").await;
+        approve_kyc(&pool, &store_id).await;
+        let seller = auth(&seller_id, "susp@nook.test", "seller");
+        let pid = make_product(&state, &seller_id, "susp@nook.test").await;
+        let buyer_id = make_buyer(&pool, "susp-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &store_id, "placed").await;
+        sqlx::query("UPDATE stores SET status = 'suspended' WHERE id = ?")
+            .bind(&store_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Edit product / store.
+        let mut edit = blank_update_product();
+        edit.name = Some("Nope".into());
+        assert!(matches!(
+            update_product(State(state.clone()), seller.clone(), Path(pid), Json(edit))
+                .await
+                .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        let mut store_edit = blank_update_store();
+        store_edit.description = Some("nope".into());
+        assert!(matches!(
+            update_store(State(state.clone()), seller.clone(), Json(store_edit))
+                .await
+                .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        // Ship.
+        assert!(matches!(
+            update_order_status(
+                State(state.clone()),
+                seller.clone(),
+                Path(order_id.clone()),
+                Json(UpdateOrderStatusRequest {
+                    status: "shipped".into(),
+                    note: None,
+                    courier: None,
+                    tracking_number: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        // Withdraw.
+        assert!(matches!(
+            withdraw(
+                State(state.clone()),
+                seller.clone(),
+                Json(WithdrawRequest {
+                    amount: 1,
+                    method: Some("bKash".into()),
+                }),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Forbidden(_)
+        ));
+        // Cancel stays open so the buyer is not stranded.
+        let ok = update_order_status(
+            State(state),
+            seller,
+            Path(order_id),
+            Json(UpdateOrderStatusRequest {
+                status: "cancelled".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.row.status, "cancelled");
+    }
+
+    #[tokio::test]
+    async fn p2_batch_b_seller_guards() {
+        // Logical scan P2 batch B: variant stock bound, coupon
+        // expiry normalisation + expired-coupon edit, coupon delete
+        // preserving order_coupons history, and the store-profile
+        // bare-city address guard.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "p2b@nook.test", "p2b-store").await;
+        let seller = auth(&seller_id, "p2b@nook.test", "seller");
+
+        // Variant stock: 1,000,000 is a 400 on both inventory
+        // paths; 999,999 (the product bound) passes.
+        let pid = make_product(&state, &seller_id, "p2b@nook.test").await;
+        sqlx::query(
+            "INSERT INTO product_variants (id, product_id, name, price_delta, stock) \
+             VALUES ('v-p2b', ?, 'M', 0, 5)",
+        )
+        .bind(&pid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for err in [
+            update_variant_stock(
+                State(state.clone()),
+                seller.clone(),
+                Path("v-p2b".to_string()),
+                Json(UpdateStockRequest {
+                    stock: Some(1_000_000),
+                    variant_id: None,
+                }),
+            )
+            .await
+            .unwrap_err(),
+            update_inventory(
+                State(state.clone()),
+                seller.clone(),
+                Path(pid.clone()),
+                Json(UpdateStockRequest {
+                    stock: Some(1_000_000),
+                    variant_id: Some("v-p2b".into()),
+                }),
+            )
+            .await
+            .unwrap_err(),
+        ] {
+            assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+            assert!(err.to_string().contains("999,999"), "{err}");
+        }
+        let ok = update_variant_stock(
+            State(state.clone()),
+            seller.clone(),
+            Path("v-p2b".to_string()),
+            Json(UpdateStockRequest {
+                stock: Some(999_999),
+                variant_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok.data.stock, 999_999);
+
+        // Coupon expiry: bare date and +06:00 RFC 3339 both store
+        // as canonical UTC `YYYY-MM-DD HH:MM:SS`.
+        let mk_coupon = |code: &str, expires_at: &str| {
+            create_coupon(
+                State(state.clone()),
+                seller.clone(),
+                Json(CreateCouponRequest {
+                    code: code.into(),
+                    kind: "percent".into(),
+                    percent: Some(10),
+                    off: Some(0),
+                    min_spend: Some(0),
+                    scope: "store".into(),
+                    product_id: None,
+                    max_discount: None,
+                    expires_at: Some(expires_at.into()),
+                    is_select: None,
+                }),
+            )
+        };
+        let bare = mk_coupon("P2BBARE", "2099-01-02").await.unwrap();
+        assert_eq!(bare.data.expires_at.as_deref(), Some("2099-01-02 23:59:59"));
+        let offset = mk_coupon("P2BOFF", "2099-01-02T06:00:00+06:00")
+            .await
+            .unwrap();
+        assert_eq!(
+            offset.data.expires_at.as_deref(),
+            Some("2099-01-02 00:00:00")
+        );
+
+        // Expired coupon stays editable/deactivatable when the
+        // patch does not touch expires_at.
+        sqlx::query("UPDATE product_coupons SET expires_at = '2000-01-01 00:00:00' WHERE id = ?")
+            .bind(&bare.data.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let edited = update_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Path(bare.data.id.clone()),
+            Json(UpdateCouponRequest {
+                percent: Some(25),
+                off: None,
+                min_spend: None,
+                max_discount: None,
+                expires_at: None,
+                active: Some(false),
+                kind: None,
+                is_select: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(edited.data.percent, 25);
+        assert!(!edited.data.active);
+
+        // Delete with only order_coupons history (redemption
+        // released on cancel): soft-delete, history intact.
+        let buyer_id = make_buyer(&pool, "p2b-buyer@nook.test").await;
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-p2b', ?, ?, 'N-p2b', 'cancelled', 100, 100)",
+        )
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_coupons (id, order_id, coupon_id, code, amount) \
+             VALUES ('oc-p2b', 'o-p2b', ?, 'P2BOFF', 10)",
+        )
+        .bind(&offset.data.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let deleted = delete_coupon(
+            State(state.clone()),
+            seller.clone(),
+            Path(offset.data.id.clone()),
+        )
+        .await
+        .unwrap();
+        assert!(!deleted.data.deleted, "history coupon must soft-delete");
+        assert!(!deleted.data.active);
+        let history: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM order_coupons WHERE coupon_id = ?")
+                .bind(&offset.data.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(history, 1, "order_coupons history must survive");
+
+        // Store profile: a bare city never overwrites a fuller
+        // stored address; a fuller address and city-to-city do.
+        sqlx::query("UPDATE stores SET address = 'House 5, Road 2, Dhaka' WHERE id = ?")
+            .bind(&store_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut req = blank_update_store();
+        req.address = Some("Chattogram".into());
+        let ok = update_store(State(state.clone()), seller.clone(), Json(req))
+            .await
+            .unwrap();
+        assert_eq!(ok.data.address.as_deref(), Some("House 5, Road 2, Dhaka"));
+        let mut req = blank_update_store();
+        req.address = Some("House 9, Sylhet".into());
+        let ok = update_store(State(state.clone()), seller.clone(), Json(req))
+            .await
+            .unwrap();
+        assert_eq!(ok.data.address.as_deref(), Some("House 9, Sylhet"));
+        sqlx::query("UPDATE stores SET address = 'Dhaka' WHERE id = ?")
+            .bind(&store_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut req = blank_update_store();
+        req.address = Some("Sylhet".into());
+        let ok = update_store(State(state), seller, Json(req)).await.unwrap();
+        assert_eq!(ok.data.address.as_deref(), Some("Sylhet"));
     }
 }

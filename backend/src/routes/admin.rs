@@ -507,6 +507,14 @@ async fn overview(
             "SELECT COUNT(*) FROM disputes WHERE status NOT IN ('resolved', 'closed')").await?,
         "affiliate_commissions_pending": scalar_i64(pool,
             "SELECT COUNT(*) FROM affiliate_commissions WHERE status = 'pending'").await?,
+        // Affiliate-side queues were missing from the pending
+        // summary (seller KYC/withdrawals above were present), so
+        // affiliate KYC reviews and payout requests never showed
+        // up as work waiting in the overview.
+        "affiliate_kyc_pending": scalar_i64(pool,
+            "SELECT COUNT(*) FROM affiliate_kyc WHERE status = 'pending'").await?,
+        "affiliate_withdrawals_pending": scalar_i64(pool,
+            "SELECT COUNT(*) FROM affiliate_withdrawals WHERE status = 'pending'").await?,
     });
 
     // Recent activity: real rows only, newest first across sources.
@@ -609,7 +617,7 @@ async fn list_users(
         .await?;
     let rows = sqlx::query(&format!(
         "SELECT {USER_COLS} FROM users u {where_sql} \
-         ORDER BY u.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY u.created_at DESC, u.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&role)
     .bind(&role)
@@ -846,7 +854,7 @@ async fn list_stores(
          WHERE (? IS NULL OR st.status = ?) \
            AND (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.slug LIKE ? ESCAPE '\\' \
                 OR st.id = ?) \
-         ORDER BY st.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY st.created_at DESC, st.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -963,7 +971,7 @@ async fn list_products(
         .await?;
     let rows = sqlx::query(&format!(
         "SELECT {PRODUCT_COLS} FROM products p {where_sql} \
-         ORDER BY p.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY p.created_at DESC, p.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -1156,7 +1164,7 @@ async fn list_categories(
     let rows = sqlx::query(&format!(
         "SELECT {CATEGORY_COLS} FROM categories c \
          WHERE (? IS NULL OR c.name LIKE ? ESCAPE '\\' OR c.id LIKE ? ESCAPE '\\') \
-         ORDER BY c.parent_id IS NOT NULL, c.name LIMIT ? OFFSET ?"
+         ORDER BY c.parent_id IS NOT NULL, c.name, c.rowid LIMIT ? OFFSET ?"
     ))
     .bind(&pat)
     .bind(&pat)
@@ -1568,7 +1576,7 @@ async fn list_ipr_reports(
          WHERE (? IS NULL OR status = ?) \
            AND (? IS NULL OR ref LIKE ? ESCAPE '\\' OR holder_name LIKE ? ESCAPE '\\' \
                 OR listing LIKE ? ESCAPE '\\') \
-         ORDER BY created_at DESC LIMIT ? OFFSET ?",
+         ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
     )
     .bind(&status)
     .bind(&status)
@@ -1750,7 +1758,7 @@ async fn list_orders(
         .await?;
     let rows = sqlx::query(&format!(
         "SELECT {ORDER_COLS} FROM orders o {where_sql} \
-         ORDER BY o.placed_at DESC LIMIT ? OFFSET ?"
+         ORDER BY o.placed_at DESC, o.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -2038,7 +2046,7 @@ async fn orders_seller_summary(
                     THEN 1 ELSE 0 END), 0) AS late_orders \
          FROM stores st LEFT JOIN orders o ON o.store_id = st.id \
          WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.id = ?) \
-         GROUP BY st.id ORDER BY sales DESC LIMIT ? OFFSET ?"
+         GROUP BY st.id ORDER BY sales DESC, st.id LIMIT ? OFFSET ?"
     ))
     .bind(&pat)
     .bind(&pat)
@@ -2075,10 +2083,11 @@ async fn orders_seller_summary(
 // No admin resolve endpoint existed (seller resolve is
 // POST /seller/disputes/:id/resolve, buyer counter-offer accept in
 // disputes.rs). This PATCH records the admin decision; a refund
-// amount is capped at the unrefunded goods total and added to
-// orders.refund_total exactly like the seller path, but stock/coin
-// side effects are NOT duplicated here (they belong to the seller
-// resolve path) and no money moves — `money_moved: false`.
+// amount is capped at the unrefunded goods total and applied via
+// the shared `orders::apply_order_refund_in_tx` (refund_total +
+// proportional stock/`sold` restore + pro-rata coins, exactly like
+// seller resolve / buyer counter-offer accept). No cash moves —
+// there is no payment rail — `money_moved: false`.
 
 const DISPUTE_STATUSES: [&str; 5] = ["open", "waiting_seller", "escalated", "resolved", "closed"];
 
@@ -2149,7 +2158,7 @@ async fn list_disputes(
         .await?;
     let rows = sqlx::query(&format!(
         "SELECT {DISPUTE_COLS} FROM disputes d {where_sql} \
-         ORDER BY d.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY d.created_at DESC, d.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -2316,11 +2325,13 @@ async fn patch_dispute(
         ));
     }
     if let Some(amount) = refund {
-        sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
-            .bind(amount)
-            .bind(&order_id)
-            .execute(&mut *tx)
-            .await?;
+        // Shared refund path, after the guarded flip above (the
+        // flip is the once-only guard): refund_total, proportional
+        // stock/`sold` restore and pro-rata coins move together,
+        // same as seller resolve / buyer counter-offer accept.
+        // The helper re-checks the cap/cancelled rules in-tx; an
+        // error drops `tx`, rolling the flip back with it.
+        super::orders::apply_order_refund_in_tx(&mut tx, &order_id, amount).await?;
     }
     audit(
         &mut tx,
@@ -2397,7 +2408,7 @@ async fn list_affiliates(
         .await?;
     let rows = sqlx::query(&format!(
         "SELECT {AFFILIATE_COLS} FROM affiliates {where_sql} \
-         ORDER BY created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -2467,7 +2478,7 @@ async fn get_affiliate(
     }
     aff["links"] = json!(links);
     let clicks: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_click_events WHERE affiliate_id = ?")
+        sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id = ?")
             .bind(&id)
             .fetch_one(&state.pool)
             .await?;
@@ -2587,7 +2598,7 @@ async fn list_affiliate_commissions(
         "SELECT c.*, (SELECT a.name FROM affiliates a WHERE a.id = c.affiliate_id) \
              AS affiliate_name \
          FROM affiliate_commissions c {where_sql} \
-         ORDER BY c.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY c.created_at DESC, c.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -2627,13 +2638,30 @@ async fn patch_affiliate_commission(
             "affiliate commissions are not available yet (migration 031)".into(),
         ));
     }
+    // Re-sync lifecycle first (same as the affiliate.rs admin
+    // approve/reject routes): a commission on a cancelled/refunded
+    // order reverses instead of being approved here.
+    if let Ok(Some(affiliate_id)) = sqlx::query_scalar::<_, String>(
+        "SELECT affiliate_id FROM affiliate_commissions WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        crate::routes::affiliate::sync_lifecycle(&state.pool, Some(&affiliate_id), None).await?;
+    }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT status FROM affiliate_commissions WHERE id = ?")
-            .bind(&id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let current = current.ok_or_else(|| ApiError::NotFound("commission not found".into()))?;
+    let row = sqlx::query(
+        "SELECT affiliate_id, amount_taka, status FROM affiliate_commissions \
+         WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let row = row.ok_or_else(|| ApiError::NotFound("commission not found".into()))?;
+    let affiliate_id: String = row.try_get("affiliate_id")?;
+    let amount: i64 = row.try_get("amount_taka")?;
+    let current: String = row.try_get("status")?;
     if current != "pending" {
         return Err(ApiError::Conflict(format!(
             "only a pending commission can be decided (status is '{current}')"
@@ -2648,6 +2676,38 @@ async fn patch_affiliate_commission(
     .bind(&id)
     .execute(&mut *tx)
     .await?;
+    // Go through the commission ledger like every other decision
+    // path (affiliate.rs admin_transition_commission); this route
+    // must never move commission status off-ledger.
+    let (kind, signed) = if next == "approved" {
+        ("approve", amount)
+    } else {
+        ("reject", -amount)
+    };
+    sqlx::query(
+        "INSERT OR IGNORE INTO affiliate_commission_ledger \
+            (id, commission_id, affiliate_id, kind, amount_taka) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&id)
+    .bind(&affiliate_id)
+    .bind(kind)
+    .bind(signed)
+    .execute(&mut *tx)
+    .await?;
+    if next == "rejected" {
+        // Counted in affiliates.commissions at attribution; a
+        // rejection must take it back out (counter drift).
+        sqlx::query(
+            "UPDATE affiliates SET commissions = MAX(commissions - ?, 0) \
+             WHERE id = ?",
+        )
+        .bind(amount)
+        .bind(&affiliate_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     audit(
         &mut tx,
         &auth.user_id,
@@ -2738,7 +2798,7 @@ async fn list_affiliate_links(
                   WHERE c.link_id = l.id AND c.status IN ('pending', 'approved')) \
                     AS commission_taka \
          FROM affiliate_links l {where_sql} \
-         ORDER BY l.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY l.created_at DESC, l.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -2829,6 +2889,52 @@ async fn finance_summary(
     }))))
 }
 
+/// Derived seller settlement figures inside a write transaction:
+/// (net, completed withdrawals, pending withdrawals, ledger paid).
+/// Net uses the same basis as `finance_seller_settlements`
+/// (gross order totals - commission - refunds, floored at 0).
+async fn seller_settlement_tx(
+    tx: &mut Tx<'_>,
+    store_id: &str,
+    bp: i64,
+) -> Result<(i64, i64, i64, i64)> {
+    let fee = fee_sql(bp);
+    let row = sqlx::query(&format!(
+        "SELECT COALESCE((SELECT SUM(o.total) FROM orders o \
+                           WHERE o.store_id = ? \
+                             AND o.status <> 'cancelled'), 0) AS gross, \
+                COALESCE((SELECT SUM({fee}) FROM orders o \
+                           WHERE o.store_id = ? \
+                             AND o.status <> 'cancelled'), 0) AS commission, \
+                COALESCE((SELECT SUM(o.refund_total) FROM orders o \
+                           WHERE o.store_id = ? \
+                             AND o.status <> 'cancelled'), 0) AS refunds, \
+                COALESCE((SELECT SUM(w.amount) FROM seller_withdrawals w \
+                           WHERE w.store_id = ? \
+                             AND w.status = 'completed'), 0) AS withdrawn, \
+                COALESCE((SELECT SUM(w.amount) FROM seller_withdrawals w \
+                           WHERE w.store_id = ? \
+                             AND w.status = 'pending'), 0) AS pending, \
+                COALESCE((SELECT SUM(l.amount) FROM seller_payout_ledger l \
+                           WHERE l.store_id = ?), 0) AS ledger_paid"
+    ))
+    .bind(store_id)
+    .bind(store_id)
+    .bind(store_id)
+    .bind(store_id)
+    .bind(store_id)
+    .bind(store_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let net = (i(&row, "gross")? - i(&row, "commission")? - i(&row, "refunds")?).max(0);
+    Ok((
+        net,
+        i(&row, "withdrawn")?,
+        i(&row, "pending")?,
+        i(&row, "ledger_paid")?,
+    ))
+}
+
 async fn finance_seller_settlements(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -2877,7 +2983,7 @@ async fn finance_seller_settlements(
                            WHERE l.store_id = st.id), 0) AS ledger_paid \
          FROM stores st \
          WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.id = ?) \
-         ORDER BY gross DESC LIMIT ? OFFSET ?"
+         ORDER BY gross DESC, st.id LIMIT ? OFFSET ?"
     ))
     .bind(&pat)
     .bind(&pat)
@@ -2899,11 +3005,16 @@ async fn finance_seller_settlements(
             "store_id": s(r, "store_id")?, "store_name": s(r, "store_name")?,
             "payout_method": os(r, "payout_method")?,
             "payout_account_masked": mask_account(os(r, "payout_account")?),
+            // Admin-only endpoint: full destination needed to pay.
+            "payout_account": os(r, "payout_account")?,
             "gross": gross, "commission": commission, "refunds": refunds,
             "net": net, "withdrawn": withdrawn, "pending": pending,
             "ledger_paid": ledger_paid,
             "payable": (net - withdrawn - ledger_paid).max(0),
-            "available": (net - withdrawn - pending).max(0),
+            // Available must also subtract ledger settlements, or
+            // the same taka looks withdrawable twice (once via the
+            // ledger, once via a seller withdrawal).
+            "available": (net - withdrawn - pending - ledger_paid).max(0),
             "money_moved": false,
             "source": "derived_from_orders_and_withdrawal_records",
         }));
@@ -2921,6 +3032,8 @@ fn withdrawal_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "method": s(r, "method")?,
         "payout_account_masked": mask_account(
             os(r, "payout_account").unwrap_or(None)),
+        // Admin-only endpoint: full destination needed to pay.
+        "payout_account": os(r, "payout_account").unwrap_or(None),
         "status": s(r, "status")?, "reference": os(r, "reference")?,
         "created_at": s(r, "created_at")?,
         "money_moved": false,
@@ -2958,7 +3071,7 @@ async fn list_withdrawals(
     .await?;
     let rows = sqlx::query(&format!(
         "SELECT {WITHDRAWAL_COLS} FROM seller_withdrawals w {where_sql} \
-         ORDER BY w.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY w.created_at DESC, w.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&status)
     .bind(&status)
@@ -3003,17 +3116,32 @@ async fn patch_withdrawal(
         ));
     }
     let why = reason(&body.reason)?;
+    let bp = crate::settings::commission_bp(&state.pool).await;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current: Option<String> =
-        sqlx::query_scalar("SELECT status FROM seller_withdrawals WHERE id = ?")
-            .bind(&id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let current = current.ok_or_else(|| ApiError::NotFound("withdrawal not found".into()))?;
+    let row = sqlx::query("SELECT status, store_id, amount FROM seller_withdrawals WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let row = row.ok_or_else(|| ApiError::NotFound("withdrawal not found".into()))?;
+    let current: String = row.try_get("status")?;
     if current != "pending" {
         return Err(ApiError::Conflict(format!(
             "only a pending withdrawal can change status (status is '{current}')"
         )));
+    }
+    if next == "completed" {
+        // Double-pay guard: ledger settlements already recorded for
+        // this store reduce what a withdrawal may complete for.
+        let store_id: String = row.try_get("store_id")?;
+        let amount: i64 = row.try_get("amount")?;
+        let (net, withdrawn, _pending, ledger_paid) =
+            seller_settlement_tx(&mut tx, &store_id, bp).await?;
+        let available = (net - withdrawn - ledger_paid).max(0);
+        if amount > available {
+            return Err(ApiError::Conflict(format!(
+                "withdrawal of ৳{amount} exceeds the store's available                  balance of ৳{available} after recorded ledger settlements"
+            )));
+        }
     }
     sqlx::query(
         "UPDATE seller_withdrawals SET status = ? \
@@ -3078,11 +3206,13 @@ async fn finance_transactions(
     let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM ({union_sql})"))
         .fetch_one(&state.pool)
         .await?;
-    let rows = sqlx::query(&format!("{union_sql} ORDER BY at DESC LIMIT ? OFFSET ?"))
-        .bind(limit)
-        .bind(offset)
-        .fetch_all(&state.pool)
-        .await?;
+    let rows = sqlx::query(&format!(
+        "{union_sql} ORDER BY at DESC, source, id, reference LIMIT ? OFFSET ?"
+    ))
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&state.pool)
+    .await?;
     let mut items = Vec::new();
     for r in &rows {
         items.push(json!({
@@ -3137,7 +3267,7 @@ async fn list_coupons(
     let rows = sqlx::query(&format!(
         "SELECT {COUPON_COLS} FROM product_coupons pc \
          WHERE (? IS NULL OR pc.code LIKE ? ESCAPE '\\') \
-         ORDER BY pc.scope = 'sitewide' DESC, pc.code LIMIT ? OFFSET ?"
+         ORDER BY pc.scope = 'sitewide' DESC, pc.code, pc.rowid LIMIT ? OFFSET ?"
     ))
     .bind(&pat)
     .bind(&pat)
@@ -3241,6 +3371,13 @@ fn validate_coupon_fields(body: &CouponBody) -> Result<()> {
             }
         }
     }
+    if let Some(exp) = clean(&body.expires_at) {
+        if crate::pricing::parse_expires_at(&exp).is_none() {
+            return Err(ApiError::BadRequest(
+                "expires_at must be YYYY-MM-DD or YYYY-MM-DD HH:MM:SS (UTC)".into(),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -3266,25 +3403,84 @@ async fn patch_coupon(
     validate_coupon_fields(&body)?;
     let why = clean(&body.reason).unwrap_or_default();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current = sqlx::query("SELECT active, code FROM product_coupons WHERE id = ?")
-        .bind(&id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
+    let current = sqlx::query(
+        "SELECT active, code, kind, percent, off, scope, product_id, store_id \
+         FROM product_coupons WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
     let current_active: i64 = current.try_get("active")?;
     let current_code: String = current.try_get("code")?;
     if let Some(code) = body.code.as_deref().map(str::trim) {
-        if code != current_code {
-            let dup: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE code = ?")
-                    .bind(code)
-                    .fetch_one(&mut *tx)
-                    .await?;
+        if !code.eq_ignore_ascii_case(&current_code) {
+            let dup: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM product_coupons \
+                 WHERE UPPER(code) = UPPER(?) AND id <> ?",
+            )
+            .bind(code)
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?;
             if dup > 0 {
                 return Err(ApiError::Conflict(format!(
                     "coupon code '{code}' already exists"
                 )));
             }
+        }
+    }
+    // Effective (stored + patch) values must satisfy the same rules
+    // create_coupon enforces.
+    let eff_kind: String = body.kind.clone().unwrap_or(current.try_get("kind")?);
+    let eff_percent: i64 = body
+        .percent
+        .unwrap_or(current.try_get::<Option<i64>, _>("percent")?.unwrap_or(0));
+    let eff_off: i64 = body
+        .off
+        .unwrap_or(current.try_get::<Option<i64>, _>("off")?.unwrap_or(0));
+    if eff_kind == "percent" && eff_percent <= 0 {
+        return Err(ApiError::BadRequest(
+            "percent coupons need percent > 0".into(),
+        ));
+    }
+    if eff_kind == "flat" && eff_off <= 0 {
+        return Err(ApiError::BadRequest("flat coupons need off > 0".into()));
+    }
+    let eff_scope: String = body.scope.clone().unwrap_or(current.try_get("scope")?);
+    let eff_product =
+        clean(&body.product_id).or(current.try_get::<Option<String>, _>("product_id")?);
+    let eff_store = clean(&body.store_id).or(current.try_get::<Option<String>, _>("store_id")?);
+    if eff_scope == "product" && eff_product.is_none() {
+        return Err(ApiError::BadRequest(
+            "product-scope coupons need product_id".into(),
+        ));
+    }
+    if eff_scope == "store" && eff_store.is_none() {
+        return Err(ApiError::BadRequest(
+            "store-scope coupons need store_id".into(),
+        ));
+    }
+    if let Some(pid) = clean(&body.product_id) {
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE id = ?")
+            .bind(&pid)
+            .fetch_one(&mut *tx)
+            .await?;
+        if exists == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "product '{pid}' does not exist"
+            )));
+        }
+    }
+    if let Some(sid) = clean(&body.store_id) {
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
+            .bind(&sid)
+            .fetch_one(&mut *tx)
+            .await?;
+        if exists == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "store '{sid}' does not exist"
+            )));
         }
     }
     sqlx::query(
@@ -3374,7 +3570,7 @@ async fn list_reviews(
                 (SELECT p.name FROM products p WHERE p.id = r.product_id) \
                     AS product_name \
          FROM reviews r {where_sql} \
-         ORDER BY r.created_at DESC LIMIT ? OFFSET ?"
+         ORDER BY r.created_at DESC, r.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&pat)
     .bind(&pat)
@@ -3701,7 +3897,7 @@ async fn list_admins(
     let rows = sqlx::query(&format!(
         "SELECT {USER_COLS} FROM users u WHERE u.role = 'admin' \
          AND (? IS NULL OR u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\') \
-         ORDER BY u.created_at LIMIT ? OFFSET ?"
+         ORDER BY u.created_at, u.rowid LIMIT ? OFFSET ?"
     ))
     .bind(&pat)
     .bind(&pat)
@@ -3738,7 +3934,7 @@ async fn settings_json(pool: &SqlitePool) -> Value {
             "no payment gateway / settlement rail: finance is derived, money_moved is always false; seller payout ledger is record-keeping only",
             "affiliate commission rate not decided (affiliates.commission_rate is NULL unless a campaign sets it)",
             "seller_withdrawals has no approved/rejected status (pending|completed|failed|cancelled only)",
-            "admin dispute refund records refund_amount/orders.refund_total but does not restore stock/coins (seller resolve path owns those side effects)",
+            "admin dispute refund applies the shared refund path (refund_total + proportional stock/coins); no cash moves, there is no payment rail",
             "admin finance basis is non-cancelled orders; seller finance basis is completed orders only",
         ],
     })
@@ -3898,7 +4094,7 @@ async fn notifications_recent(
                 (SELECT u.email FROM users u WHERE u.id = n.user_id) AS user_email, \
                 n.kind, n.title, n.body, n.read, n.created_at, n.order_id, \
                 n.target_url \
-         FROM notifications n ORDER BY n.created_at DESC LIMIT ? OFFSET ?",
+         FROM notifications n ORDER BY n.created_at DESC, n.rowid DESC LIMIT ? OFFSET ?",
     )
     .bind(limit)
     .bind(offset)
@@ -3984,6 +4180,25 @@ async fn hide_store_products(tx: &mut Tx<'_>, store_id: &str) -> Result<()> {
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// Status a suspended store returns to on reactivate. A store
+/// whose seller KYC is on file but not approved (pending /
+/// under_review / rejected) goes back to `pending`, never
+/// `active` — reactivation must not promote a KYC-pending store
+/// past verification. Stores with no KYC row are legacy stores
+/// that were active before KYC existed; restoring them to
+/// `active` is a restore, not a promotion.
+async fn reactivate_store_status(tx: &mut Tx<'_>, store_id: &str) -> Result<&'static str> {
+    let kyc: Option<String> =
+        sqlx::query_scalar("SELECT status FROM seller_kyc WHERE store_id = ?")
+            .bind(store_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    Ok(match kyc.as_deref() {
+        Some("approved") | None => "active",
+        Some(_) => "pending",
+    })
 }
 
 async fn restore_store_products(tx: &mut Tx<'_>, store_id: &str) -> Result<()> {
@@ -4085,15 +4300,19 @@ async fn patch_user_suspension(
             .fetch_all(&mut *tx)
             .await?;
             for store_id in &stores {
+                let restored = reactivate_store_status(&mut tx, store_id).await?;
                 sqlx::query(
-                    "UPDATE stores SET status = 'active', \
+                    "UPDATE stores SET status = ?, \
                      suspension_reason = NULL, suspended_via_user = 0 \
                      WHERE id = ?",
                 )
+                .bind(restored)
                 .bind(store_id)
                 .execute(&mut *tx)
                 .await?;
-                restore_store_products(&mut tx, store_id).await?;
+                if restored == "active" {
+                    restore_store_products(&mut tx, store_id).await?;
+                }
             }
         }
         _ => unreachable!(),
@@ -4155,6 +4374,7 @@ async fn patch_store_suspension(
             "you cannot suspend your own store".into(),
         ));
     }
+    let mut reactivated_to: Option<&str> = None;
     match action.as_str() {
         "warning" => {}
         "suspend" => {
@@ -4176,15 +4396,20 @@ async fn patch_store_suspension(
             if current != "suspended" {
                 return Err(ApiError::Conflict("store is not suspended".into()));
             }
+            let restored = reactivate_store_status(&mut tx, &id).await?;
             sqlx::query(
-                "UPDATE stores SET status = 'active', \
+                "UPDATE stores SET status = ?, \
                  suspension_reason = NULL, suspended_via_user = 0 \
                  WHERE id = ?",
             )
+            .bind(restored)
             .bind(&id)
             .execute(&mut *tx)
             .await?;
-            restore_store_products(&mut tx, &id).await?;
+            if restored == "active" {
+                restore_store_products(&mut tx, &id).await?;
+            }
+            reactivated_to = Some(restored);
         }
         _ => unreachable!(),
     }
@@ -4199,7 +4424,7 @@ async fn patch_store_suspension(
     .await?;
     let after = match action.as_str() {
         "suspend" => "suspended",
-        "reactivate" => "active",
+        "reactivate" => reactivated_to.unwrap_or("active"),
         _ => current.as_str(),
     };
     audit(
@@ -4650,7 +4875,8 @@ async fn create_payout_ledger(
         return Err(ApiError::BadRequest("amount must be > 0".into()));
     }
     let store_id = body.store_id.trim().to_string();
-    let fee = fee_sql(crate::settings::commission_bp(&state.pool).await);
+    let bp = crate::settings::commission_bp(&state.pool).await;
+    let fee = fee_sql(bp);
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
         .bind(&store_id)
@@ -4658,6 +4884,18 @@ async fn create_payout_ledger(
         .await?;
     if exists == 0 {
         return Err(ApiError::NotFound("store not found".into()));
+    }
+    // Double-pay guard: a ledger settlement may not exceed what is
+    // still available after completed + pending withdrawals and
+    // earlier ledger settlements.
+    let (net, withdrawn, pending, ledger_paid) =
+        seller_settlement_tx(&mut tx, &store_id, bp).await?;
+    let available = (net - withdrawn - pending - ledger_paid).max(0);
+    if body.amount > available {
+        return Err(ApiError::Conflict(format!(
+            "settlement of ৳{} exceeds the store's available balance              of ৳{available} after withdrawals and recorded ledger settlements",
+            body.amount
+        )));
     }
     // Snapshot the derived settlement figures at record time.
     let snap = sqlx::query(&format!(
@@ -4759,10 +4997,14 @@ async fn create_coupon(
     let why = clean(&body.reason).unwrap_or_default();
     let id = Uuid::new_v4().to_string();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let dup: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE code = ?")
-        .bind(&code)
-        .fetch_one(&mut *tx)
-        .await?;
+    // Checkout resolves codes case-insensitively (UPPER(code)), so
+    // the duplicate check must too, or 'nook10' + 'NOOK10' both
+    // exist and checkout picks one arbitrarily.
+    let dup: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE UPPER(code) = UPPER(?)")
+            .bind(&code)
+            .fetch_one(&mut *tx)
+            .await?;
     if dup > 0 {
         return Err(ApiError::Conflict(format!(
             "coupon code '{code}' already exists"
@@ -5340,6 +5582,98 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn patch_dispute_refund_restores_stock_and_coins_once() {
+        // Shared-helper wiring: an admin refund of half the goods
+        // total restores 1 of 2 units, decrements `sold`, returns
+        // half the spent coins and lands in refund_total — the old
+        // bare refund_total UPDATE moved none of stock/coins. A
+        // second resolve is a 409 and moves nothing again.
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        // Order took 2 units (stock 10 -> 8, sold 2) and spent 100
+        // coins; goods are 1000 (subtotal, no discounts).
+        sqlx::query("UPDATE products SET stock = 8, sold = 2 WHERE id = 'prod1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orders SET coins_used = 100 WHERE id = 'order1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('item1', 'order1', 'prod1', 'Widget', 500, 2, 1000)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, response_due_at) \
+             VALUES ('disp1', 'order1', 'buyer1', 'store1', 'damaged', 'escalated', 'broken', datetime('now', '+5 days'))",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let body = || DisputeBody {
+            status: "resolved".into(),
+            resolution_note: Some("half refund".into()),
+            refund_amount: Some(500),
+            reason: None,
+        };
+        let out = patch_dispute(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("disp1".into()),
+            None,
+            Json(body()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "resolved");
+        assert_eq!(out.0.data["refund_amount"], 500);
+        let (stock, sold): (i64, i64) =
+            sqlx::query_as("SELECT stock, sold FROM products WHERE id = 'prod1'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!((stock, sold), (9, 1), "half refund restores 1 of 2 units");
+        let refund_total: i64 =
+            sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = 'order1'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(refund_total, 500);
+        let refunded_coins: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
+             WHERE order_id = 'order1' AND reason = 'refund'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(refunded_coins, 50, "half the spent coins returned");
+
+        assert!(matches!(
+            patch_dispute(
+                State(state.clone()),
+                auth("admin1", "admin"),
+                Path("disp1".into()),
+                None,
+                Json(body()),
+            )
+            .await
+            .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        let refund_total: i64 =
+            sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = 'order1'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(refund_total, 500, "second resolve refunds nothing again");
     }
 
     #[tokio::test]
@@ -6206,5 +6540,417 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+    #[tokio::test]
+    async fn affiliate_detail_clicks_and_commission_decision_writes_ledger() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_user(&state.pool, "affuser1", "buyer").await;
+        sqlx::query(
+            "INSERT INTO affiliates (id, user_id, name, email, channel, code, status) \
+             VALUES ('aff1', 'affuser1', 'Aff', 'aff@example.com', 'Influencer', \
+                     'NK-AF-ADMIN1', 'approved')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_links (id, affiliate_id, code, status) \
+             VALUES ('link1', 'aff1', 'NK-AF-LINK01', 'active')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_clicks (id, link_id, affiliate_id) \
+             VALUES ('click1', 'link1', 'aff1')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        // Detail read used to 500 on the renamed click table.
+        let out = get_affiliate(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("aff1".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["clicks_total"], 1);
+        // Orphan commission route goes through the ledger.
+        sqlx::query(
+            "INSERT INTO affiliate_commissions \
+                (id, affiliate_id, amount_taka, status) \
+             VALUES ('com1', 'aff1', 250, 'pending'), ('com2', 'aff1', 100, 'pending')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let out = patch_affiliate_commission(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("com1".into()),
+            None,
+            Json(StatusBody {
+                status: "approved".into(),
+                reason: Some("verified".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "approved");
+        let _ = patch_affiliate_commission(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("com2".into()),
+            None,
+            Json(StatusBody {
+                status: "rejected".into(),
+                reason: Some("fraud".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let ledger: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT kind, amount_taka FROM affiliate_commission_ledger ORDER BY rowid",
+        )
+        .fetch_all(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            ledger,
+            vec![("approve".to_string(), 250), ("reject".to_string(), -100)]
+        );
+    }
+
+    #[tokio::test]
+    async fn reactivate_does_not_promote_kyc_pending_store() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        sqlx::query("INSERT INTO seller_kyc (store_id, status) VALUES ('store1', 'pending')")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE products SET status = 'active' WHERE id = 'prod1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let _ = patch_store_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("store1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "suspend".into(),
+                reason: Some("reports".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let out = patch_store_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("store1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "reactivate".into(),
+                reason: Some("appeal".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "pending");
+        let prod: String = sqlx::query_scalar("SELECT status FROM products WHERE id = 'prod1'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            prod, "draft",
+            "hidden products stay hidden until KYC approves"
+        );
+        // Once KYC is approved, suspend + reactivate returns active.
+        sqlx::query("UPDATE seller_kyc SET status = 'approved' WHERE store_id = 'store1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let _ = patch_store_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("store1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "suspend".into(),
+                reason: Some("reports again".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let out = patch_store_suspension(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("store1".into()),
+            None,
+            Json(SuspensionBody {
+                action: "reactivate".into(),
+                reason: Some("appeal accepted".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "active");
+    }
+
+    #[tokio::test]
+    async fn ledger_settlement_reduces_available_and_caps_double_pay() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        // net = 1060 - 50 commission = 1010.
+        let _ = create_payout_ledger(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(PayoutLedgerBody {
+                store_id: "store1".into(),
+                amount: 400,
+                note: Some("cash settled".into()),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let settlements = finance_seller_settlements(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(ListQuery {
+                q: None,
+                status: None,
+                role: None,
+                category: None,
+                store_id: None,
+                action: None,
+                page: 1,
+                per_page: 20,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(settlements.0.items[0]["available"], 610);
+        assert_eq!(settlements.0.items[0]["payout_account"], "01712345678");
+        // A second settlement beyond available is refused.
+        let err = create_payout_ledger(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(PayoutLedgerBody {
+                store_id: "store1".into(),
+                amount: 611,
+                note: Some("double pay".into()),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        // A seller withdrawal completing beyond net - ledger is refused.
+        sqlx::query(
+            "INSERT INTO seller_withdrawals \
+             (id, store_id, user_id, amount, method, status, reference) \
+             VALUES ('wd-big', 'store1', 'seller1', 700, 'bKash', 'pending', 'WD-BIG')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let err = patch_withdrawal(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("wd-big".into()),
+            None,
+            Json(StatusBody {
+                status: "completed".into(),
+                reason: Some("paid".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+    }
+
+    fn coupon_body() -> CouponBody {
+        CouponBody {
+            active: None,
+            code: None,
+            kind: None,
+            percent: None,
+            off: None,
+            min_spend: None,
+            max_discount: None,
+            expires_at: None,
+            scope: None,
+            product_id: None,
+            store_id: None,
+            is_select: None,
+            reason: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn coupon_patch_enforces_create_rules() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let mut body = coupon_body();
+        body.code = Some("SAVE10".into());
+        body.kind = Some("percent".into());
+        body.percent = Some(10);
+        let (_, out) = create_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap();
+        let id = out.0.data["id"].as_str().unwrap().to_string();
+
+        // Case-variant duplicate code: checkout matches UPPER(code),
+        // so create must refuse it too.
+        let mut body = coupon_body();
+        body.code = Some("save10".into());
+        body.kind = Some("percent".into());
+        body.percent = Some(5);
+        let err = create_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+
+        // Patch percent to 0 on a percent coupon: refused (create rule).
+        let mut body = coupon_body();
+        body.percent = Some(0);
+        let err = patch_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(id.clone()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+
+        // Switch kind to flat without an off amount: refused.
+        let mut body = coupon_body();
+        body.kind = Some("flat".into());
+        let err = patch_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(id.clone()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+
+        // Move scope to product with no product_id: refused.
+        let mut body = coupon_body();
+        body.scope = Some("product".into());
+        let err = patch_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(id.clone()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+
+        // Nonexistent product target: refused.
+        let mut body = coupon_body();
+        body.scope = Some("product".into());
+        body.product_id = Some("nope".into());
+        let err = patch_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(id.clone()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+
+        // Unparsable expiry: refused instead of silently dead.
+        let mut body = coupon_body();
+        body.expires_at = Some("next friday".into());
+        let err = patch_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(id.clone()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+
+        // A valid patch still works.
+        let mut body = coupon_body();
+        body.percent = Some(15);
+        let out = patch_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(id),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["percent"], 15);
+    }
+
+    #[tokio::test]
+    async fn overview_pending_includes_affiliate_kyc_and_withdrawals() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_user(&state.pool, "affuser1", "buyer").await;
+        sqlx::query(
+            "INSERT INTO affiliates (id, user_id, name, email, channel, code, status) \
+             VALUES ('aff1', 'affuser1', 'Aff', 'aff@example.com', 'Influencer', 'NK-AF-ONE', 'approved')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_kyc \
+                (affiliate_id, full_name, nid_number, phone, payment_kind, payment_account, status) \
+             VALUES ('aff1', 'Aff One', '1234567890123', '01712345678', 'bkash', '01712345678', 'pending')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_withdrawals (id, affiliate_id, amount_taka, status) \
+             VALUES ('awd1', 'aff1', 600, 'pending')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let out = overview(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(DaysQuery { days: Some(7) }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["pending"]["affiliate_kyc_pending"], 1);
+        assert_eq!(out.0.data["pending"]["affiliate_withdrawals_pending"], 1);
     }
 }
