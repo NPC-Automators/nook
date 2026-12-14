@@ -201,7 +201,14 @@
     }
     function csvDownload(filename, rows) {
       var csv = rows.map(function (r) {
-        return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
+        return r.map(function (c) {
+          var v = String(c == null ? '' : c);
+          // Formula-injection guard: a cell starting with = + - @
+          // (or tab/CR, optionally after spaces) is text, not a
+          // spreadsheet formula, when the export is opened.
+          if (/^\s*[=+\-@\t\r]/.test(v)) v = "'" + v;
+          return '"' + v.replace(/"/g, '""') + '"';
+        }).join(',');
       }).join('\n');
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));

@@ -580,12 +580,27 @@ function otpErrorText(err) {
   if (/invalid otp/i.test(msg)) return L("Wrong code. Check the email and try again.", "ভুল কোড। ইমেইল দেখে আবার চেষ্টা করুন।");
   return L("Could not verify the code. Try again.", "কোড যাচাই করা যায়নি। আবার চেষ্টা করুন।");
 }
+function otpRecipientHint() {
+  // Pending JWT payload carries the admin's own email; show it
+  // masked so an admin with several inboxes checks the right one
+  // (2026-12-14 wrong-code report: screen never said which email).
+  try {
+    const payload = JSON.parse(atob(otpPendingToken().split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    const email = String(payload.email || "");
+    const [name, domain] = email.split("@");
+    if (!name || !domain) return "";
+    return `${name.slice(0, 2)}•••@${domain}`;
+  } catch { return ""; }
+}
 function renderOtpGate() {
+  const hint = otpRecipientHint();
   root.innerHTML = `<div class="adm-gate"><div class="adm-gate-card">
     <span class="adm-gate-mark">nook<span class="adm-dot">.</span></span>
     <span class="adm-gate-icon">${icon("shield", 27)}</span>
     <h1>${L("Enter admin login code", "অ্যাডমিন লগইন কোড দিন")}</h1>
-    <p>${L("A 6-digit code was sent to your email. It expires in 5 minutes.", "আপনার ইমেইলে ৬-সংখ্যার কোড পাঠানো হয়েছে। ৫ মিনিটে মেয়াদ শেষ হবে।")}</p>
+    <p>${hint
+      ? L(`A 6-digit code was sent to ${hint}. It expires in 5 minutes. Use only the newest email.`, `${hint} ঠিকানায় ৬-সংখ্যার কোড পাঠানো হয়েছে। ৫ মিনিটে মেয়াদ শেষ হবে। শুধু সবচেয়ে নতুন ইমেইলের কোডটি ব্যবহার করুন।`)
+      : L("A 6-digit code was sent to your email. It expires in 5 minutes.", "আপনার ইমেইলে ৬-সংখ্যার কোড পাঠানো হয়েছে। ৫ মিনিটে মেয়াদ শেষ হবে।")}</p>
     <form id="adm-otp-form" class="adm-otp-form" autocomplete="off">
       <input id="adm-otp-code" class="adm-input adm-otp-input" inputmode="numeric"
         pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"

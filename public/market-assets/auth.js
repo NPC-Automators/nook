@@ -38,12 +38,13 @@ import { label as local, storeLanguage, t } from "./store-language.js";
   const errorMatch = hash.match(/[#&]auth_error=([^&]+)/);
   if (!tokenMatch && !errorMatch) {
     try {
-      if (sessionStorage.getItem("nook-auth-error")) {
+      const savedError = sessionStorage.getItem("nook-auth-error");
+      if (savedError) {
         sessionStorage.removeItem("nook-auth-error");
         window.addEventListener("DOMContentLoaded", () => {
           const toast = document.getElementById("toast") ?? document.getElementById("suite-toast");
           if (!toast) return;
-          toast.textContent = local("Social login failed. Please try again.");
+          toast.textContent = local("Social login failed. Please try again.") + (savedError && savedError !== "1" ? ` (${savedError})` : "");
           toast.classList.add("visible");
           setTimeout(() => toast.classList.remove("visible"), 3200);
         });
@@ -55,7 +56,7 @@ import { label as local, storeLanguage, t } from "./store-language.js";
   if (tokenMatch) {
     try { setToken(decodeURIComponent(tokenMatch[1])); } catch {}
   } else {
-    try { sessionStorage.setItem("nook-auth-error", "1"); } catch {}
+    try { sessionStorage.setItem("nook-auth-error", decodeURIComponent(errorMatch[1])); } catch {}
   }
   window.location.reload();
 })();
@@ -286,6 +287,7 @@ const AUTH_ERRORS = {
      so map it to the same copy as the real backend message. */
   "unauthorized": ["Invalid email or password", "ভুল ইমেইল বা পাসওয়ার্ড।"],
   "invalid email or password": ["Invalid email or password", "ভুল ইমেইল বা পাসওয়ার্ড।"],
+  "password did not match; if you signed up with google, use the google button": ["Password did not match. If you signed up with Google, use the Google button below.", "পাসওয়ার্ড মেলেনি। Google দিয়ে অ্যাকাউন্ট খুলে থাকলে নিচের Google বাটন ব্যবহার করুন।"],
   "invalid email address": ["Invalid email address.", "সঠিক ইমেইল ঠিকানা লিখুন।"],
   "name must not be empty": ["Name must not be empty.", "নাম খালি রাখা যাবে না।"],
   "password must be at least 8 characters": ["Password must be at least 8 characters.", "পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।"],
@@ -357,7 +359,7 @@ function render(mode) {
       `<div class="auth-features">` +
         `<div class="auth-feature"><span class="auth-feature-icon">${ICON_BOLT}</span><span>${local("Exclusive Deals")}</span></div>` +
         `<div class="auth-feature"><span class="auth-feature-icon">${ICON_SHIELD}</span><span>${local("Secure & Trusted")}</span></div>` +
-        `<div class="auth-feature"><span class="auth-feature-icon">${ICON_HEADSET}</span><span>${local("24/7 Support")}</span></div>` +
+        `<div class="auth-feature"><span class="auth-feature-icon">${ICON_HEADSET}</span><span>${local("Help center")}</span></div>` +
       `</div>` +
       `<div class="auth-illustration">${ILLUSTRATION_SVG}</div>` +
     `</aside>` +
@@ -379,7 +381,8 @@ function render(mode) {
       `</form>` +
       // D4-19 port: forgot-password entry (sign-in only) -> existing
       // help article, which honestly states reset is unavailable
-      // (no email configured). No fake reset flow.
+      // (email service sends admin sign-in codes only; reset email
+      // is not wired up). No fake reset flow.
       (isLogin
         ? `<p class="panel-note" style="margin:0;text-align:right"><a class="auth-switch-btn" style="text-decoration:none" href="/commerce.html?view=help&article=acct-password">${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</a></p>`
         : "") +
@@ -498,11 +501,13 @@ function render(mode) {
     const submit = form.querySelector("[type='submit']");
     const submitHtml = submit.innerHTML;
     submit.disabled = true;
+    let submittedEmail = "";
     submit.classList.add("is-loading");
     submit.innerHTML = `<span class="auth-spinner" aria-hidden="true"></span><span>${isLogin ? local("Signing in…") : local("Creating account…")}</span>`;
     try {
       const data = new FormData(form);
       const email = String(data.get("email") || "").trim();
+      submittedEmail = email;
       const password = String(data.get("password") || "");
       const name = String(data.get("name") || "").trim();
       const phone = String(data.get("phone") || "").trim();
@@ -537,6 +542,24 @@ function render(mode) {
       currentMode = null;
       window.dispatchEvent(new CustomEvent("nook:auth-changed"));
     } catch (err) {
+      // Google-style existing-account flow: register with an email
+      // that already has an account (409 = password did not verify;
+      // a correct password signs in server-side) switches straight
+      // to the sign-in form, email prefilled, password empty.
+      if (!isLogin && err?.status === 409) {
+        render("login");
+        const loginForm = body.querySelector("[data-auth-form]");
+        const emailInput = loginForm?.querySelector('input[name="email"]');
+        const passwordInput = loginForm?.querySelector('input[name="password"]');
+        const loginError = body.querySelector("[data-auth-error]");
+        if (emailInput) emailInput.value = submittedEmail;
+        if (loginError) {
+          loginError.textContent = localAuthError(err?.message || "An account with this email already exists. Sign in instead.");
+          loginError.hidden = false;
+        }
+        if (passwordInput) passwordInput.focus();
+        return;
+      }
       // ApiError carries the backend's message (e.g. "invalid email or
       // password"); network failures carry a plain message too.
       showError(err?.message || local("Something went wrong. Please try again."));

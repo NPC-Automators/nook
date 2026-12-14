@@ -80,7 +80,17 @@
   }
   function isExpired(c) {
     const exp = c.expires_at || c.expiry || c.valid_until;
-    return !!exp && new Date(exp).getTime() < Date.now();
+    if (!exp) return false;
+    // expires_at is stored UTC ("YYYY-MM-DD HH:MM:SS" or date-only);
+    // parse it as UTC, not browser-local, or expiry shifts by the
+    // viewer's offset. Date-only = end of that UTC day, matching
+    // the backend parser (pricing::parse_expires_at).
+    const raw = String(exp);
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+      ? raw + "T23:59:59Z"
+      : raw.replace(" ", "T") + (/Z$|[+-]\d{2}:?\d{2}$/.test(raw) ? "" : "Z");
+    const t = new Date(iso).getTime();
+    return !Number.isNaN(t) && t < Date.now();
   }
   function isActive(c) { return c.active === true || c.active === 1 || c.status === "active"; }
 

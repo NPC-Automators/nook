@@ -6,7 +6,9 @@
    Every status change here is a record only — no money moves. Gross
    sales (GMV) is never labelled platform revenue; commission revenue is
    shown separately with the rate from the API. Payout destinations are
-   rendered exactly as the API masks them, never reconstructed. */
+   rendered exactly as the API returns them, never reconstructed.
+   Affiliate/seller payout destinations come from admin-only
+   endpoints (full account, needed to pay manually). */
 (function () {
   'use strict';
 
@@ -192,7 +194,14 @@
     }
     function csvDownload(filename, rows) {
       var csv = rows.map(function (r) {
-        return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(',');
+        return r.map(function (c) {
+          var v = String(c == null ? '' : c);
+          // Formula-injection guard: a cell starting with = + - @
+          // (or tab/CR, optionally after spaces) is text, not a
+          // spreadsheet formula, when the export is opened.
+          if (/^\s*[=+\-@\t\r]/.test(v)) v = "'" + v;
+          return '"' + v.replace(/"/g, '""') + '"';
+        }).join(',');
       }).join('\n');
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -315,7 +324,7 @@
       }
       function render(data, ledger) {
         var rows = data.items.map(function (r, i) {
-          var payable = num0(pick(r, 'payable'));
+          var payable = num0(pick(r, 'available', 'payable'));
           return '<tr><td>' + esc(pick(r, 'store_name', 'store', 'seller_name', 'seller') || '—') + '</td>' +
             '<td class="adm-num">' + money(pick(r, 'gross', 'gross_sales', 'sales', 'eligible_sales')) + '</td>' +
             '<td class="adm-num">' + money(pick(r, 'commission', 'commission_amount')) +
@@ -357,7 +366,7 @@
             { label: L('Actions', 'অ্যাকশন') }
           ], rows) : emptyHtml(L('No seller settlement records yet.', 'এখনো বিক্রেতা নিষ্পত্তির রেকর্ড নেই।'))) +
           '<div class="adm-pagination" data-pager></div>' +
-          '<p class="adm-muted">' + esc(L('Formula: net = gross sales − commission; payable = net − ledger paid. "Mark settled" only records the settlement in the payout ledger (money_moved: false) — pay the seller outside Nook first, then record it here with the reference as the note.',
+          '<p class="adm-muted">' + esc(L('Formula: net = gross sales − commission; payable = net − withdrawn − ledger paid; available also subtracts pending withdrawals, and settlement recording is capped at available. "Mark settled" only records the settlement in the payout ledger (money_moved: false) — pay the seller outside Nook first, then record it here with the reference as the note.',
             'সূত্র: নিট = মোট বিক্রয় − কমিশন; প্রদেয় = নিট − লেজারে পরিশোধিত। "নিষ্পত্তি চিহ্নিত করুন" শুধু পেআউট লেজারে নিষ্পত্তি রেকর্ড করে (money_moved: false) — আগে Nook-এর বাইরে বিক্রেতাকে পরিশোধ করুন, তারপর রেফারেন্স নোট হিসেবে এখানে রেকর্ড করুন।')) + '</p>' +
           '</div>' +
           '<div class="adm-panel"><h2>' + esc(L('Payout ledger (record only)', 'পেআউট লেজার (শুধু রেকর্ড)')) + '</h2>' +
@@ -367,7 +376,7 @@
           btn.addEventListener('click', function () {
             var r = data.items[Number(btn.getAttribute('data-settle'))];
             var storeId = pick(r, 'store_id', 'id');
-            var payable = num0(pick(r, 'payable'));
+            var payable = num0(pick(r, 'available', 'payable'));
             amountNoteDialog({
               title: L('Record settlement — ', 'নিষ্পত্তি রেকর্ড করুন — ') + (pick(r, 'store_name', 'store') || ''),
               body: L('Record only: this writes a payout-ledger entry. No money is sent by Nook — settle outside the platform first.',
@@ -427,15 +436,33 @@
               } else {
                 wHtml = table([
                   { label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('Amount', 'পরিমাণ'), num: true },
-                  { label: L('Method', 'পদ্ধতি') }, { label: L('Destination (masked)', 'গন্তব্য (ঢাকা)') },
-                  { label: L('Status', 'স্ট্যাটাস') }, { label: L('Requested', 'অনুরোধের তারিখ') }
+                  { label: L('Method', 'পদ্ধতি') }, { label: L('Payout destination (admin only)', 'পেআউট গন্তব্য (শুধু অ্যাডমিন)') },
+                  { label: L('Status', 'স্ট্যাটাস') }, { label: L('Requested', 'অনুরোধের তারিখ') },
+                  { label: L('Actions', 'অ্যাকশন') }
                 ], aff.map(function (w) {
+                  var wid = pick(w, 'id', 'withdrawal_id');
+                  var wstatus = String(pick(w, 'status') || '');
+                  var dest = pick(w, 'destination_full') ||
+                    (w.payout_destination && w.payout_destination.account
+                      ? ((w.payout_destination.kind || '') + ' ' + w.payout_destination.account).trim()
+                      : null) ||
+                    pick(w, 'destination_masked', 'masked_destination', 'destination');
+                  var actions = '';
+                  if (wstatus === 'pending') {
+                    actions = '<button type="button" class="adm-btn adm-btn-primary" data-aff-act="approved" data-id="' + esc(wid) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
+                      '<button type="button" class="adm-btn adm-btn-ghost" data-aff-act="paid" data-id="' + esc(wid) + '">' + esc(L('Mark paid (record)', 'পরিশোধিত চিহ্নিত করুন (রেকর্ড)')) + '</button>' +
+                      '<button type="button" class="adm-btn adm-btn-danger" data-aff-act="rejected" data-id="' + esc(wid) + '">' + esc(L('Reject', 'প্রত্যাখ্যান')) + '</button>';
+                  } else if (wstatus === 'approved') {
+                    actions = '<button type="button" class="adm-btn adm-btn-primary" data-aff-act="paid" data-id="' + esc(wid) + '">' + esc(L('Mark paid (record)', 'পরিশোধিত চিহ্নিত করুন (রেকর্ড)')) + '</button>' +
+                      '<button type="button" class="adm-btn adm-btn-danger" data-aff-act="rejected" data-id="' + esc(wid) + '">' + esc(L('Reject', 'প্রত্যাখ্যান')) + '</button>';
+                  }
                   return '<tr><td>' + esc(pick(w, 'affiliate_name', 'name', 'email') || '—') + '</td>' +
                     '<td class="adm-num">' + money(pick(w, 'amount_taka', 'amount')) + '</td>' +
                     '<td>' + esc(pick(w, 'method_label', 'method', 'payout_method') || '—') + '</td>' +
-                    '<td>' + esc(pick(w, 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
-                    '<td>' + badge(pick(w, 'status')) + '</td>' +
-                    '<td>' + dt(pick(w, 'created_at', 'requested_at')) + '</td></tr>';
+                    '<td>' + esc(dest || '—') + '</td>' +
+                    '<td>' + badge(wstatus) + '</td>' +
+                    '<td>' + dt(pick(w, 'created_at', 'requested_at')) + '</td>' +
+                    '<td><div class="adm-actions">' + actions + '</div></td></tr>';
                 }).join(''));
               }
             }
@@ -448,6 +475,33 @@
                 'কমিশন অনুমোদন ও পেআউট আলাদা রেকর্ড। পেআউট রেল সংযুক্ত না হওয়া পর্যন্ত কোনোটিই টাকা নাড়ায় না।')) + '</p>' +
               '</div></div>');
             wireNav(el);
+            el.querySelectorAll('[data-aff-act]').forEach(function (btn) {
+              btn.addEventListener('click', function () {
+                var id = btn.getAttribute('data-id');
+                var next = btn.getAttribute('data-aff-act');
+                var labels = {
+                  approved: L('Approve affiliate withdrawal?', 'অ্যাফিলিয়েট উত্তোলন অনুমোদন করবেন?'),
+                  paid: L('Mark affiliate withdrawal paid (record only)?', 'অ্যাফিলিয়েট উত্তোলন পরিশোধিত চিহ্নিত করবেন (শুধু রেকর্ড)?'),
+                  rejected: L('Reject affiliate withdrawal?', 'অ্যাফিলিয়েট উত্তোলন প্রত্যাখ্যান করবেন?')
+                };
+                reasonDialog({
+                  title: labels[next] || labels.approved,
+                  body: L('Pay the affiliate outside Nook to the destination shown, then record it here. The server re-checks balance, KYC and destination before approving or marking paid — a cancelled/refunded commission cannot be paid.',
+                    'দেখানো গন্তব্যে Nook-এর বাইরে অ্যাফিলিয়েটকে পরিশোধ করুন, তারপর এখানে রেকর্ড করুন। অনুমোদন বা পরিশোধিত চিহ্নিত করার আগে সার্ভার ব্যালান্স, KYC ও গন্তব্য আবার যাচাই করে — বাতিল/রিফান্ড হওয়া কমিশন পরিশোধ করা যায় না।'),
+                  confirmLabel: next === 'rejected' ? L('Reject', 'প্রত্যাখ্যান') : L('Confirm', 'নিশ্চিত করুন'),
+                  danger: next === 'rejected', requireReason: next === 'rejected'
+                }).then(function (reason) {
+                  if (reason === null) return;
+                  var row = btn.closest('tr');
+                  if (row) row.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+                  mutate(btn, function () {
+                    return A.api('/api/v1/admin/affiliate-withdrawals/' + encodeURIComponent(id), {
+                      method: 'PATCH', body: { status: next, reason: reason || undefined }
+                    });
+                  }, L('Withdrawal record updated — no money moved by Nook.', 'উত্তোলনের রেকর্ড আপডেট হয়েছে — Nook কোনো টাকা পাঠায়নি।'), load);
+                });
+              });
+            });
           });
       }
       load();
@@ -482,7 +536,7 @@
             '<td>' + esc(party) + (partyType ? ' <span class="adm-muted">(' + esc(partyType) + ')</span>' : '') + '</td>' +
             '<td class="adm-num">' + money(pick(w, 'amount', 'amount_taka')) + '</td>' +
             '<td>' + esc(pick(w, 'method', 'payout_method') || '—') + '</td>' +
-            '<td>' + esc(pick(w, 'payout_account_masked', 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
+            '<td>' + esc(pick(w, 'payout_account', 'payout_account_masked', 'destination_masked', 'masked_destination', 'destination') || '—') + '</td>' +
             '<td>' + badge(status) + '</td>' +
             '<td>' + dt(pick(w, 'created_at', 'requested_at')) + '</td>' +
             '<td><div class="adm-actions">' + actions + '</div></td></tr>';
@@ -494,7 +548,7 @@
           (data.items.length ? table([
             { label: L('Reference', 'রেফারেন্স') }, { label: L('Store / requester', 'দোকান / আবেদনকারী') },
             { label: L('Amount', 'পরিমাণ'), num: true }, { label: L('Method', 'পদ্ধতি') },
-            { label: L('Destination (masked)', 'গন্তব্য (ঢাকা)') }, { label: L('Status', 'স্ট্যাটাস') },
+            { label: L('Payout destination (admin only)', 'পেআউট গন্তব্য (শুধু অ্যাডমিন)') }, { label: L('Status', 'স্ট্যাটাস') },
             { label: L('Requested', 'অনুরোধের তারিখ') }, { label: L('Actions', 'অ্যাকশন') }
           ], rows) : emptyHtml(state.status === 'pending'
             ? L('No withdrawal requests waiting.', 'অপেক্ষমাণ কোনো উত্তোলনের অনুরোধ নেই।')

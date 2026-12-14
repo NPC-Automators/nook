@@ -27,11 +27,20 @@ export const groupDepartments = (id) => categoryGroups[id] ?? null;
    fills this array after hydration; until then it is empty and the
    Brand filter offers no options. */
 export const brands = [];
+/* P2 search consistency: " Nike ", "Nike" and "Nike  Air" vs
+   "Nike Air" used to split into separate brand options with split
+   counts. Brand identity is the whitespace-collapsed, lower-cased
+   name everywhere (list, counts, URL param, checked state). */
+export const brandDisplay = (brand) => String(brand ?? "").trim().replace(/\s+/g, " ");
+export const brandKey = (brand) => brandDisplay(brand).toLowerCase();
 export function refreshBrands() {
   brands.length = 0;
-  brands.push(
-    ...[...new Set(products.map((item) => item.brand).filter(Boolean))].sort(),
-  );
+  const seen = new Map();
+  for (const item of products) {
+    const display = brandDisplay(item.brand);
+    if (display && !seen.has(brandKey(display))) seen.set(brandKey(display), display);
+  }
+  brands.push(...[...seen.values()].sort());
   return brands;
 }
 export async function fetchBrands() {
@@ -348,7 +357,7 @@ export function searchState(params) {
   const cat = params.get("department");
   const minRaw = number(params.get("min"));
   const maxRaw = number(params.get("max"));
-  const brandRaw = (params.get("brand") || "").slice(0, 30);
+  const brandRaw = brandDisplay((params.get("brand") || "").slice(0, 30));
   return {
     /* Loop 15 FE-1: `known` is frozen at module load from the local
        taxonomy, but refreshDepartments() merges API-only departments
@@ -386,7 +395,7 @@ export function searchState(params) {
        showed "All brands". Drop them and normalise to catalogue casing so
        the control marks the active brand. */
     brand:
-      brands.find((b) => b.toLowerCase() === brandRaw.toLowerCase()) ?? "",
+      brands.find((b) => brandKey(b) === brandKey(brandRaw)) ?? "",
     seller: stores.find((s) => s.id === params.get("seller"))?.id ?? "",
     bulk: params.get("mode") === "bulk",
     deal: params.get("deals") === "1",
@@ -637,37 +646,37 @@ function brandFilterHTML(state) {
       for (const item of res.rows) {
         if (!queryHit(item)) continue;
         if (!item?.brand) continue;
-        const key = item.brand.toLowerCase();
+        const key = brandKey(item.brand);
         const hit = scoped.get(key);
         if (hit) {
           hit.count += 1;
-          hit.casings.set(item.brand, (hit.casings.get(item.brand) ?? 0) + 1);
+          hit.casings.set(brandDisplay(item.brand), (hit.casings.get(brandDisplay(item.brand)) ?? 0) + 1);
           hit.brand = [...hit.casings.entries()].sort(
             (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
           )[0][0];
         } else {
-          scoped.set(key, { brand: item.brand, count: 1, casings: new Map([[item.brand, 1]]) });
+          scoped.set(key, { brand: brandDisplay(item.brand), count: 1, casings: new Map([[brandDisplay(item.brand), 1]]) });
         }
       }
     }
     ranked = [...scoped.values()]
       .filter(({ brand }) =>
-        !["nook choice", "generic"].includes(brand.toLowerCase()) ||
-        brand.toLowerCase() === state.brand?.toLowerCase())
+        !["nook choice", "generic"].includes(brandKey(brand)) ||
+        brandKey(brand) === brandKey(state.brand))
       .map(({ brand, count }) => ({ brand, count }))
       .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand));
     /* A selected brand with no rows in the scoped set stays visible. */
-    if (state.brand && !ranked.some(({ brand }) => brand.toLowerCase() === state.brand.toLowerCase()))
+    if (state.brand && !ranked.some(({ brand }) => brandKey(brand) === brandKey(state.brand)))
       ranked.push({ brand: state.brand, count: 0 });
     if (!ranked.length) return "";
   } else {
     const counts = new Map();
     for (const item of products) {
       if (!item?.brand) continue;
-      counts.set(item.brand, (counts.get(item.brand) ?? 0) + 1);
+      counts.set(brandKey(item.brand), (counts.get(brandKey(item.brand)) ?? 0) + 1);
     }
     ranked = brands
-      .map((brand) => ({ brand, count: counts.get(brand) ?? 0 }))
+      .map((brand) => ({ brand, count: counts.get(brandKey(brand)) ?? 0 }))
       .sort((a, b) => b.count - a.count || a.brand.localeCompare(b.brand));
   }
   /* L24 W1 (W4-7): "Nook Choice" is a programme, not a brand (it
@@ -678,10 +687,10 @@ function brandFilterHTML(state) {
      by brand; only the popular shortlist is real brands. */
   const PROGRAMME_BRANDS = new Set(["nook choice", "generic"]);
   const popular = ranked
-    .filter(({ brand }) => !PROGRAMME_BRANDS.has(brand.toLowerCase()))
+    .filter(({ brand }) => !PROGRAMME_BRANDS.has(brandKey(brand)))
     .slice(0, BRAND_POPULAR_COUNT);
   const rest = ranked.filter(({ brand }) => !popular.some((p) => p.brand === brand));
-  const isChecked = (brand) => state.brand?.toLowerCase() === brand.toLowerCase();
+  const isChecked = (brand) => Boolean(state.brand) && brandKey(state.brand) === brandKey(brand);
   const radio = ({ brand, count }) =>
     `<label class="facet-radio" data-brand-option="${esc(brand.toLowerCase())}"><input type="radio" name="brand" value="${esc(brand)}" ${isChecked(brand) ? "checked" : ""}> ${esc(brand)}${count ? ` (${displayNumber(count)})` : ""}</label>`;
   /* A chosen brand must stay visible: if it lives in the collapsed

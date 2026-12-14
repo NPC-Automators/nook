@@ -49,6 +49,7 @@ import {
   getStoreFeedbackSummary,
 } from "./suite-data.js";
 import { fetchCatalogPage, fetchProductDetail, fetchRelatedProducts, fetchProductReviews, fetchSearchSuggestions, getApi } from "./catalog.js";
+import { tokenSubject } from "./api.js";
 /* L29 FE-2 (E8 P2 payload): seller.js (500,974 B) + contact.js
    (26,602 B) were static imports paid by EVERY commerce view.
    Lazy-load only on seller/seller-register/contact views (both are
@@ -934,7 +935,14 @@ async function holdUnselectedLines(onlyKeys = null) {
   const keep = onlyKeys ?? new Set(selectedCartLines().map(cartLineKey));
   if (!keep.size) { notify("Select at least one item to check out."); return false; }
   const c = await loadCommerce();
-  const held = heldCartLines();
+  /* P2: held lines are owner-tagged (JWT sub). Lines stamped for a
+     different user are dropped here and on restore, never added to
+     this user's cart. Unstamped legacy lines keep the old behaviour;
+     logout purges the whole stash either way (api.js). */
+  const ownerId = tokenSubject();
+  const held = heldCartLines().filter(
+    (h) => !h.owner_id || !ownerId || h.owner_id === ownerId,
+  );
   for (const line of allCartLines()) {
     if (keep.has(cartLineKey(line))) continue;
     try {
@@ -945,7 +953,7 @@ async function holdUnselectedLines(onlyKeys = null) {
          set) force-hold lines the buyer never deselected — restore
          re-selects those, as before. */
       if (!held.some((h) => h.product_id === line.product_id && (h.variant_id ?? "") === (line.variant_id ?? "")))
-        held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty, deselected: onlyKeys === null });
+        held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty, deselected: onlyKeys === null, owner_id: ownerId });
     } catch (e) { notify(t("Couldn't set aside " + (line.product_name || "an item") + ": " + apiErrorMessage(e), "আলাদা রাখা যায়নি " + (line.product_name || "একটি পণ্য") + ": " + apiErrorMessage(e))); return false; }
   }
   write("held-cart-lines", held);
@@ -958,7 +966,10 @@ async function restoreHeldLines() {
   const c = await loadCommerce();
   const remaining = [];
   heldRestoreFailed = 0;
+  const ownerId = tokenSubject();
   for (const h of held) {
+    /* P2: another user's held line must never land in this cart. */
+    if (h.owner_id && ownerId && h.owner_id !== ownerId) continue;
     try {
       await c.store.addToCart(h.product_id, h.qty, h.variant_id ?? undefined);
       /* L20 FIX-FE2: restore the selection state the line had when
@@ -6950,7 +6961,13 @@ function addressesTab() {
    local data only (listed in LOCAL_DATA_KEYS); the server account is
    untouched, the user stays signed in. Account deletion is self-serve
    here: DELETE /api/v1/auth/account (confirm modal first). */
-const LOCAL_DATA_KEYS = ["cart-selection", "cart-selection-known", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins", "nook-market-store-language", "ipr-reports", "nook-eva-history", "nook-eva-rating"];
+/* P2 prefix bug: read()/write() store under "nook-market-" + key
+   (suite-data.js), but this list held bare names and the confirm
+   handler removed them verbatim — "Clear my data" cleared almost
+   nothing. Bare names below are removed WITH the prefix (and bare,
+   to clean up any stray legacy keys); full keys are removed as-is. */
+const LOCAL_DATA_KEYS = ["buyagain", "cart-selection", "cart-selection-known", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "ipr-reports", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins"];
+const LOCAL_DATA_FULL_KEYS = ["nook-market-store-language", "nook-eva-history", "nook-eva-rating", "nook-deals-coupons", "nook-deals-bundles", "nook-pwa-dismissed"];
 function settingsTab() {
   /* FE-2: server prefs win when loaded; the local copy is only the
      fallback while the server fetch fails. */
@@ -9147,7 +9164,33 @@ document.addEventListener("click", (event) => {
        data only; the server account is untouched and sign-in stays. */
     modal("Clear my data", `<p>${t("This removes the Nook data stored on <strong>this device only</strong> — language, notification choices, cart selection, recently viewed, followed stores and other local lists.", "এটি শুধু <strong>এই ডিভাইসে</strong> থাকা নুকের তথ্য মুছে দেয় — ভাষা, নোটিফিকেশন পছন্দ, কার্টের বাছাই, সম্প্রতি দেখা, ফলো করা দোকান ও অন্যান্য স্থানীয় তালিকা।")}</p><p class="muted">${t("Your server account (profile, addresses, orders, coins, coupons) is untouched, and you stay signed in. Deleting your account entirely is a separate request.", "আপনার সার্ভার অ্যাকাউন্ট (প্রোফাইল, ঠিকানা, অর্ডার, কয়েন, কুপন) অপরিবর্তিত থাকে, এবং আপনি সাইন ইনই থাকেন। অ্যাকাউন্ট পুরোপুরি মোছা আলাদা অনুরোধ।")}</p><div class="pdp-shortcuts">${button("Yes, clear data on this device", "clear-local-data-confirm", "", "solid")}${button("Cancel", "modal-close", "", "quiet")}</div>`);
   } else if (action === "clear-local-data-confirm") {
-    for (const key of LOCAL_DATA_KEYS) { try { localStorage.removeItem(key); } catch {} }
+    for (const key of LOCAL_DATA_KEYS) {
+      try { localStorage.removeItem("nook-market-" + key); } catch {}
+      try { localStorage.removeItem(key); } catch {}
+    }
+    for (const key of LOCAL_DATA_FULL_KEYS) { try { localStorage.removeItem(key); } catch {} }
+    /* Seller device state too (register draft incl. payout/bank
+       details, draft tokens, seller cache/profile) — "the Nook data
+       stored on this device" means all of it. The sign-in token
+       itself stays: the copy promises the user stays signed in. */
+    try {
+      const doomed = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith("nook-market-seller-") || key.startsWith("seller-register-draft-token:")))
+          doomed.push(key);
+      }
+      for (const key of doomed) localStorage.removeItem(key);
+    } catch {}
+    try {
+      const doomed = [];
+      for (let i = 0; i < sessionStorage.length; i++) {
+        const key = sessionStorage.key(i);
+        if (key && (key.startsWith("nook-scroll:") || key === "nook-image-search-note" || key === "seller-register-draft-lost-dismissed"))
+          doomed.push(key);
+      }
+      for (const key of doomed) sessionStorage.removeItem(key);
+    } catch {}
     if (dialog.open) dialog.close();
     notify(t("Local data cleared — your server account is untouched.", "স্থানীয় ডেটা মুছে ফেলা হয়েছে — আপনার সার্ভার অ্যাকাউন্টে কোনো পরিবর্তন হয়নি।"));
     location.reload();

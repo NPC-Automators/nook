@@ -38,7 +38,10 @@
     var a = A();
     if (!s) return '—';
     if (a.fmtDate) return a.fmtDate(s);
-    var d = new Date(String(s).replace(' ', 'T'));
+    // Backend timestamps are UTC ("YYYY-MM-DD HH:MM:SS"); without
+    // the Z the browser would parse them as local time (+6h off).
+    var raw = String(s);
+    var d = new Date(raw.replace(' ', 'T') + (/Z$|[+-]\d{2}:?\d{2}$/.test(raw) ? '' : 'Z'));
     return isNaN(d) ? String(s) : d.toLocaleDateString();
   }
   function badgeHtml(status) {

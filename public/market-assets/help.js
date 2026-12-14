@@ -164,8 +164,8 @@ const ARTICLES = {
     "I forgot my password. How can I reset it?",
     "Account management",
     "forgot password reset password change password locked out",
-    `<p>Password reset exists on the server, but no email is configured yet, so no reset email can be sent — reset is unavailable until email delivery is added. If you cannot sign in, you will need to create a new account with a different email address for now.</p>`,
-    `<p>সার্ভারে পাসওয়ার্ড রিসেট আছে, কিন্তু এখনো কোনো ইমেইল সেট করা হয়নি, তাই কোনো রিসেট ইমেইল পাঠানো যায় না — ইমেইল পাঠানো চালু না হওয়া পর্যন্ত রিসেট করা যাবে না। সাইন ইন করতে না পারলে আপাতত অন্য ইমেইল ঠিকানা দিয়ে নতুন অ্যাকাউন্ট খুলতে হবে।</p>`,
+    `<p>Password reset is not available yet: Nook's email service sends admin sign-in codes, but it is not wired up for password-reset email, so no reset email can be sent. If you cannot sign in, you will need to create a new account with a different email address for now.</p>`,
+    `<p>পাসওয়ার্ড রিসেট এখনো চালু হয়নি: Nook-এর ইমেইল সেবা অ্যাডমিন সাইন-ইন কোড পাঠালেও পাসওয়ার্ড-রিসেট ইমেইলের জন্য তা এখনো যুক্ত করা হয়নি, তাই কোনো রিসেট ইমেইল পাঠানো যায় না। সাইন ইন করতে না পারলে আপাতত অন্য ইমেইল ঠিকানা দিয়ে নতুন অ্যাকাউন্ট খুলতে হবে।</p>`,
   ),
   "acct-register": A(
     "How do I register on Nook?",
@@ -958,11 +958,11 @@ function articleHTML(id) {
 
 const RECOVERY_TEXT = {
   email:
-    "Reset exists on the server, but no email is configured yet, so reset is unavailable for now — no reset email can be sent.",
+    "Password reset is not available yet: Nook's email service sends admin sign-in codes, but it is not wired up for password-reset email, so no reset email can be sent.",
   phone:
-    "There is no phone-based recovery. Reset exists on the server, but no email is configured yet, so reset is unavailable for now — no recovery code is sent.",
+    "There is no phone-based recovery. Password reset is not available yet either — Nook's email service sends admin sign-in codes only, so no recovery code is sent.",
   order:
-    "There is no account lookup by order information. Reset exists on the server, but no email is configured yet, so reset is unavailable for now. Your orders are listed in Orders & returns when you are signed in.",
+    "There is no account lookup by order information. Password reset is not available yet either — Nook's email service sends admin sign-in codes only. Your orders are listed in Orders & returns when you are signed in.",
 };
 
 /* ---- All-categories index ---- */
@@ -1206,7 +1206,7 @@ function evaFreeText(text) {
   if (/(seller|no repl|not respond|ignor)/.test(q))
     return Promise.resolve("If a seller does not reply, open a dispute from the order and describe what you asked the seller. Once a dispute is open the seller has 5 days to respond; if they don't, it escalates to Nook mediation automatically.");
   if (/(account|password|sign in|login|register)/.test(q))
-    return Promise.resolve("Account help is in the Help Center under Account management. Note: password reset exists on the server but no email is configured yet, so reset is unavailable until email delivery is added. You can delete your account from Account → Settings → Delete my account.");
+    return Promise.resolve("Account help is in the Help Center under Account management. Note: password reset is not available yet — Nook's email service sends admin sign-in codes only, so no reset email can be sent. You can delete your account from Account → Settings → Delete my account.");
   if (/(human|agent|person|real person|call|phone|email)/.test(q))
     return Promise.resolve("I am Eva, an automated help assistant — there is no human agent or phone/email support on Nook. I can look up your real orders, refunds and disputes, and the Help Center articles cover the rest.");
   return Promise.resolve("I am Eva, an automated assistant. I can look up your orders, refunds and disputes, and help with returns, cancellations, coupons and coins. Pick one of the topics above, or try rephrasing — for example “where is my order” or “check my refund”.");

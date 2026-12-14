@@ -76,11 +76,65 @@ export function getToken() {
   }
 }
 
+/* P2 (logical scan): sensitive device data must not survive a session
+   end or leak to the next user on a shared device. Seller state
+   (register draft with payout/bank details, seller profile/cache,
+   draft tokens keyed by email) and buyer cart/checkout state (held
+   cart lines, selection, checkout preview/address extras) are purged
+   by clearToken() — every logout and 401 path funnels through it —
+   and by setToken() when the token's subject changes (account switch
+   or demo login without an explicit logout first). Display prefs
+   (language, delivery city, recent/followed/compare) are not
+   account data and stay. */
+const SENSITIVE_LOCAL_KEYS = new Set([
+  "nook-market-held-cart-lines", "nook-market-cart-selection",
+  "nook-market-cart-selection-known", "nook-market-checkout-address-extras",
+  "nook-market-checkout-preview", "nook-market-use-coins",
+  "nook-market-ship-option", "nook-market-messages", "nook-market-orders",
+  "nook-market-quotes", "nook-market-returns", "nook-market-reviews",
+  "nook-market-reports", "nook-market-ipr-reports", "nook-market-feedback",
+  "nook-deals-coupons", "nook-deals-bundles",
+]);
+export function purgeSensitiveLocalData() {
+  try {
+    const doomed = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key) continue;
+      if (SENSITIVE_LOCAL_KEYS.has(key) ||
+          key.startsWith("nook-market-seller-") ||
+          key.startsWith("seller-register-draft-token:"))
+        doomed.push(key);
+    }
+    for (const key of doomed) localStorage.removeItem(key);
+  } catch {
+    // Storage unavailable — nothing readable to purge either.
+  }
+}
+/** @returns {string|null} the JWT `sub` (user id), or null. */
+export function tokenSubject(token = getToken()) {
+  try {
+    const part = String(token ?? "").split(".")[1];
+    if (!part) return null;
+    const payload = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.sub === "string" && payload.sub ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Store a JWT. Does not dispatch events; callers (login/register) do. */
 export function setToken(t) {
   /* L18 FE-2: a token swap (login/register/demo/refresh) must never
      let a later GET /auth/me join the previous token's shared entry. */
   invalidateAuthMe();
+  /* P2: a different user's token replacing the old one (no logout in
+     between) must not inherit the previous user's sensitive local
+     data. Same-subject refresh keeps it. */
+  const prevSubject = tokenSubject();
+  const nextSubject = tokenSubject(t);
+  if (prevSubject && nextSubject && prevSubject !== nextSubject)
+    purgeSensitiveLocalData();
   try {
     localStorage.setItem(TOKEN_KEY, t);
   } catch {
@@ -98,20 +152,20 @@ export function clearToken() {
   } catch {
     // Nothing to clear.
   }
-  /* FX1 (W24-LOW): the seller cache (store, KYC status, dashboard,
-     …) must not survive a session end. It used to be cleared only in
-     seller.js's auth-changed listener — but seller.js is NOT loaded
-     on the home page, so a sign-out there left the store name and
-     KYC status readable in localStorage (verified headless: real
-     Sign out on "/" left {store, me:null}). Every session end funnels
-     through clearToken() (logout + all 401 paths), so clearing here
-     covers every page. A later header-role revalidation may re-create
-     the key as {me:null} — that shell carries no store data. */
-  try {
-    localStorage.removeItem("nook-market-seller-api-cache");
-  } catch {
-    // Nothing to clear.
-  }
+  /* FX1 (W24-LOW) + P2 (logical scan): the seller cache (store, KYC
+     status, dashboard, …) must not survive a session end — and
+     neither may the register draft (payout/bank details), seller
+     profile, draft tokens, held cart lines or checkout state. It
+     used to be cleared only in seller.js's auth-changed listener —
+     but seller.js is NOT loaded on the home page, so a sign-out
+     there left the store name and KYC status readable in
+     localStorage (verified headless: real Sign out on "/" left
+     {store, me:null}). Every session end funnels through
+     clearToken() (logout + all 401 paths), so purging here covers
+     every page. A later header-role revalidation may re-create the
+     seller-api-cache key as {me:null} — that shell carries no store
+     data. */
+  purgeSensitiveLocalData();
 }
 
 /** @returns {boolean} true when a token is stored. */
