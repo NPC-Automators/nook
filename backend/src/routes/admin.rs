@@ -893,6 +893,10 @@ async fn get_store(
             "method": s(r, "method")?, "status": s(r, "status")?,
             "reference": os(r, "reference")?, "created_at": s(r, "created_at")?,
             "money_moved": false,
+        // CEO rule: self-purchase is allowed and earns; flag is
+        // reporting only, never a block.
+        "is_self_purchase": oi(r, "is_self_purchase").unwrap_or(None)
+            .map(|v| v != 0).unwrap_or(false),
         }));
     }
     store["withdrawals"] = json!(withdrawals);
@@ -2586,7 +2590,9 @@ async fn list_affiliate_commissions(
     .await?;
     let rows = sqlx::query(&format!(
         "SELECT c.*, (SELECT a.name FROM affiliates a WHERE a.id = c.affiliate_id) \
-             AS affiliate_name \
+             AS affiliate_name, \
+             COALESCE((SELECT cv.is_self_purchase FROM affiliate_conversions cv \
+                        WHERE cv.order_id = c.order_id), 0) AS is_self_purchase \
          FROM affiliate_commissions c {where_sql} \
          ORDER BY c.created_at DESC LIMIT ? OFFSET ?"
     ))
@@ -2664,7 +2670,9 @@ async fn patch_affiliate_commission(
     tx.commit().await?;
     let row = sqlx::query(
         "SELECT c.*, (SELECT a.name FROM affiliates a WHERE a.id = c.affiliate_id) \
-             AS affiliate_name \
+             AS affiliate_name, \
+             COALESCE((SELECT cv.is_self_purchase FROM affiliate_conversions cv \
+                        WHERE cv.order_id = c.order_id), 0) AS is_self_purchase \
          FROM affiliate_commissions c WHERE c.id = ?",
     )
     .bind(&id)

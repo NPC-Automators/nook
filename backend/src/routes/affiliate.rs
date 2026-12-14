@@ -79,6 +79,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/admin/affiliate-kyc", get(admin_list_kyc))
         .route("/api/v1/admin/affiliate-kyc/:id", patch(admin_review_kyc))
         .route("/api/v1/admin/affiliates", get(admin_list_affiliates))
+        .route(
+            "/api/v1/admin/affiliates/bulk-approve",
+            post(admin_bulk_approve_affiliates),
+        )
         .route("/api/v1/admin/affiliates/:id", patch(admin_patch_affiliate))
         .route(
             "/api/v1/admin/affiliate-settings",
@@ -123,7 +127,11 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/affiliate/campaigns", get(list_campaigns))
         .route(
             "/api/v1/admin/affiliate-campaigns",
-            post(admin_create_campaign),
+            get(admin_list_campaigns).post(admin_create_campaign),
+        )
+        .route(
+            "/api/v1/admin/affiliate-campaigns/:id",
+            patch(admin_patch_campaign),
         )
         .route(
             "/api/v1/affiliate/api-tokens",
@@ -2635,6 +2643,13 @@ struct AdminAffiliateListQuery {
     q: Option<String>,
     #[serde(default)]
     status: Option<String>,
+    /// Inclusive report range (YYYY-MM-DD). When set, clicks /
+    /// orders / commissions are counted inside the range instead
+    /// of the all-time counters.
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
     #[serde(default = "default_affiliate_page")]
     page: u32,
     #[serde(default = "default_affiliate_per_page")]
@@ -2679,6 +2694,29 @@ async fn admin_list_affiliates(
                 .replace('_', "\\_");
             format!("%{esc}%")
         });
+    let valid_date = |v: &Option<String>| -> Result<Option<String>> {
+        match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(d)
+                if d.len() == 10
+                    && d.as_bytes()[4] == b'-'
+                    && d.as_bytes()[7] == b'-'
+                    && d.chars()
+                        .enumerate()
+                        .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) =>
+            {
+                Ok(Some(d.to_string()))
+            }
+            Some(_) => Err(ApiError::BadRequest("from/to must be YYYY-MM-DD".into())),
+        }
+    };
+    let from = valid_date(&query.from)?;
+    let to = valid_date(&query.to)?;
+    if let (Some(f), Some(t)) = (&from, &to) {
+        if f > t {
+            return Err(ApiError::BadRequest("from must not be after to".into()));
+        }
+    }
     let page = query.page.max(1);
     let per_page = query.per_page.clamp(1, 100);
     let where_sql = "WHERE (? IS NULL OR a.status = ?) \
@@ -2696,13 +2734,47 @@ async fn admin_list_affiliates(
         .await?;
     let rows = sqlx::query(&format!(
         "SELECT a.id, a.user_id, a.name, a.email, a.channel, a.code, a.status, \
-                a.commission_rate, a.clicks, a.orders, a.commissions, \
+                a.commission_rate, \
+                CASE WHEN ? IS NULL AND ? IS NULL THEN a.clicks ELSE \
+                  (SELECT COUNT(*) FROM affiliate_clicks c \
+                    WHERE c.affiliate_id = a.id AND c.is_valid = 1 \
+                      AND (? IS NULL OR date(c.created_at) >= ?) \
+                      AND (? IS NULL OR date(c.created_at) <= ?)) END AS clicks, \
+                CASE WHEN ? IS NULL AND ? IS NULL THEN a.orders ELSE \
+                  (SELECT COUNT(*) FROM affiliate_conversions cv \
+                    WHERE cv.affiliate_id = a.id \
+                      AND (? IS NULL OR date(cv.created_at) >= ?) \
+                      AND (? IS NULL OR date(cv.created_at) <= ?)) END AS orders, \
+                CASE WHEN ? IS NULL AND ? IS NULL THEN a.commissions ELSE \
+                  (SELECT COALESCE(SUM(cm.amount_taka), 0) \
+                     FROM affiliate_commissions cm \
+                    WHERE cm.affiliate_id = a.id \
+                      AND (? IS NULL OR date(cm.created_at) >= ?) \
+                      AND (? IS NULL OR date(cm.created_at) <= ?)) END AS commissions, \
                 a.created_at, \
                 (SELECT COUNT(*) FROM affiliate_links l \
                   WHERE l.affiliate_id = a.id) AS links \
          FROM affiliates a {where_sql} \
          ORDER BY a.created_at DESC LIMIT ? OFFSET ?"
     ))
+    .bind(&from)
+    .bind(&to)
+    .bind(&from)
+    .bind(&from)
+    .bind(&to)
+    .bind(&to)
+    .bind(&from)
+    .bind(&to)
+    .bind(&from)
+    .bind(&from)
+    .bind(&to)
+    .bind(&to)
+    .bind(&from)
+    .bind(&to)
+    .bind(&from)
+    .bind(&from)
+    .bind(&to)
+    .bind(&to)
     .bind(status)
     .bind(status)
     .bind(&pat)
@@ -2746,6 +2818,8 @@ async fn admin_list_affiliates(
         "page": page,
         "per_page": per_page,
         "total_pages": total_pages,
+        "from": from,
+        "to": to,
     }))))
 }
 
@@ -4178,6 +4252,187 @@ async fn list_campaigns(
     Ok(Json(ApiResponse::new(
         serde_json::json!({ "campaigns": campaigns }),
     )))
+}
+
+/// POST {ids:[...]} — approve many pending affiliates at once
+/// (launch-time queue). Only pending -> approved moves; others are
+/// reported as skipped, never silently changed. Each approval is
+/// audit-logged like a single approval.
+async fn admin_bulk_approve_affiliates(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    let ids: Vec<String> = body
+        .get("ids")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(str::trim))
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    if ids.is_empty() {
+        return Err(ApiError::BadRequest("ids must be a non-empty array".into()));
+    }
+    if ids.len() > 200 {
+        return Err(ApiError::BadRequest("at most 200 ids per request".into()));
+    }
+    let mut approved = Vec::new();
+    let mut skipped = Vec::new();
+    let mut tx = state.pool.begin().await?;
+    for id in &ids {
+        let status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM affiliates WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        match status.as_deref() {
+            Some("pending") => {
+                sqlx::query(
+                    "UPDATE affiliates SET status = 'approved' \
+                     WHERE id = ? AND status = 'pending'",
+                )
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+                audit_tx(
+                    &mut tx,
+                    Some(&auth.user_id),
+                    Some(id),
+                    "affiliate_bulk_approved",
+                    Some("affiliate"),
+                    Some(id),
+                    None,
+                )
+                .await?;
+                approved.push(id.clone());
+            }
+            other => skipped.push(serde_json::json!({
+                "id": id,
+                "status": other,
+            })),
+        }
+    }
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "approved": approved,
+        "approved_count": approved.len(),
+        "skipped": skipped,
+    }))))
+}
+
+fn campaign_json(r: &sqlx::sqlite::SqliteRow) -> serde_json::Value {
+    let bonus = r.try_get::<Option<f64>, _>("bonus_percent").unwrap_or(None);
+    serde_json::json!({
+        "id": r.try_get::<String, _>("id").unwrap_or_default(),
+        "name": r.try_get::<String, _>("name").unwrap_or_default(),
+        "description": r.try_get::<String, _>("description").unwrap_or_default(),
+        "bonus_percent": bonus,
+        "bonus_decided": bonus.is_some(),
+        "starts_at": r.try_get::<Option<String>, _>("starts_at").unwrap_or(None),
+        "ends_at": r.try_get::<Option<String>, _>("ends_at").unwrap_or(None),
+        "status": r.try_get::<String, _>("status").unwrap_or_default(),
+        "created_at": r.try_get::<String, _>("created_at").unwrap_or_default(),
+    })
+}
+
+/// Admin campaign list: every status (draft/active/ended), unlike
+/// the affiliate-facing list which shows active only.
+async fn admin_list_campaigns(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    let rows = sqlx::query(
+        "SELECT id, name, description, bonus_percent, starts_at, ends_at, \
+                status, created_at \
+         FROM affiliate_campaigns ORDER BY created_at DESC, rowid DESC",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    let campaigns: Vec<serde_json::Value> = rows.iter().map(campaign_json).collect();
+    Ok(Json(ApiResponse::new(
+        serde_json::json!({ "campaigns": campaigns }),
+    )))
+}
+
+/// PATCH {status?, bonus_percent?} — bonus stays null (undecided,
+/// Demo) until the CEO/Mahin decide a real value.
+async fn admin_patch_campaign(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<serde_json::Value>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    require_role(&auth, &["admin"])?;
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::BadRequest("body must be an object".into()))?;
+    let exists: Option<String> =
+        sqlx::query_scalar("SELECT id FROM affiliate_campaigns WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or(None);
+    if exists.is_none() {
+        return Err(ApiError::NotFound(format!("campaign {id} not found")));
+    }
+    if let Some(status) = obj.get("status") {
+        let status = status.as_str().unwrap_or("");
+        if !matches!(status, "draft" | "active" | "ended") {
+            return Err(ApiError::BadRequest(
+                "status must be draft, active or ended".into(),
+            ));
+        }
+        sqlx::query("UPDATE affiliate_campaigns SET status = ? WHERE id = ?")
+            .bind(status)
+            .bind(&id)
+            .execute(&state.pool)
+            .await?;
+    }
+    if let Some(bonus) = obj.get("bonus_percent") {
+        let bonus: Option<f64> = if bonus.is_null() {
+            None
+        } else {
+            let n = bonus.as_f64().ok_or_else(|| {
+                ApiError::BadRequest("bonus_percent must be a number or null".into())
+            })?;
+            if !(0.0..=100.0).contains(&n) {
+                return Err(ApiError::BadRequest(
+                    "bonus_percent must be between 0 and 100".into(),
+                ));
+            }
+            Some(n)
+        };
+        sqlx::query("UPDATE affiliate_campaigns SET bonus_percent = ? WHERE id = ?")
+            .bind(bonus)
+            .bind(&id)
+            .execute(&state.pool)
+            .await?;
+    }
+    audit_best_effort(
+        &state.pool,
+        Some(&auth.user_id),
+        None,
+        "campaign_updated",
+        Some("affiliate_campaign"),
+        Some(&id),
+    )
+    .await;
+    let row = sqlx::query(
+        "SELECT id, name, description, bonus_percent, starts_at, ends_at, \
+                status, created_at \
+         FROM affiliate_campaigns WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(ApiResponse::new(campaign_json(&row))))
 }
 
 async fn admin_create_campaign(
@@ -6216,6 +6471,106 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(code, StatusCode::CREATED);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn admin_bulk_approve_campaigns_and_report_range() {
+        // CEO 2026-12-14: bulk approve, campaign admin, report dates.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "bulk").await;
+        let st = state(pool);
+        let admin = AuthUser {
+            user_id: "admin-bulk".into(),
+            email: "a@t.test".into(),
+            role: "admin".into(),
+        };
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('admin-bulk', 'a@t.test', 'x', 'Admin', 'admin')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE affiliates SET status = 'pending' WHERE id = 'aff1-bulk'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let res = admin_bulk_approve_affiliates(
+            State(st.clone()),
+            admin.clone(),
+            Json(serde_json::json!({ "ids": ["aff1-bulk", "aff2-bulk", "missing"] })),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(res["approved_count"], 1);
+        assert_eq!(res["skipped"].as_array().unwrap().len(), 2);
+
+        let (_, created) = admin_create_campaign(
+            State(st.clone()),
+            admin.clone(),
+            Json(serde_json::json!({ "name": "Eid bonus", "status": "draft" })),
+        )
+        .await
+        .unwrap();
+        let cid = created.0.data["id"].as_str().unwrap().to_string();
+        let list = admin_list_campaigns(State(st.clone()), admin.clone())
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(list["campaigns"].as_array().unwrap().len(), 1);
+        assert_eq!(list["campaigns"][0]["bonus_decided"], false);
+        let patched = admin_patch_campaign(
+            State(st.clone()),
+            Path(cid),
+            admin.clone(),
+            Json(serde_json::json!({ "status": "active" })),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(patched["status"], "active");
+
+        seed_commission(&st.pool, "aff1-bulk", None, None, 700, "approved").await;
+        let q = |from: Option<&str>, to: Option<&str>| AdminAffiliateListQuery {
+            q: Some("aff1-bulk".into()),
+            status: None,
+            from: from.map(str::to_string),
+            to: to.map(str::to_string),
+            page: 1,
+            per_page: 20,
+        };
+        let today = admin_list_affiliates(
+            State(st.clone()),
+            admin.clone(),
+            Query(q(Some("2000-01-01"), Some("2999-01-01"))),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(today["items"][0]["commissions_taka"], 700);
+        let past = admin_list_affiliates(
+            State(st.clone()),
+            admin.clone(),
+            Query(q(Some("2000-01-01"), Some("2000-01-02"))),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(past["items"][0]["commissions_taka"], 0);
+        assert!(admin_list_affiliates(
+            State(st.clone()),
+            admin,
+            Query(q(Some("14-12-2026"), None)),
+        )
+        .await
+        .is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

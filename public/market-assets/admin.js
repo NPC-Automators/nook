@@ -187,6 +187,9 @@ const NAV = [
     ["affiliate/reports", "Affiliate Performance Reports", "অ্যাফিলিয়েট পারফরম্যান্স রিপোর্ট"],
     ["affiliate/kyc-review", "Affiliate KYC Review", "অ্যাফিলিয়েট KYC রিভিউ"],
     ["affiliate/ranking", "Affiliate Ranking & Report", "অ্যাফিলিয়েট র‍্যাংক ও রিপোর্ট"],
+    ["affiliate/withdrawals", "Affiliate Withdrawal Queue", "অ্যাফিলিয়েট উত্তোলনের তালিকা"],
+    ["affiliate/campaigns", "Affiliate Campaigns", "অ্যাফিলিয়েট ক্যাম্পেইন"],
+    ["affiliate/audit-log", "Affiliate Audit Log", "অ্যাফিলিয়েট অডিট লগ"],
     ["affiliate/demo-connections", "Affiliate Demo Settings & Connections", "অ্যাফিলিয়েট ডেমো সেটিংস ও সংযোগ"],
   ]},
   { id: "finance", icon: "wallet", en: "Financial Management", bn: "আর্থিক ব্যবস্থাপনা", children: [

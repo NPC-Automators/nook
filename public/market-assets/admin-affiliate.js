@@ -213,7 +213,7 @@
     /* ================= affiliate/accounts ================= */
     function viewAccounts(arg) {
       var el = mount(arg); if (!el) return;
-      var state = { q: '', status: '', page: 1 };
+      var state = { q: '', status: '', page: 1, selected: {} };
       var head = header(L('Affiliate Accounts', 'অ্যাফিলিয়েট অ্যাকাউন্ট'),
         L('Approve, suspend and inspect affiliate accounts.', 'অ্যাফিলিয়েট অ্যাকাউন্ট অনুমোদন, স্থগিত ও পর্যালোচনা করুন।'));
       function load() {
@@ -230,7 +230,12 @@
           if (status === 'pending') actions += '<button type="button" class="adm-btn adm-btn-primary" data-act="approve" data-id="' + esc(id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>';
           if (status === 'approved') actions += '<button type="button" class="adm-btn adm-btn-danger" data-act="suspend" data-id="' + esc(id) + '">' + esc(L('Suspend', 'স্থগিত করুন')) + '</button>';
           if (status === 'suspended' || status === 'rejected') actions += '<button type="button" class="adm-btn adm-btn-primary" data-act="approve" data-id="' + esc(id) + '">' + esc(L('Reactivate', 'পুনরায় চালু')) + '</button>';
-          return '<tr><td>' + esc(pick(a, 'name', 'full_name') || '—') + '</td>' +
+          var check = status === 'pending'
+            ? '<input type="checkbox" data-bulk="' + esc(id) + '"' +
+              (state.selected[id] ? ' checked' : '') +
+              ' aria-label="' + esc(L('Select for bulk approve', 'একসাথে অনুমোদনের জন্য বাছুন')) + '">'
+            : '';
+          return '<tr><td>' + check + '</td><td>' + esc(pick(a, 'name', 'full_name') || '—') + '</td>' +
             '<td>' + esc(pick(a, 'email') || '—') + '</td>' +
             '<td>' + esc(pick(a, 'code', 'affiliate_code', 'referral_code') || '—') + '</td>' +
             '<td>' + badge(status) + '</td>' +
@@ -245,9 +250,12 @@
           '<input class="adm-input" type="search" data-q placeholder="' + esc(L('Search name, email or code', 'নাম, ইমেইল বা কোড খুঁজুন')) + '" value="' + esc(state.q) + '" aria-label="' + esc(L('Search affiliates', 'অ্যাফিলিয়েট খুঁজুন')) + '">' +
           '<select class="adm-select" data-status aria-label="' + esc(L('Status filter', 'স্ট্যাটাস ফিল্টার')) + '">' +
           statusOptions(state.status, ['pending', 'approved', 'rejected', 'suspended']) + '</select>' +
+          '<button type="button" class="adm-btn adm-btn-primary" data-bulk-approve>' +
+          esc(L('Approve selected', 'বাছাই করা অনুমোদন করুন')) +
+          ' (<span data-bulk-count>' + Object.keys(state.selected).length + '</span>)</button>' +
           '</div>' +
           (data.items.length ? table([
-            { label: L('Name', 'নাম') }, { label: L('Email', 'ইমেইল') }, { label: L('Code', 'কোড') },
+            { label: '' }, { label: L('Name', 'নাম') }, { label: L('Email', 'ইমেইল') }, { label: L('Code', 'কোড') },
             { label: L('Status', 'স্ট্যাটাস') }, { label: L('Clicks', 'ক্লিক'), num: true },
             { label: L('Orders', 'অর্ডার'), num: true }, { label: L('Commissions', 'কমিশন'), num: true },
             { label: L('Joined', 'যোগ দিয়েছেন') }, { label: L('Actions', 'অ্যাকশন') }
@@ -259,6 +267,37 @@
           : function () { state.q = qInput.value.trim(); state.page = 1; load(); };
         qInput.addEventListener('input', onSearch);
         el.querySelector('[data-status]').addEventListener('change', function (e) { state.status = e.target.value; state.page = 1; load(); });
+        el.querySelectorAll('[data-bulk]').forEach(function (box) {
+          box.addEventListener('change', function () {
+            if (box.checked) state.selected[box.getAttribute('data-bulk')] = true;
+            else delete state.selected[box.getAttribute('data-bulk')];
+            var c = el.querySelector('[data-bulk-count]');
+            if (c) c.textContent = Object.keys(state.selected).length;
+          });
+        });
+        var bulkBtn = el.querySelector('[data-bulk-approve]');
+        if (bulkBtn) bulkBtn.addEventListener('click', function () {
+          var ids = Object.keys(state.selected);
+          if (!ids.length) {
+            if (A.toast) A.toast(L('Select at least one pending affiliate first.', 'আগে অন্তত একজন অপেক্ষমাণ অ্যাফিলিয়েট বাছুন।'), 'error');
+            return;
+          }
+          var ask = A.confirmDialog ? A.confirmDialog({
+            title: L('Approve ' + ids.length + ' affiliate(s)?', ids.length + ' জন অ্যাফিলিয়েট অনুমোদন করবেন?'),
+            body: L('Only pending accounts are approved. KYC is still required before earning or withdrawal.',
+              'শুধু অপেক্ষমাণ অ্যাকাউন্ট অনুমোদিত হবে। আয় বা উত্তোলনের আগে KYC তখনো লাগবে।'),
+            confirmLabel: L('Approve selected', 'বাছাই করা অনুমোদন করুন')
+          }) : Promise.resolve(true);
+          ask.then(function (ok) {
+            if (!ok) return;
+            mutate(bulkBtn, function () {
+              return A.api('/api/v1/admin/affiliates/bulk-approve', { method: 'POST', body: { ids: ids } });
+            }, function (res) {
+              var n = res && res.approved_count != null ? res.approved_count : ids.length;
+              return L(n + ' affiliate(s) approved.', n + ' জন অ্যাফিলিয়েট অনুমোদিত হয়েছে।');
+            }, function () { state.selected = {}; load(); });
+          });
+        });
         el.querySelectorAll('[data-act]').forEach(function (btn) {
           btn.addEventListener('click', function () {
             var id = btn.getAttribute('data-id');
@@ -632,7 +671,11 @@
             actions = '<button type="button" class="adm-btn adm-btn-primary" data-act="approved" data-id="' + esc(id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
               '<button type="button" class="adm-btn adm-btn-danger" data-act="rejected" data-id="' + esc(id) + '">' + esc(L('Reject', 'প্রত্যাখ্যান')) + '</button>';
           }
-          return '<tr><td>' + esc(pick(c, 'affiliate_name', 'affiliate', 'affiliate_email') || '—') + '</td>' +
+          return '<tr><td>' + esc(pick(c, 'affiliate_name', 'affiliate', 'affiliate_email') || '—') +
+            (c.is_self_purchase
+              ? ' <span class="adm-badge" title="' + esc(L('Bought through own link. Allowed; shown for reporting only.', 'নিজের লিংকে কেনা। অনুমোদিত; শুধু রিপোর্টের জন্য দেখানো।')) + '">' +
+                esc(L('Self-purchase', 'নিজের কেনা')) + '</span>'
+              : '') + '</td>' +
             '<td>' + esc(pick(c, 'order_id', 'order_ref', 'source', 'product_name') || '—') + '</td>' +
             '<td class="adm-num">' + money(pick(c, 'amount_taka', 'amount', 'commission', 'commission_amount')) + '</td>' +
             '<td>' + badge(status) + '</td>' +
@@ -769,9 +812,21 @@
       var el = mount(arg); if (!el) return;
       var head = header(L('Affiliate Performance Reports', 'অ্যাফিলিয়েট পারফরম্যান্স রিপোর্ট'),
         L('Aggregates from the affiliate records the API returns.', 'API থেকে পাওয়া অ্যাফিলিয়েট রেকর্ডের সমষ্টি।'));
+      var range = { preset: 'all', from: '', to: '' };
+      function isoDaysAgo(n) {
+        var d = new Date(); d.setDate(d.getDate() - n);
+        return d.toISOString().slice(0, 10);
+      }
+      function applyPreset(p) {
+        range.preset = p;
+        if (p === 'today') { range.from = isoDaysAgo(0); range.to = isoDaysAgo(0); }
+        else if (p === 'week') { range.from = isoDaysAgo(6); range.to = isoDaysAgo(0); }
+        else if (p === 'month') { range.from = isoDaysAgo(29); range.to = isoDaysAgo(0); }
+        else { range.from = ''; range.to = ''; }
+      }
       function load() {
         loading(el, head);
-        A.api('/api/v1/admin/affiliates' + qs({ page: 1, per_page: 100 }))
+        A.api('/api/v1/admin/affiliates' + qs({ page: 1, per_page: 100, from: range.from, to: range.to }))
           .then(function (res) { render(list(res)); })
           .catch(function (err) { errorView(el, head, err, load); });
       }
@@ -807,16 +862,41 @@
           kpi(L('Orders', 'অর্ডার'), hasOrders ? cnt(orders) : '—', sampled ? L('loaded records only', 'শুধু লোড করা রেকর্ড') : '') +
           kpi(L('Commissions', 'কমিশন'), hasComms ? money(comms) : '—', sampled ? L('loaded records only', 'শুধু লোড করা রেকর্ড') : '') +
           '</div>' +
-          '<div class="adm-panel"><div class="adm-actions">' +
+          '<div class="adm-panel"><div class="adm-filterbar">' +
+          '<select class="adm-select" data-range aria-label="' + esc(L('Date range', 'তারিখের পরিসর')) + '">' +
+          [['all', L('All time', 'সব সময়')], ['today', L('Today', 'আজ')],
+           ['week', L('Last 7 days', 'গত ৭ দিন')], ['month', L('Last 30 days', 'গত ৩০ দিন')],
+           ['custom', L('Custom dates', 'নিজের তারিখ')]].map(function (o) {
+            return '<option value="' + o[0] + '"' + (range.preset === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+          }).join('') + '</select>' +
+          '<input class="adm-input" type="date" data-from value="' + esc(range.from) + '" aria-label="' + esc(L('From date', 'শুরুর তারিখ')) + '">' +
+          '<input class="adm-input" type="date" data-to value="' + esc(range.to) + '" aria-label="' + esc(L('To date', 'শেষের তারিখ')) + '">' +
+          '<button type="button" class="adm-btn adm-btn-primary" data-apply-range>' + esc(L('Apply', 'প্রয়োগ করুন')) + '</button>' +
+          '</div><div class="adm-actions">' +
           '<button type="button" class="adm-btn adm-btn-ghost" data-csv>' + esc(L('Export CSV (loaded records only)', 'CSV এক্সপোর্ট (শুধু লোড করা রেকর্ড)')) + '</button></div>' +
           (data.items.length ? table([
             { label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('Code', 'কোড') }, { label: L('Status', 'স্ট্যাটাস') },
             { label: L('Clicks', 'ক্লিক'), num: true }, { label: L('Orders', 'অর্ডার'), num: true },
             { label: L('Conv. rate', 'কনভার্সন হার'), num: true }, { label: L('Commissions', 'কমিশন'), num: true }
           ], rows) : emptyHtml(L('No affiliates yet.', 'এখনো কোনো অ্যাফিলিয়েট নেই।'))) +
-          '<p class="adm-muted">' + esc(L('No date filter: the affiliates API does not support date ranges yet, so these totals cover all time for the loaded records.',
-            'তারিখ ফিল্টার নেই: অ্যাফিলিয়েট API এখনো তারিখের পরিসর সমর্থন করে না, তাই এই মোট লোড করা রেকর্ডের সব সময়ের।')) + '</p>' +
+          '<p class="adm-muted">' + esc(range.from || range.to
+            ? L('Clicks, orders and commissions counted from ' + (range.from || '…') + ' to ' + (range.to || '…') + ' for the loaded records.',
+                'লোড করা রেকর্ডের ক্লিক, অর্ডার ও কমিশন ' + (range.from || '…') + ' থেকে ' + (range.to || '…') + ' পর্যন্ত হিসাব করা।')
+            : L('All-time totals for the loaded records. Pick a date range above to narrow them.',
+                'লোড করা রেকর্ডের সব সময়ের মোট। উপরে তারিখের পরিসর বাছলে হিসাব ছোট হবে।')) + '</p>' +
           '</div></div>');
+        var rangeSel = el.querySelector('[data-range]');
+        if (rangeSel) rangeSel.addEventListener('change', function () {
+          if (rangeSel.value !== 'custom') { applyPreset(rangeSel.value); load(); }
+          else range.preset = 'custom';
+        });
+        var applyBtn = el.querySelector('[data-apply-range]');
+        if (applyBtn) applyBtn.addEventListener('click', function () {
+          range.preset = 'custom';
+          range.from = el.querySelector('[data-from]').value;
+          range.to = el.querySelector('[data-to]').value;
+          load();
+        });
         var csvBtn = el.querySelector('[data-csv]');
         if (csvBtn) csvBtn.addEventListener('click', function () {
           var out = [['affiliate', 'code', 'status', 'clicks', 'orders', 'commissions']];
@@ -993,6 +1073,226 @@
       load();
     }
 
+
+    /* ================= affiliate/withdrawals (CEO 2026-12-14) =================
+       Queue of withdrawal requests. Approving records a status;
+       'paid' records a manual payout done outside the system.
+       No payout rail is connected, so no money moves from here. */
+    function viewWithdrawals(arg) {
+      var el = mount(arg); if (!el) return;
+      var state = { status: 'pending' };
+      var head = header(L('Affiliate Withdrawal Queue', 'অ্যাফিলিয়েট উত্তোলনের তালিকা'),
+        L('Withdrawal requests from affiliates, in one place.',
+          'অ্যাফিলিয়েটদের উত্তোলনের অনুরোধ এক জায়গায়।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-withdrawals')
+          .then(function (res) { render((res && (res.withdrawals || res.items)) || []); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(items) {
+        var shown = items.filter(function (w) { return !state.status || String(w.status || '') === state.status; });
+        var rows = shown.map(function (w) {
+          var status = String(w.status || '');
+          var actions = '';
+          if (status === 'pending') {
+            actions = '<button type="button" class="adm-btn adm-btn-primary" data-w-act="approved" data-id="' + esc(w.id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
+              '<button type="button" class="adm-btn adm-btn-danger" data-w-act="rejected" data-id="' + esc(w.id) + '">' + esc(L('Reject', 'প্রত্যাখ্যান')) + '</button>';
+          }
+          if (status === 'pending' || status === 'approved') {
+            actions += '<button type="button" class="adm-btn adm-btn-ghost" data-w-act="paid" data-id="' + esc(w.id) + '">' + esc(L('Mark paid (manual)', 'পরিশোধিত চিহ্নিত করুন (ম্যানুয়াল)')) + '</button>';
+          }
+          return '<tr><td>' + esc(w.affiliate_name || '—') + '</td>' +
+            '<td class="adm-num">' + money(w.amount_taka) + '</td>' +
+            '<td>' + esc(w.destination_masked || w.method_label || '—') + '</td>' +
+            '<td>' + badge(status) + '</td>' +
+            '<td>' + dt(w.created_at) + '</td>' +
+            '<td>' + dt(w.processed_at) + '</td>' +
+            '<td><div class="adm-actions">' + actions + '</div></td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          banner('info',
+            'No payout rail connected. Approve records a status; mark paid only after paying manually outside the system.',
+            'কোনো পেআউট রেল সংযুক্ত নেই। অনুমোদন শুধু স্ট্যাটাস রেকর্ড করে; সিস্টেমের বাইরে ম্যানুয়ালি টাকা দেওয়ার পরই পরিশোধিত চিহ্নিত করুন।') +
+          '<div class="adm-panel"><div class="adm-filterbar">' +
+          '<select class="adm-select" data-w-status aria-label="' + esc(L('Status filter', 'স্ট্যাটাস ফিল্টার')) + '">' +
+          statusOptions(state.status, ['pending', 'approved', 'paid', 'rejected']) + '</select></div>' +
+          (shown.length ? table([
+            { label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('Amount', 'পরিমাণ'), num: true },
+            { label: L('Destination (masked)', 'গন্তব্য (গোপন)') }, { label: L('Status', 'স্ট্যাটাস') },
+            { label: L('Requested', 'অনুরোধ হয়েছে') }, { label: L('Processed', 'প্রক্রিয়া হয়েছে') },
+            { label: L('Actions', 'অ্যাকশন') }
+          ], rows) : emptyHtml(state.status === 'pending'
+            ? L('No withdrawal requests waiting.', 'অপেক্ষমাণ কোনো উত্তোলনের অনুরোধ নেই।')
+            : L('No withdrawals with this status.', 'এই স্ট্যাটাসের কোনো উত্তোলন নেই।'))) +
+          '</div></div>');
+        el.querySelector('[data-w-status]').addEventListener('change', function (e) { state.status = e.target.value; render(items); });
+        el.querySelectorAll('[data-w-act]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            var next = btn.getAttribute('data-w-act');
+            var ask = A.confirmDialog ? A.confirmDialog({
+              title: L('Set withdrawal to ' + next + '?', 'উত্তোলন ' + next + ' করবেন?'),
+              body: next === 'paid'
+                ? L('Only mark paid after the money was sent manually outside the system. Approved commissions are allocated to this payout.',
+                    'সিস্টেমের বাইরে ম্যানুয়ালি টাকা পাঠানোর পরই পরিশোধিত চিহ্নিত করুন। অনুমোদিত কমিশন এই পেআউটে বরাদ্দ হবে।')
+                : L('This records a status only. No money moves.', 'এটি শুধু স্ট্যাটাস রেকর্ড করে। কোনো টাকা নড়ে না।'),
+              confirmLabel: L('Confirm', 'নিশ্চিত করুন'), danger: next === 'rejected'
+            }) : Promise.resolve(true);
+            ask.then(function (ok) {
+              if (!ok) return;
+              var row = btn.closest('tr');
+              if (row) row.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+              mutate(btn, function () {
+                return A.api('/api/v1/admin/affiliate-withdrawals/' + encodeURIComponent(btn.getAttribute('data-id')), {
+                  method: 'PATCH', body: { status: next }
+                });
+              }, L('Withdrawal updated.', 'উত্তোলন আপডেট হয়েছে।'), load);
+            });
+          });
+        });
+      }
+      load();
+    }
+
+    /* ================= affiliate/campaigns (CEO 2026-12-14) =================
+       Bonus campaigns. Bonus percent stays unset (Demo) until the
+       CEO/Mahin decide a real value; nothing is paid from here. */
+    function viewCampaigns(arg) {
+      var el = mount(arg); if (!el) return;
+      var head = header(L('Affiliate Campaigns', 'অ্যাফিলিয়েট ক্যাম্পেইন'),
+        L('Bonus campaigns for affiliates. Bonus is not decided yet unless a value is set.',
+          'অ্যাফিলিয়েটদের জন্য বোনাস ক্যাম্পেইন। মান বসানো না থাকলে বোনাস এখনো ঠিক হয়নি।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-campaigns')
+          .then(function (res) { render((res && (res.campaigns || res.items)) || []); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(items) {
+        var rows = items.map(function (c) {
+          var next = c.status === 'active' ? 'ended' : 'active';
+          return '<tr><td>' + esc(c.name || '—') +
+            (c.description ? '<div class="adm-muted">' + esc(c.description) + '</div>' : '') + '</td>' +
+            '<td class="adm-num">' + (c.bonus_percent != null ? esc(pct(c.bonus_percent))
+              : esc(L('Not decided (Demo)', 'ঠিক হয়নি (ডেমো)'))) + '</td>' +
+            '<td>' + badge(c.status) + '</td>' +
+            '<td>' + dt(c.starts_at) + '</td><td>' + dt(c.ends_at) + '</td>' +
+            '<td><div class="adm-actions">' +
+            '<button type="button" class="adm-btn adm-btn-ghost" data-c-status="' + next + '" data-id="' + esc(c.id) + '">' +
+            esc(next === 'active' ? L('Activate', 'চালু করুন') : L('End', 'শেষ করুন')) + '</button>' +
+            '</div></td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          banner('info',
+            'Campaign bonus is a decision item. Leave bonus empty (Demo) until a real value is decided; no money moves from this screen.',
+            'ক্যাম্পেইন বোনাস সিদ্ধান্তের বিষয়। আসল মান ঠিক না হওয়া পর্যন্ত বোনাস খালি (ডেমো) রাখুন; এই স্ক্রিন থেকে কোনো টাকা যায় না।') +
+          '<div class="adm-panel">' +
+          (items.length ? table([
+            { label: L('Campaign', 'ক্যাম্পেইন') }, { label: L('Bonus', 'বোনাস'), num: true },
+            { label: L('Status', 'স্ট্যাটাস') }, { label: L('Starts', 'শুরু') },
+            { label: L('Ends', 'শেষ') }, { label: L('Actions', 'অ্যাকশন') }
+          ], rows) : emptyHtml(L('No campaigns yet. Create the first one below.', 'এখনো কোনো ক্যাম্পেইন নেই। নিচে প্রথমটি তৈরি করুন।'))) +
+          '<h3 style="margin:18px 0 10px">' + esc(L('Create campaign', 'ক্যাম্পেইন তৈরি করুন')) + '</h3>' +
+          '<div class="adm-form-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px">' +
+          '<label>' + esc(L('Name', 'নাম')) + ' *<input class="adm-input" data-c="name"></label>' +
+          '<label>' + esc(L('Description', 'বিবরণ')) + '<input class="adm-input" data-c="description"></label>' +
+          '<label>' + esc(L('Bonus % (empty = Demo)', 'বোনাস % (খালি = ডেমো)')) +
+          '<input class="adm-input" type="number" min="0" max="100" step="0.01" data-c="bonus_percent"></label>' +
+          '<label>' + esc(L('Starts', 'শুরু')) + '<input class="adm-input" type="date" data-c="starts_at"></label>' +
+          '<label>' + esc(L('Ends', 'শেষ')) + '<input class="adm-input" type="date" data-c="ends_at"></label>' +
+          '<label>' + esc(L('Status', 'স্ট্যাটাস')) + '<select class="adm-select" data-c="status">' +
+          '<option value="draft">draft</option><option value="active">active</option></select></label>' +
+          '</div><div class="adm-actions" style="margin-top:14px">' +
+          '<button type="button" class="adm-btn adm-btn-primary" data-c-create>' +
+          esc(L('Create campaign', 'ক্যাম্পেইন তৈরি করুন')) + '</button></div>' +
+          '</div></div>');
+        el.querySelectorAll('[data-c-status]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            mutate(btn, function () {
+              return A.api('/api/v1/admin/affiliate-campaigns/' + encodeURIComponent(btn.getAttribute('data-id')), {
+                method: 'PATCH', body: { status: btn.getAttribute('data-c-status') }
+              });
+            }, L('Campaign updated.', 'ক্যাম্পেইন আপডেট হয়েছে।'), load);
+          });
+        });
+        var createBtn = el.querySelector('[data-c-create]');
+        createBtn.addEventListener('click', function () {
+          var get = function (k) { return el.querySelector('[data-c="' + k + '"]').value.trim(); };
+          if (!get('name')) {
+            if (A.toast) A.toast(L('Campaign name is required.', 'ক্যাম্পেইনের নাম আবশ্যক।'), 'error');
+            return;
+          }
+          var bonusRaw = get('bonus_percent');
+          var body = {
+            name: get('name'), description: get('description'),
+            bonus_percent: bonusRaw === '' ? null : Number(bonusRaw),
+            starts_at: get('starts_at') || null, ends_at: get('ends_at') || null,
+            status: get('status')
+          };
+          if (body.bonus_percent !== null && (!isFinite(body.bonus_percent) || body.bonus_percent < 0 || body.bonus_percent > 100)) {
+            if (A.toast) A.toast(L('Bonus must be between 0 and 100, or empty.', 'বোনাস ০ থেকে ১০০-এর মধ্যে হতে হবে, অথবা খালি।'), 'error');
+            return;
+          }
+          mutate(createBtn, function () {
+            return A.api('/api/v1/admin/affiliate-campaigns', { method: 'POST', body: body });
+          }, L('Campaign created.', 'ক্যাম্পেইন তৈরি হয়েছে।'), load);
+        });
+      }
+      load();
+    }
+
+    /* ================= affiliate/audit-log (CEO 2026-12-14) =================
+       Who approved/rejected/changed what, newest first. Read only. */
+    function viewAuditLog(arg) {
+      var el = mount(arg); if (!el) return;
+      var state = { q: '' };
+      var head = header(L('Affiliate Audit Log', 'অ্যাফিলিয়েট অডিট লগ'),
+        L('Who did what in Affiliate Management, newest first.',
+          'অ্যাফিলিয়েট ব্যবস্থাপনায় কে কি করেছে, নতুন থেকে পুরনো।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-audit-logs')
+          .then(function (res) { render((res && (res.audit_logs || res.items)) || []); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(items) {
+        var q = state.q.toLowerCase();
+        var shown = items.filter(function (r) {
+          if (!q) return true;
+          return [r.action, r.entity, r.entity_id, r.affiliate_id, r.actor_user_id, r.detail]
+            .some(function (v) { return v && String(v).toLowerCase().indexOf(q) !== -1; });
+        });
+        var rows = shown.slice(0, 200).map(function (r) {
+          return '<tr><td>' + dt(r.created_at) + '</td>' +
+            '<td>' + esc(r.action || '—') + '</td>' +
+            '<td>' + esc(r.entity || '—') +
+            (r.entity_id ? '<div class="adm-muted">' + esc(r.entity_id) + '</div>' : '') + '</td>' +
+            '<td>' + esc(r.affiliate_id || '—') + '</td>' +
+            '<td>' + esc(r.actor_user_id || '—') + '</td>' +
+            '<td>' + esc(r.detail ? String(r.detail).slice(0, 120) : '—') + '</td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          '<div class="adm-panel"><div class="adm-filterbar">' +
+          '<input class="adm-input" type="search" data-q placeholder="' +
+          esc(L('Search action, entity or ID', 'অ্যাকশন, এনটিটি বা ID খুঁজুন')) +
+          '" value="' + esc(state.q) + '" aria-label="' + esc(L('Search audit log', 'অডিট লগ খুঁজুন')) + '">' +
+          '</div>' +
+          (shown.length ? table([
+            { label: L('When', 'কখন') }, { label: L('Action', 'অ্যাকশন') },
+            { label: L('Entity', 'এনটিটি') }, { label: L('Affiliate ID', 'অ্যাফিলিয়েট ID') },
+            { label: L('Actor ID', 'কর্তার ID') }, { label: L('Detail', 'বিবরণ') }
+          ], rows) : emptyHtml(L('No audit entries match.', 'কোনো অডিট এন্ট্রি মেলেনি।'))) +
+          (shown.length > 200 ? '<p class="adm-muted">' +
+            esc(L('Showing newest 200 of ' + shown.length + '.', shown.length + 'টির মধ্যে নতুন ২০০টি দেখানো হচ্ছে।')) + '</p>' : '') +
+          '</div></div>');
+        var qInput = el.querySelector('[data-q]');
+        var onSearch = A.debounce ? A.debounce(function () { state.q = qInput.value.trim(); render(items); }, 300)
+          : function () { state.q = qInput.value.trim(); render(items); };
+        qInput.addEventListener('input', onSearch);
+      }
+      load();
+    }
+
     A.register('affiliate/accounts', viewAccounts);
     A.register('affiliate/commission-settings', viewCommissionSettings);
     A.register('affiliate/tracking', viewTracking);
@@ -1000,6 +1300,9 @@
     A.register('affiliate/reports', viewReports);
     A.register('affiliate/kyc-review', viewKycReview);
     A.register('affiliate/ranking', viewRanking);
+    A.register('affiliate/withdrawals', viewWithdrawals);
+    A.register('affiliate/campaigns', viewCampaigns);
+    A.register('affiliate/audit-log', viewAuditLog);
     A.register('affiliate/demo-connections', viewDemoConnections);
   }
 
