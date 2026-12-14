@@ -180,6 +180,7 @@ const NAV = [
     ["orders/refunds", "Refunds & Disputes", "রিফান্ড ও বিরোধ"],
   ]},
   { id: "affiliate", icon: "link", en: "Affiliate Management", bn: "অ্যাফিলিয়েট ব্যবস্থাপনা", children: [
+    ["affiliate/overview", "Affiliate Overview", "অ্যাফিলিয়েট ওভারভিউ"],
     ["affiliate/accounts", "Affiliate Accounts", "অ্যাফিলিয়েট অ্যাকাউন্ট"],
     ["affiliate/commission-settings", "Product-Wise Commission Settings", "পণ্য অনুযায়ী কমিশন সেটিংস"],
     ["affiliate/tracking", "Affiliate Link & Conversion Tracking", "লিংক ও কনভার্সন ট্র্যাকিং"],
@@ -190,6 +191,8 @@ const NAV = [
     ["affiliate/withdrawals", "Affiliate Withdrawal Queue", "অ্যাফিলিয়েট উত্তোলনের তালিকা"],
     ["affiliate/campaigns", "Affiliate Campaigns", "অ্যাফিলিয়েট ক্যাম্পেইন"],
     ["affiliate/audit-log", "Affiliate Audit Log", "অ্যাফিলিয়েট অডিট লগ"],
+    ["affiliate/wallets", "Affiliate Wallets", "অ্যাফিলিয়েট ওয়ালেট"],
+    ["affiliate/fraud-signals", "Affiliate Fraud Signals", "অ্যাফিলিয়েট ঝুঁকির সংকেত"],
     ["affiliate/demo-connections", "Affiliate Demo Settings & Connections", "অ্যাফিলিয়েট ডেমো সেটিংস ও সংযোগ"],
   ]},
   { id: "seller", icon: "store", en: "Seller Management", bn: "বিক্রেতা ব্যবস্থাপনা", children: [

@@ -461,7 +461,7 @@
             html += '<h3 style="margin:18px 0 10px">' + esc(editingRuleId
               ? L('Edit rule', 'নিয়ম সম্পাদনা') : L('Add rule', 'নিয়ম যোগ করুন')) + '</h3>' +
               '<div class="adm-form-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px">' +
-              field(L('Scope', 'স্কোপ'), '<input class="adm-input" type="text" data-r="scope" placeholder="global" value="' + esc(editingRule ? editingRule.scope || '' : '') + '">') +
+              field(L('Scope', 'স্কোপ'), '<input class="adm-input" type="text" data-r="scope" placeholder="global / category / seller / product" value="' + esc(editingRule ? editingRule.scope || '' : '') + '">') +
               field(L('Scope ID (if any)', 'স্কোপ আইডি (থাকলে)'), '<input class="adm-input" type="text" data-r="scope_id" value="' + esc(editingRule ? editingRule.scope_id || '' : '') + '">') +
               field(L('Rate %', 'হার %'), '<input class="adm-input" type="number" min="0" max="100" step="0.01" data-r="rate_percent" value="' + esc(editingRule && editingRule.rate_percent != null ? editingRule.rate_percent : '') + '">') +
               field(L('Status', 'স্ট্যাটাস'), '<input class="adm-input" type="text" data-r="status" value="' + esc(editingRule ? editingRule.status || 'active' : 'active') + '">') +
@@ -1293,6 +1293,124 @@
       load();
     }
 
+    /* ===== affiliate/overview, wallets, fraud (CEO 2026-12-14) ===== */
+    function viewOverview(arg) {
+      var el = mount(arg); if (!el) return;
+      var head = header(L('Affiliate Overview', 'অ্যাফিলিয়েট ওভারভিউ'),
+        L('Whole affiliate programme at a glance, from real records.',
+          'আসল রেকর্ড থেকে পুরো অ্যাফিলিয়েট প্রোগ্রামের এক নজর।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-overview')
+          .then(function (d) { render(d || {}); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(d) {
+        var bs = d.by_status || {};
+        var cards = [
+          [L('Total affiliates', 'মোট অ্যাফিলিয়েট'), cnt(d.total_affiliates)],
+          [L('Approved', 'অনুমোদিত'), cnt(bs.approved || 0)],
+          [L('Pending', 'অপেক্ষমাণ'), cnt(bs.pending || 0)],
+          [L('Suspended', 'স্থগিত'), cnt(bs.suspended || 0)],
+          [L('KYC pending', 'KYC অপেক্ষমাণ'), cnt(d.kyc_pending)],
+          [L('New (7 days)', 'নতুন (৭ দিন)'), cnt(d.new_last_7_days)],
+          [L('Clicks', 'ক্লিক'), cnt(d.total_clicks)],
+          [L('Orders', 'অর্ডার'), cnt(d.total_orders)],
+          [L('Conversion %', 'কনভার্সন %'), esc(pct(d.conversion_rate))],
+          [L('Sales', 'বিক্রি'), money(d.total_sales_taka)],
+          [L('Pending commission', 'অপেক্ষমাণ কমিশন'), money(d.pending_commission_taka)],
+          [L('Approved commission', 'অনুমোদিত কমিশন'), money(d.approved_commission_taka)],
+          [L('Paid commission', 'পরিশোধিত কমিশন'), money(d.paid_commission_taka)],
+          [L('Campaign bonus', 'ক্যাম্পেইন বোনাস'), money(d.campaign_bonus_paid_taka)],
+          [L('Pending withdrawals', 'অপেক্ষমাণ উত্তোলন'), cnt(d.pending_withdrawals) + ' · ' + money(d.pending_withdrawal_taka)],
+          [L('Active campaigns', 'সক্রিয় ক্যাম্পেইন'), cnt(d.active_campaigns)]
+        ].map(function (c) { return kpi(c[0], c[1]); }).join('');
+        var rows = (d.recent_registrations || []).map(function (r) {
+          return '<tr><td>' + esc(r.name || '—') + '<div class="adm-muted">' + esc(r.email || '') + '</div></td>' +
+            '<td>' + esc(r.code || '—') + '</td><td>' + badge(r.status) + '</td><td>' + dt(r.created_at) + '</td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          '<div class="adm-kpi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px">' + cards + '</div>' +
+          '<div class="adm-panel"><h2>' + esc(L('Recent registrations', 'সাম্প্রতিক নিবন্ধন')) + '</h2>' +
+          (rows ? table([{ label: L('Name', 'নাম') }, { label: L('Code', 'কোড') },
+            { label: L('Status', 'স্ট্যাটাস') }, { label: L('Joined', 'যোগ দিয়েছেন') }], rows)
+            : emptyHtml(L('No affiliates yet.', 'এখনো কোনো অ্যাফিলিয়েট নেই।'))) +
+          '</div></div>');
+      }
+      load();
+    }
+
+    function viewWallets(arg) {
+      var el = mount(arg); if (!el) return;
+      var head = header(L('Affiliate Wallets', 'অ্যাফিলিয়েট ওয়ালেট'),
+        L('Pending, approved, paid and available balance per affiliate.',
+          'প্রতি অ্যাফিলিয়েটের অপেক্ষমাণ, অনুমোদিত, পরিশোধিত ও উত্তোলনযোগ্য ব্যালেন্স।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-wallets')
+          .then(function (d) { render(d || {}); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(d) {
+        var rows = (d.wallets || []).map(function (w) {
+          return '<tr><td>' + esc(w.name || '—') + '<div class="adm-muted">' + esc(w.email || '') + '</div></td>' +
+            '<td>' + badge(w.status) + '</td>' +
+            '<td class="adm-num">' + money(w.pending_taka) + '</td>' +
+            '<td class="adm-num">' + money(w.approved_taka) + '</td>' +
+            '<td class="adm-num">' + money(w.paid_taka) + '</td>' +
+            '<td class="adm-num">' + money(w.withdrawn_taka) + '</td>' +
+            '<td class="adm-num"><strong>' + money(w.available_taka) + '</strong></td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          banner('info', d.notice_en || '', d.notice_bn || '') +
+          '<div class="adm-panel">' +
+          (rows ? table([{ label: L('Affiliate', 'অ্যাফিলিয়েট') }, { label: L('Status', 'স্ট্যাটাস') },
+            { label: L('Pending', 'অপেক্ষমাণ'), num: true }, { label: L('Approved', 'অনুমোদিত'), num: true },
+            { label: L('Paid', 'পরিশোধিত'), num: true }, { label: L('Withdrawn', 'উত্তোলন'), num: true },
+            { label: L('Available', 'উত্তোলনযোগ্য'), num: true }], rows)
+            : emptyHtml(L('No wallets yet.', 'এখনো কোনো ওয়ালেট নেই।'))) +
+          '</div></div>');
+      }
+      load();
+    }
+
+    function viewFraudSignals(arg) {
+      var el = mount(arg); if (!el) return;
+      var head = header(L('Affiliate Fraud Signals', 'অ্যাফিলিয়েট ঝুঁকির সংকেত'),
+        L('Duplicate identity, bot clicks and unusual conversion. Signals only, no automatic penalty.',
+          'একই পরিচয়, bot ক্লিক ও অস্বাভাবিক কনভার্সন। শুধু সংকেত, নিজে নিজে শাস্তি নয়।'));
+      function load() {
+        loading(el, head);
+        A.api('/api/v1/admin/affiliate-fraud-signals')
+          .then(function (d) { render(d || {}); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(d) {
+        var rows = (d.signals || []).map(function (s) {
+          var detail = s.kind === 'duplicate_identity'
+            ? L('Same phone ', 'একই ফোন ') + cnt(s.same_phone) + ' · ' +
+              L('Same NID ', 'একই NID ') + cnt(s.same_nid) + ' · ' +
+              L('Same payout ', 'একই পেআউট ') + cnt(s.same_payout) +
+              (s.nid_masked ? ' · NID ' + esc(s.nid_masked) : '')
+            : L('Clicks ', 'ক্লিক ') + cnt(s.clicks) + ' · ' + L('Orders ', 'অর্ডার ') + cnt(s.orders) +
+              ' · ' + esc(pct(s.conversion_rate)) + ' · Bot ' + cnt(s.bot_clicks) +
+              ' · ' + L('Self-purchase (allowed) ', 'নিজের কেনা (অনুমোদিত) ') + cnt(s.self_purchases);
+          return '<tr><td>' + esc(s.kind || '—') + '</td>' +
+            '<td>' + esc(s.name || '—') + '<div class="adm-muted">' + esc(s.email || '') + '</div></td>' +
+            '<td>' + detail + '</td></tr>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head +
+          banner('info', d.notice_en || '', d.notice_bn || '') +
+          '<div class="adm-panel">' +
+          (rows ? table([{ label: L('Signal', 'সংকেত') }, { label: L('Affiliate', 'অ্যাফিলিয়েট') },
+            { label: L('Detail', 'বিবরণ') }], rows)
+            : emptyHtml(L('No fraud signals right now.', 'এখন কোনো ঝুঁকির সংকেত নেই।'))) +
+          '</div></div>');
+      }
+      load();
+    }
+
+    A.register('affiliate/overview', viewOverview);
     A.register('affiliate/accounts', viewAccounts);
     A.register('affiliate/commission-settings', viewCommissionSettings);
     A.register('affiliate/tracking', viewTracking);
@@ -1303,6 +1421,8 @@
     A.register('affiliate/withdrawals', viewWithdrawals);
     A.register('affiliate/campaigns', viewCampaigns);
     A.register('affiliate/audit-log', viewAuditLog);
+    A.register('affiliate/wallets', viewWallets);
+    A.register('affiliate/fraud-signals', viewFraudSignals);
     A.register('affiliate/demo-connections', viewDemoConnections);
   }
 

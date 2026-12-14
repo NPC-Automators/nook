@@ -206,3 +206,27 @@ th.af-num { text-align: right; }
 .af-guide-step h3{margin:0 0 8px;font-size:17px}
 .af-guide-step p{margin:0;line-height:1.65}
 @media (max-width:640px){.af-guide{gap:10px}.af-guide-step h3{font-size:16px}}
+
+/* Mobile bottom menu + Growth cards (CEO 2026-12-14) */
+.af-bottom-nav { display: none; }
+@media (max-width: 820px) {
+  .af-bottom-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    background: var(--ink); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 24px rgba(25,25,31,.25); }
+  .af-bottom-nav a { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center;
+    gap: 2px; color: var(--on-dark-dim); text-decoration: none; font-size: 10.5px; font-weight: 700;
+    padding: 6px 2px; border-radius: 9px; }
+  .af-bottom-nav a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .af-bottom-nav a[aria-current="page"] { background: var(--red); color: #fff; }
+  .af-bottom-nav svg { width: 20px; height: 20px; }
+  .af-content { padding-bottom: 96px; }
+  .af-toast { bottom: 92px; }
+}
+.af-growth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px; align-items: start; }
+.af-growth-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; min-width: 0; overflow-wrap: anywhere; }
+.af-growth-card h2 { margin: 0 0 12px; font-size: 17px; }
+.af-growth-card ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.af-growth-card button { font: inherit; font-weight: 700; border: 1px solid var(--line);
+  background: var(--surface); border-radius: 9px; padding: 8px 14px; cursor: pointer; }
+.af-growth-card button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 560px) { .af-growth-card { padding: 14px; } }

@@ -6,10 +6,10 @@
   function render(container, ctx) {
     var t = ctx.t, esc = ctx.esc, api = ctx.api;
     container.innerHTML =
-      '<section aria-label="' + esc(t("Growth tools", "গ্রোথ টুলস")) + '">' +
-      '<div data-growth="tiers"></div><div data-growth="creatives"></div>' +
-      '<div data-growth="referral"></div><div data-growth="campaigns"></div>' +
-      '<div data-growth="tokens"></div><div data-growth="help"></div></section>';
+      '<section class="af-growth-grid" aria-label="' + esc(t("Growth tools", "গ্রোথ টুলস")) + '">' +
+      '<div class="af-growth-card" data-growth="tiers"></div><div class="af-growth-card" data-growth="creatives"></div>' +
+      '<div class="af-growth-card" data-growth="referral"></div><div class="af-growth-card" data-growth="campaigns"></div>' +
+      '<div class="af-growth-card" data-growth="tokens"></div><div class="af-growth-card" data-growth="help"></div></section>';
     function box(name, title, body) {
       var el = container.querySelector('[data-growth="' + name + '"]');
       if (el) el.innerHTML = '<h2>' + esc(title) + '</h2>' + body;
@@ -59,12 +59,36 @@
     api("/api/v1/affiliate/campaigns").then(function (d) {
       var rows = (d.campaigns || []).map(function (c) {
         return '<li>' + esc(c.name) + (c.bonus_decided
-          ? ' — +' + esc(String(c.bonus_percent)) + '%'
-          : ' — ' + esc(t("bonus not decided yet", "বোনাস এখনো ঠিক হয়নি"))) + '</li>';
+          ? ' — +' + esc(String(c.bonus_percent)) + '% ' + esc(t("bonus", "বোনাস"))
+          : ' — ' + esc(t("bonus not decided yet (Demo)", "বোনাস এখনো ঠিক হয়নি (ডেমো)"))) +
+          ' · ' + esc(String(c.participants || 0)) + ' ' + esc(t("joined", "যোগ দিয়েছেন")) +
+          (c.my_bonus_taka ? ' · ' + esc(t("Your bonus", "আপনার বোনাস")) + ': ' + esc(String(c.my_bonus_taka)) : '') +
+          (c.joined
+            ? ' — <strong>' + esc(t("Joined", "যোগ দেওয়া হয়েছে")) + '</strong>'
+            : ' <button type="button" data-join-campaign="' + esc(c.id) + '">' +
+              esc(t("Join campaign", "ক্যাম্পেইনে যোগ দিন")) + '</button>') +
+          '</li>';
       }).join("");
       box("campaigns", t("Campaigns", "ক্যাম্পেইন"),
-        rows ? '<ul>' + rows + '</ul>'
-             : '<p>' + esc(t("No active campaign yet.", "এখনো কোনো সক্রিয় ক্যাম্পেইন নেই।")) + '</p>');
+        (rows ? '<ul>' + rows + '</ul>'
+             : '<p>' + esc(t("No active campaign yet.", "এখনো কোনো সক্রিয় ক্যাম্পেইন নেই।")) + '</p>') +
+        '<p data-join-out></p>');
+      container.querySelectorAll("[data-join-campaign]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          btn.disabled = true;
+          api("/api/v1/affiliate/campaigns/" + encodeURIComponent(btn.getAttribute("data-join-campaign")) + "/join",
+            { method: "POST", body: {} }).then(function (r) {
+            var out = container.querySelector("[data-join-out]");
+            if (out) out.textContent = t(r.notice_en, r.notice_bn);
+            btn.outerHTML = '<strong>' + esc(t("Joined", "যোগ দেওয়া হয়েছে")) + '</strong>';
+          }).catch(function (err) {
+            btn.disabled = false;
+            var out = container.querySelector("[data-join-out]");
+            if (out) out.textContent = t("Could not join. Please try again.", "যোগ দেওয়া যায়নি। আবার চেষ্টা করুন।") +
+              (err && err.message ? " (" + err.message + ")" : "");
+          });
+        });
+      });
     }).catch(function (err) { showError("campaigns", t("Campaigns", "ক্যাম্পেইন"), err); });
     api("/api/v1/affiliate/api-tokens").then(function (d) {
       var rows = (d.tokens || []).map(function (x) {

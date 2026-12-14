@@ -114,6 +114,9 @@ const SECTIONS = [
   { name: "links", icon: "link", label: () => t("My Links", "আমার লিংক"), title: () => t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক"), desc: () => t("Your links and how each one performs.", "আপনার লিংক ও প্রতিটির পারফরম্যান্স।"), module: "affiliate-links.js" },
   { name: "earnings", icon: "wallet", label: () => t("Earnings", "আয়"), title: () => t("Earnings", "আয়"), desc: () => t("Commission earned, pending, approved and rejected.", "অর্জিত, অপেক্ষমাণ, অনুমোদিত ও প্রত্যাখ্যাত কমিশন।"), module: "affiliate-links.js" },
   { name: "payments", icon: "card", label: () => t("Payments", "পেমেন্ট"), title: () => t("Payments", "পেমেন্ট"), desc: () => t("Payment methods and withdrawal requests.", "পেমেন্ট পদ্ধতি ও উত্তোলনের অনুরোধ।"), module: "affiliate-money.js" },
+  { name: "orders", icon: "box", label: () => t("Orders", "অর্ডার"), title: () => t("Referred Orders", "রেফার করা অর্ডার"), desc: () => t("Orders placed through your links and their commission status.", "আপনার লিংক দিয়ে দেওয়া অর্ডার ও তার কমিশনের অবস্থা।"), module: "affiliate-insights.js" },
+  { name: "analytics", icon: "link", label: () => t("Analytics", "অ্যানালিটিক্স"), title: () => t("Analytics", "অ্যানালিটিক্স"), desc: () => t("Clicks, orders, conversion and earnings by product, source and link.", "পণ্য, উৎস ও লিংক অনুযায়ী ক্লিক, অর্ডার, কনভার্সন ও আয়।"), module: "affiliate-insights.js" },
+  { name: "leaderboard", icon: "shield", label: () => t("Leaderboard", "লিডারবোর্ড"), title: () => t("Leaderboard", "লিডারবোর্ড"), desc: () => t("Weekly and monthly affiliate ranking. Champion bonus is not decided yet (Demo).", "সাপ্তাহিক ও মাসিক অ্যাফিলিয়েট র‍্যাংকিং। চ্যাম্পিয়ন বোনাস এখনো ঠিক হয়নি (ডেমো)।"), module: "affiliate-insights.js" },
   { name: "growth", icon: "link", label: () => t("Growth", "গ্রোথ"), title: () => t("Growth Tools", "গ্রোথ টুলস"), desc: () => t("Banners, referral, campaigns, API tokens and demo commission tiers.", "ব্যানার, রেফারেল, ক্যাম্পেইন, API টোকেন ও ডেমো কমিশন ধাপ।"), module: "affiliate-growth.js" },
   { name: "guide", icon: "shield", label: () => t("Guide", "গাইড"), title: () => t("Affiliate Guide", "অ্যাফিলিয়েট গাইড"), desc: () => t("How to create a link, share it, track results and request a withdrawal.", "কীভাবে লিংক তৈরি, শেয়ার, ফলাফল দেখা ও উত্তোলনের অনুরোধ করবেন।"), module: "affiliate-guide.js" },
   { name: "account", icon: "user", label: () => t("Account", "অ্যাকাউন্ট"), title: () => t("Account", "অ্যাকাউন্ট"), desc: () => t("Profile, KYC, notifications and support.", "প্রোফাইল, KYC, বিজ্ঞপ্তি ও সহায়তা।"), module: "affiliate-account.js" },
@@ -191,6 +194,12 @@ function shellHTML() {
       </header>
       <main class="af-content" id="af-content"></main>
     </div>
+    <nav class="af-bottom-nav" aria-label="${t("Affiliate menu", "অ্যাফিলিয়েট মেনু")}">
+      ${["dashboard", "products", "links", "orders", "earnings", "account"]
+        .map((n) => SECTIONS.find((x) => x.name === n))
+        .filter(Boolean)
+        .map((s) => `<a href="/affiliate.html?section=${s.name}" data-nav="${s.name}">${icon(s.icon)}<span>${esc(s.label())}</span></a>`).join("")}
+    </nav>
   </div>`;
 }
 

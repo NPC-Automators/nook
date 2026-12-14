@@ -202,10 +202,8 @@
     };
 
     container.innerHTML =
-      '<section class="afl" aria-labelledby="afl-links-title">' +
+      '<section class="afl" aria-label="' + h.esc(h.t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক")) + '">' +
         '<div class="afl-head"><div>' +
-          '<h2 class="afl-title" id="afl-links-title">' +
-            h.esc(h.t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক")) + "</h2>" +
           '<p class="afl-desc">' + h.esc(h.t(
             "Share these links and earn commission on orders attributed to them. Product links are created from the Products section.",
             "এই লিংকগুলো শেয়ার করুন এবং এগুলোর মাধ্যমে আসা অর্ডারে কমিশন পান। পণ্যের লিংক Products অংশ থেকে তৈরি হয়।")) + "</p>" +
@@ -267,9 +265,19 @@
               h.esc(h.t("Label (optional)", "লেবেল (ঐচ্ছিক)")) + "</label>" +
             '<input class="afl-input" id="afl-create-label" type="text" maxlength="80" placeholder="' +
               h.esc(h.t("e.g. Facebook page post", "যেমন: ফেসবুক পেজের পোস্ট")) + '">' +
+            '<label class="afl-field-label" for="afl-create-kind">' +
+              h.esc(h.t("Link type", "লিংকের ধরন")) + "</label>" +
+            '<select class="afl-input" id="afl-create-kind">' +
+              '<option value="general">' + h.esc(h.t("General link", "সাধারণ লিংক")) + '</option>' +
+              '<option value="store">' + h.esc(h.t("Store link", "দোকানের লিংক")) + '</option>' +
+              '<option value="category">' + h.esc(h.t("Category link", "ক্যাটাগরির লিংক")) + '</option>' +
+            '</select>' +
+            '<label class="afl-field-label" for="afl-create-target">' +
+              h.esc(h.t("Store / Category ID (for store or category link)", "দোকান / ক্যাটাগরি ID (দোকান বা ক্যাটাগরি লিংকের জন্য)")) + "</label>" +
+            '<input class="afl-input" id="afl-create-target" type="text" maxlength="120">' +
             '<p class="afl-field-hint">' + h.esc(h.t(
-              "This creates a general Nook link. To promote a specific product, generate its link from Products.",
-              "এটি একটি সাধারণ Nook লিংক তৈরি করবে। নির্দিষ্ট পণ্যের জন্য Products থেকে লিংক তৈরি করুন।")) + "</p>" +
+              "General, store and category links all track clicks and orders the same way. To promote a specific product, generate its link from Products.",
+              "সাধারণ, দোকান ও ক্যাটাগরি লিংক একইভাবে ক্লিক ও অর্ডার ট্র্যাক করে। নির্দিষ্ট পণ্যের জন্য Products থেকে লিংক তৈরি করুন।")) + "</p>" +
           "</div>" +
           '<button type="button" class="afl-btn afl-btn-primary" data-afl-action="create"' +
             (state.creating ? " disabled" : "") + ">" +
@@ -298,7 +306,9 @@
 
     function productCell(link) {
       var name = link.product_name || link.label ||
-        h.t("General link", "সাধারণ লিংক");
+        (link.store_id ? h.t("Store link", "দোকানের লিংক")
+          : link.category_id ? h.t("Category link", "ক্যাটাগরির লিংক")
+          : h.t("General link", "সাধারণ লিংক"));
       var sub = link.product_name && link.label ? link.label :
         (link.code ? h.t("Code: ", "কোড: ") + link.code : "");
       var thumb = link.product_image
@@ -500,10 +510,22 @@
         if (state.creating) return;
         var input = createEl.querySelector("#afl-create-label");
         var label = input ? input.value.trim() : "";
+        var kindEl = createEl.querySelector("#afl-create-kind");
+        var targetEl = createEl.querySelector("#afl-create-target");
+        var kind = kindEl ? kindEl.value : "general";
+        var target = targetEl ? targetEl.value.trim() : "";
+        var body = {};
+        if (label) body.label = label;
+        if (kind === "store" && target) body.store_id = target;
+        if (kind === "category" && target) body.category_id = target;
+        if ((kind === "store" || kind === "category") && !target) {
+          h.toast(h.t("Enter the store / category ID first.", "আগে দোকান / ক্যাটাগরি ID দিন।"));
+          return;
+        }
         state.creating = true;
         renderCreate();
         h.api("/api/v1/affiliate/links", {
-          method: "POST", auth: true, body: label ? { label: label } : {}
+          method: "POST", auth: true, body: body
         }).then(function (link) {
           state.creating = false;
           state.showCreate = false;
