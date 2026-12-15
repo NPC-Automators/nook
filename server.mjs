@@ -3894,6 +3894,164 @@ function injectNotFoundMeta(html, url) {
   }
   return out;
 }
+
+// Affiliate SEO (2026-12-15): affiliate terms + personal shop
+// pages shipped generic/no meta, so scrapers and Google saw no
+// canonical, no share image and (for shops) no per-shop title.
+// Server-inject the same verdict the client renders, mirroring
+// injectShellMeta: terms is a legal-style EN page (bare EN
+// canonical, en + x-default), a shop is indexable only once the
+// backend proves it exists and is published (fail-closed
+// noindex otherwise, like product/store entities). Dashboard
+// (/affiliate.html) and admin keep their static noindex.
+const affiliateShopCache = new Map();
+async function loadAffiliateShop(slug) {
+  const cached = affiliateShopCache.get(slug);
+  if (cached && cached.expires > Date.now()) return cached.data;
+  let data = null;
+  try {
+    const response = await fetch(
+      `${backendUrl}/api/v1/public/affiliate-shop/${encodeURIComponent(slug)}`,
+      { signal: AbortSignal.timeout(1200), headers: { Accept: "application/json" } },
+    );
+    if (response.status === 200) {
+      const body = await response.json();
+      if (body?.data?.slug) data = body.data;
+    }
+  } catch {
+    data = null;
+  }
+  if (affiliateShopCache.size >= 500) affiliateShopCache.clear();
+  affiliateShopCache.set(slug, {
+    expires: Date.now() + (data ? 60_000 : 15_000),
+    data,
+  });
+  return data;
+}
+function absolutizeImage(value, origin) {
+  const raw = String(value ?? "").trim();
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith("/")) return origin + raw;
+  return `${origin}/icons/og-image.png`;
+}
+async function injectAffiliateShopMeta(html, request, url) {
+  const origin = siteOrigin(request);
+  const slug = url.pathname.match(/^\/shop\/([A-Za-z0-9-]{3,80})$/)?.[1];
+  const canonical = slug ? `${origin}/shop/${slug}` : `${origin}/shop/`;
+  const filterNoindex = FILTER_NOINDEX_PARAMS.some(
+    (key) => (url.searchParams.get(key) || "").trim() !== "",
+  );
+  const shop = slug ? await loadAffiliateShop(slug) : null;
+  let out = html;
+  if (shop) {
+    const title = `${String(shop.title || "Affiliate Shop").trim()} — Nook`;
+    const desc =
+      String(shop.bio || "").trim().slice(0, 300) ||
+      `${String(shop.title || "This affiliate").trim()} shop on Nook Market — hand-picked products for buyers in Bangladesh. Prices are shown in taka (BDT).`;
+    out = setTitleAndDesc(out, title, desc);
+    const image = absolutizeImage(shop.cover_url, origin);
+    out = setHeadTag(
+      out,
+      /<meta[^>]*property="og:image"[^>]*>/,
+      metaTag("property", "og:image", image),
+    );
+    out = setHeadTag(
+      out,
+      /<meta[^>]*name="twitter:image"[^>]*>/,
+      metaTag("name", "twitter:image", image),
+    );
+    if (!filterNoindex) {
+      const products = Array.isArray(shop.products) ? shop.products.slice(0, 50) : [];
+      out = injectLd(out, [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: title,
+          description: desc,
+          url: canonical,
+          isPartOf: { "@type": "WebSite", name: "Nook Market", url: `${origin}/` },
+          mainEntity: {
+            "@type": "ItemList",
+            itemListElement: products.map((product, index) => ({
+              "@type": "ListItem",
+              position: index + 1,
+              item: {
+                "@type": "Product",
+                name: String(product.name ?? ""),
+                url: `${origin}/commerce.html?view=product&id=${encodeURIComponent(String(product.id ?? ""))}`,
+                ...(product.image_path
+                  ? { image: absolutizeImage(product.image_path, origin) }
+                  : {}),
+                offers: {
+                  "@type": "Offer",
+                  priceCurrency: "BDT",
+                  price: Number(product.price) || 0,
+                  availability:
+                    Number(product.stock) > 0
+                      ? "https://schema.org/InStock"
+                      : "https://schema.org/OutOfStock",
+                },
+              },
+            })),
+          },
+        },
+        breadcrumbLd([
+          ["Home", `${origin}/`],
+          ["Affiliate programme", `${origin}/commerce.html?view=affiliate`],
+          [String(shop.title || "Affiliate Shop").trim(), canonical],
+        ]),
+      ]);
+    }
+  }
+  out = setCanonicalAndAlternates(out, canonical, null);
+  if (!shop || filterNoindex) out = setRobotsNoindex(out);
+  out = injectSharedMeta(out, origin, false);
+  // injectSharedMeta rewrites og:image to the brand card; a real
+  // shop cover must win back for share previews.
+  if (shop?.cover_url) {
+    const image = absolutizeImage(shop.cover_url, origin);
+    out = setHeadTag(
+      out,
+      /<meta[^>]*property="og:image"[^>]*>/,
+      metaTag("property", "og:image", image),
+    );
+    out = setHeadTag(
+      out,
+      /<meta[^>]*name="twitter:image"[^>]*>/,
+      metaTag("name", "twitter:image", image),
+    );
+    out = out.replace(/\s*<meta property="og:image:(?:width|height|type)"[^>]*>/g, "");
+  }
+  return out;
+}
+function injectAffiliateTermsMeta(html, request, url) {
+  const origin = siteOrigin(request);
+  const filterNoindex = FILTER_NOINDEX_PARAMS.some(
+    (key) => (url.searchParams.get(key) || "").trim() !== "",
+  );
+  let out = setCanonicalAndAlternates(
+    html,
+    `${origin}/affiliate-terms.html`,
+    filterNoindex
+      ? null
+      : {
+          en: `${origin}/affiliate-terms.html?lang=en`,
+          "x-default": `${origin}/affiliate-terms.html`,
+        },
+  );
+  if (filterNoindex) out = setRobotsNoindex(out);
+  out = injectSharedMeta(out, origin, false);
+  if (!filterNoindex) {
+    out = injectLd(out, [
+      breadcrumbLd([
+        ["Home", `${origin}/`],
+        ["Affiliate programme", `${origin}/commerce.html?view=affiliate`],
+        ["Affiliate Terms and Rules", `${origin}/affiliate-terms.html`],
+      ]),
+    ]);
+  }
+  return out;
+}
 // Returns the rewritten HTML, or null when this page gets no
 // injection.
 async function injectPageMeta(html, servedPath, request, url) {
@@ -3911,6 +4069,12 @@ async function injectPageMeta(html, servedPath, request, url) {
   }
   // Direct /404.html (200 + noindex, known shape) gets the
   // same BN/manifest injection as a true 404 (sendNotFound).
+  if (servedPath === "/affiliate-terms.html") {
+    return injectAffiliateTermsMeta(html, request, url);
+  }
+  if (servedPath === "/shop.html") {
+    return injectAffiliateShopMeta(html, request, url);
+  }
   if (servedPath === "/404.html") {
     return injectNotFoundMeta(html, url);
   }
@@ -3969,6 +4133,34 @@ async function loadSitemapCatalogUncached() {
   try {
     const products = await fetchAll("products");
     const stores = await fetchAll("stores");
+    // Affiliate SEO (2026-12-15): published affiliate shops join
+    // the sitemap. A failure here (older backend without the
+    // endpoint) must not drop product/store URLs.
+    let affiliateShops = [];
+    try {
+      const shopResponse = await fetch(
+        `${backendUrl}/api/v1/public/affiliate-shops`,
+        { signal: AbortSignal.timeout(3000), headers: { Accept: "application/json" } },
+      );
+      if (shopResponse.status === 200) {
+        const shopBody = await shopResponse.json();
+        const rows = shopBody?.data?.shops;
+        if (Array.isArray(rows)) {
+          affiliateShops = rows
+            .filter((row) => row?.slug && /^[A-Za-z0-9-]{3,80}$/.test(String(row.slug)))
+            .map((row) => ({
+              slug: String(row.slug),
+              lastmod:
+                typeof row.updated_at === "string" &&
+                /^\d{4}-\d{2}-\d{2}/.test(row.updated_at)
+                  ? row.updated_at.slice(0, 10)
+                  : null,
+            }));
+        }
+      }
+    } catch {
+      affiliateShops = [];
+    }
     if (!products.length) throw new Error("products empty");
     const data = {
       products: products
@@ -3991,6 +4183,7 @@ async function loadSitemapCatalogUncached() {
             (Number(row.product_count) || 0) > 0,
         )
         .map((row) => String(row.slug)),
+      affiliateShops,
     };
     sitemapCatalogCache = { expires: Date.now() + 300_000, data };
     return data;
@@ -4126,6 +4319,11 @@ async function buildSitemap(origin, info) {
       }
     }
     extra("/commerce.html?view=seller-register", "weekly", "0.6");
+    // Affiliate SEO (2026-12-15): programme + terms are indexable
+    // affiliate landings; dedupe in extra() keeps one loc each
+    // even if the template already lists them.
+    extra("/commerce.html?view=affiliate", "weekly", "0.7");
+    extra("/affiliate-terms.html", "monthly", "0.5");
     for (const id of articles.keys()) {
       // Loop 34: not-applicable / coupon-off articles are
       // noindex (injectCommerceMeta) — never advertise them.
@@ -4147,6 +4345,14 @@ async function buildSitemap(origin, info) {
           "weekly",
           "0.6",
           product.lastmod ?? lastmod,
+        );
+      }
+      for (const shop of sitemapCatalog.affiliateShops ?? []) {
+        extra(
+          `/shop/${encodeURIComponent(shop.slug)}`,
+          "weekly",
+          "0.6",
+          shop.lastmod ?? lastmod,
         );
       }
       for (const slug of sitemapCatalog.stores) {

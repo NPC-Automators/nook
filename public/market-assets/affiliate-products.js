@@ -176,7 +176,13 @@
     var link = document.createElement("link");
     link.id = "affp-styles";
     link.rel = "stylesheet";
-    link.href = "/market-assets/affiliate-products.css";
+    var version = "";
+    var scripts = document.querySelectorAll('script[src*="/market-assets/"]');
+    for (var i = 0; i < scripts.length; i += 1) {
+      var m = scripts[i].src.match(/\/market-assets\/(nook-v\d+)\//);
+      if (m) { version = m[1] + "/"; break; }
+    }
+    link.href = "/market-assets/" + version + "affiliate-products.css";
     document.head.appendChild(link);
   }
 

@@ -31,8 +31,8 @@
 //   Links+Earnings register from affiliate-links.js; Payments from affiliate-money.js
 //   (registerSection("earnings",…) and ("payments",…)).
 
-import { api, isLoggedIn, login, logout, register, setToken } from "/market-assets/api.js";
-import { t, storeLanguage, updateLanguage, displayNumber, bnDigits } from "/market-assets/store-language.js";
+import { api, isLoggedIn, login, logout, register, setToken } from "./api.js";
+import { t, storeLanguage, updateLanguage, displayNumber, bnDigits } from "./affiliate-language.js";
 
 /* Social OAuth return: backend redirects to /#auth_token=... on this
    origin when the flow started here (?next=affiliate). Store + strip
@@ -603,6 +603,31 @@ function notEnrolledCard() {
     <button class="af-btn" data-nav="dashboard">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button></div></div>`;
 }
 
+
+/* Speed (2026-12-15): section CSS loads with its section, not on
+   the gate/login first paint. Relative to this module's URL, so
+   a versioned (immutable-cached) affiliate.js pulls the same
+   versioned CSS instead of an unversioned revalidating copy. */
+const SECTION_CSS = {
+  "affiliate-links.js": "affiliate-links.css",
+  "affiliate-money.js": "affiliate-money.css",
+  "affiliate-account.js": "affiliate-money.css",
+};
+const loadedCss = new Set();
+function loadSectionCss(moduleName) {
+  const file = SECTION_CSS[moduleName];
+  if (!file || loadedCss.has(file)) return Promise.resolve();
+  loadedCss.add(file);
+  return new Promise((resolve) => {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = new URL(`./${file}`, import.meta.url).href;
+    link.onload = resolve;
+    link.onerror = resolve;
+    document.head.appendChild(link);
+  });
+}
+
 /* ---------------- route render ---------------- */
 async function renderRoute() {
   const params = new URLSearchParams(location.search);
@@ -636,7 +661,10 @@ async function renderRoute() {
 
   if (section.module && !registry.has(section.name) && !loadedModules.has(section.module)) {
     loadedModules.add(section.module);
-    try { await import(`/market-assets/${section.module}`); }
+    try {
+      await loadSectionCss(section.module);
+      await import(`./${section.module}`);
+    }
     catch { /* module not shipped yet — honest state below */ }
     if (seq !== state.renderSeq) return;
   }

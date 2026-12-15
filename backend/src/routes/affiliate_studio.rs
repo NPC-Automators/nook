@@ -23,6 +23,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/affiliate/studio", get(studio))
         .route("/api/v1/affiliate/storefront", put(put_storefront))
         .route("/api/v1/public/affiliate-shop/:slug", get(public_shop))
+        .route("/api/v1/public/affiliate-shops", get(public_shops))
         .route("/api/v1/affiliate/collections", post(create_collection))
         .route(
             "/api/v1/affiliate/collections/:id/items",
@@ -333,7 +334,7 @@ async fn put_storefront(
     ))
 }
 async fn public_shop(State(st): State<AppState>, Path(slug): Path<String>) -> Result<J> {
-    let r=sqlx::query("SELECT s.affiliate_id,s.slug,s.title,s.bio,s.cover_url,a.code,a.name FROM affiliate_storefronts s JOIN affiliates a ON a.id=s.affiliate_id WHERE s.slug=? AND s.published=1").bind(&slug).fetch_optional(&st.pool).await?
+    let r=sqlx::query("SELECT s.affiliate_id,s.slug,s.title,s.bio,s.cover_url,s.updated_at,a.code,a.name FROM affiliate_storefronts s JOIN affiliates a ON a.id=s.affiliate_id WHERE s.slug=? AND s.published=1").bind(&slug).fetch_optional(&st.pool).await?
   .ok_or_else(||ApiError::NotFound("shop not found".into()))?;
     let aid: String = r.try_get("affiliate_id")?;
     let cols=sqlx::query("SELECT c.id,c.name,(SELECT GROUP_CONCAT(product_id) FROM (SELECT product_id FROM affiliate_collection_items WHERE collection_id=c.id ORDER BY pinned DESC,sort_order)) product_ids FROM affiliate_collections c WHERE affiliate_id=? ORDER BY sort_order").bind(&aid).fetch_all(&st.pool).await?;
@@ -354,9 +355,34 @@ async fn public_shop(State(st): State<AppState>, Path(slug): Path<String>) -> Re
     let products = product_json(&st.pool, Some(&ids)).await?;
     Ok(ok(
         serde_json::json!({"slug":slug,"title":r.try_get::<String,_>("title")?,"bio":r.try_get::<String,_>("bio")?,
-  "cover_url":r.try_get::<Option<String>,_>("cover_url")?,"affiliate_code":r.try_get::<String,_>("code")?,
+  "cover_url":r.try_get::<Option<String>,_>("cover_url")?,"updated_at":r.try_get::<Option<String>,_>("updated_at").unwrap_or(None),"affiliate_code":r.try_get::<String,_>("code")?,
   "collections":rows_json(&cols,&["id","name","product_ids"]),"products":products}),
     ))
+}
+async fn public_shops(State(st): State<AppState>) -> Result<J> {
+    // Affiliate SEO (2026-12-15): published storefronts for the
+    // sitemap. Slug/title/updated_at only; no affiliate identity
+    // or earnings data is exposed.
+    let rows = sqlx::query(
+        "SELECT slug,title,updated_at FROM affiliate_storefronts WHERE published=1 ORDER BY updated_at DESC LIMIT 1000",
+    )
+    .fetch_all(&st.pool)
+    .await?;
+    let shops: Vec<serde_json::Value> = rows
+        .iter()
+        .filter_map(|r| {
+            let slug: String = r.try_get("slug").ok()?;
+            if slug.is_empty() || !slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+                return None;
+            }
+            Some(serde_json::json!({
+                "slug": slug,
+                "title": r.try_get::<String, _>("title").unwrap_or_default(),
+                "updated_at": r.try_get::<Option<String>, _>("updated_at").unwrap_or(None),
+            }))
+        })
+        .collect();
+    Ok(ok(serde_json::json!({ "shops": shops })))
 }
 async fn create_collection(
     State(st): State<AppState>,
@@ -1122,6 +1148,13 @@ mod tests {
         .unwrap()
         .0;
         assert!(serde_json::to_value(pubshop).unwrap()["data"]["products"].is_array());
+        let shops = public_shops(State(st.clone())).await.unwrap().0;
+        let shops_v = serde_json::to_value(shops).unwrap();
+        assert_eq!(shops_v["data"]["shops"].as_array().unwrap().len(), 1);
+        assert!(shops_v["data"]["shops"][0]["slug"]
+            .as_str()
+            .unwrap()
+            .starts_with("rahim"));
         let _ = admin_controls(
             State(st.clone()),
             auth("admin1", "admin"),

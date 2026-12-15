@@ -1,17 +1,27 @@
 <!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Affiliate Shop — Nook</title><link rel="stylesheet" href="/market-assets/market.css">
-<style>body{font-family:system-ui;margin:0;background:#fff7f2;color:#17202a}.wrap{max-width:1100px;margin:auto;padding:24px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}.card{background:#fff;border:1px solid #eee;border-radius:16px;padding:16px}
-.card img{width:100%;height:180px;object-fit:cover;border-radius:12px}.price{color:#f45116;font-size:24px;font-weight:900}
-a.btn{display:inline-block;background:#f45116;color:#fff;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:800}</style></head>
-<body><main class="wrap" id="shop"><p>Loading...</p></main><script>
+<meta name="theme-color" content="#F45116">
+<meta name="description" content="Affiliate shop on Nook Market — hand-picked products for buyers in Bangladesh. Prices are shown in taka (BDT).">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://nook.npcautomators.com/shop/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nook Market">
+<meta property="og:title" content="Affiliate Shop — Nook">
+<meta property="og:description" content="Affiliate shop on Nook Market — hand-picked products for buyers in Bangladesh. Prices are shown in taka (BDT).">
+<meta property="og:url" content="https://nook.npcautomators.com/shop/">
+<meta property="og:image" content="https://nook.npcautomators.com/icons/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Affiliate Shop — Nook">
+<meta name="twitter:description" content="Affiliate shop on Nook Market — hand-picked products for buyers in Bangladesh. Prices are shown in taka (BDT).">
+<meta name="twitter:image" content="https://nook.npcautomators.com/icons/og-image.png">
+<title>Affiliate Shop — Nook</title><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/market-assets/market.css"></head>
+<body><main class="wrap" id="shop"><p>Loading...</p><noscript><p>This affiliate shop needs JavaScript to load its products. Browse <a href="/commerce.html?view=affiliate">Nook Market affiliate programme</a> instead.</p></noscript></main><script>
 const slug=location.pathname.split('/').filter(Boolean).pop();
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 fetch('/api/v1/public/affiliate-shop/'+encodeURIComponent(slug)).then(r=>r.json()).then(j=>{const d=j.data;
-document.title=d.title+' — Nook';
+document.title=d.title+' — Nook';var md=document.querySelector('meta[name="description"]');if(md&&d.bio)md.setAttribute('content',d.bio);var cn=document.querySelector('link[rel="canonical"]');if(cn)cn.setAttribute('href',location.origin+'/shop/'+encodeURIComponent(d.slug||slug));
 document.getElementById('shop').innerHTML='<h1>'+esc(d.title)+'</h1><p>'+esc(d.bio)+'</p>'+
-(d.cover_url?'<img src="'+esc(d.cover_url)+'" style="width:100%;max-height:320px;object-fit:cover;border-radius:16px">':'')+
-'<div class="grid">'+d.products.map(p=>'<article class="card">'+(p.image_path?'<img src="'+esc(p.image_path)+'">':'')+
+(d.cover_url?'<img alt="'+esc(d.title)+'" src="'+esc(d.cover_url)+'" style="width:100%;max-height:320px;object-fit:cover;border-radius:16px">':'')+
+'<div class="grid">'+d.products.map(p=>'<article class="card">'+(p.image_path?'<img alt="'+esc(p.name)+'" loading="lazy" src="'+esc(p.image_path)+'">':'')+
 '<h3>'+esc(p.name)+'</h3><p class="price">৳'+p.price+'</p><p>Stock '+p.stock+' · Rating '+p.rating+'</p>'+
 '<a class="btn" href="/commerce.html?view=product&id='+encodeURIComponent(p.id)+'&aff='+encodeURIComponent(d.affiliate_code)+'">Kintun</a></article>').join('')+'</div>';
 }).catch(()=>document.getElementById('shop').innerHTML='<h1>Shop paoa jay nai</h1>');

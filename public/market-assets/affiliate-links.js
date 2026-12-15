@@ -128,8 +128,31 @@
   /* QR code for offline sharing (CEO 2026-12-13): generated in
      the browser with the vendored MIT qrcode-generator library
      (affiliate-qr-lib.js). No external service is called. */
-  function showQr(h, url) {
+  var qrLibPromise = null;
+  function loadQrLib() {
+    if (window.NookQrCode) return Promise.resolve(true);
+    if (!qrLibPromise) {
+      qrLibPromise = new Promise(function (resolve) {
+        // Versioned path when the shell loaded versioned assets,
+        // so the QR lib is immutable-cached like the rest.
+        var version = "";
+        var scripts = document.querySelectorAll('script[src*="/market-assets/"]');
+        for (var i = 0; i < scripts.length; i += 1) {
+          var m = scripts[i].src.match(/\/market-assets\/(nook-v\d+)\//);
+          if (m) { version = m[1] + "/"; break; }
+        }
+        var script = document.createElement("script");
+        script.src = "/market-assets/" + version + "affiliate-qr-lib.js";
+        script.onload = function () { resolve(Boolean(window.NookQrCode)); };
+        script.onerror = function () { qrLibPromise = null; resolve(false); };
+        document.head.appendChild(script);
+      });
+    }
+    return qrLibPromise;
+  }
+  async function showQr(h, url) {
     if (!url) return;
+    await loadQrLib();
     var svg = "";
     try {
       var qr = window.NookQrCode(0, "M");
