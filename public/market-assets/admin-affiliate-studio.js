@@ -9,8 +9,8 @@ function paint(){if(document.getElementById("admin-aff-studio")||!location.hash.
  box.innerHTML="<h3>Affiliate Studio Admin</h3>"+
  "<p>Program "+(d.controls.enabled?"on":"off")+" · Approval "+esc(d.controls.approval_mode)+" · Max withdrawal "+esc(d.controls.max_withdrawal_taka||"not set")+"</p>"+
  '<form id="aas-controls"><label><input type="checkbox" name="enabled" '+(d.controls.enabled?"checked":"")+'> Program on</label> '+
- '<select name="approval_mode"><option>manual</option><option>auto</option></select>'+
- '<input name="max_withdrawal_taka" type="number" placeholder="Max withdrawal"><input name="terms_text" placeholder="Terms"><button>Controls save</button></form>'+
+ '<select name="approval_mode"><option'+(d.controls.approval_mode==="manual"?" selected":"")+'>manual</option><option'+(d.controls.approval_mode==="auto"?" selected":"")+'>auto</option></select>'+
+ '<input name="max_withdrawal_taka" type="number" placeholder="Max withdrawal" value="'+esc(d.controls.max_withdrawal_taka||"")+'"><input name="terms_text" placeholder="Terms" value="'+esc(d.controls.terms_text||"")+'"><button>Controls save</button></form>'+
  '<form id="aas-elig"><input name="scope_id" placeholder="Product/category ID" required><select name="scope"><option>product</option><option>category</option></select>'+
  '<label><input type="checkbox" name="eligible" checked> Eligible</label><button>Eligibility save</button></form>'+
  '<form id="aas-note"><input name="affiliate_id" placeholder="Affiliate ID" required><input name="note" placeholder="Admin note" required><input name="tag" placeholder="Tag"><button>Note/tag</button></form>'+
@@ -23,7 +23,7 @@ function paint(){if(document.getElementById("admin-aff-studio")||!location.hash.
  "<h4>Campaign budget/eligibility/pause</h4>"+d.campaigns.map(function(c){return "<p>"+esc(c.name)+" budget "+esc(c.budget_taka||"none")+" "+esc(c.eligibility)+(c.paused?" paused":"")+'</p>'}).join("")+
  "<h4>Fraud cases</h4>"+d.fraud_cases.map(function(c){return "<p>"+esc(c.signal)+" "+esc(c.status)+" "+esc(c.assignee||"")+"</p>"}).join("")+
  "<h4>Disputes</h4>"+d.disputes.map(function(x){return "<p>"+esc(x.reason)+" "+esc(x.status)+"</p>"}).join("");
- var bind=function(id,fn){box.querySelector(id).onsubmit=function(e){e.preventDefault();fn(e.target).then(function(){location.reload()})}};
+ var bind=function(id,fn){box.querySelector(id).onsubmit=function(e){e.preventDefault();fn(e.target).then(function(){location.reload()}).catch(function(err){alert("Save hoilo na: "+err.message)})}};
  bind("#aas-controls",function(f){return api("/api/v1/admin/affiliate-program-controls",{method:"PUT",body:{enabled:f.enabled.checked,approval_mode:f.approval_mode.value,max_withdrawal_taka:+f.max_withdrawal_taka.value||null,terms_text:f.terms_text.value}})});
  bind("#aas-elig",function(f){return api("/api/v1/admin/affiliate-eligibility",{method:"PUT",body:{scope:f.scope.value,scope_id:f.scope_id.value,eligible:f.eligible.checked}})});
  bind("#aas-note",function(f){return api("/api/v1/admin/affiliate-notes",{method:"POST",body:{affiliate_id:f.affiliate_id.value,note:f.note.value,tag:f.tag.value}})});

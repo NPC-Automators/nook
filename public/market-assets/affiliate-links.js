@@ -269,6 +269,27 @@
     var countEl = container.querySelector('[data-afl-region="count"]');
     var searchEl = container.querySelector("#afl-links-search");
     var toggleBtn = container.querySelector('[data-afl-action="toggle-create"]');
+    var linksCsvBtn = container.querySelector('[data-afl-action="export-csv"]');
+    if (linksCsvBtn) linksCsvBtn.addEventListener("click", function () {
+      var cell = function (v) {
+        v = String(v == null ? "" : v).replace(/[\r\n]/g, " ");
+        if (/^[=+\-@\t]/.test(v)) v = "'" + v;
+        return '"' + v.replace(/"/g, '""') + '"';
+      };
+      var rows = [["code", "product", "label", "status", "clicks", "orders", "url"]];
+      (state.links || []).forEach(function (l) {
+        rows.push([l.code, l.product_name || "", l.label || "", l.status || "",
+          l.clicks || 0, l.orders || 0,
+          location.origin + "/s/" + (l.code || "")]);
+      });
+      var blob = new Blob([rows.map(function (r) { return r.map(cell).join(","); }).join("\n")],
+        { type: "text/csv" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "nook-affiliate-links.csv";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    });
 
     function filtered() {
       var q = state.query.trim().toLowerCase();

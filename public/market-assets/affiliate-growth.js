@@ -37,7 +37,7 @@
     }).catch(function (err) { showError("tiers", t("Commission tiers", "কমিশন ধাপ"), err); });
     if (ctx.me && ctx.me.already_signed_up) api("/api/v1/affiliate/creatives").then(function (d) {
       var banners = (d.banners || []).map(function (b) {
-        return '<li>' + b.width + 'x' + b.height + ' — ' + esc(b.headline_bn) +
+        return '<li>' + esc(String(b.width)) + 'x' + esc(String(b.height)) + ' — ' + esc(b.headline_bn) +
           ' (' + demoBadge() + ' ' + esc(String(b.demo_rate_percent)) + '%)</li>';
       }).join("");
       box("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"),
@@ -48,6 +48,7 @@
       box("referral", t("Invite affiliates", "অ্যাফিলিয়েট আমন্ত্রণ"), pend);
       box("tokens", t("Partner API tokens", "পার্টনার API টোকেন"), pend);
       box("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"), pend);
+      box("campaigns", t("Campaigns", "ক্যাম্পেইন"), pend);
     } else {
     api("/api/v1/affiliate/referral").then(function (d) {
       box("referral", t("Invite affiliates", "অ্যাফিলিয়েট আমন্ত্রণ"),

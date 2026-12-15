@@ -96,15 +96,23 @@ pub fn coupon_code(affiliate_code: &str, store_slug: &str) -> String {
     let short: String = affiliate_code
         .trim_start_matches("NK-AF-")
         .chars()
-        .take(6)
+        .filter(|c| c.is_ascii_alphanumeric())
         .collect();
     let store: String = store_slug
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())
-        .take(8)
+        .take(12)
         .collect::<String>()
         .to_ascii_uppercase();
-    format!("AFF-{short}-{store}")
+    // Slug-prefix collisions (abcdefgh-one vs -two) used to mint
+    // the same code for two stores (QA 2026-12-15); a short hash
+    // of the full slug separates them.
+    let mut hash: u32 = 2166136261;
+    for b in store_slug.bytes() {
+        hash ^= b as u32;
+        hash = hash.wrapping_mul(16777619);
+    }
+    format!("AFF-{short}-{store}-{:04X}", hash & 0xffff)
 }
 
 /// Create/refresh product_coupons rows for every approved affiliate
@@ -132,6 +140,12 @@ async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
         .await?;
         return Ok(());
     }
+    // Clear stale AFF rows (suspended affiliates, old code
+    // format) before re-creating current ones.
+    sqlx::query("UPDATE product_coupons SET active = 0 WHERE store_id = ? AND code LIKE 'AFF-%'")
+        .bind(store_id)
+        .execute(pool)
+        .await?;
     let affiliates = sqlx::query("SELECT code FROM affiliates WHERE status = 'approved'")
         .fetch_all(pool)
         .await?;
@@ -142,7 +156,7 @@ async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
             "INSERT INTO product_coupons \
              (id, store_id, code, kind, percent, off, min_spend, scope, max_discount, active) \
              VALUES (?, ?, ?, 'percent', ?, 0, 0, 'store', 200, 1) \
-             ON CONFLICT(code) DO UPDATE SET percent = excluded.percent, active = 1",
+             ON CONFLICT(code) DO UPDATE SET percent = excluded.percent, kind = 'percent', off = 0, min_spend = 0, scope = 'store', max_discount = 200, active = 1 WHERE product_coupons.store_id = excluded.store_id",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(store_id)
@@ -166,7 +180,7 @@ pub async fn affiliate_id_for_coupon(pool: &SqlitePool, code: &str) -> Option<St
     }
     sqlx::query_scalar(
         "SELECT id FROM affiliates WHERE status = 'approved' \
-         AND substr(code, 7, 6) = ? LIMIT 1",
+         AND substr(code, 7) = ? LIMIT 1",
     )
     .bind(short)
     .fetch_optional(pool)
@@ -180,7 +194,7 @@ async fn affiliate_plus(
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     let pool = &state.pool;
-    let (affiliate_id, code, _status) = require_affiliate(pool, &auth.user_id).await?;
+    let (affiliate_id, code, status) = require_affiliate(pool, &auth.user_id).await?;
 
     // Confirmation rate: of the orders attributed to this
     // affiliate, how many got confirmed (confirmed/shipped/
@@ -212,13 +226,13 @@ async fn affiliate_plus(
         "SELECT p.id, p.name, p.price, p.stock, \
          (SELECT COUNT(*) FROM affiliate_clicks ac \
             JOIN affiliate_links al ON al.id = ac.link_id \
-            WHERE al.product_id = p.id \
+            WHERE al.product_id = p.id AND ac.is_valid = 1 \
               AND ac.created_at >= datetime('now','-7 days')) AS clicks7, \
          (SELECT COUNT(*) FROM affiliate_conversions cv \
             JOIN affiliate_links al2 ON al2.id = cv.link_id \
             WHERE al2.product_id = p.id \
               AND cv.created_at >= datetime('now','-7 days')) AS orders7 \
-         FROM products p WHERE p.stock > 0 \
+         FROM products p WHERE p.stock > 0 AND p.deleted = 0 AND p.status = 'active' \
          ORDER BY (clicks7 + orders7 * 5) DESC, p.sold DESC LIMIT 10",
     )
     .fetch_all(pool)
@@ -247,18 +261,22 @@ async fn affiliate_plus(
     .fetch_all(pool)
     .await
     .unwrap_or_default();
-    let coupons: Vec<serde_json::Value> = coupon_rows
-        .iter()
-        .map(|r| {
-            let slug: String = r.try_get("slug").unwrap_or_default();
-            serde_json::json!({
-                "store_name": r.try_get::<String,_>("store_name").unwrap_or_default(),
-                "code": coupon_code(&code, &slug),
-                "discount_percent": r.try_get::<i64,_>("discount_percent").unwrap_or(0),
-                "max_discount_taka": 200,
+    let coupons: Vec<serde_json::Value> = if status != "approved" {
+        Vec::new()
+    } else {
+        coupon_rows
+            .iter()
+            .map(|r| {
+                let slug: String = r.try_get("slug").unwrap_or_default();
+                serde_json::json!({
+                    "store_name": r.try_get::<String,_>("store_name").unwrap_or_default(),
+                    "code": coupon_code(&code, &slug),
+                    "discount_percent": r.try_get::<i64,_>("discount_percent").unwrap_or(0),
+                    "max_discount_taka": 200,
+                })
             })
-        })
-        .collect();
+            .collect()
+    };
 
     // Fraud alert for self: bot/duplicate click share in 7 days.
     let click_stats = sqlx::query(

@@ -183,6 +183,10 @@
       if (kyc.error) html += '<div class="affm-status" data-kind="error" role="alert">' + esc(kyc.error) + "</div>";
       if (d.review_note) html += '<p class="affm-muted">' + esc(t("Admin note: ", "Admin নোট: ")) + esc(d.review_note) + "</p>";
       if (d.nid_masked) html += '<p class="affm-muted">NID: ' + esc(d.nid_masked) + "</p>";
+      if (d.status === "approved") {
+        html += '<p class="affm-muted">' + esc(t("Payout details are locked after approval. Contact support to change them.", "অনুমোদনের পর পেমেন্ট তথ্য বদলানো যাবে না। বদলাতে সাপোর্টে জানান।")) + "</p></section>";
+        return html;
+      }
       html += '<form class="affm-form" data-affm-kyc novalidate><div class="affm-grid">' +
         '<div class="affm-field"><label for="affm-kyc-name">' + esc(t("Full name (as on NID)", "পুরো নাম (NID অনুযায়ী)")) + '</label>' +
           '<input id="affm-kyc-name" name="full_name" maxlength="100" autocomplete="name" value="' + esc(d.full_name || "") + '"></div>' +
@@ -241,7 +245,7 @@
             "আপনার অ্যাকাউন্টের হালনাগাদ এখানে দেখা যাবে।")) + "</p></div>";
       } else {
         html += '<ul class="affm-list">' + notif.items.map(function (n) {
-          var link = typeof n.target_url === "string" && n.target_url.charAt(0) === "/"
+          var link = typeof n.target_url === "string" && n.target_url.charAt(0) === "/" && n.target_url.charAt(1) !== "/" && n.target_url.charAt(1) !== "\\"
             ? ' <a class="affm-link" href="' + esc(n.target_url) + '">' + esc(t("Open", "খুলুন")) + "</a>" : "";
           return "<li><div class=\"affm-row\" style=\"align-items:flex-start;flex-wrap:nowrap\">" +
             (n.read ? "" : '<span class="affm-unread-dot" aria-label="' + esc(t("Unread", "অপঠিত")) + '"></span>') +

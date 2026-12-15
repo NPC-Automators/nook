@@ -701,7 +701,7 @@ async fn track_link(
         return redirect("/".into());
     }
     let row = match sqlx::query(
-        "SELECT l.id, l.affiliate_id, l.product_id, l.store_id, l.category_id, l.status, \
+        "SELECT l.id, l.affiliate_id, l.product_id, l.store_id, l.category_id, l.status, l.archived, \
                 a.status AS affiliate_status \
          FROM affiliate_links l JOIN affiliates a ON a.id = l.affiliate_id \
          WHERE l.code = ?",
@@ -732,7 +732,7 @@ async fn track_link(
             (Ok(a), Ok(b), Ok(c), Ok(d), Ok(e), Ok(f), Ok(g)) => (a, b, c, d, e, f, g),
             _ => return redirect("/".into()),
         };
-    if status != "active" {
+    if status != "active" || row.try_get::<i64, _>("archived").unwrap_or(0) != 0 {
         return redirect("/".into());
     }
     // Product deleted/unpublished after the link was created:
@@ -756,7 +756,10 @@ async fn track_link(
     } else if let Some(sid) = &store_id {
         format!("/commerce.html?view=store&id={}", encode_query_value(sid))
     } else if let Some(cid) = &category_id {
-        format!("/commerce.html?category={}", encode_query_value(cid))
+        format!(
+            "/commerce.html?view=department&id={}",
+            encode_query_value(cid)
+        )
     } else {
         "/".to_string()
     };
@@ -1738,6 +1741,21 @@ async fn create_withdrawal(
             "amount_taka must be a positive integer".into(),
         ));
     }
+    let max_withdrawal: Option<i64> = sqlx::query_scalar(
+        "SELECT max_withdrawal_taka FROM affiliate_program_controls WHERE id = 1",
+    )
+    .fetch_optional(&state.pool)
+    .await
+    .ok()
+    .flatten()
+    .flatten();
+    if let Some(max) = max_withdrawal {
+        if max > 0 && body.amount_taka > max {
+            return Err(ApiError::BadRequest(format!(
+                "amount_taka exceeds the maximum withdrawal of ৳{max}"
+            )));
+        }
+    }
     let method_id = body
         .method_id
         .as_deref()
@@ -2126,7 +2144,7 @@ async fn resolve_attribution(
     if let Ok(Some(row)) = sqlx::query(
         "SELECT l.id, l.affiliate_id FROM affiliate_links l \
          JOIN affiliates a ON a.id = l.affiliate_id AND a.status = 'approved' \
-         WHERE l.code = ? AND l.status = 'active'",
+         WHERE l.code = ? AND l.status = 'active' AND l.archived = 0",
     )
     .bind(ref_value.to_ascii_uppercase())
     .fetch_optional(pool)
@@ -2136,6 +2154,23 @@ async fn resolve_attribution(
             attribution_id: None,
             affiliate_id: row.try_get("affiliate_id").ok()?,
             link_id: row.try_get("id").ok(),
+            click_id: None,
+            visitor_hash: visitor.clone(),
+        });
+    }
+    // Affiliate code form: personal storefront (/shop/<slug>)
+    // product links carry ?ref=<affiliates.code>. Without this
+    // branch shop sales were unattributed (QA 2026-12-15).
+    if let Ok(Some(row)) =
+        sqlx::query("SELECT id FROM affiliates WHERE code = ? AND status = 'approved'")
+            .bind(ref_value.to_ascii_uppercase())
+            .fetch_optional(pool)
+            .await
+    {
+        return Some(Attribution {
+            attribution_id: None,
+            affiliate_id: row.try_get("id").ok()?,
+            link_id: None,
             click_id: None,
             visitor_hash: visitor,
         });
@@ -2452,7 +2487,7 @@ async fn attribute_order(
     order_id: &str,
 ) -> Result<()> {
     let order = sqlx::query(
-        "SELECT o.store_id, o.order_number, o.subtotal, o.discount_total, \
+        "SELECT o.store_id, o.order_number, o.subtotal, o.discount_total, o.coins_discount, \
                 o.total, a.user_id AS affiliate_user_id, a.status AS aff_status, \
                 a.commission_rate \
          FROM orders o JOIN affiliates a ON a.id = ? WHERE o.id = ?",
@@ -2468,6 +2503,7 @@ async fn attribute_order(
     let order_number: String = order.try_get("order_number")?;
     let subtotal: i64 = order.try_get("subtotal")?;
     let discount: i64 = order.try_get("discount_total")?;
+    let coins_discount: i64 = order.try_get("coins_discount").unwrap_or(0);
     let total: i64 = order.try_get("total")?;
     let affiliate_user: String = order.try_get("affiliate_user_id")?;
     let aff_status: String = order.try_get("aff_status")?;
@@ -2499,6 +2535,12 @@ async fn attribute_order(
     // until the account and KYC are both approved.
     let kyc = kyc_status(pool, &attribution.affiliate_id).await?;
     if earning_ready(&aff_status, &kyc) {
+        // Cumulative rounding (QA 2026-12-15): per-item round()
+        // inflated many-small-item orders.
+        let mut cum_commission = 0.0f64;
+        let mut cum_bonus = 0.0f64;
+        let mut paid_commission = 0i64;
+        let mut paid_bonus = 0i64;
         for item in &items {
             let product_id: Option<String> = item.try_get("product_id")?;
             let category_id: Option<String> = item.try_get("category_id")?;
@@ -2515,8 +2557,9 @@ async fn attribute_order(
             // Commission base excludes shipping and the buyer's
             // discount share: line total scaled by net/subtotal.
             let base = if subtotal > 0 {
-                (line_total as f64 * (subtotal - discount).max(0) as f64 / subtotal as f64).round()
-                    as i64
+                (line_total as f64 * (subtotal - discount - coins_discount).max(0) as f64
+                    / subtotal as f64)
+                    .round() as i64
             } else {
                 line_total
             };
@@ -2524,15 +2567,19 @@ async fn attribute_order(
             // still active and in date, with a decided (non-NULL)
             // bonus. Undecided bonus = Demo, adds nothing.
             let campaign = active_joined_campaign(pool, &attribution.affiliate_id).await?;
+            cum_commission += base as f64 * rate / 100.0;
+            let commission_amount = cum_commission.round() as i64 - paid_commission;
+            paid_commission += commission_amount;
             let (campaign_id, bonus_percent, bonus_amount) = match &campaign {
-                Some((cid, bonus)) => (
-                    Some(cid.clone()),
-                    Some(*bonus),
-                    (base as f64 * bonus / 100.0).round() as i64,
-                ),
+                Some((cid, bonus)) => {
+                    cum_bonus += base as f64 * bonus / 100.0;
+                    let amt = cum_bonus.round() as i64 - paid_bonus;
+                    paid_bonus += amt;
+                    (Some(cid.clone()), Some(*bonus), amt)
+                }
                 None => (None, None, 0),
             };
-            let amount = (base as f64 * rate / 100.0).round() as i64 + bonus_amount;
+            let amount = commission_amount + bonus_amount;
             if amount <= 0 {
                 continue;
             }
@@ -3990,9 +4037,9 @@ async fn admin_patch_withdrawal(
     if to == "paid" {
         let mut remaining = amount;
         let approved = sqlx::query(
-            "SELECT id, amount_taka FROM affiliate_commissions \
-             WHERE affiliate_id = ? AND status = 'approved' \
-             ORDER BY created_at, rowid",
+            "SELECT c.id, c.amount_taka - COALESCE((SELECT -SUM(l.amount_taka) FROM affiliate_commission_ledger l WHERE l.commission_id = c.id AND l.kind = 'payout'), 0) AS amount_taka FROM affiliate_commissions c \
+             WHERE c.affiliate_id = ? AND c.status = 'approved' \
+             ORDER BY c.created_at, c.rowid",
         )
         .bind(&affiliate_id)
         .fetch_all(&mut *tx)
@@ -4003,6 +4050,9 @@ async fn admin_patch_withdrawal(
             }
             let cid: String = commission.try_get("id")?;
             let camount: i64 = commission.try_get("amount_taka")?;
+            if camount <= 0 {
+                continue;
+            }
             let allocated = camount.min(remaining);
             sqlx::query(
                 "INSERT INTO affiliate_commission_ledger \
@@ -4442,6 +4492,11 @@ async fn submit_kyc(
 ) -> Result<Json<ApiResponse<KycOut>>> {
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
     check_rate("affiliate-kyc", &auth.user_id, AFFILIATE_PER_MIN)?;
+    if kyc_status(&state.pool, &affiliate_id).await? == "approved" {
+        return Err(ApiError::Conflict(
+            "KYC is already approved; contact support to change payout details".into(),
+        ));
+    }
     let full_name = body.full_name.trim().to_string();
     if full_name.chars().count() < 3 || full_name.chars().count() > 100 {
         return Err(ApiError::BadRequest(
@@ -5684,7 +5739,8 @@ async fn active_joined_campaign(
         "SELECT c.id, c.bonus_percent FROM affiliate_campaigns c \
          JOIN affiliate_campaign_participants p ON p.campaign_id = c.id \
          WHERE p.affiliate_id = ? AND p.status = 'joined' \
-           AND c.status = 'active' AND c.bonus_percent IS NOT NULL \
+           AND c.status = 'active' AND c.bonus_percent IS NOT NULL AND COALESCE(c.paused,0) = 0 \
+           AND (c.budget_taka IS NULL OR (SELECT COALESCE(SUM(bonus_amount_taka),0) FROM affiliate_commissions WHERE campaign_id = c.id AND status IN ('pending','approved','paid')) < c.budget_taka) \
            AND (c.starts_at IS NULL OR c.starts_at <= datetime('now')) \
            AND (c.ends_at IS NULL OR c.ends_at >= datetime('now')) \
          ORDER BY c.bonus_percent DESC LIMIT 1",

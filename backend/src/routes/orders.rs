@@ -468,7 +468,7 @@ async fn build_breakdown(
                     });
                     continue;
                 }
-                if redeemed_ids.contains(&db.id) {
+                if redeemed_ids.contains(&db.id) && !code.to_ascii_uppercase().starts_with("AFF-") {
                     placeable = false;
                     // L8-J1: plain buyer language, no coupon code.
                     // (Keeps the "already redeemed" phrase the
@@ -1425,6 +1425,11 @@ async fn checkout(
         .bind(amount)
         .execute(&mut *tx)
         .await?;
+        if code.to_ascii_uppercase().starts_with("AFF-") {
+            // Affiliate coupons are reusable per buyer (QA
+            // 2026-12-15); order_coupons above records each use.
+            continue;
+        }
         if !redeemed_codes.insert(code.as_str()) {
             continue;
         }
@@ -1527,18 +1532,24 @@ async fn checkout(
         // affiliate even without a tracking cookie.
         let mut seen_coupon_codes: std::collections::HashSet<&str> =
             std::collections::HashSet::new();
-        for (code, _, _) in &coupon_shares {
+        for (code, store_idx, _) in &coupon_shares {
             if !seen_coupon_codes.insert(code.as_str()) {
                 continue;
             }
             if let Some(affiliate_id) =
                 super::affiliate_plus::affiliate_id_for_coupon(&state.pool, code).await
             {
+                // Only the coupon store's order earns (QA
+                // 2026-12-15), not every store in the checkout.
+                let scoped: Vec<String> = created
+                    .get(*store_idx)
+                    .map(|o| vec![o.order.id.clone()])
+                    .unwrap_or_default();
                 if let Err(e) = super::affiliate::attribute_checkout_affiliate(
                     &state.pool,
                     &auth.user_id,
                     &affiliate_id,
-                    &ids,
+                    &scoped,
                 )
                 .await
                 {
@@ -1642,7 +1653,7 @@ async fn build_breakdown_in_tx(
                 .bind(&db.id)
                 .fetch_one(&mut **tx)
                 .await?;
-                if already > 0 {
+                if already > 0 && !code.to_ascii_uppercase().starts_with("AFF-") {
                     return Err(ApiError::BadRequest(format!(
                         "coupon {code} was already redeemed"
                     )));

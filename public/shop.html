@@ -2,12 +2,12 @@
 <meta name="theme-color" content="#F45116">
 <meta name="description" content="Affiliate shop on Nook Market — hand-picked products for buyers in Bangladesh. Prices are shown in taka (BDT).">
 <meta name="robots" content="index, follow">
-<link rel="canonical" href="https://nook.npcautomators.com/shop/">
+<link rel="canonical" href="https://nook.npcautomators.com/shop.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Nook Market">
 <meta property="og:title" content="Affiliate Shop — Nook">
 <meta property="og:description" content="Affiliate shop on Nook Market — hand-picked products for buyers in Bangladesh. Prices are shown in taka (BDT).">
-<meta property="og:url" content="https://nook.npcautomators.com/shop/">
+<meta property="og:url" content="https://nook.npcautomators.com/shop.html">
 <meta property="og:image" content="https://nook.npcautomators.com/icons/og-image.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Affiliate Shop — Nook">
@@ -23,6 +23,6 @@ document.getElementById('shop').innerHTML='<h1>'+esc(d.title)+'</h1><p>'+esc(d.b
 (d.cover_url?'<img alt="'+esc(d.title)+'" src="'+esc(d.cover_url)+'" style="width:100%;max-height:320px;object-fit:cover;border-radius:16px">':'')+
 '<div class="grid">'+d.products.map(p=>'<article class="card">'+(p.image_path?'<img alt="'+esc(p.name)+'" loading="lazy" src="'+esc(p.image_path)+'">':'')+
 '<h3>'+esc(p.name)+'</h3><p class="price">৳'+p.price+'</p><p>Stock '+p.stock+' · Rating '+p.rating+'</p>'+
-'<a class="btn" href="/commerce.html?view=product&id='+encodeURIComponent(p.id)+'&aff='+encodeURIComponent(d.affiliate_code)+'">Kintun</a></article>').join('')+'</div>';
+'<a class="btn" href="/commerce.html?view=product&id='+encodeURIComponent(p.id)+'&ref='+encodeURIComponent(d.affiliate_code)+'">Kintun</a></article>').join('')+'</div>';
 }).catch(()=>document.getElementById('shop').innerHTML='<h1>Shop paoa jay nai</h1>');
 </script></body></html>

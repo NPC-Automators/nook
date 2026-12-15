@@ -542,7 +542,8 @@
         if (ruleSave) ruleSave.addEventListener('click', function () {
           var scope = el.querySelector('[data-r="scope"]').value.trim();
           var scopeId = el.querySelector('[data-r="scope_id"]').value.trim();
-          var rate = Number(el.querySelector('[data-r="rate_percent"]').value);
+          var rateRaw = el.querySelector('[data-r="rate_percent"]').value.trim();
+          var rate = rateRaw === '' ? NaN : Number(rateRaw);
           var status = el.querySelector('[data-r="status"]').value.trim() || 'active';
           if (!scope || !isFinite(rate) || rate < 0 || rate > 100) {
             if (A.toast) A.toast(L('Scope and a rate between 0 and 100 are required.', 'স্কোপ ও ০ থেকে ১০০-এর মধ্যে হার আবশ্যক।'), 'error');
@@ -1051,7 +1052,9 @@
           cards + '</div>');
         var saveDemo = el.querySelector('[data-save-demo]');
         if (saveDemo) saveDemo.addEventListener('click', function () {
-          var min = Number(el.querySelector('[data-demo-min]').value);
+          var minRaw = el.querySelector('[data-demo-min]').value.trim();
+          var min = minRaw === '' ? NaN : Number(minRaw);
+          if (!isFinite(min) || min < 0) { if (A.toast) A.toast(L('Demo minimum must be 0 or more.', 'ডেমো সর্বনিম্ন ০ বা বেশি হতে হবে।'), 'error'); return; }
           var method = el.querySelector('[data-demo-method]').value;
           mutate(saveDemo, function () {
             return A.api('/api/v1/admin/affiliate-settings', {

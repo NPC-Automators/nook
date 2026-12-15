@@ -139,7 +139,7 @@ fn rows_json(rows: &[sqlx::sqlite::SqliteRow], cols: &[&str]) -> Vec<serde_json:
         .collect()
 }
 async fn product_json(pool: &SqlitePool, ids: Option<&[String]>) -> Result<Vec<serde_json::Value>> {
-    let rows=sqlx::query("SELECT p.id,p.name,p.price,p.original,p.discount,p.rating,p.sold,p.stock,p.category,p.image_path,st.name store_name,COALESCE((SELECT rate_percent FROM affiliate_commission_rules WHERE status='active' AND ((scope='product' AND scope_id=p.id) OR (scope='category' AND scope_id=p.category) OR (scope='seller' AND scope_id=p.store_id) OR scope='global') ORDER BY CASE scope WHEN 'product' THEN 0 WHEN 'category' THEN 1 WHEN 'seller' THEN 2 ELSE 3 END LIMIT 1),5) rate_percent FROM products p JOIN stores st ON st.id=p.store_id WHERE p.deleted=0 AND p.status='active' AND NOT EXISTS(SELECT 1 FROM affiliate_eligibility e WHERE e.eligible=0 AND ((e.scope='product' AND e.scope_id=p.id) OR (e.scope='category' AND e.scope_id=p.category))) ORDER BY p.sold DESC,p.rating DESC LIMIT 200").fetch_all(pool).await?;
+    let rows=sqlx::query("SELECT p.id,p.name,p.price,p.original,p.discount,p.rating,p.sold,p.stock,p.category,p.image_path,st.name store_name,(SELECT rate_percent FROM affiliate_commission_rules WHERE status='active' AND ((scope='product' AND scope_id=p.id) OR (scope='category' AND scope_id=p.category) OR (scope='seller' AND scope_id=p.store_id) OR scope='global') ORDER BY CASE scope WHEN 'product' THEN 0 WHEN 'category' THEN 1 WHEN 'seller' THEN 2 ELSE 3 END LIMIT 1) rate_percent FROM products p JOIN stores st ON st.id=p.store_id WHERE p.deleted=0 AND p.status='active' AND NOT EXISTS(SELECT 1 FROM affiliate_eligibility e WHERE e.eligible=0 AND ((e.scope='product' AND e.scope_id=p.id) OR (e.scope='category' AND e.scope_id=p.category))) ORDER BY p.sold DESC,p.rating DESC LIMIT 200").fetch_all(pool).await?;
     let mut out = vec![];
     for r in rows {
         let id: String = r.try_get("id")?;
@@ -149,12 +149,12 @@ async fn product_json(pool: &SqlitePool, ids: Option<&[String]>) -> Result<Vec<s
             }
         }
         let price: i64 = r.try_get("price")?;
-        let rate: f64 = r.try_get("rate_percent").unwrap_or(5.0);
+        let rate: Option<f64> = r.try_get("rate_percent").unwrap_or(None);
         let stock: i64 = r.try_get("stock")?;
         let rating: f64 = r.try_get("rating").unwrap_or(0.0);
         let sold: i64 = r.try_get("sold")?;
-        let commission = (price as f64 * rate / 100.0).round() as i64;
-        let score = (commission as f64).min(500.0) / 5.0
+        let commission = rate.map(|rate| (price as f64 * rate / 100.0).round() as i64);
+        let score = (commission.unwrap_or(0) as f64).min(500.0) / 5.0
             + rating * 10.0
             + (sold.min(500) as f64) / 10.0
             + if stock > 0 { 20.0 } else { -50.0 };
@@ -162,7 +162,7 @@ async fn product_json(pool: &SqlitePool, ids: Option<&[String]>) -> Result<Vec<s
    "original":r.try_get::<i64,_>("original")?,"discount":r.try_get::<i64,_>("discount")?,
    "rating":rating,"sold":sold,"stock":stock,"category":r.try_get::<String,_>("category")?,
    "image_path":r.try_get::<Option<String>,_>("image_path")?,"store_name":r.try_get::<String,_>("store_name")?,
-   "rate_percent":rate,"commission_taka":commission,"opportunity_score":(score*10.0).round()/10.0}));
+   "rate_percent":rate,"commission_taka":commission,"rate_is_demo":rate.is_none(),"opportunity_score":(score*10.0).round()/10.0}));
     }
     out.sort_by(|a, b| {
         b["opportunity_score"]
@@ -201,6 +201,9 @@ async fn ensure_storefront(
             code.trim_start_matches("NK-AF-").to_lowercase()
         )
     };
+    // Shop route/sitemap only accept 3..=80 chars (QA 2026-12-15).
+    let slug: String = slug.chars().take(80).collect();
+    let slug = slug.trim_end_matches('-').to_string();
     sqlx::query(
         "INSERT OR IGNORE INTO affiliate_storefronts(affiliate_id,slug,title) VALUES(?,?,?)",
     )
@@ -250,7 +253,7 @@ async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
    "suggestions":products.iter().filter(|p|p["stock"].as_i64().unwrap_or(0)>0).take(3).cloned().collect::<Vec<_>>() }));
         }
     }
-    let sub=sqlx::query("SELECT COALESCE(NULLIF(l.sub_id,''),'no-sub-id') sub_id,COUNT(DISTINCT c.id) clicks,COUNT(DISTINCT cv.id) orders,COALESCE(SUM(cv.order_total_taka),0) sales FROM affiliate_links l LEFT JOIN affiliate_clicks c ON c.link_id=l.id AND c.is_valid=1 LEFT JOIN affiliate_conversions cv ON cv.link_id=l.id WHERE l.affiliate_id=? GROUP BY COALESCE(NULLIF(l.sub_id,''),'no-sub-id') ORDER BY clicks DESC").bind(&id).fetch_all(pool).await?;
+    let sub=sqlx::query("WITH subs AS (SELECT DISTINCT COALESCE(NULLIF(sub_id,''),'no-sub-id') AS sub_id FROM affiliate_links WHERE affiliate_id=?) SELECT s.sub_id, (SELECT COUNT(*) FROM affiliate_clicks c JOIN affiliate_links l ON l.id=c.link_id WHERE l.affiliate_id=? AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id AND c.is_valid=1) clicks, (SELECT COUNT(*) FROM affiliate_conversions cv JOIN affiliate_links l ON l.id=cv.link_id WHERE l.affiliate_id=? AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id) orders, (SELECT COALESCE(SUM(cv.order_total_taka),0) FROM affiliate_conversions cv JOIN affiliate_links l ON l.id=cv.link_id WHERE l.affiliate_id=? AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id) sales FROM subs s ORDER BY clicks DESC").bind(&id).bind(&id).bind(&id).bind(&id).fetch_all(pool).await?;
     let links=sqlx::query("SELECT id,code,product_id,label,sub_id,folder,tag,archived,status,clicks FROM affiliate_links WHERE affiliate_id=? ORDER BY archived,created_at DESC LIMIT 500").bind(&id).fetch_all(pool).await?;
     let prefs = sqlx::query("SELECT * FROM affiliate_preferences WHERE affiliate_id=?")
         .bind(&id)
@@ -325,16 +328,34 @@ async fn put_storefront(
     if slug.len() < 3 {
         return Err(ApiError::BadRequest("slug too short".into()));
     }
+    if slug.len() > 80 {
+        return Err(ApiError::BadRequest("slug too long (max 80)".into()));
+    }
+    let title: String = s(&b, "title")
+        .unwrap_or(name.clone())
+        .chars()
+        .take(120)
+        .collect();
+    let bio: String = s(&b, "bio")
+        .unwrap_or_default()
+        .chars()
+        .take(1000)
+        .collect();
+    let cover_url = s(&b, "cover_url").filter(|u| {
+        u.len() <= 500
+            && !u.starts_with("//")
+            && (u.starts_with("https://") || u.starts_with("http://") || u.starts_with('/'))
+    });
     sqlx::query("INSERT INTO affiliate_storefronts(affiliate_id,slug,title,bio,cover_url,published,updated_at) VALUES(?,?,?,?,?,?,datetime('now')) ON CONFLICT(affiliate_id) DO UPDATE SET slug=excluded.slug,title=excluded.title,bio=excluded.bio,cover_url=excluded.cover_url,published=excluded.published,updated_at=datetime('now')")
- .bind(&id).bind(&slug).bind(s(&b,"title").unwrap_or(name)).bind(s(&b,"bio").unwrap_or_default())
- .bind(s(&b,"cover_url")).bind(if b.get("published").and_then(|x|x.as_bool()).unwrap_or(true){1}else{0}).execute(&st.pool).await
+ .bind(&id).bind(&slug).bind(&title).bind(&bio)
+ .bind(&cover_url).bind(if b.get("published").and_then(|x|x.as_bool()).unwrap_or(true){1}else{0}).execute(&st.pool).await
  .map_err(|e|if e.to_string().contains("UNIQUE"){ApiError::Conflict("slug already used".into())}else{e.into()})?;
     Ok(ok(
         serde_json::json!({"slug":slug,"path":format!("/shop/{slug}")}),
     ))
 }
 async fn public_shop(State(st): State<AppState>, Path(slug): Path<String>) -> Result<J> {
-    let r=sqlx::query("SELECT s.affiliate_id,s.slug,s.title,s.bio,s.cover_url,s.updated_at,a.code,a.name FROM affiliate_storefronts s JOIN affiliates a ON a.id=s.affiliate_id WHERE s.slug=? AND s.published=1").bind(&slug).fetch_optional(&st.pool).await?
+    let r=sqlx::query("SELECT s.affiliate_id,s.slug,s.title,s.bio,s.cover_url,s.updated_at,a.code,a.name FROM affiliate_storefronts s JOIN affiliates a ON a.id=s.affiliate_id WHERE s.slug=? AND s.published=1 AND a.status='approved'").bind(&slug).fetch_optional(&st.pool).await?
   .ok_or_else(||ApiError::NotFound("shop not found".into()))?;
     let aid: String = r.try_get("affiliate_id")?;
     let cols=sqlx::query("SELECT c.id,c.name,(SELECT GROUP_CONCAT(product_id) FROM (SELECT product_id FROM affiliate_collection_items WHERE collection_id=c.id ORDER BY pinned DESC,sort_order)) product_ids FROM affiliate_collections c WHERE affiliate_id=? ORDER BY sort_order").bind(&aid).fetch_all(&st.pool).await?;
@@ -352,7 +373,15 @@ async fn public_shop(State(st): State<AppState>, Path(slug): Path<String>) -> Re
         .fetch_all(&st.pool)
         .await?;
     }
-    let products = product_json(&st.pool, Some(&ids)).await?;
+    let mut products = product_json(&st.pool, Some(&ids)).await?;
+    for prod in &mut products {
+        if let Some(obj) = prod.as_object_mut() {
+            obj.remove("rate_percent");
+            obj.remove("commission_taka");
+            obj.remove("rate_is_demo");
+            obj.remove("opportunity_score");
+        }
+    }
     Ok(ok(
         serde_json::json!({"slug":slug,"title":r.try_get::<String,_>("title")?,"bio":r.try_get::<String,_>("bio")?,
   "cover_url":r.try_get::<Option<String>,_>("cover_url")?,"updated_at":r.try_get::<Option<String>,_>("updated_at").unwrap_or(None),"affiliate_code":r.try_get::<String,_>("code")?,
@@ -364,7 +393,10 @@ async fn public_shops(State(st): State<AppState>) -> Result<J> {
     // sitemap. Slug/title/updated_at only; no affiliate identity
     // or earnings data is exposed.
     let rows = sqlx::query(
-        "SELECT slug,title,updated_at FROM affiliate_storefronts WHERE published=1 ORDER BY updated_at DESC LIMIT 1000",
+        "SELECT slug,title,updated_at FROM affiliate_storefronts s WHERE published=1 \
+         AND (EXISTS (SELECT 1 FROM affiliate_collections c JOIN affiliate_collection_items i ON i.collection_id=c.id WHERE c.affiliate_id=s.affiliate_id) \
+              OR EXISTS (SELECT 1 FROM affiliate_saved_products sp WHERE sp.affiliate_id=s.affiliate_id)) \
+         ORDER BY updated_at DESC LIMIT 1000",
     )
     .fetch_all(&st.pool)
     .await?;
@@ -673,6 +705,30 @@ async fn create_dispute(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    if let Some(oid) = s(&b, "order_id") {
+        let own: Option<String> = sqlx::query_scalar(
+            "SELECT order_id FROM affiliate_conversions WHERE affiliate_id=? AND order_id=?",
+        )
+        .bind(&id)
+        .bind(&oid)
+        .fetch_optional(&st.pool)
+        .await?;
+        if own.is_none() {
+            return Err(ApiError::BadRequest("order is not yours".into()));
+        }
+    }
+    if let Some(cid) = s(&b, "commission_id") {
+        let own: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM affiliate_commissions WHERE affiliate_id=? AND id=?",
+        )
+        .bind(&id)
+        .bind(&cid)
+        .fetch_optional(&st.pool)
+        .await?;
+        if own.is_none() {
+            return Err(ApiError::BadRequest("commission is not yours".into()));
+        }
+    }
     let did = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO affiliate_disputes(id,affiliate_id,order_id,commission_id,reason) VALUES(?,?,?,?,?)")
  .bind(&did).bind(&id).bind(s(&b,"order_id")).bind(s(&b,"commission_id"))
@@ -694,7 +750,7 @@ async fn put_prefs(
     sqlx::query("INSERT INTO affiliate_preferences(affiliate_id,notify_order,notify_approved,notify_campaign,notify_price,notify_stock,dark_mode,monthly_goal_taka,checklist,updated_at) VALUES(?,?,?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(affiliate_id) DO UPDATE SET notify_order=excluded.notify_order,notify_approved=excluded.notify_approved,notify_campaign=excluded.notify_campaign,notify_price=excluded.notify_price,notify_stock=excluded.notify_stock,dark_mode=excluded.dark_mode,monthly_goal_taka=excluded.monthly_goal_taka,checklist=excluded.checklist,updated_at=datetime('now')")
  .bind(&id).bind(f("notify_order",1)).bind(f("notify_approved",1)).bind(f("notify_campaign",1))
  .bind(f("notify_price",1)).bind(f("notify_stock",1)).bind(f("dark_mode",0))
- .bind(b.get("monthly_goal_taka").and_then(|x|x.as_i64()))
+ .bind(b.get("monthly_goal_taka").and_then(|x|x.as_i64()).map(|g|g.clamp(0,100_000_000)))
  .bind(b.get("checklist").map(|x|x.to_string()).unwrap_or("{}".into())).execute(&st.pool).await?;
     Ok(ok(serde_json::json!({"saved":true})))
 }
@@ -707,15 +763,18 @@ async fn simulator(
     let clicks = b
         .get("daily_clicks")
         .and_then(|x| x.as_f64())
-        .unwrap_or(100.0);
+        .unwrap_or(100.0)
+        .clamp(0.0, 1_000_000.0);
     let conv = b
         .get("conversion_percent")
         .and_then(|x| x.as_f64())
-        .unwrap_or(2.0);
+        .unwrap_or(2.0)
+        .clamp(0.0, 100.0);
     let avg = b
         .get("avg_commission_taka")
         .and_then(|x| x.as_f64())
-        .unwrap_or(50.0);
+        .unwrap_or(50.0)
+        .clamp(0.0, 1_000_000.0);
     Ok(ok(
         serde_json::json!({"monthly_orders":clicks*30.0*conv/100.0,
   "monthly_estimate_taka":(clicks*30.0*conv/100.0*avg).round(),"note":"Estimate only, not a promise."}),
@@ -736,16 +795,25 @@ async fn statement(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
 async fn statement_csv(State(st): State<AppState>, auth: AuthUser) -> Result<Response> {
     let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
     let d = statement_data(&st.pool, &id).await?;
+    fn csv_cell(v: &str) -> String {
+        let v = v.replace(['\r', '\n'], " ");
+        let v = if v.starts_with(['=', '+', '-', '@', '\t']) {
+            format!("'{v}")
+        } else {
+            v
+        };
+        format!("\"{}\"", v.replace('"', "\"\""))
+    }
     let mut csv = "id,order_ref,product,amount_taka,status,created_at\n".to_string();
     for r in d["rows"].as_array().unwrap() {
         csv += &format!(
             "{},{},{},{},{},{}\n",
-            r["id"].as_str().unwrap_or(""),
-            r["order_ref"].as_str().unwrap_or(""),
-            r["product_name"].as_str().unwrap_or("").replace(',', " "),
+            csv_cell(r["id"].as_str().unwrap_or("")),
+            csv_cell(r["order_ref"].as_str().unwrap_or("")),
+            csv_cell(r["product_name"].as_str().unwrap_or("")),
             r["amount_taka"],
-            r["status"].as_str().unwrap_or(""),
-            r["created_at"].as_str().unwrap_or("")
+            csv_cell(r["status"].as_str().unwrap_or("")),
+            csv_cell(r["created_at"].as_str().unwrap_or(""))
         );
     }
     Ok((
@@ -1006,10 +1074,25 @@ async fn admin_controls(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
+    let cur = sqlx::query(
+        "SELECT enabled,approval_mode,max_withdrawal_taka,terms_text FROM affiliate_program_controls WHERE id=1",
+    )
+    .fetch_one(&st.pool)
+    .await?;
+    let approval_mode = s(&b, "approval_mode").unwrap_or_else(|| {
+        cur.try_get::<String, _>("approval_mode")
+            .unwrap_or("manual".into())
+    });
+    if !matches!(approval_mode.as_str(), "manual" | "auto") {
+        return Err(ApiError::BadRequest(
+            "approval_mode must be manual or auto".into(),
+        ));
+    }
     sqlx::query("UPDATE affiliate_program_controls SET enabled=?,approval_mode=?,max_withdrawal_taka=?,terms_text=?,updated_at=datetime('now') WHERE id=1")
- .bind(if b.get("enabled").and_then(|x|x.as_bool()).unwrap_or(true){1}else{0})
- .bind(s(&b,"approval_mode").unwrap_or("manual".into())).bind(b.get("max_withdrawal_taka").and_then(|x|x.as_i64()))
- .bind(s(&b,"terms_text").unwrap_or_default()).execute(&st.pool).await?;
+ .bind(match b.get("enabled").and_then(|x|x.as_bool()){Some(v)=>if v{1}else{0},None=>cur.try_get::<i64,_>("enabled").unwrap_or(1)})
+ .bind(&approval_mode)
+ .bind(match b.get("max_withdrawal_taka"){Some(v)=>v.as_i64().map(|n|n.max(0)),None=>cur.try_get::<Option<i64>,_>("max_withdrawal_taka").unwrap_or(None)})
+ .bind(s(&b,"terms_text").unwrap_or_else(||cur.try_get::<String,_>("terms_text").unwrap_or_default())).execute(&st.pool).await?;
     Ok(ok(serde_json::json!({"saved":true})))
 }
 async fn admin_campaign_controls(
@@ -1148,6 +1231,22 @@ mod tests {
         .unwrap()
         .0;
         assert!(serde_json::to_value(pubshop).unwrap()["data"]["products"].is_array());
+        // Empty auto-created shop stays out of the sitemap list
+        // until it has a product (QA 2026-12-15).
+        let shops = public_shops(State(st.clone())).await.unwrap().0;
+        assert_eq!(
+            serde_json::to_value(shops).unwrap()["data"]["shops"]
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        sqlx::query(
+            "INSERT INTO affiliate_saved_products(affiliate_id,product_id) VALUES('a1','p1')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
         let shops = public_shops(State(st.clone())).await.unwrap().0;
         let shops_v = serde_json::to_value(shops).unwrap();
         assert_eq!(shops_v["data"]["shops"].as_array().unwrap().len(), 1);

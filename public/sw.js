@@ -74,7 +74,7 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v164"; // Affiliate SEO + dashboard speed: shop/terms meta, sitemap shops, lazy QR/CSS/language, 2026-12-15
+const CACHE_VERSION = "nook-v165"; // Affiliate QA fixes: shop attribution, empty-shop noindex, slug caps, slash/case redirects, lazy CSS retry, 2026-12-15
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -209,7 +209,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_FILES))
+      .then((cache) => Promise.allSettled(SHELL_FILES.map((f) => cache.add(f))))
       .then(() => self.skipWaiting())
       .catch(() => {
         /* A failed shell file must not break activation; the runtime

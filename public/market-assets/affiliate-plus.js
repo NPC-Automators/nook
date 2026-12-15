@@ -104,10 +104,11 @@
 
   function paint() {
     var content = document.getElementById("af-content");
-    if (!content || document.getElementById("af-plus-card")) return;
+    if (!content || document.getElementById("af-plus-card") || document.getElementById("af-plus-holder")) return;
     var section = new URLSearchParams(location.search).get("section") || "dashboard";
     if (section !== "dashboard" || !token()) return;
     var holder = document.createElement("div");
+    holder.id = "af-plus-holder";
     content.insertBefore(holder, content.firstChild);
     var render = function (d) {
       holder.innerHTML = cardHTML(d);

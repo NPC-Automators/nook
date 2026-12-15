@@ -612,18 +612,20 @@ const SECTION_CSS = {
   "affiliate-links.js": "affiliate-links.css",
   "affiliate-money.js": "affiliate-money.css",
   "affiliate-account.js": "affiliate-money.css",
+  "affiliate-products.js": "affiliate-products.css",
 };
 const loadedCss = new Set();
 function loadSectionCss(moduleName) {
   const file = SECTION_CSS[moduleName];
   if (!file || loadedCss.has(file)) return Promise.resolve();
-  loadedCss.add(file);
   return new Promise((resolve) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
     link.href = new URL(`./${file}`, import.meta.url).href;
-    link.onload = resolve;
-    link.onerror = resolve;
+    // Only mark loaded on success so a transient failure can
+    // retry on the next section open (QA 2026-12-15).
+    link.onload = () => { loadedCss.add(file); resolve(); };
+    link.onerror = () => { link.remove(); resolve(); };
     document.head.appendChild(link);
   });
 }
@@ -665,7 +667,7 @@ async function renderRoute() {
       await loadSectionCss(section.module);
       await import(`./${section.module}`);
     }
-    catch { /* module not shipped yet — honest state below */ }
+    catch { loadedModules.delete(section.module); /* retry next visit */ }
     if (seq !== state.renderSeq) return;
   }
   const renderFn = registry.get(section.name);
@@ -842,7 +844,7 @@ async function renderDashboard(container, c) {
           <button class="af-view-all" data-nav="products">${t("View All", "সব দেখুন")} →</button></div>
         ${top.length ? top.map((p, i) => `<div class="af-rank-row">
             <span class="af-rank-n">${storeLanguage() === "bn" ? bnDigits(i + 1) : i + 1}</span>
-            ${p.image ? `<img class="af-thumb" src="${esc(p.image)}" alt="" loading="lazy" onerror="this.outerHTML='<span class=\\'af-thumb af-thumb-fallback\\'>${icon("box")}</span>'">` : `<span class="af-thumb af-thumb-fallback">${icon("box")}</span>`}
+            ${p.image ? `<img class="af-thumb" src="${esc(p.image)}" alt="" loading="lazy" onerror="this.style.display='none'">` : `<span class="af-thumb af-thumb-fallback">${icon("box")}</span>`}
             <div class="af-rank-main"><div class="af-rank-name">${esc(p.name || "")}</div>
             <div class="af-rank-meta">${num(p.clicks)} ${t("clicks", "ক্লিক")} · ${pct(p.conversion_rate)} ${t("conversion", "কনভার্সন")}</div></div>
             <div class="af-rank-amt">${money(p.commission_taka)}</div></div>`).join("")

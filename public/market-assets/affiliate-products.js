@@ -100,7 +100,7 @@
 
   function formatRate(rate) {
     if (rate === null || rate === undefined) return null;
-    var pct = rate <= 1 ? rate * 100 : rate;
+    var pct = rate; // backend rate is already percent
     var s = (Math.round(pct * 100) / 100).toString();
     return s + "%";
   }
@@ -144,7 +144,7 @@
       var orders = firstNum(row, ["orders", "order_count", "conversions", "conversion_count"]);
       if (orders !== null) { g.orders += orders; g.hasOrders = true; }
       var commission = firstNum(row,
-        ["commission", "commission_total", "commissions", "earnings", "total_commission"]);
+        ["commission_taka", "commission", "commission_total", "commissions", "earnings", "total_commission"]);
       if (commission !== null) { g.commission += commission; g.hasCommission = true; }
       var created = firstStr(row, ["created_at", "created", "date_added", "added_at"]);
       if (created && (!g.earliest || created < g.earliest)) g.earliest = created;

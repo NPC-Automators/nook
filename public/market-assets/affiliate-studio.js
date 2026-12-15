@@ -6,7 +6,7 @@ var token=function(){try{return localStorage.getItem("nook-token")||""}catch(e){
 var esc=function(v){return String(v==null?"":v).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})};
 function api(p,o){o=o||{};return fetch(p,{method:o.method||"GET",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token()},body:o.body?JSON.stringify(o.body):undefined}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||"failed");return j.data})})}
 var D=null,selected={};
-function productOptions(sel){return (D.products||[]).map(function(p){return '<option value="'+esc(p.id)+'"'+(p.id===sel?" selected":"")+'>'+esc(p.name)+" — ৳"+p.price+" · commission ৳"+p.commission_taka+"</option>"}).join("")}
+function productOptions(sel){return (D.products||[]).map(function(p){return '<option value="'+esc(p.id)+'"'+(p.id===sel?" selected":"")+'>'+esc(p.name)+" — ৳"+p.price+" · commission "+(p.commission_taka==null?"Demo":("৳"+p.commission_taka))+"</option>"}).join("")}
 function prod(id){return (D.products||[]).find(function(p){return p.id===id})||{}}
 function html(){var s=D.storefront||{},g=D.goal||{},f=D.forecast||{},pr=D.preferences||{};
  var health=(D.link_health_alerts||[]).map(function(a){return "<li>"+esc(a.product_name||a.code)+": "+esc(a.issues.join(", "))+" (price ৳"+esc(a.price)+", stock "+esc(a.stock)+")</li>"}).join("")||"<li>Sob link thik ache</li>";
@@ -15,7 +15,7 @@ function html(){var s=D.storefront||{},g=D.goal||{},f=D.forecast||{},pr=D.prefer
  var links=(D.links||[]).map(function(l){return "<li>"+esc(l.code)+" "+esc(l.sub_id||"")+" "+esc(l.folder||"")+" "+esc(l.tag||"")+(l.archived?" (archived)":"")+
   ' <button class="af-btn af-btn-quiet af-btn-sm" data-meta="'+l.id+'">Folder/tag/archive</button> <button class="af-btn af-btn-quiet af-btn-sm" data-clone="'+l.id+'">Clone</button></li>'}).join("");
  return '<div class="af-card af-studio" id="af-studio"><h3>Affiliate Studio</h3>'+
- '<p class="muted">Profile complete '+D.profile_complete_percent+'% · '+(D.tips||[]).join(" ")+'</p>'+
+ '<p class="muted">Profile complete '+D.profile_complete_percent+'% · '+(D.tips||[]).map(esc).join(" ")+'</p>'+
  '<div class="af-studio-grid">'+
  '<section><h4>Personal Storefront</h4><p>Bio link: <b>'+location.origin+esc(s.path)+'</b></p>'+
  '<form id="st-shop"><input name="slug" value="'+esc(s.slug)+'" aria-label="Slug"><input name="title" value="'+esc(s.title)+'" placeholder="Title">'+
@@ -46,7 +46,7 @@ function html(){var s=D.storefront||{},g=D.goal||{},f=D.forecast||{},pr=D.prefer
  '<form id="st-sim"><input name="daily_clicks" type="number" value="100"><input name="conversion_percent" type="number" step="0.1" value="2">'+
  '<input name="avg_commission_taka" type="number" value="50"><button class="af-btn af-btn-quiet">Simulator</button></form><div id="st-sim-out"></div>'+
  '<h5>Statement</h5><button class="af-btn af-btn-quiet" id="st-statement">Statement / PDF print</button> '+
- '<a class="af-btn af-btn-quiet" href="/api/v1/affiliate/statement.csv">CSV</a><div id="af-statement"></div></section>'+
+ '<button class="af-btn af-btn-quiet" id="st-statement-csv">CSV</button><div id="af-statement"></div></section>'+
  '<section><h4>Dispute, notification, academy</h4><form id="st-dispute"><input name="order_id" placeholder="Order ID"><input name="reason" placeholder="Commission somossa" required><button class="af-btn af-btn-quiet">Dispute pathan</button></form>'+
  '<form id="st-prefs">'+["notify_order","notify_approved","notify_campaign","notify_price","notify_stock","dark_mode"].map(function(k){
    return '<label><input type="checkbox" name="'+k+'" style="width:auto" '+(pr[k]?"checked":"")+'> '+k.replaceAll("_"," ")+'</label><br>'}).join("")+
@@ -68,7 +68,7 @@ function bind(el){var q=function(s){return el.querySelector(s)},qa=function(s){r
  q("#st-search").onclick=function(){var p=new URLSearchParams({q:q("#st-q").value,min_price:q("#st-min").value,max_price:q("#st-max").value,sort:q("#st-sort").value,in_stock:q("#st-stock").checked?"1":""});
   api("/api/v1/affiliate/studio-products?"+p).then(function(d){D.products=d.products;q("#st-product").innerHTML=productOptions();q("#st-bulk").innerHTML=productOptions();q("#st-creative-product").innerHTML=productOptions();
    q("#st-sug").innerHTML=d.suggestions.map(function(x){return '<option value="'+esc(x)+'">'}).join("");
-   q("#st-result").innerHTML=d.products.length?d.products.slice(0,5).map(function(x){return "<p>"+esc(x.name)+" ৳"+x.price+" commission ৳"+x.commission_taka+"</p>"}).join(""):'<div class="af-empty">Product nai. Prothom link banate onno product khujun.</div>'})};
+   q("#st-result").innerHTML=d.products.length?d.products.slice(0,5).map(function(x){return "<p>"+esc(x.name)+" ৳"+x.price+" commission "+(x.commission_taka==null?"Demo":("৳"+x.commission_taka))+"</p>"}).join(""):'<div class="af-empty">Product nai. Prothom link banate onno product khujun.</div>'})};
  q("#st-one").onclick=function(){var pid=q("#st-product").value;api("/api/v1/affiliate/recent-products",{method:"POST",body:{product_id:pid}});
   api("/api/v1/affiliate/bulk-links",{method:"POST",body:{product_ids:[pid],sub_id:q("#st-sub").value||null}}).then(function(d){
    var url=location.origin+d.links[0].path;navigator.clipboard&&navigator.clipboard.writeText(url);
@@ -88,6 +88,7 @@ function bind(el){var q=function(s){return el.querySelector(s)},qa=function(s){r
  q("#st-download").onclick=function(){var a=document.createElement("a");a.download="nook-creative.png";a.href=q("#st-canvas").toDataURL("image/png");a.click()};
  q("#st-copy-caption").onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(q("#st-caption-out").textContent)};
  q("#st-sim").onsubmit=function(e){e.preventDefault();var f=e.target;api("/api/v1/affiliate/simulator",{method:"POST",body:{daily_clicks:+f.daily_clicks.value,conversion_percent:+f.conversion_percent.value,avg_commission_taka:+f.avg_commission_taka.value}}).then(function(d){q("#st-sim-out").textContent="Mashe order "+d.monthly_orders+", estimate ৳"+d.monthly_estimate_taka+". "+d.note})};
+ q("#st-statement-csv").onclick=function(){fetch("/api/v1/affiliate/statement.csv",{headers:{Authorization:"Bearer "+token()}}).then(function(r){if(!r.ok)throw new Error("csv");return r.blob()}).then(function(b){var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="affiliate-statement.csv";a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},2000)}).catch(function(){alert("CSV download hoilo na, abar try korun")})};
  q("#st-statement").onclick=function(){api("/api/v1/affiliate/statement").then(function(d){
   q("#af-statement").innerHTML="<h4>Affiliate statement</h4><p>Total ৳"+d.total_taka+"</p>"+d.rows.map(function(r){return "<p>"+esc(r.product_name||r.order_ref||"")+" ৳"+r.amount_taka+" "+esc(r.status)+"</p>"}).join("");window.print()})};
  q("#st-dispute").onsubmit=function(e){e.preventDefault();api("/api/v1/affiliate/disputes",{method:"POST",body:{order_id:e.target.order_id.value||null,reason:e.target.reason.value}}).then(function(){alert("Dispute pathano hoise")})};
@@ -109,7 +110,8 @@ function drawCreative(el){var p=prod(el.querySelector("#st-creative-product").va
  x.font="bold 44px sans-serif";x.fillStyle="#f45116";x.fillText("৳"+(p.price||0),28,c.height-150);
  if(p.discount){x.font="bold 28px sans-serif";x.fillText(p.discount+"% chhar",28,c.height-105)}
  var link=location.origin+"/shop/"+((D.storefront||{}).slug||"");
- try{var qr=qrcode(0,"M");qr.addData(link,"Byte");qr.make();var n=qr.getModuleCount(),cell=4;
+ if(typeof qrcode==="undefined"&&!window.__stQrLoading){window.__stQrLoading=1;var sc=document.createElement("script");var vm=document.querySelector('script[src*="/market-assets/"]');var vv=vm&&vm.src.match(/\/market-assets\/(nook-v\d+)\//);sc.src="/market-assets/"+(vv?vv[1]+"/":"")+"affiliate-qr-lib.js";sc.onload=function(){drawCreative(el)};document.head.appendChild(sc)}
+ try{var qr=(window.NookQrCode||qrcode)(0,"M");qr.addData(link,"Byte");qr.make();var n=qr.getModuleCount(),cell=4;
   for(var r=0;r<n;r++)for(var col=0;col<n;col++)if(qr.isDark(r,col)){x.fillStyle="#111";x.fillRect(c.width-150+col*cell,c.height-150+r*cell,cell,cell)}}catch(e){}
  var cap=el.querySelector("#st-caption").value||((p.name||"Product")+" matro ৳"+(p.price||0)+"! Order korun: "+link+" #Nook #Bangladesh");
  el.querySelector("#st-caption-out").textContent=cap;
@@ -128,9 +130,9 @@ function design(){var nav=document.querySelector(".af-nav");if(nav&&!nav.dataset
  document.querySelectorAll("table").forEach(function(t){t.classList.add("af-links-table")});
  if(D&&D.preferences&&D.preferences.dark_mode)document.body.classList.add("af-dark");}
 function paint(){design();var content=document.getElementById("af-content")||document.getElementById("af-section");
- if(!content||document.getElementById("af-studio")||!token())return;
+ if(!content||document.getElementById("af-studio")||document.getElementById("af-studio-holder")||!token())return;
  var section=new URLSearchParams(location.search).get("section")||"dashboard";if(section!=="dashboard")return;
- var holder=document.createElement("div");holder.innerHTML='<div class="af-skeleton" aria-label="Loading"></div>';
+ var holder=document.createElement("div");holder.id="af-studio-holder";holder.innerHTML='<div class="af-skeleton" aria-label="Loading"></div>';
  content.insertBefore(holder,content.firstChild);
  api("/api/v1/affiliate/studio").then(function(d){D=d;holder.innerHTML=html();bind(holder);design()}).catch(function(){holder.remove()})}
 new MutationObserver(paint).observe(document.body,{childList:true,subtree:true});paint();

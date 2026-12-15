@@ -1645,6 +1645,12 @@ function siteOrigin(request) {
     return `http://${host}`;
   }
   if (allowedSiteHosts.has(hostname) || allowedSiteHosts.has(host)) {
+    // Portal subdomains serve the same pages; canonical/sitemap
+    // origin must stay the main public origin or crawlers see
+    // duplicate copies (QA 2026-12-15).
+    if (hostname !== "nook.npcautomators.com") {
+      return "https://nook.npcautomators.com";
+    }
     return `https://${host}`;
   }
   return `http://localhost:${port}`;
@@ -3931,13 +3937,14 @@ async function loadAffiliateShop(slug) {
 function absolutizeImage(value, origin) {
   const raw = String(value ?? "").trim();
   if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith("//")) return `${origin}/icons/og-image.png`;
   if (raw.startsWith("/")) return origin + raw;
   return `${origin}/icons/og-image.png`;
 }
 async function injectAffiliateShopMeta(html, request, url) {
   const origin = siteOrigin(request);
   const slug = url.pathname.match(/^\/shop\/([A-Za-z0-9-]{3,80})$/)?.[1];
-  const canonical = slug ? `${origin}/shop/${slug}` : `${origin}/shop/`;
+  const canonical = slug ? `${origin}/shop/${slug}` : `${origin}/shop.html`;
   const filterNoindex = FILTER_NOINDEX_PARAMS.some(
     (key) => (url.searchParams.get(key) || "").trim() !== "",
   );
@@ -4004,7 +4011,7 @@ async function injectAffiliateShopMeta(html, request, url) {
     }
   }
   out = setCanonicalAndAlternates(out, canonical, null);
-  if (!shop || filterNoindex) out = setRobotsNoindex(out);
+  if (!shop || filterNoindex || !Array.isArray(shop.products) || shop.products.length === 0) out = setRobotsNoindex(out);
   out = injectSharedMeta(out, origin, false);
   // injectSharedMeta rewrites og:image to the brand card; a real
   // shop cover must win back for share previews.
@@ -4035,7 +4042,7 @@ function injectAffiliateTermsMeta(html, request, url) {
     filterNoindex
       ? null
       : {
-          en: `${origin}/affiliate-terms.html?lang=en`,
+          en: `${origin}/affiliate-terms.html`,
           "x-default": `${origin}/affiliate-terms.html`,
         },
   );
@@ -4765,12 +4772,31 @@ createServer(async (request, response) => {
     sendApiRouteNotFound(request, response, path);
     return;
   }
+  const shopSlash = path.match(/^\/shop\/([A-Za-z0-9-]{3,80})\/+$/);
+  const shopCase = path.match(/^\/shop\/([A-Za-z0-9-]{3,80})$/);
+  if (shopSlash || (shopCase && shopCase[1] !== shopCase[1].toLowerCase())) {
+    const slug = (shopSlash || shopCase)[1].toLowerCase();
+    response.writeHead(301, { Location: `/shop/${slug}` + url.search, "Cache-Control": "no-cache" });
+    response.end(request.method === "HEAD" ? undefined : "Redirecting");
+    return;
+  }
   const shopMatch = path.match(/^\/shop\/([A-Za-z0-9-]{3,80})$/);
   if (shopMatch) { path = "/shop.html"; }
   // Affiliate short link (2026-12-15): /s/<code> -> track endpoint.
   // Query (UTM) is preserved; code charset is restricted so this
   // can never become an open redirect.
+  const shortSlash = path.match(/^\/s\/([A-Za-z0-9-]{4,64})\/+$/);
+  if (shortSlash) {
+    response.writeHead(301, { Location: `/s/${shortSlash[1]}` + url.search, "Cache-Control": "no-cache" });
+    response.end(request.method === "HEAD" ? undefined : "Redirecting");
+    return;
+  }
   const shortMatch = path.match(/^\/s\/([A-Za-z0-9-]{4,64})$/);
+  if (shortMatch && !["GET", "HEAD"].includes(request.method)) {
+    response.writeHead(405, { Allow: "GET, HEAD", "Cache-Control": "no-store" });
+    response.end();
+    return;
+  }
   if (shortMatch) {
     response.writeHead(302, {
       Location: "/api/v1/affiliate/track/" + shortMatch[1] + url.search,
