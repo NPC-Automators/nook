@@ -2112,22 +2112,15 @@ async fn review_kyc_admin(
         }
         _ => unreachable!(),
     }
-    // L3-B-7: an approval must be backed by evidence. The KYC flow
-    // asks for the FULL required set (all five kinds — the same set
-    // the resubmit gate requires), so approve requires every kind to
-    // have a current (non-superseded) document; anything less is a
-    // 400 naming the missing kinds. A zero-document approval is never
-    // valid, even as an admin override.
-    if decision == "approve" {
+    // Owner order 2026-12-14: admin may approve KYC even when some
+    // (or all) documents are missing — no "document required" block.
+    // Missing kinds are recorded in the audit reason instead.
+    let missing_kinds: Vec<String> = if decision == "approve" {
         let documents = current_kyc_documents(&state.pool, &store_id).await?;
-        let missing = kyc_missing_kinds(&documents);
-        if !missing.is_empty() {
-            return Err(ApiError::BadRequest(format!(
-                "cannot approve KYC: missing documents: {}",
-                missing.join(", ")
-            )));
-        }
-    }
+        kyc_missing_kinds(&documents)
+    } else {
+        Vec::new()
+    };
     sqlx::query(
         "INSERT INTO seller_kyc (store_id, status) VALUES (?, 'pending')
          ON CONFLICT(store_id) DO NOTHING",
@@ -2152,6 +2145,26 @@ async fn review_kyc_admin(
         .bind(&store_id)
         .execute(&mut *tx)
         .await?;
+        let audit_reason = {
+            let base = req
+                .reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|r| !r.is_empty())
+                .map(str::to_string);
+            if missing_kinds.is_empty() {
+                base
+            } else {
+                let note = format!(
+                    "approved with missing documents: {}",
+                    missing_kinds.join(", ")
+                );
+                Some(match base {
+                    Some(b) => format!("{b} ({note})"),
+                    None => note,
+                })
+            }
+        };
         record_admin_audit(
             &mut tx,
             &auth.user_id,
@@ -2161,10 +2174,7 @@ async fn review_kyc_admin(
             Some(&status),
             Some("approved"),
             client_ip.as_deref(),
-            req.reason
-                .as_deref()
-                .map(str::trim)
-                .filter(|r| !r.is_empty()),
+            audit_reason.as_deref(),
         )
         .await?;
     } else {
@@ -9470,9 +9480,10 @@ mod tests {
                 .unwrap_err(),
             ApiError::NotFound(_)
         ));
-        // Approve with zero documents → 400 naming the missing kinds
-        // (L3-B-7): approval requires the full required document set.
-        let err = review_kyc_admin(
+        // Owner order 2026-12-14: approve with zero documents is
+        // allowed (no document-required block); missing kinds go to
+        // the audit reason. Reject it back to continue the flow.
+        let approved_no_docs = review_kyc_admin(
             State(state.clone()),
             admin.clone(),
             Path(store_id.clone()),
@@ -9483,9 +9494,9 @@ mod tests {
             }),
         )
         .await
-        .unwrap_err();
-        assert!(matches!(err, ApiError::BadRequest(_)));
-        assert!(err.to_string().contains("nid_front"));
+        .unwrap();
+        assert_eq!(approved_no_docs.data.status, "approved");
+        // Flow continues: the reject-with-reason below revokes it.
         // Reject without a reason → 400; with a reason → rejected.
         let err = review_kyc_admin(
             State(state.clone()),
