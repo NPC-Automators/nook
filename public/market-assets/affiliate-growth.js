@@ -6,10 +6,10 @@
   function render(container, ctx) {
     var t = ctx.t, esc = ctx.esc, api = ctx.api;
     container.innerHTML =
-      '<section aria-label="' + esc(t("Growth tools", "গ্রোথ টুলস")) + '">' +
-      '<div data-growth="tiers"></div><div data-growth="creatives"></div>' +
-      '<div data-growth="referral"></div><div data-growth="campaigns"></div>' +
-      '<div data-growth="tokens"></div><div data-growth="help"></div></section>';
+      '<section class="af-growth-grid" aria-label="' + esc(t("Growth tools", "গ্রোথ টুলস")) + '">' +
+      '<div class="af-growth-card" data-growth="tiers"></div><div class="af-growth-card" data-growth="creatives"></div>' +
+      '<div class="af-growth-card" data-growth="referral"></div><div class="af-growth-card" data-growth="campaigns"></div>' +
+      '<div class="af-growth-card" data-growth="tokens"></div><div class="af-growth-card" data-growth="help"></div></section>';
     function box(name, title, body) {
       var el = container.querySelector('[data-growth="' + name + '"]');
       if (el) el.innerHTML = '<h2>' + esc(title) + '</h2>' + body;
@@ -35,7 +35,7 @@
       box("tiers", t("Commission tiers", "কমিশন ধাপ"),
         '<p>' + esc(t(d.notice_en, d.notice_bn)) + '</p><ul>' + rows + '</ul>');
     }).catch(function (err) { showError("tiers", t("Commission tiers", "কমিশন ধাপ"), err); });
-    api("/api/v1/affiliate/creatives").then(function (d) {
+    if (ctx.me && ctx.me.already_signed_up) api("/api/v1/affiliate/creatives").then(function (d) {
       var banners = (d.banners || []).map(function (b) {
         return '<li>' + b.width + 'x' + b.height + ' — ' + esc(b.headline_bn) +
           ' (' + demoBadge() + ' ' + esc(String(b.demo_rate_percent)) + '%)</li>';
@@ -43,6 +43,12 @@
       box("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"),
         '<p>' + esc(d.share_text_bn) + '</p><ul>' + banners + '</ul>');
     }).catch(function (err) { showError("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"), err); });
+    if (!ctx.me || !ctx.me.already_signed_up) {
+      var pend = '<p>' + esc(t("Register your interest first. After manual approval this will show your own code and tools. Demo rates above are examples only, not a promise.", "আগে আগ্রহ নিবন্ধন করুন। ম্যানুয়াল অনুমোদনের পর এখানে আপনার নিজের কোড ও টুল দেখা যাবে। উপরের ডেমো হার শুধু উদাহরণ, প্রতিশ্রুতি নয়।")) + '</p>';
+      box("referral", t("Invite affiliates", "অ্যাফিলিয়েট আমন্ত্রণ"), pend);
+      box("tokens", t("Partner API tokens", "পার্টনার API টোকেন"), pend);
+      box("creatives", t("Banners and share text", "ব্যানার ও শেয়ার লেখা"), pend);
+    } else {
     api("/api/v1/affiliate/referral").then(function (d) {
       box("referral", t("Invite affiliates", "অ্যাফিলিয়েট আমন্ত্রণ"),
         '<p>' + esc(t("Your invite code", "আপনার আমন্ত্রণ কোড")) + ': <strong>' +
@@ -53,12 +59,36 @@
     api("/api/v1/affiliate/campaigns").then(function (d) {
       var rows = (d.campaigns || []).map(function (c) {
         return '<li>' + esc(c.name) + (c.bonus_decided
-          ? ' — +' + esc(String(c.bonus_percent)) + '%'
-          : ' — ' + esc(t("bonus not decided yet", "বোনাস এখনো ঠিক হয়নি"))) + '</li>';
+          ? ' — +' + esc(String(c.bonus_percent)) + '% ' + esc(t("bonus", "বোনাস"))
+          : ' — ' + esc(t("bonus not decided yet (Demo)", "বোনাস এখনো ঠিক হয়নি (ডেমো)"))) +
+          ' · ' + esc(String(c.participants || 0)) + ' ' + esc(t("joined", "যোগ দিয়েছেন")) +
+          (c.my_bonus_taka ? ' · ' + esc(t("Your bonus", "আপনার বোনাস")) + ': ' + esc(String(c.my_bonus_taka)) : '') +
+          (c.joined
+            ? ' — <strong>' + esc(t("Joined", "যোগ দেওয়া হয়েছে")) + '</strong>'
+            : ' <button type="button" data-join-campaign="' + esc(c.id) + '">' +
+              esc(t("Join campaign", "ক্যাম্পেইনে যোগ দিন")) + '</button>') +
+          '</li>';
       }).join("");
       box("campaigns", t("Campaigns", "ক্যাম্পেইন"),
-        rows ? '<ul>' + rows + '</ul>'
-             : '<p>' + esc(t("No active campaign yet.", "এখনো কোনো সক্রিয় ক্যাম্পেইন নেই।")) + '</p>');
+        (rows ? '<ul>' + rows + '</ul>'
+             : '<p>' + esc(t("No active campaign yet.", "এখনো কোনো সক্রিয় ক্যাম্পেইন নেই।")) + '</p>') +
+        '<p data-join-out></p>');
+      container.querySelectorAll("[data-join-campaign]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          btn.disabled = true;
+          api("/api/v1/affiliate/campaigns/" + encodeURIComponent(btn.getAttribute("data-join-campaign")) + "/join",
+            { method: "POST", body: {} }).then(function (r) {
+            var out = container.querySelector("[data-join-out]");
+            if (out) out.textContent = t(r.notice_en, r.notice_bn);
+            btn.outerHTML = '<strong>' + esc(t("Joined", "যোগ দেওয়া হয়েছে")) + '</strong>';
+          }).catch(function (err) {
+            btn.disabled = false;
+            var out = container.querySelector("[data-join-out]");
+            if (out) out.textContent = t("Could not join. Please try again.", "যোগ দেওয়া যায়নি। আবার চেষ্টা করুন।") +
+              (err && err.message ? " (" + err.message + ")" : "");
+          });
+        });
+      });
     }).catch(function (err) { showError("campaigns", t("Campaigns", "ক্যাম্পেইন"), err); });
     api("/api/v1/affiliate/api-tokens").then(function (d) {
       var rows = (d.tokens || []).map(function (x) {
@@ -82,6 +112,7 @@
           });
       });
     }).catch(function (err) { showError("tokens", t("Partner API tokens", "পার্টনার API টোকেন"), err); });
+    }
     api("/api/v1/affiliate/help").then(function (d) {
       var rows = (d.sections || []).map(function (s) {
         return '<h3>' + esc(t(s.title_en, s.title_bn)) + '</h3><p>' +

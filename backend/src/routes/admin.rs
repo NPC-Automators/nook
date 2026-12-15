@@ -49,7 +49,7 @@ use std::net::SocketAddr;
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -74,6 +74,31 @@ fn fee_sql(bp: i64) -> String {
     format!("({GOODS_SQL} * {} / 10000)", bp.clamp(0, 5000))
 }
 
+/// Per-order seller commission with rule precedence
+/// seller rule > category rule > global `bp` (migration 043).
+/// Category is evaluated per order item and scaled by the goods
+/// share of the subtotal, so discounts/coins stay excluded exactly
+/// like `fee_sql`. Orders without items fall back to seller/global.
+fn commission_expr(bp: i64) -> String {
+    let bp = bp.clamp(0, 5000);
+    format!(
+        "COALESCE((SELECT SUM(oi.line_total * COALESCE(\
+            (SELECT r.rate_bp FROM seller_commission_rules r \
+              WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
+                AND r.status = 'active'), \
+            (SELECT r.rate_bp FROM seller_commission_rules r \
+              WHERE r.scope = 'category' AND r.scope_id = p.category \
+                AND r.status = 'active'), {bp}) \
+            * {GOODS_SQL} / (10000 * MAX(o.subtotal, 1))) \
+         FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
+         WHERE oi.order_id = o.id), \
+         {GOODS_SQL} * COALESCE(\
+            (SELECT r.rate_bp FROM seller_commission_rules r \
+              WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
+                AND r.status = 'active'), {bp}) / 10000)"
+    )
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/admin/overview", get(overview))
@@ -92,6 +117,23 @@ pub fn router() -> Router<AppState> {
             patch(patch_store_suspension),
         )
         .route("/api/v1/admin/stores/:id/strikes", get(list_store_strikes))
+        // Seller Management group (CEO 2026-12-14, additive).
+        .route("/api/v1/admin/seller-overview", get(seller_overview))
+        .route("/api/v1/admin/seller-health", get(seller_health))
+        .route("/api/v1/admin/seller-ranking", get(seller_ranking))
+        .route("/api/v1/admin/stores/:id/profile", get(seller_profile))
+        .route(
+            "/api/v1/admin/stores/bulk-warning",
+            post(bulk_store_warning),
+        )
+        .route(
+            "/api/v1/admin/seller-commission-rules",
+            get(list_seller_commission_rules).post(create_seller_commission_rule),
+        )
+        .route(
+            "/api/v1/admin/seller-commission-rules/:id",
+            put(update_seller_commission_rule).delete(delete_seller_commission_rule),
+        )
         .route("/api/v1/admin/products", get(list_products))
         .route("/api/v1/admin/products/:id", get(get_product))
         .route(
@@ -357,6 +399,14 @@ struct ListQuery {
     store_id: Option<String>,
     #[serde(default)]
     action: Option<String>,
+    #[serde(default)]
+    kyc: Option<String>,
+    #[serde(default)]
+    tier: Option<String>,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
     // NOTE: explicit fields, not #[serde(flatten)] Pagination — flatten +
     // deserialize_with breaks serde_urlencoded (page/per_page -> 400).
     #[serde(default = "default_page")]
@@ -800,8 +850,12 @@ fn store_cols(bp: i64) -> String {
            WHERE o.store_id = st.id AND o.status <> 'cancelled') AS sales, \
          (SELECT COALESCE(SUM({}), 0) \
             FROM orders o WHERE o.store_id = st.id AND o.status <> 'cancelled') \
-             AS commission",
-        fee_sql(bp)
+             AS commission, \
+         COALESCE((SELECT r.rate_bp FROM seller_commission_rules r \
+                    WHERE r.scope = 'seller' AND r.scope_id = st.id \
+                      AND r.status = 'active'), {}) AS commission_bp",
+        commission_expr(bp),
+        bp.clamp(0, 5000)
     )
 }
 
@@ -822,6 +876,8 @@ fn store_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "product_count": i(r, "product_count")?,
         "order_count": i(r, "order_count")?,
         "sales": i(r, "sales")?, "commission": i(r, "commission")?,
+        "commission_rate_percent": oi(r, "commission_bp").unwrap_or(None)
+            .map(|bp| bp as f64 / 100.0),
     }))
 }
 
@@ -832,36 +888,60 @@ async fn list_stores(
 ) -> Result<Json<Paginated<Value>>> {
     admin(&auth)?;
     let status = check_filter(&q.status, &["pending", "active", "suspended"], "status")?;
+    let kyc = check_filter(
+        &q.kyc,
+        &["pending", "under_review", "approved", "rejected", "none"],
+        "kyc",
+    )?;
+    let tier = clean(&q.tier);
     let pat = like(&q.q);
     let (limit, offset) = page_params(&q.pagination());
-    let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM stores st \
-         WHERE (? IS NULL OR st.status = ?) \
-           AND (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.slug LIKE ? ESCAPE '\\' \
-                OR st.id = ?)",
-    )
-    .bind(&status)
-    .bind(&status)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(clean(&q.q))
+    // Search covers store, slug, owner name/email/phone and store
+    // phone (the placeholder always promised owner/email search).
+    let where_sql = "WHERE (? IS NULL OR st.status = ?) \
+           AND (? IS NULL OR st.tier = ?) \
+           AND (? IS NULL OR (? = 'none' AND NOT EXISTS \
+                (SELECT 1 FROM seller_kyc k WHERE k.store_id = st.id)) \
+                OR EXISTS (SELECT 1 FROM seller_kyc k \
+                           WHERE k.store_id = st.id AND k.status = ?)) \
+           AND (? IS NULL OR st.name LIKE ? ESCAPE '\\' \
+                OR st.slug LIKE ? ESCAPE '\\' OR st.id = ? \
+                OR st.phone LIKE ? ESCAPE '\\' \
+                OR EXISTS (SELECT 1 FROM users u \
+                           WHERE u.id = st.owner_user_id \
+                             AND (u.name LIKE ? ESCAPE '\\' \
+                                  OR u.email LIKE ? ESCAPE '\\' \
+                                  OR u.phone LIKE ? ESCAPE '\\')))";
+    macro_rules! bind_filters {
+        ($query:expr) => {
+            $query
+                .bind(&status)
+                .bind(&status)
+                .bind(&tier)
+                .bind(&tier)
+                .bind(&kyc)
+                .bind(&kyc)
+                .bind(&kyc)
+                .bind(&pat)
+                .bind(&pat)
+                .bind(&pat)
+                .bind(clean(&q.q))
+                .bind(&pat)
+                .bind(&pat)
+                .bind(&pat)
+                .bind(&pat)
+        };
+    }
+    let total: i64 = bind_filters!(sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM stores st {where_sql}"
+    )))
     .fetch_one(&state.pool)
     .await?;
     let cols = store_cols(crate::settings::commission_bp(&state.pool).await);
-    let rows = sqlx::query(&format!(
-        "SELECT {cols} FROM stores st \
-         WHERE (? IS NULL OR st.status = ?) \
-           AND (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.slug LIKE ? ESCAPE '\\' \
-                OR st.id = ?) \
+    let rows = bind_filters!(sqlx::query(&format!(
+        "SELECT {cols} FROM stores st {where_sql} \
          ORDER BY st.created_at DESC, st.rowid DESC LIMIT ? OFFSET ?"
-    ))
-    .bind(&status)
-    .bind(&status)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(&pat)
-    .bind(clean(&q.q))
+    )))
     .bind(limit)
     .bind(offset)
     .fetch_all(&state.pool)
@@ -2477,11 +2557,12 @@ async fn get_affiliate(
         links.push(affiliate_link_json(r)?);
     }
     aff["links"] = json!(links);
-    let clicks: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id = ?")
-            .bind(&id)
-            .fetch_one(&state.pool)
-            .await?;
+    let clicks: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id = ? AND is_valid = 1",
+    )
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
     aff["clicks_total"] = json!(clicks);
     let rows = sqlx::query(
         "SELECT status, COALESCE(SUM(amount_taka), 0) AS total, COUNT(*) AS n \
@@ -2596,7 +2677,9 @@ async fn list_affiliate_commissions(
     .await?;
     let rows = sqlx::query(&format!(
         "SELECT c.*, (SELECT a.name FROM affiliates a WHERE a.id = c.affiliate_id) \
-             AS affiliate_name \
+             AS affiliate_name, \
+             COALESCE((SELECT cv.is_self_purchase FROM affiliate_conversions cv \
+                        WHERE cv.order_id = c.order_id), 0) AS is_self_purchase \
          FROM affiliate_commissions c {where_sql} \
          ORDER BY c.created_at DESC, c.rowid DESC LIMIT ? OFFSET ?"
     ))
@@ -2723,7 +2806,9 @@ async fn patch_affiliate_commission(
     tx.commit().await?;
     let row = sqlx::query(
         "SELECT c.*, (SELECT a.name FROM affiliates a WHERE a.id = c.affiliate_id) \
-             AS affiliate_name \
+             AS affiliate_name, \
+             COALESCE((SELECT cv.is_self_purchase FROM affiliate_conversions cv \
+                        WHERE cv.order_id = c.order_id), 0) AS is_self_purchase \
          FROM affiliate_commissions c WHERE c.id = ?",
     )
     .bind(&id)
@@ -2960,7 +3045,7 @@ async fn finance_seller_settlements(
     // Basis note: admin figures use non-cancelled orders while
     // seller finance uses completed orders only — they differ by
     // design and are labelled as such.
-    let fee = fee_sql(crate::settings::commission_bp(&state.pool).await);
+    let fee = commission_expr(crate::settings::commission_bp(&state.pool).await);
     let rows = sqlx::query(&format!(
         "SELECT st.id AS store_id, st.name AS store_name, \
                 st.payout_method, st.payout_account, \
@@ -5496,6 +5581,763 @@ async fn download_backup(
 // Tests (temp sqlite + real migrations, like contact.rs/affiliate.rs)
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Seller Management group (CEO 2026-12-14): overview, account health,
+// ranking/report, profile tabs data, bulk warning, commission rules.
+// Additive only; existing seller pages/APIs are untouched. All figures
+// are derived from real tables; no money moves here.
+// ---------------------------------------------------------------------------
+
+fn pct_of(part: i64, whole: i64) -> f64 {
+    if whole <= 0 {
+        0.0
+    } else {
+        (part as f64 * 1000.0 / whole as f64).round() / 10.0
+    }
+}
+
+async fn seller_overview(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let pool = &state.pool;
+    let one = |sql: &'static str| async move { scalar_i64(pool, sql).await };
+    let total = one("SELECT COUNT(*) FROM stores").await?;
+    let active = one("SELECT COUNT(*) FROM stores WHERE status = 'active'").await?;
+    let pending = one("SELECT COUNT(*) FROM stores WHERE status = 'pending'").await?;
+    let suspended = one("SELECT COUNT(*) FROM stores WHERE status = 'suspended'").await?;
+    let verified = one("SELECT COUNT(*) FROM stores st WHERE EXISTS \
+         (SELECT 1 FROM seller_kyc k WHERE k.store_id = st.id AND k.status = 'approved')")
+    .await?;
+    let kyc_pending =
+        one("SELECT COUNT(*) FROM seller_kyc WHERE status IN ('pending', 'under_review')").await?;
+    let new_30d =
+        one("SELECT COUNT(*) FROM stores WHERE created_at >= datetime('now', '-30 days')").await?;
+    let orders = one("SELECT COUNT(*) FROM orders WHERE status <> 'cancelled'").await?;
+    let revenue =
+        one("SELECT COALESCE(SUM(total), 0) FROM orders WHERE status <> 'cancelled'").await?;
+    let pending_payout_count =
+        one("SELECT COUNT(*) FROM seller_withdrawals WHERE status = 'pending'").await?;
+    let pending_payout_amount =
+        one("SELECT COALESCE(SUM(amount), 0) FROM seller_withdrawals WHERE status = 'pending'")
+            .await?;
+    let top_rows = sqlx::query(
+        "SELECT st.id, st.name, st.rating, st.tier, \
+                COUNT(o.id) AS orders, COALESCE(SUM(o.total), 0) AS sales \
+         FROM stores st LEFT JOIN orders o \
+           ON o.store_id = st.id AND o.status <> 'cancelled' \
+         GROUP BY st.id ORDER BY sales DESC LIMIT 5",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut top = Vec::new();
+    for r in &top_rows {
+        top.push(json!({"id": s(r, "id")?, "name": s(r, "name")?,
+            "rating": of(r, "rating")?, "tier": os(r, "tier")?,
+            "orders": i(r, "orders")?, "sales": i(r, "sales")?}));
+    }
+    // At-risk: suspended, KYC pending 7+ days, or cancel rate >= 20%
+    // over at least 5 orders. Reasons are returned, never hidden.
+    let risk_rows = sqlx::query(
+        "SELECT st.id, st.name, st.status, \
+                (SELECT k.status FROM seller_kyc k WHERE k.store_id = st.id) AS kyc_status, \
+                (SELECT COUNT(*) FROM orders o WHERE o.store_id = st.id) AS orders, \
+                (SELECT COUNT(*) FROM orders o WHERE o.store_id = st.id \
+                   AND o.status = 'cancelled') AS cancelled \
+         FROM stores st \
+         WHERE st.status = 'suspended' \
+            OR EXISTS (SELECT 1 FROM seller_kyc k WHERE k.store_id = st.id \
+                         AND k.status IN ('pending', 'under_review') \
+                         AND k.updated_at <= datetime('now', '-7 days')) \
+            OR ((SELECT COUNT(*) FROM orders o WHERE o.store_id = st.id) >= 5 \
+                AND (SELECT COUNT(*) FROM orders o WHERE o.store_id = st.id \
+                       AND o.status = 'cancelled') * 5 \
+                    >= (SELECT COUNT(*) FROM orders o WHERE o.store_id = st.id)) \
+         ORDER BY st.created_at DESC, st.rowid DESC LIMIT 20",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut at_risk = Vec::new();
+    for r in &risk_rows {
+        let orders_n = i(r, "orders")?;
+        let cancelled = i(r, "cancelled")?;
+        let mut reasons = Vec::new();
+        if s(r, "status")? == "suspended" {
+            reasons.push("suspended");
+        }
+        if matches!(
+            os(r, "kyc_status")?.as_deref(),
+            Some("pending" | "under_review")
+        ) {
+            reasons.push("kyc_pending");
+        }
+        if orders_n >= 5 && pct_of(cancelled, orders_n) >= 20.0 {
+            reasons.push("high_cancellation");
+        }
+        at_risk.push(json!({"id": s(r, "id")?, "name": s(r, "name")?,
+            "status": s(r, "status")?, "kyc_status": os(r, "kyc_status")?,
+            "orders": orders_n, "cancel_rate_percent": pct_of(cancelled, orders_n),
+            "reasons": reasons}));
+    }
+    Ok(Json(ApiResponse::new(json!({
+        "total_sellers": total, "active_sellers": active,
+        "pending_sellers": pending, "suspended_sellers": suspended,
+        "verified_sellers": verified,
+        "unverified_sellers": (total - verified).max(0),
+        "kyc_pending": kyc_pending, "new_sellers_30d": new_30d,
+        "total_orders": orders, "total_revenue": revenue,
+        "pending_payout_count": pending_payout_count,
+        "pending_payout_amount": pending_payout_amount,
+        "status_distribution": {"active": active, "pending": pending,
+                                "suspended": suspended},
+        "top_sellers": top, "at_risk_sellers": at_risk,
+        "money_moved": false,
+    }))))
+}
+
+/// Shared per-store health/ranking row query. `from`/`to` bound the
+/// order window (placed_at); store identity columns are all-time.
+fn seller_stats_sql(bp: i64) -> String {
+    format!(
+        "SELECT st.id, st.name, st.slug, st.status, st.tier, st.rating, \
+                st.created_at, \
+                (SELECT u.name FROM users u WHERE u.id = st.owner_user_id) AS owner_name, \
+                (SELECT u.email FROM users u WHERE u.id = st.owner_user_id) AS owner_email, \
+                (SELECT k.status FROM seller_kyc k WHERE k.store_id = st.id) AS kyc_status, \
+                (SELECT COUNT(*) FROM products p WHERE p.store_id = st.id \
+                   AND p.deleted = 0) AS product_count, \
+                COUNT(o.id) AS orders, \
+                COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN o.total ELSE 0 END), 0) AS sales, \
+                COALESCE(SUM(CASE WHEN o.status <> 'cancelled' THEN {} ELSE 0 END), 0) AS commission, \
+                COALESCE(SUM(CASE WHEN o.status = 'cancelled' THEN 1 ELSE 0 END), 0) AS cancelled, \
+                COALESCE(SUM(CASE WHEN o.status IN ('delivered', 'completed') THEN 1 ELSE 0 END), 0) AS delivered, \
+                COALESCE(SUM(CASE WHEN o.payment_method = 'cod' \
+                                   AND o.status = 'cancelled' THEN 1 ELSE 0 END), 0) AS cod_failed, \
+                (SELECT COUNT(*) FROM disputes d WHERE d.store_id = st.id \
+                   AND (? IS NULL OR d.created_at >= ?) \
+                   AND (? IS NULL OR d.created_at < date(?, '+1 day'))) AS disputes, \
+                (SELECT COUNT(*) FROM disputes d WHERE d.store_id = st.id \
+                   AND d.type = 'return' \
+                   AND (? IS NULL OR d.created_at >= ?) \
+                   AND (? IS NULL OR d.created_at < date(?, '+1 day'))) AS returns, \
+                (SELECT COUNT(*) FROM order_status_history h \
+                   JOIN orders o2 ON o2.id = h.order_id \
+                  WHERE o2.store_id = st.id AND h.status = 'shipped' \
+                    AND o2.ship_by IS NOT NULL AND h.at > o2.ship_by \
+                    AND (? IS NULL OR o2.placed_at >= ?) \
+                    AND (? IS NULL OR o2.placed_at < date(?, '+1 day'))) AS late_shipped, \
+                (SELECT COUNT(*) FROM order_status_history h \
+                   JOIN orders o2 ON o2.id = h.order_id \
+                  WHERE o2.store_id = st.id AND h.status = 'shipped' \
+                    AND (? IS NULL OR o2.placed_at >= ?) \
+                    AND (? IS NULL OR o2.placed_at < date(?, '+1 day'))) AS shipped, \
+                (SELECT AVG(rv.rating) FROM reviews rv \
+                   JOIN products p ON p.id = rv.product_id \
+                  WHERE p.store_id = st.id) AS review_rating, \
+                (SELECT COUNT(*) FROM reviews rv \
+                   JOIN products p ON p.id = rv.product_id \
+                  WHERE p.store_id = st.id) AS review_count \
+         FROM stores st LEFT JOIN orders o ON o.store_id = st.id \
+           AND (? IS NULL OR o.placed_at >= ?) \
+           AND (? IS NULL OR o.placed_at < date(?, '+1 day')) \
+         WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' \
+                OR st.slug LIKE ? ESCAPE '\\' OR st.id = ? \
+                OR EXISTS (SELECT 1 FROM users u WHERE u.id = st.owner_user_id \
+                             AND (u.name LIKE ? ESCAPE '\\' \
+                                  OR u.email LIKE ? ESCAPE '\\'))) \
+         GROUP BY st.id",
+        commission_expr(bp)
+    )
+}
+
+fn seller_stats_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
+    let orders = i(r, "orders")?;
+    let cancelled = i(r, "cancelled")?;
+    let delivered = i(r, "delivered")?;
+    let disputes = i(r, "disputes")?;
+    let returns = i(r, "returns")?;
+    let shipped = i(r, "shipped")?;
+    let late = i(r, "late_shipped")?;
+    let cancel_rate = pct_of(cancelled, orders);
+    let dispute_rate = pct_of(disputes, orders);
+    let late_rate = pct_of(late, shipped);
+    let rating = of(r, "review_rating")?.or(of(r, "rating")?);
+    let health = if orders == 0 {
+        "no_orders"
+    } else if cancel_rate >= 20.0
+        || dispute_rate >= 10.0
+        || late_rate >= 20.0
+        || rating.map(|v| v < 3.0).unwrap_or(false)
+    {
+        "at_risk"
+    } else if cancel_rate >= 10.0
+        || dispute_rate >= 5.0
+        || late_rate >= 10.0
+        || rating.map(|v| v < 4.0).unwrap_or(false)
+    {
+        "watch"
+    } else {
+        "good"
+    };
+    Ok(json!({
+        "id": s(r, "id")?, "name": s(r, "name")?, "slug": s(r, "slug")?,
+        "status": s(r, "status")?, "tier": os(r, "tier")?,
+        "owner_name": os(r, "owner_name")?, "owner_email": os(r, "owner_email")?,
+        "kyc_status": os(r, "kyc_status")?,
+        "product_count": i(r, "product_count")?,
+        "orders": orders, "sales": i(r, "sales")?,
+        "commission": i(r, "commission")?,
+        "cancelled": cancelled, "cancel_rate_percent": cancel_rate,
+        "delivered": delivered,
+        "cod_failed": i(r, "cod_failed")?,
+        "disputes": disputes, "dispute_rate_percent": dispute_rate,
+        "returns": returns, "return_rate_percent": pct_of(returns, delivered.max(orders)),
+        "shipped": shipped, "late_shipped": late,
+        "late_ship_rate_percent": late_rate,
+        "rating": rating, "review_count": i(r, "review_count")?,
+        "health": health, "created_at": s(r, "created_at")?,
+    }))
+}
+
+fn valid_date(v: &Option<String>, field: &str) -> Result<Option<String>> {
+    match clean(v) {
+        None => Ok(None),
+        Some(d)
+            if d.len() == 10
+                && d.bytes().enumerate().all(|(idx, b)| {
+                    if idx == 4 || idx == 7 {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_digit()
+                    }
+                }) =>
+        {
+            Ok(Some(d))
+        }
+        Some(_) => Err(ApiError::BadRequest(format!("{field} must be YYYY-MM-DD"))),
+    }
+}
+
+async fn seller_stats(
+    state: &AppState,
+    q: &ListQuery,
+    order_by: &str,
+) -> Result<Json<Paginated<Value>>> {
+    let from = valid_date(&q.from, "from")?;
+    let to = valid_date(&q.to, "to")?;
+    if let (Some(f), Some(t)) = (&from, &to) {
+        if f > t {
+            return Err(ApiError::BadRequest("from must not be after to".into()));
+        }
+    }
+    let pat = like(&q.q);
+    let (limit, offset) = page_params(&q.pagination());
+    let bp = crate::settings::commission_bp(&state.pool).await;
+    // Bind order matches seller_stats_sql placeholders top to bottom:
+    // five date windows (disputes, returns, late, shipped, order
+    // join), each (from, from, to, to), then search, then paging.
+    let stats_sql = format!(
+        "{} ORDER BY {order_by} LIMIT ? OFFSET ?",
+        seller_stats_sql(bp)
+    );
+    let mut query = sqlx::query(&stats_sql);
+    for _ in 0..5 {
+        query = query.bind(&from).bind(&from).bind(&to).bind(&to);
+    }
+    let rows = query
+        .bind(&pat)
+        .bind(&pat)
+        .bind(&pat)
+        .bind(clean(&q.q))
+        .bind(&pat)
+        .bind(&pat)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&state.pool)
+        .await?;
+    let mut items = Vec::new();
+    for r in &rows {
+        items.push(seller_stats_json(r)?);
+    }
+    // Total is the filtered store count (same search, no window).
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM stores st \
+         WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' \
+                OR st.slug LIKE ? ESCAPE '\\' OR st.id = ? \
+                OR EXISTS (SELECT 1 FROM users u WHERE u.id = st.owner_user_id \
+                             AND (u.name LIKE ? ESCAPE '\\' \
+                                  OR u.email LIKE ? ESCAPE '\\')))",
+    )
+    .bind(&pat)
+    .bind(&pat)
+    .bind(&pat)
+    .bind(clean(&q.q))
+    .bind(&pat)
+    .bind(&pat)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
+}
+
+async fn seller_health(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> Result<Json<Paginated<Value>>> {
+    admin(&auth)?;
+    seller_stats(
+        &state,
+        &q,
+        "(cancelled * 1.0 / MAX(orders, 1)) DESC, orders DESC",
+    )
+    .await
+}
+
+async fn seller_ranking(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<ListQuery>,
+) -> Result<Json<Paginated<Value>>> {
+    admin(&auth)?;
+    let mut page = seller_stats(&state, &q, "sales DESC, orders DESC").await?;
+    let start = ((q.pagination().normalized().0 - 1) * q.pagination().normalized().1) as usize;
+    for (idx, item) in page.items.iter_mut().enumerate() {
+        item["rank"] = json!(start + idx + 1);
+    }
+    Ok(page)
+}
+
+async fn seller_profile(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let cols = store_cols(crate::settings::commission_bp(&state.pool).await);
+    let row = sqlx::query(&format!("SELECT {cols} FROM stores st WHERE st.id = ?"))
+        .bind(&id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("store not found".into()))?;
+    let store = store_json(&row)?;
+    let pool = &state.pool;
+    let products = sqlx::query(
+        "SELECT id, name, category, price, stock, status, rating, sold, created_at \
+         FROM products WHERE store_id = ? AND deleted = 0 \
+         ORDER BY created_at DESC LIMIT 50",
+    )
+    .bind(&id)
+    .fetch_all(pool)
+    .await?;
+    let orders = sqlx::query(
+        "SELECT id, order_number, status, total, payment_method, placed_at \
+         FROM orders WHERE store_id = ? ORDER BY placed_at DESC LIMIT 50",
+    )
+    .bind(&id)
+    .fetch_all(pool)
+    .await?;
+    let withdrawals = sqlx::query(
+        "SELECT id, amount, method, status, reference, created_at \
+         FROM seller_withdrawals WHERE store_id = ? \
+         ORDER BY created_at DESC LIMIT 50",
+    )
+    .bind(&id)
+    .fetch_all(pool)
+    .await?;
+    let reviews = sqlx::query(
+        "SELECT rv.id, rv.rating, rv.title, rv.body, rv.reviewer_name, \
+                rv.created_at, p.name AS product_name \
+         FROM reviews rv JOIN products p ON p.id = rv.product_id \
+         WHERE p.store_id = ? ORDER BY rv.created_at DESC LIMIT 50",
+    )
+    .bind(&id)
+    .fetch_all(pool)
+    .await?;
+    let disputes = sqlx::query(
+        "SELECT id, order_id, type, status, reason, created_at \
+         FROM disputes WHERE store_id = ? ORDER BY created_at DESC LIMIT 50",
+    )
+    .bind(&id)
+    .fetch_all(pool)
+    .await?;
+    let activity = sqlx::query(
+        "SELECT action, actor_user_id, before_status, after_status, reason, created_at \
+         FROM admin_audit_log WHERE target_type = 'store' AND target_id = ? \
+         ORDER BY created_at DESC LIMIT 50",
+    )
+    .bind(&id)
+    .fetch_all(pool)
+    .await?;
+    let kyc = sqlx::query(
+        "SELECT status, submitted_at, reviewed_at, rejection_reason \
+         FROM seller_kyc WHERE store_id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(pool)
+    .await?;
+    let map = |rows: &[sqlx::sqlite::SqliteRow], cols: &[&str]| -> Result<Vec<Value>> {
+        let mut out = Vec::new();
+        for r in rows {
+            let mut obj = serde_json::Map::new();
+            for c in cols {
+                let v = os(r, c)
+                    .unwrap_or(None)
+                    .map(Value::String)
+                    .or_else(|| oi(r, c).unwrap_or(None).map(|n| json!(n)))
+                    .or_else(|| of(r, c).unwrap_or(None).map(|n| json!(n)))
+                    .unwrap_or(Value::Null);
+                obj.insert((*c).to_string(), v);
+            }
+            out.push(Value::Object(obj));
+        }
+        Ok(out)
+    };
+    Ok(Json(ApiResponse::new(json!({
+        "store": store,
+        "kyc": match &kyc {
+            Some(r) => json!({"status": s(r, "status")?,
+                "submitted_at": os(r, "submitted_at")?,
+                "reviewed_at": os(r, "reviewed_at")?,
+                "rejection_reason": os(r, "rejection_reason")?}),
+            None => json!({"status": "none"}),
+        },
+        "products": map(&products, &["id", "name", "category", "price",
+            "stock", "status", "rating", "sold", "created_at"])?,
+        "orders": map(&orders, &["id", "order_number", "status", "total",
+            "payment_method", "placed_at"])?,
+        "withdrawals": map(&withdrawals, &["id", "amount", "method",
+            "status", "reference", "created_at"])?,
+        "reviews": map(&reviews, &["id", "rating", "title", "body",
+            "reviewer_name", "product_name", "created_at"])?,
+        "disputes": map(&disputes, &["id", "order_id", "type", "status",
+            "reason", "created_at"])?,
+        "activity": map(&activity, &["action", "actor_user_id",
+            "before_status", "after_status", "reason", "created_at"])?,
+        "money_moved": false,
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct BulkWarningBody {
+    ids: Vec<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+async fn bulk_store_warning(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<BulkWarningBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let why = reason(&body.reason)?;
+    let mut ids: Vec<String> = body
+        .ids
+        .into_iter()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    if ids.is_empty() || ids.len() > 100 {
+        return Err(ApiError::BadRequest(
+            "ids must contain 1-100 store ids".into(),
+        ));
+    }
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut warned = Vec::new();
+    let mut missing = Vec::new();
+    for id in &ids {
+        let owner: Option<Option<String>> =
+            sqlx::query_scalar("SELECT owner_user_id FROM stores WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await?;
+        match owner {
+            None => missing.push(id.clone()),
+            Some(owner) => {
+                record_strike(
+                    &mut tx,
+                    owner.as_deref(),
+                    Some(id),
+                    "warning",
+                    &why,
+                    &auth.user_id,
+                )
+                .await?;
+                audit(
+                    &mut tx,
+                    &auth.user_id,
+                    "store.warning",
+                    "store",
+                    id,
+                    None,
+                    Some("warning"),
+                    ip_of(&ip).as_deref(),
+                    Some(&why),
+                )
+                .await?;
+                warned.push(id.clone());
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(json!({
+        "warned": warned, "missing": missing,
+        "warned_count": warned.len(),
+    }))))
+}
+
+#[derive(Debug, Deserialize)]
+struct SellerCommissionRuleBody {
+    scope: String,
+    scope_id: String,
+    rate_percent: f64,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+fn rule_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
+    Ok(json!({
+        "id": s(r, "id")?, "scope": s(r, "scope")?,
+        "scope_id": s(r, "scope_id")?,
+        "scope_label": os(r, "scope_label").unwrap_or(None),
+        "rate_percent": i(r, "rate_bp")? as f64 / 100.0,
+        "status": s(r, "status")?, "note": os(r, "note")?,
+        "created_at": s(r, "created_at")?,
+        "updated_at": s(r, "updated_at")?,
+    }))
+}
+
+const RULE_COLS: &str = "r.id, r.scope, r.scope_id, r.rate_bp, r.status, \
+    r.note, r.created_at, r.updated_at, \
+    CASE WHEN r.scope = 'seller' \
+         THEN (SELECT st.name FROM stores st WHERE st.id = r.scope_id) \
+         ELSE r.scope_id END AS scope_label";
+
+async fn validate_rule(
+    pool: &SqlitePool,
+    body: &SellerCommissionRuleBody,
+) -> Result<(String, String, i64, String)> {
+    let scope = check_filter(&Some(body.scope.clone()), &["seller", "category"], "scope")?.unwrap();
+    let scope_id = body.scope_id.trim().to_string();
+    if scope_id.is_empty() || scope_id.chars().count() > 120 {
+        return Err(ApiError::BadRequest(
+            "scope_id is required (max 120 chars)".into(),
+        ));
+    }
+    if !body.rate_percent.is_finite() || !(0.0..=50.0).contains(&body.rate_percent) {
+        return Err(ApiError::BadRequest(
+            "rate_percent must be between 0 and 50".into(),
+        ));
+    }
+    let status = check_filter(
+        &body.status.clone().or_else(|| Some("active".into())),
+        &["active", "inactive"],
+        "status",
+    )?
+    .unwrap();
+    if scope == "seller" {
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
+            .bind(&scope_id)
+            .fetch_one(pool)
+            .await?;
+        if exists == 0 {
+            return Err(ApiError::NotFound("store not found".into()));
+        }
+    }
+    Ok((
+        scope,
+        scope_id,
+        (body.rate_percent * 100.0).round() as i64,
+        status,
+    ))
+}
+
+async fn list_seller_commission_rules(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let rows = sqlx::query(&format!(
+        "SELECT {RULE_COLS} FROM seller_commission_rules r \
+         ORDER BY r.scope, r.scope_id"
+    ))
+    .fetch_all(&state.pool)
+    .await?;
+    let mut items = Vec::new();
+    for r in &rows {
+        items.push(rule_json(r)?);
+    }
+    Ok(Json(ApiResponse::new(json!({
+        "items": items,
+        "global_rate_percent":
+            crate::settings::commission_percent(&state.pool).await,
+        "precedence": "seller rule > category rule > global rate",
+    }))))
+}
+
+async fn create_seller_commission_rule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<SellerCommissionRuleBody>,
+) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
+    admin(&auth)?;
+    let (scope, scope_id, rate_bp, status) = validate_rule(&state.pool, &body).await?;
+    let id = Uuid::new_v4().to_string();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let exists: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM seller_commission_rules \
+         WHERE scope = ? AND scope_id = ?",
+    )
+    .bind(&scope)
+    .bind(&scope_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if exists > 0 {
+        return Err(ApiError::Conflict(
+            "a rule already exists for this scope; edit it instead".into(),
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO seller_commission_rules \
+         (id, scope, scope_id, rate_bp, status, note, created_by) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(&scope)
+    .bind(&scope_id)
+    .bind(rate_bp)
+    .bind(&status)
+    .bind(clean(&body.note))
+    .bind(&auth.user_id)
+    .execute(&mut *tx)
+    .await?;
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "seller_commission_rule.create",
+        "seller_commission_rule",
+        &id,
+        None,
+        Some(&format!("{scope}:{scope_id}={}bp", rate_bp)),
+        ip_of(&ip).as_deref(),
+        clean(&body.reason).as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    let row = sqlx::query(&format!(
+        "SELECT {RULE_COLS} FROM seller_commission_rules r WHERE r.id = ?"
+    ))
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(rule_json(&row)?)),
+    ))
+}
+
+async fn update_seller_commission_rule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<SellerCommissionRuleBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let (scope, scope_id, rate_bp, status) = validate_rule(&state.pool, &body).await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let clash: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM seller_commission_rules \
+         WHERE scope = ? AND scope_id = ? AND id <> ?",
+    )
+    .bind(&scope)
+    .bind(&scope_id)
+    .bind(&id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if clash > 0 {
+        return Err(ApiError::Conflict(
+            "another rule already exists for this scope".into(),
+        ));
+    }
+    let done = sqlx::query(
+        "UPDATE seller_commission_rules SET scope = ?, scope_id = ?, \
+         rate_bp = ?, status = ?, note = ?, updated_at = datetime('now') \
+         WHERE id = ?",
+    )
+    .bind(&scope)
+    .bind(&scope_id)
+    .bind(rate_bp)
+    .bind(&status)
+    .bind(clean(&body.note))
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound("commission rule not found".into()));
+    }
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "seller_commission_rule.update",
+        "seller_commission_rule",
+        &id,
+        None,
+        Some(&format!("{scope}:{scope_id}={}bp", rate_bp)),
+        ip_of(&ip).as_deref(),
+        clean(&body.reason).as_deref(),
+    )
+    .await?;
+    tx.commit().await?;
+    let row = sqlx::query(&format!(
+        "SELECT {RULE_COLS} FROM seller_commission_rules r WHERE r.id = ?"
+    ))
+    .bind(&id)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(Json(ApiResponse::new(rule_json(&row)?)))
+}
+
+async fn delete_seller_commission_rule(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let done = sqlx::query("DELETE FROM seller_commission_rules WHERE id = ?")
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound("commission rule not found".into()));
+    }
+    audit(
+        &mut tx,
+        &auth.user_id,
+        "seller_commission_rule.delete",
+        "seller_commission_rule",
+        &id,
+        None,
+        None,
+        ip_of(&ip).as_deref(),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(json!({"deleted": true, "id": id}))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6223,6 +7065,10 @@ mod tests {
                 category: None,
                 store_id: Some("store1".into()),
                 action: None,
+                kyc: None,
+                tier: None,
+                from: None,
+                to: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -6242,6 +7088,10 @@ mod tests {
                 category: None,
                 store_id: None,
                 action: None,
+                kyc: None,
+                tier: None,
+                from: None,
+                to: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -6351,6 +7201,10 @@ mod tests {
                 category: None,
                 store_id: None,
                 action: None,
+                kyc: None,
+                tier: None,
+                from: None,
+                to: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -6730,6 +7584,10 @@ mod tests {
                 category: None,
                 store_id: None,
                 action: None,
+                kyc: None,
+                tier: None,
+                from: None,
+                to: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -6952,5 +7810,124 @@ mod tests {
         .unwrap();
         assert_eq!(out.0.data["pending"]["affiliate_kyc_pending"], 1);
         assert_eq!(out.0.data["pending"]["affiliate_withdrawals_pending"], 1);
+    }
+
+    #[tokio::test]
+    async fn seller_management_group_overview_health_ranking_profile_rules() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let q = |search: Option<&str>| ListQuery {
+            q: search.map(str::to_string),
+            status: None,
+            role: None,
+            category: None,
+            store_id: None,
+            action: None,
+            kyc: None,
+            tier: None,
+            from: None,
+            to: None,
+            page: 1,
+            per_page: 20,
+        };
+        // Search by owner email (previously returned nothing).
+        let list = list_stores(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(q(Some("seller1@example.com"))),
+        )
+        .await
+        .unwrap();
+        assert_eq!(list.0.items.len(), 1);
+        assert_eq!(list.0.items[0]["name"], "Store One");
+        let overview = seller_overview(State(state.clone()), auth("admin1", "admin"))
+            .await
+            .unwrap();
+        assert_eq!(overview.0.data["total_sellers"], 1);
+        assert_eq!(overview.0.data["top_sellers"][0]["sales"], 1060);
+        let health = seller_health(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(q(None)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(health.0.items[0]["orders"], 1);
+        assert_eq!(health.0.items[0]["health"], "good");
+        let ranking = seller_ranking(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(q(None)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ranking.0.items[0]["rank"], 1);
+        let profile = seller_profile(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("store1".into()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(profile.0.data["products"].as_array().unwrap().len(), 1);
+        assert_eq!(profile.0.data["orders"].as_array().unwrap().len(), 1);
+        assert_eq!(profile.0.data["kyc"]["status"], "none");
+        // Bulk warning records a strike + audit row.
+        let warned = bulk_store_warning(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(BulkWarningBody {
+                ids: vec!["store1".into(), "nope".into()],
+                reason: Some("late shipping".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(warned.0.data["warned_count"], 1);
+        assert_eq!(warned.0.data["missing"][0], "nope");
+        // Commission rule: create, duplicate conflicts, list shows it.
+        let body = || SellerCommissionRuleBody {
+            scope: "seller".into(),
+            scope_id: "store1".into(),
+            rate_percent: 2.0,
+            status: None,
+            note: None,
+            reason: None,
+        };
+        let (status, rule) = create_seller_commission_rule(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(body()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(rule.0.data["rate_percent"], 2.0);
+        let err = create_seller_commission_rule(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(body()),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        let rules = list_seller_commission_rules(State(state.clone()), auth("admin1", "admin"))
+            .await
+            .unwrap();
+        assert_eq!(rules.0.data["items"].as_array().unwrap().len(), 1);
+        // Seller rule now drives the store commission figure: 2% of 1000.
+        let list = list_stores(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Query(q(None)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(list.0.items[0]["commission"], 20);
+        assert_eq!(list.0.items[0]["commission_rate_percent"], 2.0);
     }
 }
