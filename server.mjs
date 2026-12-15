@@ -4559,6 +4559,8 @@ createServer(async (request, response) => {
     sendApiRouteNotFound(request, response, path);
     return;
   }
+  const shopMatch = path.match(/^\/shop\/([A-Za-z0-9-]{3,80})$/);
+  if (shopMatch) { path = "/shop.html"; }
   // Affiliate short link (2026-12-15): /s/<code> -> track endpoint.
   // Query (UTM) is preserved; code charset is restricted so this
   // can never become an open redirect.

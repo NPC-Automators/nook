@@ -1551,6 +1551,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::slice_b4::router())
         .merge(nook_backend::routes::affiliate::router())
         .merge(nook_backend::routes::affiliate_plus::router())
+        .merge(nook_backend::routes::affiliate_studio::router())
         .merge(nook_backend::routes::admin::router())
         .merge(nook_backend::routes::contact::router())
         .fallback(fallback_404)
