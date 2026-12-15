@@ -60,8 +60,12 @@
   function fullUrl(link) {
     var path = link && link.path ? String(link.path) : "";
     if (!path) return "";
-    if (/^https?:\/\//i.test(path)) return path;
     var origin = (typeof location !== "undefined" && location.origin) || "";
+    // Short link (2026-12-15): /s/<code> redirects to the track
+    // endpoint, so shared links stay short on any domain.
+    var m = path.match(/track\/([A-Za-z0-9-]+)/);
+    if (m) return origin + "/s/" + m[1];
+    if (/^https?:\/\//i.test(path)) return path;
     return origin + (path.charAt(0) === "/" ? path : "/" + path);
   }
 
@@ -462,7 +466,9 @@
               ? '<button type="button" class="afl-icon-btn" data-afl-action="deactivate" data-id="' +
                   h.esc(link.id) + '" aria-label="' +
                   h.esc(h.t("Deactivate link", "লিংক নিষ্ক্রিয় করুন")) + '">' + ICONS.ban + "</button>"
-              : "") +
+              : '<button type="button" class="afl-btn" data-afl-action="reactivate" data-id="' +
+                  h.esc(link.id) + '">' +
+                  h.esc(h.t("Reactivate", "আবার চালু করুন")) + "</button>") +
           "</span></td></tr>";
         if (expanded) html += detailRow(link);
         if (state.confirmId === link.id) html += confirmRow(link);
@@ -578,6 +584,23 @@
       } else if (action === "details") {
         state.expandedId = String(state.expandedId) === String(id) ? null : findLink(id).id;
         renderBody();
+      } else if (action === "reactivate") {
+        var rTarget = findLink(id);
+        if (!rTarget || state.busyId !== null) return;
+        state.busyId = rTarget.id;
+        h.api("/api/v1/affiliate/links/" + encodeURIComponent(rTarget.id) + "/status",
+          { method: "PATCH", auth: true, body: { status: "active" } }).then(function () {
+            state.busyId = null;
+            rTarget.status = "active";
+            h.toast(h.t("Link reactivated.", "লিংক আবার চালু হয়েছে।"));
+            renderBody();
+            load();
+          }, function () {
+            state.busyId = null;
+            renderBody();
+            h.toast(h.t("Could not reactivate the link. Please try again.",
+                        "লিংক চালু করা যায়নি। আবার চেষ্টা করুন।"));
+          });
       } else if (action === "deactivate") {
         state.confirmId = findLink(id).id;
         renderBody();

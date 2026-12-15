@@ -5,6 +5,7 @@
 pub mod account;
 pub mod admin;
 pub mod affiliate;
+pub mod affiliate_plus;
 pub mod auth;
 pub mod cart;
 pub mod coins;

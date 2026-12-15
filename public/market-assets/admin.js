@@ -193,6 +193,7 @@ const NAV = [
     ["affiliate/audit-log", "Affiliate Audit Log", "অ্যাফিলিয়েট অডিট লগ"],
     ["affiliate/wallets", "Affiliate Wallets", "অ্যাফিলিয়েট ওয়ালেট"],
     ["affiliate/fraud-signals", "Affiliate Fraud Signals", "অ্যাফিলিয়েট ঝুঁকির সংকেত"],
+    ["affiliate/support-tickets", "Affiliate Support Tickets", "অ্যাফিলিয়েট সাপোর্ট টিকেট"],
     ["affiliate/demo-connections", "Affiliate Demo Settings & Connections", "অ্যাফিলিয়েট ডেমো সেটিংস ও সংযোগ"],
   ]},
   { id: "seller", icon: "store", en: "Seller Management", bn: "বিক্রেতা ব্যবস্থাপনা", children: [

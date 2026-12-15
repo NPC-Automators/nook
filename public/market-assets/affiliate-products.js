@@ -289,14 +289,22 @@
         ? num(p.commission_rate) : myRate;
       var formatted = formatRate(rate);
       if (formatted) {
-        return t("Commission rate: ", "কমিশনের হার: ") + formatted;
+        var price = num(p && p.price);
+        var estimate = price !== null && rate !== null
+          ? t(" · One sale ≈ ", " · এক বিক্রিতে আনুমানিক ") + money(Math.round(price * (rate <= 1 ? rate : rate / 100)))
+          : "";
+        return t("Commission rate: ", "কমিশনের হার: ") + formatted + estimate;
       }
       var demoRates = { electronics: 3, fashion: 8, beauty: 10, home: 6, grocery: 2, health: 7 };
       var cat = String((p && (p.category_name || p.category)) || "").toLowerCase();
       var demo = 5;
       for (var k in demoRates) { if (cat.indexOf(k) !== -1) { demo = demoRates[k]; break; } }
+      var demoPrice = num(p && p.price);
+      var demoEstimate = demoPrice !== null
+        ? t(" · One sale ≈ ", " · এক বিক্রিতে আনুমানিক ") + money(Math.round(demoPrice * demo / 100)) + " (Demo)"
+        : "";
       return t("Demo commission: " + demo + "% (Demo - real rate not decided yet)",
-               "ডেমো কমিশন: " + demo + "% (ডেমো - আসল হার এখনো ঠিক হয়নি)");
+               "ডেমো কমিশন: " + demo + "% (ডেমো - আসল হার এখনো ঠিক হয়নি)") + demoEstimate;
     }
     function eligibility(p) {
       if (p && (p.affiliate_eligible === false || p.eligible === false ||

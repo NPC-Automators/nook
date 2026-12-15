@@ -790,6 +790,14 @@ pub struct AffiliateSignupBody {
     pub email: String,
     pub channel: String,
     pub note: Option<String>,
+    /// Social connect fields (2026-12-15): optional profile/page
+    /// links so admin can judge reach at approval time. Plain
+    /// links, no OAuth; verified manually if needed.
+    pub facebook_page: Option<String>,
+    pub instagram: Option<String>,
+    pub youtube: Option<String>,
+    pub website: Option<String>,
+    pub followers: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -805,6 +813,11 @@ pub struct AffiliateRecord {
     pub status: String,
     /// NULL until a campaign sets a rate — no % is invented.
     pub commission_rate: Option<f64>,
+    pub facebook_page: Option<String>,
+    pub instagram: Option<String>,
+    pub youtube: Option<String>,
+    pub website: Option<String>,
+    pub followers: Option<i64>,
     pub created_at: String,
 }
 
@@ -818,6 +831,11 @@ fn affiliate_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<AffiliateRecord> 
         code: row.try_get("code")?,
         status: row.try_get("status")?,
         commission_rate: row.try_get("commission_rate")?,
+        facebook_page: row.try_get("facebook_page").ok().flatten(),
+        instagram: row.try_get("instagram").ok().flatten(),
+        youtube: row.try_get("youtube").ok().flatten(),
+        website: row.try_get("website").ok().flatten(),
+        followers: row.try_get("followers").ok().flatten(),
         created_at: row.try_get("created_at")?,
     })
 }
@@ -901,9 +919,17 @@ async fn affiliate_signup(
         "NK-AF-{}",
         Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
     );
+    let clean = |v: &Option<String>| -> Option<String> {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.chars().count() <= 300)
+            .map(str::to_string)
+    };
+    let followers = body.followers.filter(|f| (0..=1_000_000_000).contains(f));
     sqlx::query(
-        "INSERT INTO affiliates (id, user_id, name, email, channel, note, code) \
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO affiliates (id, user_id, name, email, channel, note, code, \
+         facebook_page, instagram, youtube, website, followers) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(&auth.user_id)
@@ -912,6 +938,11 @@ async fn affiliate_signup(
     .bind(&channel)
     .bind(&note)
     .bind(&code)
+    .bind(clean(&body.facebook_page))
+    .bind(clean(&body.instagram))
+    .bind(clean(&body.youtube))
+    .bind(clean(&body.website))
+    .bind(followers)
     .execute(&state.pool)
     .await?;
     let row = sqlx::query("SELECT * FROM affiliates WHERE id = ?")
@@ -1504,6 +1535,11 @@ mod tests {
                 email: "b@t.test".into(),
                 channel: "Influencer".into(),
                 note: None,
+                facebook_page: None,
+                instagram: None,
+                youtube: None,
+                website: None,
+                followers: None,
             }),
         )
         .await
@@ -1529,6 +1565,11 @@ mod tests {
                 email: "b@t.test".into(),
                 channel: "Coupon sites".into(),
                 note: None,
+                facebook_page: None,
+                instagram: None,
+                youtube: None,
+                website: None,
+                followers: None,
             }),
         )
         .await
@@ -1570,6 +1611,11 @@ mod tests {
                 email: "o@t.test".into(),
                 channel: "Carrier pigeon".into(),
                 note: None,
+                facebook_page: None,
+                instagram: None,
+                youtube: None,
+                website: None,
+                followers: None,
             }),
         )
         .await

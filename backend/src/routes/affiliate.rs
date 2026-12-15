@@ -2410,6 +2410,29 @@ pub(crate) async fn attribute_checkout(
     Ok(())
 }
 
+/// Coupon attribution (2026-12-15): a buyer who used an affiliate
+/// coupon code counts for that affiliate even without a tracking
+/// cookie. Idempotent per order like cookie attribution; when a
+/// cookie conversion already exists it wins (UNIQUE order_id).
+pub(crate) async fn attribute_checkout_affiliate(
+    pool: &SqlitePool,
+    buyer_user_id: &str,
+    affiliate_id: &str,
+    order_ids: &[String],
+) -> Result<()> {
+    let attribution = Attribution {
+        attribution_id: None,
+        affiliate_id: affiliate_id.to_string(),
+        link_id: None,
+        click_id: None,
+        visitor_hash: None,
+    };
+    for order_id in order_ids {
+        attribute_order(pool, buyer_user_id, &attribution, order_id).await?;
+    }
+    Ok(())
+}
+
 type PlannedCommission = (
     String,
     Option<String>,

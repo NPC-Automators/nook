@@ -528,6 +528,11 @@ function applyHTML() {
         <select class="af-select" name="channel" required>
           ${CHANNELS.map((c) => `<option value="${esc(c)}">${esc(t(c, CHANNEL_BN[c] || c))}</option>`).join("")}
         </select></label>
+      <label class="af-field">${t("Facebook page (optional)", "Facebook page (ঐচ্ছিক)")}<input class="af-input" name="facebook_page" maxlength="300" placeholder="facebook.com/yourpage"></label>
+      <label class="af-field">${t("Instagram (optional)", "Instagram (ঐচ্ছিক)")}<input class="af-input" name="instagram" maxlength="300" placeholder="instagram.com/yourname"></label>
+      <label class="af-field">${t("YouTube (optional)", "YouTube (ঐচ্ছিক)")}<input class="af-input" name="youtube" maxlength="300" placeholder="youtube.com/@yourchannel"></label>
+      <label class="af-field">${t("Website (optional)", "ওয়েবসাইট (ঐচ্ছিক)")}<input class="af-input" name="website" maxlength="300" placeholder="yourwebsite.com"></label>
+      <label class="af-field">${t("Followers (optional)", "ফলোয়ার সংখ্যা (ঐচ্ছিক)")}<input class="af-input" name="followers" type="number" min="0"></label>
       <label class="af-field">${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}
         <textarea class="af-textarea" name="note" rows="3" maxlength="500" placeholder="${t("Your audience, page or site — optional", "আপনার দর্শক, পাতা বা সাইট — ঐচ্ছিক")}"></textarea></label>
       <p class="af-note">${t("Before joining, read the", "যোগ দেওয়ার আগে পড়ুন")} <a href="/affiliate-terms.html" target="_blank" rel="noopener">${t("Affiliate Terms and Rules", "অ্যাফিলিয়েট শর্ত ও নিয়ম")}</a>. ${t("Demo rates shown anywhere are examples only, not a promise.", "কোথাও দেখানো ডেমো হার শুধু উদাহরণ, প্রতিশ্রুতি নয়।")}</p>
@@ -553,7 +558,14 @@ function bindApply() {
     if (!CHANNELS.includes(channel)) return fail(t("Choose your primary channel.", "আপনার প্রধান চ্যানেল বেছে নিন।"));
     err.hidden = true; btn.disabled = true;
     try {
-      const res = await api("/api/v1/affiliate/signup", { method: "POST", body: { name, email, channel, ...(note ? { note: note.slice(0, 500) } : {}) } });
+      const social = {};
+      for (const k of ["facebook_page", "instagram", "youtube", "website"]) {
+        const v = String(data.get(k) || "").trim();
+        if (v) social[k] = v.slice(0, 300);
+      }
+      const followersRaw = String(data.get("followers") || "").trim();
+      if (followersRaw && Number.isFinite(Number(followersRaw))) social.followers = Number(followersRaw);
+      const res = await api("/api/v1/affiliate/signup", { method: "POST", body: { name, email, channel, ...social, ...(note ? { note: note.slice(0, 500) } : {}) } });
       state.me = { ...res, already_signed_up: true };
       toast(t("Interest registered — approval is manual.", "আগ্রহ নিবন্ধিত হয়েছে — অনুমোদন ম্যানুয়াল।"));
       boot(false);

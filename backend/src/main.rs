@@ -154,6 +154,13 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/admin/affiliate-overview", "GET,HEAD"),
     ("/api/v1/admin/affiliate-wallets", "GET,HEAD"),
     ("/api/v1/admin/affiliate-fraud-signals", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-fraud-alerts", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-support-tickets", "GET,HEAD"),
+    ("/api/v1/admin/affiliate-support-tickets/:id/reply", "POST"),
+    (
+        "/api/v1/admin/affiliate-support-tickets/:id/status",
+        "PATCH",
+    ),
     ("/api/v1/admin/affiliate-audit-logs", "GET,HEAD"),
     ("/api/v1/admin/affiliate-campaigns", "GET,HEAD,POST"),
     ("/api/v1/admin/affiliate-campaigns/:id", "PATCH"),
@@ -245,6 +252,11 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/affiliate/links", "POST,GET,HEAD"),
     ("/api/v1/affiliate/links/:id", "DELETE"),
     ("/api/v1/affiliate/links/:id/status", "PATCH"),
+    ("/api/v1/affiliate/plus", "GET,HEAD"),
+    ("/api/v1/affiliate/social", "PUT"),
+    ("/api/v1/affiliate/support-tickets", "GET,HEAD,POST"),
+    ("/api/v1/affiliate/support-tickets/:id/reply", "POST"),
+    ("/api/v1/seller/affiliate-coupon", "GET,HEAD,PUT"),
     ("/api/v1/affiliate/me", "GET,HEAD"),
     ("/api/v1/affiliate/me/stats", "GET,HEAD"),
     ("/api/v1/affiliate/partner/stats", "GET,HEAD"),
@@ -1538,6 +1550,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::notifications::router())
         .merge(nook_backend::routes::slice_b4::router())
         .merge(nook_backend::routes::affiliate::router())
+        .merge(nook_backend::routes::affiliate_plus::router())
         .merge(nook_backend::routes::admin::router())
         .merge(nook_backend::routes::contact::router())
         .fallback(fallback_404)

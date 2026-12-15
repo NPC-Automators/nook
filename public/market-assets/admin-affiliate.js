@@ -1417,6 +1417,49 @@
       load();
     }
 
+
+    function viewSupportTickets(arg) {
+      var el = mount(arg); if (!el) return;
+      var head = header(L('Affiliate Support Tickets', 'অ্যাফিলিয়েট সাপোর্ট টিকেট'),
+        L('Affiliate questions with reply thread. Reply here, affiliate sees it in dashboard.',
+          'অ্যাফিলিয়েটের প্রশ্ন ও reply। এখানে reply দিলে dashboard-এ দেখবে।'));
+      function load() {
+        loading(el, head);
+        Promise.all([
+          A.api('/api/v1/admin/affiliate-support-tickets'),
+          A.api('/api/v1/admin/affiliate-fraud-alerts').catch(function () { return { alerts: [] }; })
+        ]).then(function (res) { render(res[0] || {}, res[1] || {}); })
+          .catch(function (err) { errorView(el, head, err, load); });
+      }
+      function render(d, alerts) {
+        var alertHtml = (alerts.alerts || []).map(function (a) {
+          return banner('error', 'Fraud alert: ' + (a.name || '') + ' — ' + (a.message || ''),
+            'ঝুঁকির সতর্কতা: ' + (a.name || '') + ' — ' + (a.message || ''));
+        }).join('');
+        var rows = (d.tickets || []).map(function (t) {
+          var msgs = (t.messages || []).map(function (m) {
+            return '<div><b>' + esc(m.sender === 'admin' ? 'Support' : 'Affiliate') +
+              ':</b> ' + esc(m.body) + '</div>';
+          }).join('');
+          return '<div class="adm-panel" style="margin-bottom:12px"><b>' + esc(t.subject) +
+            '</b> (' + esc(t.status) + ')' + msgs +
+            '<form class="adm-ticket-reply" data-id="' + esc(t.id) + '">' +
+            '<input name="body" required placeholder="Reply"> ' +
+            '<button type="submit">Reply</button></form></div>';
+        }).join('');
+        setContent(el, '<div class="adm-page">' + head + alertHtml +
+          (rows || emptyHtml(L('No support tickets yet.', 'এখনো কোনো টিকেট নেই।'))) + '</div>');
+        el.querySelectorAll('.adm-ticket-reply').forEach(function (f) {
+          f.addEventListener('submit', function (e) {
+            e.preventDefault();
+            A.api('/api/v1/admin/affiliate-support-tickets/' + f.dataset.id + '/reply',
+              { method: 'POST', body: { body: f.body.value } }).then(load);
+          });
+        });
+      }
+      load();
+    }
+
     A.register('affiliate/overview', viewOverview);
     A.register('affiliate/accounts', viewAccounts);
     A.register('affiliate/commission-settings', viewCommissionSettings);
@@ -1430,6 +1473,7 @@
     A.register('affiliate/audit-log', viewAuditLog);
     A.register('affiliate/wallets', viewWallets);
     A.register('affiliate/fraud-signals', viewFraudSignals);
+    A.register('affiliate/support-tickets', viewSupportTickets);
     A.register('affiliate/demo-connections', viewDemoConnections);
   }
 

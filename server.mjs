@@ -4559,6 +4559,18 @@ createServer(async (request, response) => {
     sendApiRouteNotFound(request, response, path);
     return;
   }
+  // Affiliate short link (2026-12-15): /s/<code> -> track endpoint.
+  // Query (UTM) is preserved; code charset is restricted so this
+  // can never become an open redirect.
+  const shortMatch = path.match(/^\/s\/([A-Za-z0-9-]{4,64})$/);
+  if (shortMatch) {
+    response.writeHead(302, {
+      Location: "/api/v1/affiliate/track/" + shortMatch[1] + url.search,
+      "Cache-Control": "no-store",
+    });
+    response.end();
+    return;
+  }
   if (path === "/api" || path.startsWith("/api/")) {
     // Loop 38 (S1): forward the re-encoded path, never the
     // decoded one (see encodeProxyPath); url.search is raw.

@@ -1523,6 +1523,29 @@ async fn checkout(
         {
             tracing::error!(error = %e, "affiliate checkout attribution failed");
         }
+        // Affiliate coupon attribution: AFF- codes count for their
+        // affiliate even without a tracking cookie.
+        let mut seen_coupon_codes: std::collections::HashSet<&str> =
+            std::collections::HashSet::new();
+        for (code, _, _) in &coupon_shares {
+            if !seen_coupon_codes.insert(code.as_str()) {
+                continue;
+            }
+            if let Some(affiliate_id) =
+                super::affiliate_plus::affiliate_id_for_coupon(&state.pool, code).await
+            {
+                if let Err(e) = super::affiliate::attribute_checkout_affiliate(
+                    &state.pool,
+                    &auth.user_id,
+                    &affiliate_id,
+                    &ids,
+                )
+                .await
+                {
+                    tracing::error!(error = %e, "affiliate coupon attribution failed");
+                }
+            }
+        }
     }
     // B5-09 (FX-B4): notify the buyer that the order(s) were placed.
     // Best-effort — the orders are already committed, so a notification
