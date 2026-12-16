@@ -176,6 +176,12 @@
       "<h5>" + T("Link health", "লিংকের অবস্থা") + "</h5><ul>" + health + "</ul>" +
       "<h5>" + T("Link folders and tags", "লিংকের ফোল্ডার ও ট্যাগ") + "</h5><ul>" + links + "</ul></section>" +
 
+      "<section><h4>" + T("Link A/B test", "লিংক A/B টেস্ট") + '</h4><p class="muted">' +
+      T("Compare Sub-ID variants of your links, for example fb-a and fb-b for two posts. Use the same product with a different Sub-ID in each place, then compare clicks, orders and conversion here.",
+        "আপনার লিংকের Sub-ID ভ্যারিয়েন্ট তুলনা করুন, যেমন দুটি পোস্টের জন্য fb-a ও fb-b। একই পণ্যে আলাদা Sub-ID ব্যবহার করে এখানে ক্লিক, অর্ডার ও কনভার্সন তুলনা করুন।") +
+      '</p><div id="st-ab-test"><div class="af-skeleton af-skeleton-sm" role="status" aria-label="' +
+      T("Loading A/B test", "A/B টেস্ট লোড হচ্ছে") + '"></div></div></section>' +
+
       "<section><h4>" + T("Creative Builder", "ক্রিয়েটিভ বিল্ডার") + '</h4><p class="muted">' +
       T("You select the product and the design is made automatically. The seller does not select it.",
         "আপনি পণ্য নির্বাচন করবেন, ডিজাইন স্বয়ংক্রিয়ভাবে তৈরি হবে। বিক্রেতা নির্বাচন করেন না।") + "</p>" +
@@ -262,12 +268,83 @@
     a.click();
   }
 
+  /* ---- Link A/B test (Part C) ----
+     GET /api/v1/affiliate/ab-test is being added separately, so this
+     normalises the shapes it may return ({variants|rows|tests|groups}
+     or a bare array; variant|sub_id|name|label) and degrades to a
+     plain empty state when the endpoint or data is absent. Nothing
+     is invented: conversion is shown from the API when present,
+     otherwise computed as orders / clicks from the same row. */
+  function abRows(d) {
+    var list = Array.isArray(d) ? d
+      : (d && (d.variants || d.rows || d.tests || d.groups || d.results)) || [];
+    return list.map(function (r) {
+      var clicks = Number(r.clicks) || 0;
+      var orders = Number(r.orders != null ? r.orders : r.conversions) || 0;
+      var conv = r.conversion_percent != null ? Number(r.conversion_percent)
+        : r.conversion_rate != null ? Number(r.conversion_rate)
+        : clicks > 0 ? (orders / clicks) * 100 : null;
+      return {
+        name: r.variant || r.sub_id || r.name || r.label || r.id || "—",
+        clicks: clicks, orders: orders, conv: conv,
+        sales: r.sales_taka != null ? r.sales_taka : r.sales != null ? r.sales
+          : r.earnings_taka != null ? r.earnings_taka : null,
+      };
+    });
+  }
+  function abEmpty(box, failed) {
+    box.innerHTML = '<div class="af-empty"><strong>' +
+      (failed ? T("A/B test data is not available yet", "A/B টেস্টের তথ্য এখনো পাওয়া যাচ্ছে না")
+              : T("No A/B test data yet", "এখনো A/B টেস্টের তথ্য নেই")) +
+      "</strong><p>" + T(
+        "Create links for the same product with different Sub-IDs, for example fb-a and fb-b, share them in different places, and the comparison will appear here once clicks arrive.",
+        "একই পণ্যের জন্য আলাদা Sub-ID দিয়ে লিংক তৈরি করুন, যেমন fb-a ও fb-b, আলাদা জায়গায় শেয়ার করুন; ক্লিক আসলেই তুলনা এখানে দেখা যাবে।") +
+      "</p></div>";
+  }
+  function loadAbTest(el) {
+    var box = el.querySelector("#st-ab-test");
+    if (!box) return;
+    api("/api/v1/affiliate/ab-test").then(function (d) {
+      if (!box.isConnected) return;
+      var rows = abRows(d);
+      if (!rows.length) { abEmpty(box, false); return; }
+      var hasSales = rows.some(function (r) { return r.sales != null; });
+      var best = null;
+      rows.forEach(function (r) {
+        if (r.clicks > 0 && r.conv != null && (best === null || r.conv > best)) best = r.conv;
+      });
+      var tied = rows.filter(function (r) { return r.conv === best && r.clicks > 0; }).length > 1;
+      box.innerHTML = '<div class="af-table-wrap"><table class="af-table af-ab-table"><thead><tr>' +
+        "<th>" + T("Variant (Sub-ID)", "ভ্যারিয়েন্ট (Sub-ID)") + "</th>" +
+        '<th class="af-num">' + T("Clicks", "ক্লিক") + "</th>" +
+        '<th class="af-num">' + T("Orders", "অর্ডার") + "</th>" +
+        '<th class="af-num">' + T("Conversion", "কনভার্সন") + "</th>" +
+        (hasSales ? '<th class="af-num">' + T("Sales", "বিক্রয়") + "</th>" : "") +
+        "</tr></thead><tbody>" + rows.map(function (r) {
+          var isBest = !tied && best !== null && r.conv === best && r.clicks > 0 && rows.length > 1;
+          return "<tr><td><b>" + esc(r.name) + "</b>" +
+            (isBest ? ' <span class="af-badge af-badge-ok">' +
+              T("Highest conversion so far", "এখন পর্যন্ত সর্বোচ্চ কনভার্সন") + "</span>" : "") +
+            '</td><td class="af-num">' + r.clicks + '</td><td class="af-num">' + r.orders +
+            '</td><td class="af-num">' + (r.conv == null ? "—" : r.conv.toFixed(1) + "%") + "</td>" +
+            (hasSales ? '<td class="af-num">' + (r.sales == null ? "—" : "৳" + esc(r.sales)) + "</td>" : "") +
+            "</tr>";
+        }).join("") + "</tbody></table></div>" +
+        '<p class="muted">' + T(
+          "Conversion is orders divided by clicks. With only a few clicks the result can change quickly, so compare again after more clicks before deciding a winner.",
+          "কনভার্সন হলো অর্ডার ভাগ ক্লিক। অল্প ক্লিকে ফল দ্রুত বদলাতে পারে, তাই বিজয়ী ঠিক করার আগে আরও ক্লিকের পর আবার তুলনা করুন।") + "</p>";
+    }).catch(function () {
+      if (box.isConnected) abEmpty(box, true);
+    });
+  }
+
   function bind(el) {
     var q = function (s) { return el.querySelector(s); };
     var qa = function (s) { return el.querySelectorAll(s); };
     var saved = function (anchor, en, bn) {
       return function () { fb(anchor, T(en, bn), true); };
     };
+    loadAbTest(el);
 
     q("#st-shop").onsubmit = function (e) {
       e.preventDefault();

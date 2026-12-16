@@ -143,6 +143,15 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/affiliate/orders", get(affiliate_orders))
         .route("/api/v1/affiliate/analytics", get(affiliate_analytics))
         .route("/api/v1/affiliate/leaderboard", get(affiliate_leaderboard))
+        .route(
+            "/api/v1/public/affiliate-leaderboard",
+            get(public_affiliate_leaderboard),
+        )
+        .route("/api/v1/affiliate/ab-test", get(affiliate_ab_test))
+        .route(
+            "/api/v1/affiliate/payouts/:id/receipt",
+            get(affiliate_payout_receipt),
+        )
         .route("/api/v1/affiliate/campaigns/:id/join", post(join_campaign))
         .route(
             "/api/v1/admin/affiliate-overview",
@@ -218,6 +227,70 @@ async fn kyc_status(pool: &SqlitePool, affiliate_id: &str) -> Result<String> {
 /// click tracking stay open while pending.
 fn earning_ready(affiliate_status: &str, kyc_status: &str) -> bool {
     affiliate_status == "approved" && kyc_status == "approved"
+}
+
+// ---------------------------------------------------------------------------
+// Program controls (migration 048 `affiliate_program_controls`,
+// enforced 2026-12-16). One singleton row: `enabled` (program
+// on/off) + `approval_mode` ('manual' | 'auto').
+//
+// Enforcement when enabled = 0 (earning blocked, nothing removed):
+// * new registration interest blocked (main.rs guard on
+//   POST /affiliate/signup; the handler itself lives in slice_b4),
+// * new link creation blocked (here + studio bulk/clone/partner),
+// * commission creation blocked (attribute_order records the
+//   conversion but plans no commission),
+// * campaign join blocked.
+// Deliberately still allowed while off, so nobody's money or
+// history is trapped: dashboard/earnings/payments reads, existing
+// links and click tracking, admin approval of already-earned
+// pending commission, and withdrawal requests against an
+// already-approved balance (still approval + KYC gated as before).
+//
+// approval_mode = 'auto': a NEW registration is approved at once
+// (main.rs guard flips the fresh row). KYC is unchanged: earning
+// and withdrawal still require approved KYC (CEO middle model,
+// 2026-12-14). 'manual' keeps new registrations pending.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct ProgramControls {
+    pub enabled: bool,
+    pub approval_mode: String,
+}
+
+/// Current controls; a missing row (pre-048 DB) means the historic
+/// defaults: program on, manual approval.
+pub async fn program_controls(pool: &SqlitePool) -> Result<ProgramControls> {
+    let row =
+        sqlx::query("SELECT enabled, approval_mode FROM affiliate_program_controls WHERE id = 1")
+            .fetch_optional(pool)
+            .await?;
+    Ok(match row {
+        Some(r) => ProgramControls {
+            enabled: r.try_get::<i64, _>("enabled").unwrap_or(1) != 0,
+            approval_mode: r
+                .try_get::<String, _>("approval_mode")
+                .unwrap_or_else(|_| "manual".into()),
+        },
+        None => ProgramControls {
+            enabled: true,
+            approval_mode: "manual".into(),
+        },
+    })
+}
+
+/// 403 with a clear reason when the program is switched off.
+/// `action` names what was attempted, e.g. "creating a new link".
+pub async fn require_program_enabled(pool: &SqlitePool, action: &str) -> Result<()> {
+    if program_controls(pool).await?.enabled {
+        return Ok(());
+    }
+    Err(ApiError::Forbidden(format!(
+        "the affiliate program is currently paused by admin, so {action} is not \
+         available right now. Your dashboard, existing links and already-approved \
+         balance are unaffected."
+    )))
 }
 
 /// Orders/clicks as a percentage, 2dp; 0 when there are no clicks
@@ -475,6 +548,7 @@ async fn create_link(
     Json(body): Json<CreateLinkBody>,
 ) -> Result<(StatusCode, Json<ApiResponse<LinkOut>>)> {
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    require_program_enabled(&state.pool, "creating a new link").await?;
     let product_id = body
         .product_id
         .as_deref()
@@ -2532,9 +2606,13 @@ async fn attribute_order(
     let mut planned: Vec<PlannedCommission> = Vec::new();
     // Approval + KYC gate (CEO 2026-12-14): clicks/conversions are
     // still recorded while pending, but no commission is created
-    // until the account and KYC are both approved.
+    // until the account and KYC are both approved. Same shape when
+    // the program is switched off (2026-12-16): the conversion is
+    // recorded honestly, commission creation is blocked, and
+    // already-approved balances stay withdrawable.
     let kyc = kyc_status(pool, &attribution.affiliate_id).await?;
-    if earning_ready(&aff_status, &kyc) {
+    let program_on = program_controls(pool).await?.enabled;
+    if program_on && earning_ready(&aff_status, &kyc) {
         // Cumulative rounding (QA 2026-12-15): per-item round()
         // inflated many-small-item orders.
         let mut cum_commission = 0.0f64;
@@ -2706,6 +2784,35 @@ async fn attribute_order(
         .await?;
     }
     tx.commit().await?;
+    // Webhook events (2026-12-16): queued + delivered by the studio
+    // worker; best-effort so a webhook problem never fails checkout
+    // attribution. No buyer identity in the payload.
+    crate::routes::affiliate_studio::enqueue_webhook_event(
+        pool,
+        &attribution.affiliate_id,
+        "order",
+        serde_json::json!({
+            "event": "order",
+            "order_ref": order_number,
+            "order_total_taka": total,
+            "is_self_purchase": self_purchase,
+        }),
+    )
+    .await;
+    if earned > 0 {
+        crate::routes::affiliate_studio::enqueue_webhook_event(
+            pool,
+            &attribution.affiliate_id,
+            "commission",
+            serde_json::json!({
+                "event": "commission",
+                "order_ref": order_number,
+                "commission_taka": earned,
+                "status": "pending",
+            }),
+        )
+        .await;
+    }
     Ok(())
 }
 
@@ -6154,6 +6261,7 @@ async fn join_campaign(
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    require_program_enabled(&state.pool, "joining a campaign").await?;
     let campaign =
         sqlx::query("SELECT id, name, bonus_percent, status FROM affiliate_campaigns WHERE id = ?")
             .bind(&id)
@@ -6193,6 +6301,304 @@ async fn join_campaign(
         } else {
             "যোগ দেওয়া হয়েছে। বোনাস এখনো ঠিক হয়নি (ডেমো), তাই বোনাসের টাকা এখন যোগ হবে না।"
         },
+    }))))
+}
+
+// ---------------------------------------------------------------------------
+// Public leaderboard / link A-B / payout receipt (2026-12-16)
+// ---------------------------------------------------------------------------
+
+/// "Rahim Uddin" -> "Rahim ***". First name only, never the rest.
+fn masked_display_name(name: &str) -> String {
+    let first = name.split_whitespace().next().unwrap_or("").trim();
+    if first.is_empty() {
+        "Affiliate ***".into()
+    } else {
+        format!("{first} ***")
+    }
+}
+
+/// GET /api/v1/public/affiliate-leaderboard?period=week|month|all
+/// Public, no auth. Approved affiliates with at least one order in
+/// the window, ranked by sales. Masked names, sales/orders only:
+/// no earnings, clicks, codes, emails or any personal data.
+async fn public_affiliate_leaderboard(
+    State(state): State<AppState>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let period = q.get("period").map(|s| s.as_str()).unwrap_or("month");
+    let (period, since) = match period {
+        "week" | "weekly" => ("week", "-7 days"),
+        "month" | "monthly" => ("month", "-30 days"),
+        "all" => ("all", "-36500 days"),
+        _ => {
+            return Err(ApiError::BadRequest(
+                "period must be week, month or all".into(),
+            ))
+        }
+    };
+    let rows = sqlx::query(
+        // Alias must not be `orders`: affiliates has an `orders`
+        // counter column and HAVING would read that (always 0 for
+        // a fresh affiliate) instead of the aggregate.
+        "SELECT a.name, COUNT(DISTINCT v.id) AS order_count, \
+                COALESCE(SUM(v.order_total_taka), 0) AS sales_taka \
+         FROM affiliates a JOIN affiliate_conversions v \
+           ON v.affiliate_id = a.id AND v.status <> 'reversed' \
+          AND v.created_at >= datetime('now', ?) \
+         WHERE a.status = 'approved' \
+         GROUP BY a.id HAVING order_count > 0 \
+         ORDER BY sales_taka DESC, order_count DESC LIMIT 50",
+    )
+    .bind(since)
+    .fetch_all(&state.pool)
+    .await?;
+    let leaderboard: Vec<serde_json::Value> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            serde_json::json!({
+                "rank": i + 1,
+                "display_name": masked_display_name(
+                    &r.try_get::<String, _>("name").unwrap_or_default()),
+                "orders": r.try_get::<i64, _>("order_count").unwrap_or(0),
+                "sales_taka": r.try_get::<i64, _>("sales_taka").unwrap_or(0),
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "period": period,
+        "leaderboard": leaderboard,
+        "notice_en": "Ranking only, by sales. Champion bonus is not decided yet (Demo).",
+        "notice_bn": "শুধু বিক্রির র‍্যাংকিং। চ্যাম্পিয়ন বোনাস এখনো ঠিক হয়নি (ডেমো)।",
+    }))))
+}
+
+/// GET /api/v1/affiliate/ab-test?link_id=
+/// Sub-ID variant comparison. A variant is a link row: the same
+/// affiliate promoting the same product/store/category under a
+/// different `sub_id` (migration 048; clone a link with a new
+/// sub_id to make a variant). `link_id` picks the base link; every
+/// sibling variant is compared on valid clicks, orders, sales and
+/// conversion. Own links only (404 otherwise, no existence oracle).
+async fn affiliate_ab_test(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let link_id = q
+        .get("link_id")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| ApiError::BadRequest("link_id is required".into()))?;
+    let base = sqlx::query(
+        "SELECT id, code, product_id, store_id, category_id, \
+                COALESCE(NULLIF(sub_id, ''), 'no-sub-id') AS sub_id \
+         FROM affiliate_links WHERE id = ? AND affiliate_id = ?",
+    )
+    .bind(&link_id)
+    .bind(&affiliate_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("link {link_id} not found")))?;
+    let product_id: Option<String> = base.try_get("product_id")?;
+    let store_id: Option<String> = base.try_get("store_id")?;
+    let category_id: Option<String> = base.try_get("category_id")?;
+    let base_sub: String = base.try_get("sub_id")?;
+    // Sibling variants: same affiliate, same promoted target.
+    let rows = sqlx::query(
+        "SELECT COALESCE(NULLIF(l.sub_id, ''), 'no-sub-id') AS sub_id, \
+                COUNT(DISTINCT l.id) AS links, \
+                (SELECT COUNT(*) FROM affiliate_clicks c \
+                  JOIN affiliate_links cl ON cl.id = c.link_id \
+                  WHERE cl.affiliate_id = l.affiliate_id \
+                    AND COALESCE(NULLIF(cl.sub_id, ''), 'no-sub-id') \
+                        = COALESCE(NULLIF(l.sub_id, ''), 'no-sub-id') \
+                    AND COALESCE(cl.product_id, '') = COALESCE(?, '') \
+                    AND COALESCE(cl.store_id, '') = COALESCE(?, '') \
+                    AND COALESCE(cl.category_id, '') = COALESCE(?, '') \
+                    AND c.is_valid = 1) AS clicks, \
+                (SELECT COUNT(*) FROM affiliate_conversions v \
+                  JOIN affiliate_links vl ON vl.id = v.link_id \
+                  WHERE vl.affiliate_id = l.affiliate_id \
+                    AND COALESCE(NULLIF(vl.sub_id, ''), 'no-sub-id') \
+                        = COALESCE(NULLIF(l.sub_id, ''), 'no-sub-id') \
+                    AND COALESCE(vl.product_id, '') = COALESCE(?, '') \
+                    AND COALESCE(vl.store_id, '') = COALESCE(?, '') \
+                    AND COALESCE(vl.category_id, '') = COALESCE(?, '') \
+                    AND v.status <> 'reversed') AS orders, \
+                (SELECT COALESCE(SUM(v.order_total_taka), 0) \
+                  FROM affiliate_conversions v \
+                  JOIN affiliate_links vl ON vl.id = v.link_id \
+                  WHERE vl.affiliate_id = l.affiliate_id \
+                    AND COALESCE(NULLIF(vl.sub_id, ''), 'no-sub-id') \
+                        = COALESCE(NULLIF(l.sub_id, ''), 'no-sub-id') \
+                    AND COALESCE(vl.product_id, '') = COALESCE(?, '') \
+                    AND COALESCE(vl.store_id, '') = COALESCE(?, '') \
+                    AND COALESCE(vl.category_id, '') = COALESCE(?, '') \
+                    AND v.status <> 'reversed') AS sales_taka \
+         FROM affiliate_links l \
+         WHERE l.affiliate_id = ? \
+           AND COALESCE(l.product_id, '') = COALESCE(?, '') \
+           AND COALESCE(l.store_id, '') = COALESCE(?, '') \
+           AND COALESCE(l.category_id, '') = COALESCE(?, '') \
+         GROUP BY sub_id ORDER BY clicks DESC, orders DESC",
+    )
+    .bind(&product_id)
+    .bind(&store_id)
+    .bind(&category_id)
+    .bind(&product_id)
+    .bind(&store_id)
+    .bind(&category_id)
+    .bind(&product_id)
+    .bind(&store_id)
+    .bind(&category_id)
+    .bind(&affiliate_id)
+    .bind(&product_id)
+    .bind(&store_id)
+    .bind(&category_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let variants: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|r| {
+            let sub: String = r.try_get("sub_id").unwrap_or_default();
+            let clicks: i64 = r.try_get("clicks").unwrap_or(0);
+            let orders: i64 = r.try_get("orders").unwrap_or(0);
+            serde_json::json!({
+                "sub_id": sub,
+                "is_base_variant": sub == base_sub,
+                "links": r.try_get::<i64, _>("links").unwrap_or(0),
+                "clicks": clicks,
+                "orders": orders,
+                "sales_taka": r.try_get::<i64, _>("sales_taka").unwrap_or(0),
+                "conversion_rate": conversion_rate(orders, clicks),
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "link_id": link_id,
+        "code": base.try_get::<String, _>("code").unwrap_or_default(),
+        "product_id": product_id,
+        "base_sub_id": base_sub,
+        "variants": variants,
+        "note": "Clone this link with a different sub_id to create another variant; \
+                 each post/channel with its own sub_id is compared here.",
+    }))))
+}
+
+/// GET /api/v1/affiliate/payouts/:id/receipt
+/// Receipt data for one of the caller's own payouts (`:id` accepts
+/// the payout id or its withdrawal id; anyone else's is a 404).
+/// Method is masked; no full account number ever leaves the KYC
+/// table. Includes a by-year summary (paid payouts + approved/paid
+/// commission) for the affiliate's own records. No payout rail
+/// exists yet, so `payouts_live` stays false and a 'paid' status
+/// means an admin recorded a manual payout (Demo honesty rule).
+async fn affiliate_payout_receipt(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let row = sqlx::query(
+        "SELECT p.id AS payout_id, p.withdrawal_id, p.amount_taka, \
+                p.method_label, p.status, p.created_at, p.processed_at, \
+                w.status AS withdrawal_status, \
+                k.payment_kind, k.payment_account \
+         FROM affiliate_payouts p \
+         JOIN affiliate_withdrawals w ON w.id = p.withdrawal_id \
+         LEFT JOIN affiliate_kyc k ON k.affiliate_id = p.affiliate_id \
+         WHERE p.affiliate_id = ? AND (p.id = ? OR p.withdrawal_id = ?)",
+    )
+    .bind(&affiliate_id)
+    .bind(&id)
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("payout {id} not found")))?;
+    let payment_kind: Option<String> = row.try_get("payment_kind")?;
+    let payment_account: Option<String> = row.try_get("payment_account")?;
+    let method_masked = match (payment_kind.as_deref(), payment_account.as_deref()) {
+        (Some(kind), Some(account)) if !account.trim().is_empty() => {
+            Some(format!("{kind} {}", mask_tail(account.trim(), 4)))
+        }
+        _ => row.try_get::<Option<String>, _>("method_label")?,
+    };
+    // By-year totals for the affiliate's own tax/records summary.
+    // Paid money is counted in the year it was processed (falling
+    // back to request year); commission in the year it was created.
+    let payout_years = sqlx::query(
+        "SELECT strftime('%Y', COALESCE(processed_at, created_at)) AS year, \
+                COUNT(*) AS payouts, COALESCE(SUM(amount_taka), 0) AS paid_taka \
+         FROM affiliate_payouts \
+         WHERE affiliate_id = ? AND status = 'paid' \
+         GROUP BY year ORDER BY year DESC",
+    )
+    .bind(&affiliate_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let commission_years = sqlx::query(
+        "SELECT strftime('%Y', created_at) AS year, \
+                COALESCE(SUM(amount_taka), 0) AS commission_taka \
+         FROM affiliate_commissions \
+         WHERE affiliate_id = ? AND status IN ('approved', 'paid') \
+         GROUP BY year ORDER BY year DESC",
+    )
+    .bind(&affiliate_id)
+    .fetch_all(&state.pool)
+    .await?;
+    // Union of both year sets: a year with approved commission but
+    // no paid payout yet still belongs in the summary.
+    let mut years: Vec<String> = Vec::new();
+    for r in payout_years.iter().chain(commission_years.iter()) {
+        let year: String = r.try_get("year").unwrap_or_default();
+        if !year.is_empty() && !years.contains(&year) {
+            years.push(year);
+        }
+    }
+    years.sort_by(|a, b| b.cmp(a));
+    let tax_summary: Vec<serde_json::Value> = years
+        .iter()
+        .map(|year| {
+            let paid = payout_years
+                .iter()
+                .find(|r| &r.try_get::<String, _>("year").unwrap_or_default() == year);
+            let commission_taka = commission_years
+                .iter()
+                .find(|c| &c.try_get::<String, _>("year").unwrap_or_default() == year)
+                .map(|c| c.try_get::<i64, _>("commission_taka").unwrap_or(0))
+                .unwrap_or(0);
+            serde_json::json!({
+                "year": year,
+                "paid_payouts": paid
+                    .map(|r| r.try_get::<i64, _>("payouts").unwrap_or(0))
+                    .unwrap_or(0),
+                "paid_taka": paid
+                    .map(|r| r.try_get::<i64, _>("paid_taka").unwrap_or(0))
+                    .unwrap_or(0),
+                "approved_commission_taka": commission_taka,
+            })
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "receipt": {
+            "payout_id": row.try_get::<String, _>("payout_id")?,
+            "withdrawal_id": row.try_get::<String, _>("withdrawal_id")?,
+            "amount_taka": row.try_get::<i64, _>("amount_taka")?,
+            "status": row.try_get::<String, _>("status")?,
+            "withdrawal_status": row.try_get::<String, _>("withdrawal_status")?,
+            "method_masked": method_masked,
+            "requested_at": row.try_get::<String, _>("created_at")?,
+            "processed_at": row.try_get::<Option<String>, _>("processed_at")?,
+            "payouts_live": false,
+            "note": "No automatic payout rail yet: 'paid' means an admin recorded \
+                     a manual payout outside the system.",
+        },
+        "tax_summary_by_year": tax_summary,
+        "tax_note": "Totals from your own payout/commission records only. \
+                     No tax is deducted by Nook and this is not tax advice.",
     }))))
 }
 
@@ -8631,6 +9037,353 @@ mod tests {
             .0
             .data;
         assert!(fraud["signals"].is_array());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn program_off_blocks_earning_not_reads_or_approved_balance() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "poff").await;
+        let st = state(pool);
+        sqlx::query("UPDATE affiliates SET commission_rate = 10, name = 'Rahim Uddin' WHERE id = 'aff1-poff'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let link = make_link(&st, "u1-poff", Some("p1-poff")).await;
+        sqlx::query(
+            "INSERT INTO affiliate_campaigns (id, name, bonus_percent, status) \
+             VALUES ('camp-poff', 'Eid', 3.0, 'active')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        seed_commission(&st.pool, "aff1-poff", None, None, 1000, "approved").await;
+
+        // Switch the program off.
+        sqlx::query("UPDATE affiliate_program_controls SET enabled = 0 WHERE id = 1")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        assert!(!program_controls(&st.pool).await.unwrap().enabled);
+
+        // New link + campaign join blocked with a clear 403.
+        let err = create_link(
+            State(st.clone()),
+            auth("u1-poff"),
+            Json(CreateLinkBody {
+                product_id: Some("p1-poff".into()),
+                store_id: None,
+                category_id: None,
+                label: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        assert!(err.message().contains("paused"), "{}", err.message());
+        let err = join_campaign(State(st.clone()), Path("camp-poff".into()), auth("u1-poff"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+
+        // Commission creation blocked: conversion recorded, no new
+        // commission row even with rate + approved KYC.
+        let cookie = "nook_aff_visitor=visitor-poff";
+        let resp = track(&st, &link.code, "Mozilla/5.0", Some(cookie)).await;
+        let refc = set_cookies(&resp)
+            .lines()
+            .find(|l| l.starts_with("nook_aff_ref="))
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let oid = seed_order(&st.pool, "one-poff", "u3-poff", "placed").await;
+        attribute_checkout(
+            &st.pool,
+            "u3-poff",
+            Some(&format!("{cookie}; {refc}")),
+            std::slice::from_ref(&oid),
+        )
+        .await
+        .unwrap();
+        let (conversions, commissions): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM affiliate_conversions), \
+                    (SELECT COUNT(*) FROM affiliate_commissions \
+                      WHERE affiliate_id = 'aff1-poff')",
+        )
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(conversions, 1, "sale still recorded honestly");
+        assert_eq!(commissions, 1, "only the pre-existing approved row");
+
+        // Reads still work and the already-approved balance can
+        // still be withdrawn (money is not trapped by the pause).
+        let dash = dashboard(
+            State(st.clone()),
+            Query(DashboardQuery { days: None }),
+            auth("u1-poff"),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(dash.earnings.approved_taka, 1000);
+        let (_, withdrawal) = create_withdrawal(
+            State(st.clone()),
+            auth("u1-poff"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 500,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(withdrawal.0.data.status, "pending");
+
+        // Back on: link creation works again (nothing removed).
+        sqlx::query("UPDATE affiliate_program_controls SET enabled = 1 WHERE id = 1")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let _ = make_link(&st, "u1-poff", Some("p1-poff")).await;
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn public_leaderboard_masks_names_and_hides_earnings() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "pub").await;
+        let st = state(pool);
+        sqlx::query("UPDATE affiliates SET name = 'Rahim Uddin' WHERE id = 'aff1-pub'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        // Pending affiliate with bigger sales must not appear.
+        sqlx::query(
+            "UPDATE affiliates SET name = 'Secret Person', status = 'pending' \
+             WHERE id = 'aff2-pub'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        for (id, aff, buyer, total, days) in [
+            ("ord-pub1", "aff1-pub", "u3-pub", 2000, 0),
+            ("ord-pub2", "aff1-pub", "u3-pub", 500, 40),
+            ("ord-pub3", "aff2-pub", "u3-pub", 99999, 0),
+        ] {
+            sqlx::query(
+                "INSERT INTO orders (id, user_id, store_id, order_number, status, \
+                    subtotal, discount_total, shipping_fee, total) \
+                 VALUES (?, ?, 'urban', ?, 'placed', ?, 0, 0, ?)",
+            )
+            .bind(id)
+            .bind(buyer)
+            .bind(format!("NK-{id}"))
+            .bind(total)
+            .bind(total)
+            .execute(&st.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO affiliate_conversions \
+                    (id, order_id, affiliate_id, order_total_taka, status, created_at) \
+                 VALUES (?, ?, ?, ?, 'attributed', datetime('now', ?))",
+            )
+            .bind(format!("cv-{id}"))
+            .bind(id)
+            .bind(aff)
+            .bind(total)
+            .bind(format!("-{days} days"))
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        }
+        let week = public_affiliate_leaderboard(
+            State(st.clone()),
+            Query(HashMap::from([("period".into(), "week".into())])),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        let rows = week["leaderboard"].as_array().unwrap();
+        assert_eq!(rows.len(), 1, "pending affiliate excluded: {week}");
+        assert_eq!(rows[0]["display_name"], "Rahim ***");
+        assert_eq!(rows[0]["orders"], 1);
+        assert_eq!(rows[0]["sales_taka"], 2000);
+        let text = week.to_string();
+        for leak in ["Uddin", "Secret", "commission", "email", "code", "clicks"] {
+            assert!(!text.contains(leak), "leaked {leak}: {text}");
+        }
+        let all = public_affiliate_leaderboard(
+            State(st.clone()),
+            Query(HashMap::from([("period".into(), "all".into())])),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(all["leaderboard"][0]["orders"], 2);
+        assert_eq!(all["leaderboard"][0]["sales_taka"], 2500);
+        let err = public_affiliate_leaderboard(
+            State(st.clone()),
+            Query(HashMap::from([("period".into(), "year".into())])),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn ab_test_compares_sub_id_variants_own_link_only() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "ab").await;
+        let st = state(pool);
+        // Two variants of the same product link, different sub_id.
+        for (id, code, sub) in [
+            ("link-ab-a", "NK-AF-ABAAAA", "fb-post"),
+            ("link-ab-b", "NK-AF-ABBBBB", "yt-video"),
+        ] {
+            sqlx::query(
+                "INSERT INTO affiliate_links \
+                    (id, affiliate_id, product_id, code, label, sub_id) \
+                 VALUES (?, 'aff1-ab', 'p1-ab', ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(code)
+            .bind(sub)
+            .bind(sub)
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        }
+        for (link, clicks) in [("link-ab-a", 4), ("link-ab-b", 2)] {
+            for _ in 0..clicks {
+                sqlx::query(
+                    "INSERT INTO affiliate_clicks (id, link_id, affiliate_id, product_id) \
+                     VALUES (?, ?, 'aff1-ab', 'p1-ab')",
+                )
+                .bind(Uuid::new_v4().to_string())
+                .bind(link)
+                .execute(&st.pool)
+                .await
+                .unwrap();
+            }
+        }
+        let oid = seed_order(&st.pool, "one-ab", "u3-ab", "placed").await;
+        sqlx::query(
+            "INSERT INTO affiliate_conversions \
+                (id, order_id, affiliate_id, link_id, order_total_taka, status) \
+             VALUES ('cv-ab', ?, 'aff1-ab', 'link-ab-b', 960, 'attributed')",
+        )
+        .bind(&oid)
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let out = affiliate_ab_test(
+            State(st.clone()),
+            auth("u1-ab"),
+            Query(HashMap::from([("link_id".into(), "link-ab-a".into())])),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        let variants = out["variants"].as_array().unwrap();
+        assert_eq!(variants.len(), 2, "{out}");
+        let fb = variants.iter().find(|v| v["sub_id"] == "fb-post").unwrap();
+        let yt = variants.iter().find(|v| v["sub_id"] == "yt-video").unwrap();
+        assert_eq!(fb["clicks"], 4);
+        assert_eq!(fb["orders"], 0);
+        assert_eq!(fb["is_base_variant"], true);
+        assert_eq!(yt["clicks"], 2);
+        assert_eq!(yt["orders"], 1);
+        assert_eq!(yt["sales_taka"], 960);
+        assert_eq!(yt["conversion_rate"], 50.0);
+        // Another affiliate's link is a 404, missing param a 400.
+        let err = affiliate_ab_test(
+            State(st.clone()),
+            auth("u2-ab"),
+            Query(HashMap::from([("link_id".into(), "link-ab-a".into())])),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        let err = affiliate_ab_test(State(st.clone()), auth("u1-ab"), Query(HashMap::new()))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn payout_receipt_own_only_masked_with_year_summary() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "rcpt").await;
+        let st = state(pool);
+        seed_commission(&st.pool, "aff1-rcpt", None, None, 1000, "approved").await;
+        let (_, withdrawal) = create_withdrawal(
+            State(st.clone()),
+            auth("u1-rcpt"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 700,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let withdrawal_id = withdrawal.0.data.id.clone();
+        sqlx::query(
+            "UPDATE affiliate_payouts SET status = 'paid', \
+             processed_at = datetime('now') WHERE withdrawal_id = ?",
+        )
+        .bind(&withdrawal_id)
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        // Receipt by withdrawal id and by payout id both resolve.
+        for key in [withdrawal_id.clone()] {
+            let out = affiliate_payout_receipt(State(st.clone()), auth("u1-rcpt"), Path(key))
+                .await
+                .unwrap()
+                .0
+                .data;
+            assert_eq!(out["receipt"]["amount_taka"], 700);
+            assert_eq!(out["receipt"]["status"], "paid");
+            assert_eq!(out["receipt"]["payouts_live"], false);
+            let method = out["receipt"]["method_masked"].as_str().unwrap();
+            assert!(method.contains("bkash"), "{method}");
+            assert!(
+                !method.contains("01700000000"),
+                "full account leaked: {method}"
+            );
+            assert!(method.ends_with("0000"), "{method}");
+            let years = out["tax_summary_by_year"].as_array().unwrap();
+            assert_eq!(years.len(), 1, "{out}");
+            assert_eq!(years[0]["paid_taka"], 700);
+            assert_eq!(years[0]["paid_payouts"], 1);
+            assert_eq!(years[0]["approved_commission_taka"], 1000);
+        }
+        let payout_id: String =
+            sqlx::query_scalar("SELECT id FROM affiliate_payouts WHERE withdrawal_id = ?")
+                .bind(&withdrawal_id)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        let out = affiliate_payout_receipt(State(st.clone()), auth("u1-rcpt"), Path(payout_id))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!(out["receipt"]["withdrawal_id"], withdrawal_id);
+        // Someone else's payout: 404, no existence oracle.
+        let err = affiliate_payout_receipt(State(st.clone()), auth("u2-rcpt"), Path(withdrawal_id))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

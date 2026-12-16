@@ -28,4 +28,20 @@ body.af-dark .af-card,body.af-dark .af-top{background:#171a21;color:#f4f6f8}
 .af-links-table td:first-child{min-width:180px}.af-links-table td:last-child{position:sticky;right:0;background:var(--surface);white-space:nowrap}
 /* Global search stays visible on mobile; shell CSS handles its layout */
 @media(max-width:700px){.af-global-search{width:min(220px,55vw);flex:1 1 auto}.af-studio-grid{grid-template-columns:1fr}}
-@media print{body *{visibility:hidden}#af-statement,#af-statement *{visibility:visible}#af-statement{position:absolute;inset:0}}
+@media print{body *{visibility:hidden}#af-statement,#af-statement *,#af-print-area,#af-print-area *{visibility:visible}#af-statement,#af-print-area{position:absolute;inset:0;padding:16px;color:#19191f;background:#fff}}
+
+/* ---- Part C: flash campaigns, A/B test, audit fixes ---- */
+.af-flash-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px}
+.af-flash-card{border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0;overflow-wrap:anywhere;background:var(--surface,#fff)}
+body.af-dark .af-flash-card{background:#171a21}
+.af-flash-card h5{margin:0 0 6px;font-size:15px}
+.af-flash-card p{margin:4px 0;font-size:13.5px}
+.af-countdown{font-size:16px;font-weight:800;color:var(--red-text,#c2410c);font-variant-numeric:tabular-nums}
+body.af-dark .af-countdown{color:#ffb59d}
+.af-flash-ends,.af-flash-note{color:var(--muted,#667085);font-size:13px}
+.af-studio section{min-width:0;overflow-wrap:anywhere}
+.af-studio table{max-width:100%}
+.af-ab-table td:first-child{min-width:120px}
+.af-skeleton-sm{min-height:72px}
+@media(max-width:700px){.af-flash-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){.af-skeleton,.af-skel::after,.af-boot-bar::after{animation:none!important}}

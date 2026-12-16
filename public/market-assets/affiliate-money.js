@@ -45,7 +45,8 @@
     var api = ctx.api, t = ctx.t, esc = ctx.esc, toast = ctx.toast || function () {};
     var money = typeof ctx.money === "function" ? ctx.money : function (n) { return "৳" + n; };
     var isBn = t("en", "bn") === "bn";
-    var state = { data: null, filter: "all", submitting: false, adding: false, busyId: null, result: null, error: "" };
+    var state = { data: null, filter: "all", submitting: false, adding: false, busyId: null, result: null, error: "",
+      statement: null, statementLoading: false, statementError: "" };
     var alive = true;
 
     function fmtDate(v) {
@@ -81,6 +82,151 @@
       var parts = [kindLabel(m.kind), m.label].filter(Boolean);
       var base = parts.join(" · ");
       return m.last4 ? base + " •••• " + m.last4 : base;
+    }
+
+    /* ---- Print / PDF (Part C): receipt per payout + statement ----
+       Opens a clean print-friendly window and calls window.print()
+       (the browser dialog is where PDF is saved). If pop-ups are
+       blocked, the same content is placed in #af-print-area on this
+       page and window.print() runs here instead (print CSS in
+       affiliate-studio.css shows only that area). Labels stay honest:
+       while payouts are not live, or a request is not paid/completed,
+       the document says it is a request record, not proof of payment.
+       Statement data: GET /api/v1/affiliate/statement ->
+       {total_taka, rows:[{id,order_ref,product_name,amount_taka,
+       status,created_at}], print_note}. It carries no tax/VAT fields,
+       so no tax figure is invented. */
+    function payoutsLive() { return !!(state.data && state.data.payouts_live); }
+    function honestyNote() {
+      return payoutsLive() ? "" : t(
+        "Payouts are not live yet (Demo stage). This document records the request and its server status only; it is not proof that money was sent, and no payment date is promised.",
+        "পেআউট এখনো চালু হয়নি (ডেমো পর্যায়)। এই নথি শুধু আবেদন ও সার্ভারের অবস্থা দেখায়; এটি টাকা পাঠানোর প্রমাণ নয় এবং পেমেন্টের কোনো তারিখের প্রতিশ্রুতি দেওয়া হয় না।");
+    }
+    function printDoc(title, bodyHtml) {
+      var doc = "<!doctype html><html lang=\"" + (isBn ? "bn" : "en") + "\"><head><meta charset=\"utf-8\">" +
+        "<title>" + esc(title) + "</title><style>" +
+        "body{font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#19191f;margin:32px;line-height:1.55}" +
+        "h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 8px}" +
+        ".muted{color:#55565e;font-size:13px}.note{border:1px solid #e8c9a8;background:#fff7f2;" +
+        "border-radius:10px;padding:12px 14px;font-size:13px;margin:16px 0}" +
+        "table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0}" +
+        "th,td{text-align:left;padding:8px;border-bottom:1px solid #e5e5e8;vertical-align:top}" +
+        ".num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}" +
+        "dl{display:grid;grid-template-columns:180px 1fr;gap:6px 16px;font-size:14px}" +
+        "dt{color:#55565e;font-weight:700}dd{margin:0;overflow-wrap:anywhere}" +
+        "@media print{body{margin:12mm}}" +
+        "</style></head><body>" + bodyHtml +
+        '<p class="muted">' + esc(t("Generated from your Nook Affiliate Dashboard on ",
+          "আপনার Nook অ্যাফিলিয়েট ড্যাশবোর্ড থেকে তৈরি: ")) + esc(fmtDate(new Date().toISOString())) + "</p>" +
+        "</body></html>";
+      var win = null;
+      try { win = window.open("", "_blank"); } catch (e) { win = null; }
+      if (win && win.document) {
+        win.document.open();
+        win.document.write(doc);
+        win.document.close();
+        win.focus();
+        setTimeout(function () { try { win.print(); } catch (e) {} }, 300);
+        return true;
+      }
+      var area = document.getElementById("af-print-area");
+      if (!area) {
+        area = document.createElement("div");
+        area.id = "af-print-area";
+        document.body.appendChild(area);
+      }
+      area.innerHTML = bodyHtml;
+      window.print();
+      return false;
+    }
+    function receiptHtml(w) {
+      var paid = ["paid", "completed"].indexOf(String(w.status || "").toLowerCase()) !== -1;
+      var title = paid && payoutsLive()
+        ? t("Payout receipt", "পেআউট রসিদ")
+        : t("Withdrawal request receipt", "উত্তোলন আবেদনের রসিদ");
+      var note = honestyNote();
+      if (!note && !paid) note = t(
+        "This request is not marked paid yet, so this is a record of the request, not proof of payment.",
+        "এই আবেদন এখনো পরিশোধিত হিসেবে চিহ্নিত নয়, তাই এটি আবেদনের রেকর্ড, পেমেন্টের প্রমাণ নয়।");
+      return "<h1>Nook — " + esc(title) + "</h1>" +
+        (note ? '<div class="note">' + esc(note) + "</div>" : "") +
+        "<dl>" +
+        "<dt>" + esc(t("Reference", "রেফারেন্স")) + "</dt><dd>" + esc(w.id) + "</dd>" +
+        "<dt>" + esc(t("Amount", "পরিমাণ")) + "</dt><dd>" + esc(money(Number(w.amount_taka) || 0)) + "</dd>" +
+        "<dt>" + esc(t("Status", "অবস্থা")) + "</dt><dd>" + esc(statusLabel(w.status)) + "</dd>" +
+        "<dt>" + esc(t("Method", "পদ্ধতি")) + "</dt><dd>" + esc(w.method_label || "—") + "</dd>" +
+        "<dt>" + esc(t("Requested", "আবেদনের তারিখ")) + "</dt><dd>" + esc(fmtDate(w.created_at)) + "</dd>" +
+        "<dt>" + esc(t("Processed", "প্রক্রিয়ার তারিখ")) + "</dt><dd>" + esc(fmtDate(w.processed_at)) + "</dd>" +
+        "</dl>";
+    }
+    function statementSummary(d) {
+      var rows = (d && d.rows) || [];
+      var byStatus = {};
+      var first = null, last = null;
+      rows.forEach(function (r) {
+        var s = String(r.status || "unknown").toLowerCase();
+        if (!byStatus[s]) byStatus[s] = { count: 0, total: 0 };
+        byStatus[s].count += 1;
+        byStatus[s].total += Number(r.amount_taka) || 0;
+        var when = r.created_at ? new Date(r.created_at).getTime() : NaN;
+        if (!isNaN(when)) {
+          if (first === null || when < first) first = when;
+          if (last === null || when > last) last = when;
+        }
+      });
+      return { rows: rows, byStatus: byStatus, first: first, last: last,
+        total: d && d.total_taka != null ? Number(d.total_taka) : null };
+    }
+    function statementHtml(d) {
+      var s = statementSummary(d);
+      var note = honestyNote();
+      var statusRows = Object.keys(s.byStatus).sort().map(function (k) {
+        return "<tr><td>" + esc(statusLabel(k)) + '</td><td class="num">' + s.byStatus[k].count +
+          '</td><td class="num">' + esc(money(s.byStatus[k].total)) + "</td></tr>";
+      }).join("");
+      var rows = s.rows.map(function (r) {
+        return "<tr><td>" + esc(fmtDate(r.created_at)) + "</td><td>" +
+          esc(r.product_name || r.order_ref || "—") + "</td><td>" + esc(statusLabel(r.status)) +
+          '</td><td class="num">' + esc(money(Number(r.amount_taka) || 0)) + "</td></tr>";
+      }).join("");
+      return "<h1>Nook — " + esc(t("Affiliate statement", "অ্যাফিলিয়েট স্টেটমেন্ট")) + "</h1>" +
+        (s.first !== null ? '<p class="muted">' + esc(t("Period: ", "সময়কাল: ")) +
+          esc(fmtDate(new Date(s.first).toISOString())) + " — " +
+          esc(fmtDate(new Date(s.last).toISOString())) + "</p>" : "") +
+        (note ? '<div class="note">' + esc(note) + "</div>" : "") +
+        "<h2>" + esc(t("Summary by status", "অবস্থা অনুযায়ী সারসংক্ষেপ")) + "</h2>" +
+        "<table><thead><tr><th>" + esc(t("Status", "অবস্থা")) + '</th><th class="num">' +
+        esc(t("Entries", "এন্ট্রি")) + '</th><th class="num">' + esc(t("Amount", "পরিমাণ")) +
+        "</th></tr></thead><tbody>" + (statusRows ||
+          '<tr><td colspan="3">' + esc(t("No commission entries yet.", "এখনো কোনো কমিশন এন্ট্রি নেই।")) + "</td></tr>") +
+        "</tbody></table>" +
+        (s.total !== null ? "<p><strong>" + esc(t("Total (pending + approved + paid): ", "মোট (অপেক্ষমাণ + অনুমোদিত + পরিশোধিত): ")) +
+          esc(money(s.total)) + "</strong></p>" : "") +
+        "<h2>" + esc(t("Tax summary", "কর সারসংক্ষেপ")) + "</h2><p>" + esc(t(
+          "No tax or VAT deduction is shown because the statement data has no tax fields. This summary is for your own records and is not a tax certificate; keep it with your other income records and follow your own tax obligations.",
+          "স্টেটমেন্টের তথ্যে করের কোনো ক্ষেত্র নেই, তাই কোনো কর বা ভ্যাট কর্তন দেখানো হয়নি। এই সারসংক্ষেপ আপনার নিজের রেকর্ডের জন্য, এটি কর সনদ নয়; আপনার অন্য আয়ের রেকর্ডের সঙ্গে রাখুন এবং নিজের করের দায়িত্ব অনুসরণ করুন।")) + "</p>" +
+        "<h2>" + esc(t("Entries", "এন্ট্রি")) + "</h2>" +
+        "<table><thead><tr><th>" + esc(t("Date", "তারিখ")) + "</th><th>" +
+        esc(t("Product / order", "পণ্য / অর্ডার")) + "</th><th>" + esc(t("Status", "অবস্থা")) +
+        '</th><th class="num">' + esc(t("Amount", "পরিমাণ")) + "</th></tr></thead><tbody>" +
+        (rows || '<tr><td colspan="4">' + esc(t("No commission entries yet.", "এখনো কোনো কমিশন এন্ট্রি নেই।")) + "</td></tr>") +
+        "</tbody></table>";
+    }
+    function loadStatement(printAfter) {
+      if (state.statementLoading) return;
+      state.statementLoading = true; state.statementError = ""; render();
+      api("/api/v1/affiliate/statement").then(function (d) {
+        state.statementLoading = false;
+        state.statement = d || {};
+        render();
+        if (printAfter) printDoc(t("Affiliate statement", "অ্যাফিলিয়েট স্টেটমেন্ট"), statementHtml(state.statement));
+      }).catch(function (err) {
+        state.statementLoading = false;
+        state.statementError = (err && err.message) || t(
+          "The statement could not be loaded. Please try again.",
+          "স্টেটমেন্ট লোড করা যায়নি। আবার চেষ্টা করুন।");
+        render();
+      });
     }
 
     function render() {
@@ -255,14 +401,59 @@
           "<th>" + esc(t("Method", "পদ্ধতি")) + "</th>" +
           '<th class="affm-num">' + esc(t("Amount", "পরিমাণ")) + "</th>" +
           "<th>" + esc(t("Status", "অবস্থা")) + "</th><th>" + esc(t("Processed", "প্রক্রিয়ার তারিখ")) + "</th>" +
+          "<th>" + esc(t("Receipt", "রসিদ")) + "</th>" +
           "</tr></thead><tbody>" + shown.map(function (w) {
             return "<tr><td>" + esc(fmtDate(w.created_at)) + "</td><td>" + esc(w.id) + "</td><td>" +
               esc(w.method_label || "—") + '</td><td class="affm-num">' + esc(money(Number(w.amount_taka) || 0)) +
               '</td><td><span class="affm-badge" data-tone="' + statusTone(w.status) + '">' +
-              esc(statusLabel(w.status)) + "</span></td><td>" + esc(fmtDate(w.processed_at)) + "</td></tr>";
+              esc(statusLabel(w.status)) + "</span></td><td>" + esc(fmtDate(w.processed_at)) + "</td>" +
+              '<td><button type="button" class="affm-btn affm-btn-quiet affm-btn-small" data-affm-receipt="' +
+              esc(w.id) + '" aria-label="' + esc(t("Print receipt for ", "রসিদ প্রিন্ট করুন: ") + w.id) + '">' +
+              esc(t("Receipt / PDF", "রসিদ / PDF")) + "</button></td></tr>";
           }).join("") + "</tbody></table></div>";
       }
-      html += "</section></div>";
+      html += "</section>";
+
+      /* ---- Statement + tax summary (existing statement API) ---- */
+      html += '<section class="affm-card" aria-labelledby="affm-statement-h"><h3 id="affm-statement-h">' +
+        esc(t("Statement and tax summary", "স্টেটমেন্ট ও কর সারসংক্ষেপ")) + "</h3>" +
+        '<p class="affm-muted">' + esc(t(
+          "Your commission statement grouped by status, with a print / PDF copy for your records. No tax or VAT deduction is shown because the statement data has no tax fields, and this is not a tax certificate.",
+          "অবস্থা অনুযায়ী আপনার কমিশন স্টেটমেন্ট, রেকর্ডের জন্য প্রিন্ট / PDF কপিসহ। স্টেটমেন্টের তথ্যে করের ক্ষেত্র নেই বলে কোনো কর বা ভ্যাট কর্তন দেখানো হয় না, এবং এটি কর সনদ নয়।")) + "</p>" +
+        (d.payouts_live ? "" : '<p class="affm-muted"><strong>' +
+          esc(t("Demo / payouts not live:", "ডেমো / পেআউট চালু হয়নি:")) + "</strong> " +
+          esc(t("amounts below record commission status only; they do not mean money has been sent.",
+                "নিচের পরিমাণ শুধু কমিশনের অবস্থা দেখায়; টাকা পাঠানো হয়েছে বোঝায় না।")) + "</p>");
+      if (state.statementError) {
+        html += '<div class="affm-status" data-kind="error" role="alert">' + esc(state.statementError) + "</div>";
+      }
+      if (state.statement) {
+        var sum = statementSummary(state.statement);
+        var statusKeys = Object.keys(sum.byStatus).sort();
+        html += statusKeys.length
+          ? '<div class="affm-table-wrap"><table class="affm-table"><thead><tr><th>' +
+            esc(t("Status", "অবস্থা")) + '</th><th class="affm-num">' + esc(t("Entries", "এন্ট্রি")) +
+            '</th><th class="affm-num">' + esc(t("Amount", "পরিমাণ")) + "</th></tr></thead><tbody>" +
+            statusKeys.map(function (k) {
+              return "<tr><td>" + esc(statusLabel(k)) + '</td><td class="affm-num">' + sum.byStatus[k].count +
+                '</td><td class="affm-num">' + esc(money(sum.byStatus[k].total)) + "</td></tr>";
+            }).join("") + "</tbody></table></div>" +
+            (sum.total !== null ? '<p><strong>' +
+              esc(t("Total (pending + approved + paid): ", "মোট (অপেক্ষমাণ + অনুমোদিত + পরিশোধিত): ") + money(sum.total)) +
+              "</strong></p>" : "")
+          : '<div class="affm-empty"><strong>' + esc(t("No commission entries yet", "এখনো কোনো কমিশন এন্ট্রি নেই")) +
+            '</strong><p class="affm-muted">' + esc(t("Approved and pending commission will appear in your statement here.",
+              "অনুমোদিত ও অপেক্ষমাণ কমিশন এখানে আপনার স্টেটমেন্টে দেখা যাবে।")) + "</p></div>";
+      }
+      html += '<div class="affm-row">' +
+        '<button type="button" class="affm-btn affm-btn-quiet" data-affm-statement-load ' +
+          (state.statementLoading ? "disabled" : "") + ">" +
+          esc(state.statementLoading ? t("Loading statement…", "স্টেটমেন্ট লোড হচ্ছে…")
+            : state.statement ? t("Refresh statement", "স্টেটমেন্ট হালনাগাদ করুন")
+            : t("Load statement summary", "স্টেটমেন্ট সারসংক্ষেপ দেখুন")) + "</button>" +
+        '<button type="button" class="affm-btn" data-affm-statement-print ' +
+          (state.statementLoading ? "disabled" : "") + ">" +
+          esc(t("Print statement / PDF", "স্টেটমেন্ট প্রিন্ট / PDF")) + "</button></div></section></div>";
       container.innerHTML = html;
       bind();
     }
@@ -279,6 +470,26 @@
       if (retry) retry.addEventListener("click", load);
       var filter = container.querySelector("[data-affm-filter]");
       if (filter) filter.addEventListener("change", function () { state.filter = filter.value; render(); });
+
+      container.querySelectorAll("[data-affm-receipt]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var id = btn.getAttribute("data-affm-receipt");
+          var w = ((state.data && state.data.withdrawals) || []).filter(function (x) {
+            return String(x.id) === String(id);
+          })[0];
+          if (!w) { toast(t("That payout record is no longer listed. Please refresh.",
+            "সেই পেআউট রেকর্ড আর তালিকায় নেই। পেজ রিফ্রেশ করুন।")); return; }
+          printDoc(t("Payout receipt", "পেআউট রসিদ") + " " + w.id, receiptHtml(w));
+        });
+      });
+      var stmtLoad = container.querySelector("[data-affm-statement-load]");
+      if (stmtLoad) stmtLoad.addEventListener("click", function () { loadStatement(false); });
+      var stmtPrint = container.querySelector("[data-affm-statement-print]");
+      if (stmtPrint) stmtPrint.addEventListener("click", function () {
+        if (state.statement) {
+          printDoc(t("Affiliate statement", "অ্যাফিলিয়েট স্টেটমেন্ট"), statementHtml(state.statement));
+        } else loadStatement(true);
+      });
 
       var form = container.querySelector("[data-affm-withdraw]");
       if (form) form.addEventListener("submit", function (ev) {

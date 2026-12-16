@@ -24,6 +24,10 @@ async-trait = "0.1"
 rand_core = { version = "0.6", features = ["getrandom"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls-tls", "builder", "smtp-transport", "hostname"] }
+# Webhook payload signing (HMAC-SHA256, affiliate_studio). Both
+# already in Cargo.lock as transitive deps; pinned to those lines.
+hmac = "0.12"
+sha2 = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

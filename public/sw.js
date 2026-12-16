@@ -74,7 +74,7 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v166"; // Affiliate SEO/UI: programme SSR+FAQ+Bangladesh title, help article indexable, overview earnings-first, EN/BN studio language, menu/bottom-nav/dark/contrast, 2026-12-16
+const CACHE_VERSION = "nook-v167"; // Product name URLs (/product/<slug>-<id>) + public affiliate leaderboard, offline PDP shell fallback, 2026-12-16
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -366,8 +366,10 @@ async function offlineShellResponse(url) {
      so ?view=… still routes correctly); a cache-evicted
      commerce shell falls back to "/" as before, and every
      other route keeps the existing "/" behaviour. */
+  const isProductUrl =
+    url && /^\/(?:product|p)\/[^/]+$/.test(url.pathname);
   const cached =
-    (url && url.pathname === "/commerce.html"
+    (url && (url.pathname === "/commerce.html" || isProductUrl)
       ? await caches.match("/commerce.html", { ignoreSearch: true })
       : null) || (await caches.match("/", { ignoreSearch: true }));
   if (!cached) {
@@ -377,8 +379,32 @@ async function offlineShellResponse(url) {
     });
   }
   try {
-    const html = await cached.clone().text();
+    let html = await cached.clone().text();
     if (!html.includes("</body>")) return cached;
+    /* v167: an offline /product/<slug>-<id> navigation gets the
+       precached commerce shell, which routes off ?view=&id= —
+       stamp them from the path (trailing uuid, else last hyphen
+       token) before suite.js boots, preserving ?ref= etc. The
+       online page gets the exact id from the server boot
+       script; offline this is best-effort and the offline
+       banner below still explains live data is missing. */
+    if (isProductUrl && html.includes("<head>")) {
+      const segment = url.pathname.split("/").pop() || "";
+      const uuid = segment.match(
+        /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+      );
+      const productId = uuid ? uuid[1] : segment.split("-").pop();
+      if (productId) {
+        const boot =
+          "<script>(function(){try{var u=new URL(location.href);" +
+          'u.searchParams.set("view","product");' +
+          "u.searchParams.set(\"id\"," +
+          JSON.stringify(productId) +
+          ");history.replaceState(null,\"\",u.pathname+u.search+u.hash);}catch(e){}})();</" +
+          "script>";
+        html = html.replace("<head>", "<head>" + boot);
+      }
+    }
     /* Fresh Response: the cached Content-Length/ETag describe the
        un-bannered body and must not be replayed. */
     return new Response(html.replace("</body>", `${OFFLINE_BANNER}</body>`), {

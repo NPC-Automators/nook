@@ -64,6 +64,133 @@
   }
 
   var cache = null;
+
+  /* ---- Flash campaigns with a live countdown (Part C) ----
+     Campaign JSON (GET /api/v1/affiliate/campaigns, verified in
+     backend list_campaigns): {id,name,description,bonus_percent|null,
+     bonus_decided,starts_at|null,ends_at|null,status,joined,
+     participants,my_bonus_taka}. ends_at is nullable: only a real,
+     parseable date-time gets a countdown. A date-only / unparseable
+     end value is shown as plain text, and a missing one says so —
+     no end time is ever invented. The countdown text refreshes once
+     a minute (battery), is aria-live="off" so screen readers are not
+     interrupted every minute, and has no animation, so reduced-motion
+     users see the same calm text update. */
+  var countdownTimer = null;
+  function campaignEnd(c) {
+    var raw = c.ends_at || c.end_at || c.expires_at || c.end_date || c.ends_on || null;
+    if (!raw) return { kind: "none", raw: null, date: null };
+    var text = String(raw).trim();
+    /* Date-only values carry no time of day: counting down to a
+       guessed midnight would be a fake deadline, so show text only. */
+    if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return { kind: "text", raw: text, date: null };
+    var iso = text.replace(" ", "T");
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return { kind: "text", raw: text, date: null };
+    return { kind: "time", raw: text, date: d };
+  }
+  function num(n) {
+    try { return Number(n).toLocaleString(lang() === "bn" ? "bn-BD" : "en-GB"); }
+    catch (e) { return String(n); }
+  }
+  function countdownText(endDate, now) {
+    var ms = endDate.getTime() - (now || Date.now());
+    if (ms <= 0) return T("Ended", "শেষ হয়ে গেছে");
+    var mins = Math.floor(ms / 60000);
+    if (mins < 1) return T("Ends in under 1 minute", "১ মিনিটের কম সময়ে শেষ হবে");
+    var days = Math.floor(mins / 1440);
+    var hrs = Math.floor((mins % 1440) / 60);
+    var rest = mins % 60;
+    var parts = [];
+    if (days) parts.push(num(days) + " " + T(days === 1 ? "day" : "days", "দিন"));
+    if (hrs) parts.push(num(hrs) + " " + T(hrs === 1 ? "hr" : "hrs", "ঘণ্টা"));
+    if (rest || !parts.length) parts.push(num(rest) + " " + T(rest === 1 ? "min" : "mins", "মিনিট"));
+    return T("Ends in ", "শেষ হতে বাকি ") + parts.join(" ");
+  }
+  function fmtEndDate(d) {
+    try {
+      return d.toLocaleString(lang() === "bn" ? "bn-BD" : "en-GB",
+        { dateStyle: "medium", timeStyle: "short" });
+    } catch (e) { return d.toISOString(); }
+  }
+  function tickCountdowns() {
+    var nodes = document.querySelectorAll("[data-af-countdown-ends]");
+    if (!nodes.length) {
+      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+      return;
+    }
+    if (document.hidden) return; /* refreshed on visibilitychange */
+    var now = Date.now();
+    nodes.forEach(function (el) {
+      var d = new Date(el.getAttribute("data-af-countdown-ends"));
+      if (!isNaN(d.getTime())) el.textContent = countdownText(d, now);
+    });
+  }
+  function startCountdowns() {
+    if (!document.querySelector("[data-af-countdown-ends]")) return;
+    tickCountdowns();
+    if (countdownTimer) return;
+    /* Once a minute, never per second. */
+    countdownTimer = setInterval(tickCountdowns, 60000);
+    document.addEventListener("visibilitychange", tickCountdowns);
+  }
+  function flashCard(c) {
+    var end = campaignEnd(c);
+    var bonus = c.bonus_decided && c.bonus_percent != null
+      ? "+" + esc(c.bonus_percent) + "% " + T("bonus", "বোনাস")
+      : T("Bonus not decided yet (Demo)", "বোনাস এখনো ঠিক হয়নি (ডেমো)");
+    var when;
+    if (end.kind === "time") {
+      when = '<p class="af-countdown" aria-live="off">' +
+        '<time data-af-countdown-ends="' + esc(end.date.toISOString()) +
+        '" datetime="' + esc(end.date.toISOString()) + '">' +
+        esc(countdownText(end.date)) + "</time></p>" +
+        '<p class="af-flash-ends">' + T("Ends:", "শেষ হবে:") + " " + esc(fmtEndDate(end.date)) + "</p>";
+    } else if (end.kind === "text") {
+      when = '<p class="af-flash-ends">' + T("Ends:", "শেষ হবে:") + " " + esc(end.raw) + "</p>";
+    } else {
+      when = '<p class="af-flash-ends">' +
+        T("No end date announced yet.", "এখনো শেষের তারিখ জানানো হয়নি।") + "</p>";
+    }
+    return '<article class="af-flash-card"><h5>' + esc(c.name) + "</h5>" +
+      (c.description ? "<p>" + esc(c.description) + "</p>" : "") +
+      "<p><strong>" + bonus + "</strong> · " + esc(num(c.participants || 0)) + " " +
+      T("joined", "যোগ দিয়েছেন") +
+      (c.joined ? " · <strong>" + T("You joined", "আপনি যোগ দিয়েছেন") + "</strong>" : "") +
+      (c.my_bonus_taka ? " · " + T("Your bonus", "আপনার বোনাস") + ": ৳" + esc(c.my_bonus_taka) : "") +
+      "</p>" + when + "</article>";
+  }
+  function loadCampaigns(holder) {
+    var box = holder.querySelector("#af-flash-campaigns-body");
+    if (!box) return;
+    api("/api/v1/affiliate/campaigns").then(function (d) {
+      if (!box.isConnected) return;
+      var rows = (d && d.campaigns) || [];
+      box.innerHTML = rows.length
+        ? '<div class="af-flash-grid">' + rows.map(flashCard).join("") + "</div>" +
+          '<p class="af-flash-note">' + T(
+            "Join or leave campaigns from Growth tools. Countdowns use the end time set by Nook and update every minute.",
+            "গ্রোথ টুলস থেকে ক্যাম্পেইনে যোগ দিন। কাউন্টডাউন Nook-এর ঠিক করা শেষ সময় অনুযায়ী প্রতি মিনিটে হালনাগাদ হয়।") + "</p>"
+        : '<div class="af-empty"><strong>' + T("No active flash campaign yet", "এখনো কোনো সক্রিয় ফ্ল্যাশ ক্যাম্পেইন নেই") +
+          "</strong><p>" + T("When Nook starts a campaign, its real end time and countdown will appear here.",
+            "Nook ক্যাম্পেইন শুরু করলে এখানে আসল শেষ সময় ও কাউন্টডাউন দেখা যাবে।") + "</p></div>";
+      startCountdowns();
+    }).catch(function () {
+      if (!box.isConnected) return;
+      box.innerHTML = '<div class="af-empty"><strong>' +
+        T("Campaigns could not be loaded", "ক্যাম্পেইন লোড করা যায়নি") + "</strong><p>" +
+        T("Please refresh and try again.", "পেজ রিফ্রেশ করে আবার চেষ্টা করুন।") + "</p>" +
+        '<button type="button" class="af-btn af-btn-quiet" data-af-flash-retry>' +
+        T("Try again", "আবার চেষ্টা করুন") + "</button></div>";
+      var retry = box.querySelector("[data-af-flash-retry]");
+      if (retry) retry.addEventListener("click", function () {
+        box.innerHTML = '<div class="af-skeleton af-skeleton-sm" role="status" aria-label="' +
+          T("Loading campaigns", "ক্যাম্পেইন লোড হচ্ছে") + '"></div>';
+        loadCampaigns(holder);
+      });
+    });
+  }
+
   function field(name, label, value, extra) {
     return '<label style="display:block;margin:4px 0">' + esc(label) +
       '<input name="' + name + '" placeholder="' + esc(label) + '" value="' + esc(value || "") + '"' +
@@ -72,7 +199,7 @@
   function cardHTML(d) {
     var c = d.confirmation || {};
     var alerts = (d.fraud_alerts || []).map(function (a) {
-      return '<p style="color:#b3261e;margin:6px 0">⚠ ' + esc(a.message) + "</p>";
+      return '<p class="af-inline-status is-error" role="alert">⚠ ' + esc(a.message) + "</p>";
     }).join("");
     var trending = (d.trending_products || []).slice(0, 5).map(function (p) {
       return "<li>" + esc(p.name) + " — ৳" + esc(p.price) +
@@ -95,6 +222,9 @@
       T("Pending", "অপেক্ষমাণ") + " " + esc(c.pending) + "</p>" +
       alerts +
       "<h4>" + T("Trending products (7 days)", "ট্রেন্ডিং পণ্য (৭ দিন)") + "</h4><ul>" + trending + "</ul>" +
+      "<h4>" + T("Flash campaigns", "ফ্ল্যাশ ক্যাম্পেইন") + '</h4><div id="af-flash-campaigns-body">' +
+      '<div class="af-skeleton af-skeleton-sm" role="status" aria-label="' +
+      T("Loading campaigns", "ক্যাম্পেইন লোড হচ্ছে") + '"></div></div>' +
       "<h4>" + T("My coupon codes", "আমার কুপন কোড") + "</h4><ul>" + coupons + "</ul>" +
       "<p>" + T(
         "When a buyer uses your coupon, the sale counts under your name. The seller sets the discount, up to 5%.",
@@ -229,6 +359,7 @@
           }).catch(fail(tf));
         });
         loadTickets(holder);
+        loadCampaigns(holder);
         ensureOrder(content);
       };
       if (cache) { render(cache); return; }

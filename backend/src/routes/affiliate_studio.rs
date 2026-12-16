@@ -48,6 +48,14 @@ pub fn router() -> Router<AppState> {
             get(list_webhooks).post(create_webhook),
         )
         .route("/api/v1/affiliate/webhooks/:id", delete(delete_webhook))
+        .route(
+            "/api/v1/affiliate/webhooks/:id/deliveries",
+            get(list_webhook_deliveries),
+        )
+        .route(
+            "/api/v1/affiliate/webhooks/:id/deliveries/:delivery_id/retry",
+            post(retry_webhook_delivery),
+        )
         .route("/api/v1/affiliate/account-requests", post(account_request))
         .route("/api/v1/affiliate/export", get(export_data))
         .route(
@@ -315,7 +323,7 @@ async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
   "materials":rows_json(&materials,&["id","title","kind","url"]),
   "login_history":rows_json(&history,&["id","device_label","seen_at","revoked_at"]),
   "profile_complete_percent":profile.iter().sum::<i64>()*100/4,
-  "api_guide":"Partner API: Bearer token diye /partner/products, /partner/links, /partner/orders. Webhook order/commission event queue kore."})))
+  "api_guide":"Partner API: Bearer token diye /partner/products, /partner/links, /partner/orders. Webhook order/commission event HMAC signature shoho pathay, fail hole retry kore."})))
 }
 async fn put_storefront(
     State(st): State<AppState>,
@@ -593,6 +601,10 @@ async fn make_link(
     folder: Option<&str>,
     tag: Option<&str>,
 ) -> Result<serde_json::Value> {
+    // Program on/off (2026-12-16): bulk/clone/partner link creation
+    // is blocked while the program is paused, same as the main
+    // create-link endpoint. Existing links keep working.
+    crate::routes::affiliate::require_program_enabled(pool, "creating a new link").await?;
     let p = sqlx::query(
         "SELECT price,stock FROM products WHERE id=? AND deleted=0 AND status='active'",
     )
@@ -829,8 +841,331 @@ async fn statement_csv(State(st): State<AppState>, auth: AuthUser) -> Result<Res
     )
         .into_response())
 }
+// ---------------------------------------------------------------------------
+// Webhooks: real delivery (2026-12-16, migration 049).
+//
+// Events ('order', 'commission', plus a 'test' on creation) are
+// queued in affiliate_webhook_deliveries and POSTed as JSON with:
+//   X-Nook-Event:     order | commission | test
+//   X-Nook-Delivery:  delivery id (receiver-side dedupe key)
+//   X-Nook-Signature: sha256=<hex HMAC-SHA256(secret, raw body)>
+// The secret is returned exactly once, at creation, and never by
+// any list/read endpoint. Delivery: 5s timeout, no redirects,
+// up to 5 attempts with exponential backoff (1m, 2m, 4m, 8m);
+// a failed attempt stays 'queued' with next_retry_at set (the
+// queued fallback), then 'failed' when attempts run out. A
+// background worker (spawned in main.rs) drains due deliveries;
+// creation/retry also kick an immediate attempt. SSRF guard:
+// https only, no credentials in the URL, host must not be
+// localhost/*.local/*.internal or a private/loopback/link-local/
+// reserved IP, and at delivery time the hostname is resolved,
+// every answer must be a public IP, and the connection is pinned
+// to those addresses (no DNS-rebinding window) while TLS still
+// verifies against the hostname.
+// ---------------------------------------------------------------------------
+
+const WEBHOOK_MAX_ATTEMPTS: i64 = 5;
+const WEBHOOK_TIMEOUT_SECS: u64 = 5;
+
+fn ip_is_public(ip: std::net::IpAddr) -> bool {
+    use std::net::IpAddr;
+    match ip {
+        IpAddr::V4(v4) => {
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || v4.is_unspecified()
+                || v4.is_documentation()
+                // 100.64.0.0/10 CGNAT, 192.0.0.0/24, 198.18.0.0/15
+                // benchmarking, 240.0.0.0/4 reserved.
+                || v4.octets()[0] == 0
+                || (v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]))
+                || (v4.octets()[0] == 192 && v4.octets()[1] == 0 && v4.octets()[2] == 0)
+                || (v4.octets()[0] == 198 && (18..20).contains(&v4.octets()[1]))
+                || v4.octets()[0] >= 240)
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return ip_is_public(IpAddr::V4(v4));
+            }
+            !(v6.is_loopback()
+                || v6.is_multicast()
+                || v6.is_unspecified()
+                // fe80::/10 link-local, fc00::/7 unique-local,
+                // 2001:db8::/32 documentation.
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] == 0x2001 && v6.segments()[1] == 0x0db8))
+        }
+    }
+}
+
+/// Synchronous URL checks (no DNS): https, real host, no embedded
+/// credentials, host not local/private. Returns the host.
+fn validate_webhook_url(url: &str) -> Result<String> {
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|_| ApiError::BadRequest("webhook url is not a valid URL".into()))?;
+    if parsed.scheme() != "https" {
+        return Err(ApiError::BadRequest("webhook url must be https".into()));
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(ApiError::BadRequest(
+            "webhook url must not contain credentials".into(),
+        ));
+    }
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| ApiError::BadRequest("webhook url must have a host".into()))?
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_ascii_lowercase();
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host.ends_with(".local")
+        || host.ends_with(".internal")
+        || !host.contains('.') && host.parse::<std::net::IpAddr>().is_err()
+    {
+        return Err(ApiError::BadRequest(
+            "webhook host must be a public hostname".into(),
+        ));
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        if !ip_is_public(ip) {
+            return Err(ApiError::BadRequest(
+                "webhook host must not be a private or loopback address".into(),
+            ));
+        }
+    }
+    Ok(host)
+}
+
+fn webhook_signature(secret: &str, payload: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes())
+        .expect("HMAC accepts any key length");
+    mac.update(payload.as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Backoff after attempt N (1-based): 60s, 120s, 240s, 480s.
+fn webhook_backoff_secs(attempt: i64) -> i64 {
+    60i64 << (attempt - 1).clamp(0, 5)
+}
+
+/// Queue one event for every active webhook of the affiliate that
+/// subscribed to it, and kick an immediate delivery attempt for
+/// each. Best-effort: failures are logged, never propagated into
+/// the order/commission path that produced the event.
+pub async fn enqueue_webhook_event(
+    pool: &SqlitePool,
+    affiliate_id: &str,
+    event: &str,
+    payload: serde_json::Value,
+) {
+    let hooks =
+        sqlx::query("SELECT id, events FROM affiliate_webhooks WHERE affiliate_id=? AND active=1")
+            .bind(affiliate_id)
+            .fetch_all(pool)
+            .await;
+    let hooks = match hooks {
+        Ok(h) => h,
+        Err(e) => {
+            tracing::error!(error = %e, "webhook enqueue lookup failed");
+            return;
+        }
+    };
+    for hook in &hooks {
+        let events: String = hook.try_get("events").unwrap_or_default();
+        if !events.split(',').any(|e| e.trim() == event) {
+            continue;
+        }
+        let delivery_id = Uuid::new_v4().to_string();
+        let inserted = sqlx::query(
+            "INSERT INTO affiliate_webhook_deliveries(id,webhook_id,event,payload) \
+             VALUES(?,?,?,?)",
+        )
+        .bind(&delivery_id)
+        .bind(hook.try_get::<String, _>("id").unwrap_or_default())
+        .bind(event)
+        .bind(payload.to_string())
+        .execute(pool)
+        .await;
+        if inserted.is_ok() {
+            let pool = pool.clone();
+            tokio::spawn(async move {
+                deliver_webhook(&pool, &delivery_id).await;
+            });
+        }
+    }
+}
+
+/// One delivery attempt. Claims the row (queued -> sending) so the
+/// worker and an immediate kick can never double-send, then marks
+/// delivered / re-queues with backoff / failed.
+async fn deliver_webhook(pool: &SqlitePool, delivery_id: &str) {
+    let claimed = sqlx::query(
+        // next_retry_at doubles as the claim timestamp while
+        // 'sending' so the worker can reclaim crash-stuck rows.
+        "UPDATE affiliate_webhook_deliveries SET status='sending', \
+         attempts=attempts+1, next_retry_at=datetime('now') \
+         WHERE id=? AND status='queued'",
+    )
+    .bind(delivery_id)
+    .execute(pool)
+    .await;
+    match claimed {
+        Ok(done) if done.rows_affected() == 1 => {}
+        _ => return,
+    }
+    let row = sqlx::query(
+        "SELECT d.event, d.payload, d.attempts, w.url, w.secret, w.active \
+         FROM affiliate_webhook_deliveries d \
+         JOIN affiliate_webhooks w ON w.id=d.webhook_id WHERE d.id=?",
+    )
+    .bind(delivery_id)
+    .fetch_optional(pool)
+    .await;
+    let row = match row {
+        Ok(Some(r)) => r,
+        _ => return,
+    };
+    let attempts: i64 = row.try_get("attempts").unwrap_or(1);
+    let outcome: std::result::Result<u16, String> = async {
+        if row.try_get::<i64, _>("active").unwrap_or(0) != 1 {
+            return Err("webhook is inactive".to_string());
+        }
+        let url: String = row.try_get("url").map_err(|e| e.to_string())?;
+        let host = validate_webhook_url(&url).map_err(|e| e.message().to_string())?;
+        let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
+        let port = parsed.port_or_known_default().unwrap_or(443);
+        // Resolve now, require every answer public, pin the client
+        // to those addresses so a second resolution cannot rebind.
+        let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+            .await
+            .map_err(|e| format!("dns lookup failed: {e}"))?
+            .collect();
+        if addrs.is_empty() || !addrs.iter().all(|a| ip_is_public(a.ip())) {
+            return Err("webhook host resolves to a non-public address".to_string());
+        }
+        let mut builder = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(WEBHOOK_TIMEOUT_SECS))
+            .redirect(reqwest::redirect::Policy::none());
+        if host.parse::<std::net::IpAddr>().is_err() {
+            builder = builder.resolve_to_addrs(&host, &addrs);
+        }
+        let client = builder.build().map_err(|e| e.to_string())?;
+        let payload: String = row.try_get("payload").map_err(|e| e.to_string())?;
+        let secret: String = row.try_get("secret").map_err(|e| e.to_string())?;
+        let event: String = row.try_get("event").map_err(|e| e.to_string())?;
+        let resp = client
+            .post(&url)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-nook-event", &event)
+            .header("x-nook-delivery", delivery_id)
+            .header(
+                "x-nook-signature",
+                format!("sha256={}", webhook_signature(&secret, &payload)),
+            )
+            .body(payload)
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_timeout() {
+                    format!("timed out after {WEBHOOK_TIMEOUT_SECS}s")
+                } else {
+                    format!("request failed: {e}")
+                }
+            })?;
+        Ok(resp.status().as_u16())
+    }
+    .await;
+    match outcome {
+        Ok(status) if (200..300).contains(&status) => {
+            let _ = sqlx::query(
+                "UPDATE affiliate_webhook_deliveries SET status='delivered', \
+                 delivered_at=datetime('now'), response_status=?, \
+                 last_error=NULL, next_retry_at=NULL WHERE id=?",
+            )
+            .bind(status as i64)
+            .bind(delivery_id)
+            .execute(pool)
+            .await;
+        }
+        other => {
+            let (response_status, error) = match other {
+                Ok(status) => (
+                    Some(status as i64),
+                    format!("receiver answered HTTP {status}"),
+                ),
+                Err(e) => (None, e),
+            };
+            if attempts >= WEBHOOK_MAX_ATTEMPTS {
+                let _ = sqlx::query(
+                    "UPDATE affiliate_webhook_deliveries SET status='failed', \
+                     response_status=?, last_error=?, next_retry_at=NULL WHERE id=?",
+                )
+                .bind(response_status)
+                .bind(&error)
+                .bind(delivery_id)
+                .execute(pool)
+                .await;
+            } else {
+                // Queued fallback: stays queued for the worker.
+                let _ = sqlx::query(
+                    "UPDATE affiliate_webhook_deliveries SET status='queued', \
+                     response_status=?, last_error=?, \
+                     next_retry_at=datetime('now', ?) WHERE id=?",
+                )
+                .bind(response_status)
+                .bind(&error)
+                .bind(format!("+{} seconds", webhook_backoff_secs(attempts)))
+                .bind(delivery_id)
+                .execute(pool)
+                .await;
+            }
+        }
+    }
+}
+
+/// Background drain: every 30s, attempt due queued deliveries.
+/// Spawned once from main.rs after migrations.
+pub fn spawn_webhook_worker(pool: SqlitePool) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            // Reclaim rows stuck in 'sending' by a crash mid-attempt
+            // (a real attempt times out in 5s, so 10 minutes is dead).
+            let _ = sqlx::query(
+                "UPDATE affiliate_webhook_deliveries SET status='queued', \
+                 next_retry_at=NULL WHERE status='sending' \
+                 AND next_retry_at <= datetime('now', '-10 minutes')",
+            )
+            .execute(&pool)
+            .await;
+            let due: Vec<String> = sqlx::query_scalar(
+                "SELECT id FROM affiliate_webhook_deliveries \
+                 WHERE status='queued' \
+                   AND (next_retry_at IS NULL OR next_retry_at <= datetime('now')) \
+                 ORDER BY created_at LIMIT 20",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default();
+            for id in due {
+                deliver_webhook(&pool, &id).await;
+            }
+        }
+    });
+}
+
 async fn list_webhooks(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
     let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    // Secret is never selected here: creation is the only reveal.
     let rows = sqlx::query(
         "SELECT id,url,events,active,created_at FROM affiliate_webhooks WHERE affiliate_id=?",
     )
@@ -848,32 +1183,50 @@ async fn create_webhook(
 ) -> Result<J> {
     let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
     let url = s(&b, "url").ok_or_else(|| ApiError::BadRequest("url required".into()))?;
-    if !url.starts_with("https://") {
-        return Err(ApiError::BadRequest("webhook url must be https".into()));
+    validate_webhook_url(&url)?;
+    // Only known events are stored; anything else is dropped, and
+    // an empty result falls back to the default pair.
+    let events_raw = s(&b, "events").unwrap_or_else(|| "order,commission".into());
+    let mut events: Vec<&str> = events_raw
+        .split(',')
+        .map(|e| e.trim())
+        .filter(|e| matches!(*e, "order" | "commission"))
+        .collect();
+    events.dedup();
+    if events.is_empty() {
+        events = vec!["order", "commission"];
     }
     let wid = Uuid::new_v4().to_string();
-    let secret = Uuid::new_v4().simple().to_string();
+    let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     sqlx::query(
         "INSERT INTO affiliate_webhooks(id,affiliate_id,url,events,secret) VALUES(?,?,?,?,?)",
     )
     .bind(&wid)
     .bind(&id)
     .bind(&url)
-    .bind(s(&b, "events").unwrap_or("order,commission".into()))
+    .bind(events.join(","))
     .bind(&secret)
     .execute(&st.pool)
     .await?;
+    let delivery_id = Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO affiliate_webhook_deliveries(id,webhook_id,event,payload) VALUES(?,?,?,?)",
     )
-    .bind(Uuid::new_v4().to_string())
+    .bind(&delivery_id)
     .bind(&wid)
     .bind("test")
     .bind("{\"event\":\"test\"}")
     .execute(&st.pool)
     .await?;
+    // Immediate test delivery; failure stays queued for retry.
+    let pool = st.pool.clone();
+    tokio::spawn(async move {
+        deliver_webhook(&pool, &delivery_id).await;
+    });
     Ok(ok(
-        serde_json::json!({"id":wid,"secret":secret,"note":"Secret save korun, abar dekhano hobe na. Delivery queue te ache."}),
+        serde_json::json!({"id":wid,"url":url,"events":events.join(","),"secret":secret,
+         "signature_header":"X-Nook-Signature: sha256=<hex HMAC-SHA256(secret, raw body)>",
+         "note":"Secret save korun, abar dekhano hobe na. Test delivery pathano hocche; fail hole queue theke retry hobe."}),
     ))
 }
 async fn delete_webhook(
@@ -888,6 +1241,74 @@ async fn delete_webhook(
         .execute(&st.pool)
         .await?;
     Ok(ok(serde_json::json!({"deleted":true})))
+}
+async fn list_webhook_deliveries(
+    State(st): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<J> {
+    let (aid, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let own: Option<String> =
+        sqlx::query_scalar("SELECT id FROM affiliate_webhooks WHERE id=? AND affiliate_id=?")
+            .bind(&id)
+            .bind(&aid)
+            .fetch_optional(&st.pool)
+            .await?;
+    if own.is_none() {
+        return Err(ApiError::NotFound("webhook not found".into()));
+    }
+    let rows = sqlx::query(
+        "SELECT id,event,status,attempts,response_status,last_error, \
+                next_retry_at,delivered_at,created_at \
+         FROM affiliate_webhook_deliveries WHERE webhook_id=? \
+         ORDER BY created_at DESC LIMIT 100",
+    )
+    .bind(&id)
+    .fetch_all(&st.pool)
+    .await?;
+    Ok(ok(serde_json::json!({"deliveries":rows_json(
+        &rows,
+        &["id","event","status","attempts","response_status","last_error",
+          "next_retry_at","delivered_at","created_at"],
+    )})))
+}
+async fn retry_webhook_delivery(
+    State(st): State<AppState>,
+    auth: AuthUser,
+    Path((id, delivery_id)): Path<(String, String)>,
+) -> Result<J> {
+    let (aid, _, _) = aff(&st.pool, &auth.user_id).await?;
+    // Own webhook + own delivery only; a delivery that already
+    // landed is not re-sent. Exhausted attempts reset so a manual
+    // retry after fixing the receiver really tries again.
+    let done = sqlx::query(
+        "UPDATE affiliate_webhook_deliveries \
+         SET status='queued', next_retry_at=NULL, \
+             attempts=CASE WHEN attempts >= ? THEN 0 ELSE attempts END \
+         WHERE id=? AND status <> 'delivered' AND status <> 'sending' \
+           AND webhook_id IN (SELECT id FROM affiliate_webhooks \
+                              WHERE id=? AND affiliate_id=?)",
+    )
+    .bind(WEBHOOK_MAX_ATTEMPTS)
+    .bind(&delivery_id)
+    .bind(&id)
+    .bind(&aid)
+    .execute(&st.pool)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(
+            "delivery not found or already delivered".into(),
+        ));
+    }
+    let pool = st.pool.clone();
+    let kick = delivery_id.clone();
+    tokio::spawn(async move {
+        deliver_webhook(&pool, &kick).await;
+    });
+    Ok(ok(
+        serde_json::json!({"delivery_id":delivery_id,"status":"queued",
+         "note":"Retry queue te ache; delivery ekhoni try hobe."}),
+    ))
 }
 async fn account_request(
     State(st): State<AppState>,
@@ -1261,6 +1682,242 @@ mod tests {
         )
         .await
         .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn webhook_signature_and_ssrf_guard() {
+        // Known HMAC-SHA256 vector.
+        assert_eq!(
+            webhook_signature("key", "The quick brown fox jumps over the lazy dog"),
+            "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8"
+        );
+        assert_eq!(webhook_backoff_secs(1), 60);
+        assert_eq!(webhook_backoff_secs(4), 480);
+        for bad in [
+            "http://hooks.example.com/x",
+            "https://localhost/x",
+            "https://sub.localhost/x",
+            "https://127.0.0.1/x",
+            "https://10.0.0.5/x",
+            "https://192.168.1.1/x",
+            "https://169.254.169.254/latest/meta-data",
+            "https://[::1]/x",
+            "https://[fd00::1]/x",
+            "https://user:pass@hooks.example.com/x",
+            "https://intranet/x",
+            "https://printer.local/x",
+            "not a url",
+        ] {
+            assert!(validate_webhook_url(bad).is_err(), "accepted {bad}");
+        }
+        assert_eq!(
+            validate_webhook_url("https://hooks.example.com/nook").unwrap(),
+            "hooks.example.com"
+        );
+        assert!(validate_webhook_url("https://8.8.8.8/x").is_ok());
+    }
+
+    #[tokio::test]
+    async fn webhook_delivery_retry_lifecycle_and_secret_once() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("aff-wh-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = connect_and_migrate(&format!("sqlite://{}/t.db?mode=rwc", dir.display()))
+            .await
+            .unwrap();
+        for (id, role) in [("aff1", "buyer"), ("aff2", "buyer"), ("seller1", "seller")] {
+            sqlx::query(
+                "INSERT INTO users(id,email,password_hash,name,role) VALUES(?,?,'x','T',?)",
+            )
+            .bind(id)
+            .bind(format!("{id}@t.test"))
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query("INSERT INTO stores(id,owner_user_id,name,slug,status) VALUES('st1','seller1','Shop','shop','active')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT OR IGNORE INTO categories(id,name) VALUES('beauty','Beauty')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO products(id,store_id,category,name,price,original,rating,sold,stock,status) VALUES('p1','st1','beauty','Cream',1000,1200,4.5,100,10,'active')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO affiliates(id,user_id,name,email,channel,code,status) VALUES('a1','aff1','Rahim','aff1@t.test','x','NK-AF-ABC123','approved'),('a2','aff2','Karim','aff2@t.test','x','NK-AF-DEF456','approved')").execute(&pool).await.unwrap();
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+
+        // Program off blocks studio link creation too.
+        sqlx::query("UPDATE affiliate_program_controls SET enabled=0 WHERE id=1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let err = bulk_links(
+            State(st.clone()),
+            auth("aff1", "buyer"),
+            Json(BulkBody {
+                product_ids: vec!["p1".into()],
+                sub_id: None,
+                folder: None,
+                tag: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        sqlx::query("UPDATE affiliate_program_controls SET enabled=1 WHERE id=1")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        // SSRF URLs refused at creation.
+        let err = create_webhook(
+            State(st.clone()),
+            auth("aff1", "buyer"),
+            Json(serde_json::json!({"url":"https://127.0.0.1/hook"})),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)));
+
+        // Secret returned once at creation; list never carries it.
+        let created = create_webhook(
+            State(st.clone()),
+            auth("aff1", "buyer"),
+            Json(serde_json::json!({"url":"https://hooks.example.invalid/nook","events":"order,bogus"})),
+        )
+        .await
+        .unwrap()
+        .0;
+        let created = serde_json::to_value(created).unwrap();
+        let secret = created["data"]["secret"].as_str().unwrap().to_string();
+        assert!(secret.len() >= 32);
+        assert_eq!(created["data"]["events"], "order");
+        let wid = created["data"]["id"].as_str().unwrap().to_string();
+        let listed = list_webhooks(State(st.clone()), auth("aff1", "buyer"))
+            .await
+            .unwrap()
+            .0;
+        let listed = serde_json::to_value(listed).unwrap();
+        assert!(
+            !listed.to_string().contains(&secret),
+            "secret leaked in list"
+        );
+        assert!(listed["data"]["webhooks"][0].get("secret").is_none());
+
+        // Delivery failure: point the row at a private address
+        // directly in DB (creation would refuse it) so the attempt
+        // fails deterministically without any network.
+        sqlx::query("UPDATE affiliate_webhooks SET url='https://127.0.0.1/hook' WHERE id=?")
+            .bind(&wid)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Wait out the creation-time test kick (its DNS failure is
+        // recorded), then reset the row for a deterministic attempt.
+        for _ in 0..100 {
+            let (status, attempts): (String, i64) = sqlx::query_as(
+                "SELECT status, attempts FROM affiliate_webhook_deliveries WHERE webhook_id=?",
+            )
+            .bind(&wid)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            if status != "sending" && attempts > 0 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        sqlx::query(
+            "UPDATE affiliate_webhook_deliveries SET status='queued', attempts=0, \
+             next_retry_at=NULL, last_error=NULL WHERE webhook_id=?",
+        )
+        .bind(&wid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let delivery_id: String =
+            sqlx::query_scalar("SELECT id FROM affiliate_webhook_deliveries WHERE webhook_id=?")
+                .bind(&wid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        deliver_webhook(&pool, &delivery_id).await;
+        let (status, attempts, last_error, next_retry): (
+            String,
+            i64,
+            Option<String>,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT status, attempts, last_error, next_retry_at \
+             FROM affiliate_webhook_deliveries WHERE id=?",
+        )
+        .bind(&delivery_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(status, "queued", "queued fallback after failure");
+        assert_eq!(attempts, 1);
+        assert!(last_error.unwrap().contains("private"));
+        assert!(next_retry.is_some(), "backoff scheduled");
+
+        // Exhausted attempts -> failed; manual retry re-queues and
+        // resets attempts; another affiliate cannot retry it.
+        sqlx::query(
+            "UPDATE affiliate_webhook_deliveries SET status='queued', attempts=4, \
+             next_retry_at=NULL WHERE id=?",
+        )
+        .bind(&delivery_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        deliver_webhook(&pool, &delivery_id).await;
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM affiliate_webhook_deliveries WHERE id=?")
+                .bind(&delivery_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(status, "failed");
+        let err = retry_webhook_delivery(
+            State(st.clone()),
+            auth("aff2", "buyer"),
+            Path((wid.clone(), delivery_id.clone())),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        let retried = retry_webhook_delivery(
+            State(st.clone()),
+            auth("aff1", "buyer"),
+            Path((wid.clone(), delivery_id.clone())),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(
+            serde_json::to_value(retried).unwrap()["data"]["status"],
+            "queued"
+        );
+        // Deliveries list is own-only and secret-free.
+        let deliveries =
+            list_webhook_deliveries(State(st.clone()), auth("aff1", "buyer"), Path(wid.clone()))
+                .await
+                .unwrap()
+                .0;
+        let deliveries = serde_json::to_value(deliveries).unwrap();
+        assert_eq!(
+            deliveries["data"]["deliveries"].as_array().unwrap().len(),
+            1
+        );
+        assert!(!deliveries.to_string().contains(&secret));
+        let err = list_webhook_deliveries(State(st.clone()), auth("aff2", "buyer"), Path(wid))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

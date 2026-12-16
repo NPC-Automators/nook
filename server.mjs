@@ -2691,6 +2691,60 @@ async function verifyEntity(kind, id) {
   });
   return verdict;
 }
+// Product name URLs (2026-12-16): /product/<slug>-<id> is THE
+// canonical product URL (canonical/OG/hreflang/JSON-LD/sitemap);
+// /p/<slug>-<id> and the legacy /commerce.html?view=product&id=
+// 301 to it. The slug is display-only — the trailing id is the
+// identity, so a renamed product 301s its old slug to the new
+// one and a wrong/empty slug still resolves. Ids are TEXT (uuids
+// for seller products, hyphenated slugs for some catalogue rows),
+// so resolution is: trailing uuid first (one backend check),
+// otherwise each hyphen suffix as a candidate id (shortest
+// first, capped) until verifyEntity proves one. Slug fallback
+// is "product" when the name slugifies to nothing (e.g. a
+// Bangla-only name), keeping the id-only shape resolvable.
+const productSlug = (name) => {
+  const slug = slugSubName(name).slice(0, 80).replace(/-+$/, "");
+  return slug || "product";
+};
+const productPath = (name, id) =>
+  `/product/${productSlug(name)}-${encodeURIComponent(String(id))}`;
+const PRODUCT_UUID_TAIL =
+  /-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// Resolve a /product/<segment> segment to {id, verdict}. Verdict
+// "bogus" only when every candidate is proven absent; a backend
+// error on any candidate downgrades to "error" (fail-closed
+// noindex shell, never a hard 404 for a maybe-real product).
+async function resolveProductSegment(segment) {
+  if (!segment || segment.length > 220) {
+    return { id: null, verdict: { state: "bogus", name: null } };
+  }
+  const uuid = segment.match(PRODUCT_UUID_TAIL)?.[1];
+  let candidates;
+  if (uuid) {
+    candidates = [uuid];
+  } else if (!segment.includes("-")) {
+    candidates = [segment];
+  } else {
+    const parts = segment.split("-").filter(Boolean);
+    candidates = [];
+    // Shortest suffix first: catalogue ids are short ("p-plain")
+    // next to multi-word name slugs, so the hit is usually early.
+    for (let take = 1; take <= Math.min(parts.length, 8); take += 1) {
+      candidates.push(parts.slice(-take).join("-"));
+    }
+  }
+  let sawError = false;
+  for (const id of candidates) {
+    const verdict = await verifyEntity("product", id);
+    if (verdict.state === "valid") return { id, verdict };
+    if (verdict.state === "error") sawError = true;
+  }
+  return {
+    id: candidates[candidates.length - 1] ?? null,
+    verdict: { state: sawError ? "error" : "bogus", name: null },
+  };
+}
 // Council Loop 35 (E5 P1): only 25 of the taxonomy departments
 // have a /w/wholesale-<slug>.html shell; the other 10 stocked
 // wholesale-cat views canonicalised to a 404 shell (Loop 34
@@ -2962,10 +3016,21 @@ async function injectCommerceMeta(html, request, url) {
         ? `/w/wholesale-${encodeURIComponent(deptInfo.slug)}.html`
         : null
     : null;
+  // Product name URLs (2026-12-16): a backend-proven product
+  // canonicalises (and hreflangs/OGs/breadcrumbs/JSON-LD-offers,
+  // all of which derive from base/canonical below) to its
+  // /product/<slug>-<id> URL, whichever spelling was requested.
+  // Bogus/unverifiable products keep the parent-listing verdict
+  // via entityBad below, exactly as before.
+  const productBase =
+    view === "product" && entity?.state === "valid" && url.searchParams.get("id")
+      ? productPath(entity.name, url.searchParams.get("id"))
+      : null;
   const base =
     view === "superdeals"
       ? "/?department=deals"
-      : (deptCanonicalBase ??
+      : (productBase ??
+        deptCanonicalBase ??
         `/commerce.html${keep.length ? `?${keep.join("&")}` : ""}`);
   const withLang = (lang) =>
     `${base}${base.includes("?") ? "&" : "?"}lang=${lang}`;
@@ -3174,6 +3239,42 @@ async function injectCommerceMeta(html, request, url) {
           )
           .join(""),
     );
+  if (productBase) {
+    // Product name URLs rendered half: syncMeta recomputes the
+    // canonical from the keep-list pre-paint and would undo the
+    // slug canonical above. Pin the base for THIS product only,
+    // and only while the live pathname is the pretty URL — SPA
+    // navigation to another product/view (commerce.html query
+    // routing) must not inherit this product's canonical.
+    out = out.replace(
+      'var base = "/commerce.html" + (keep.length ? "?" + keep.join("&") : "");',
+      () =>
+        'var base = "/commerce.html" + (keep.length ? "?" + keep.join("&") : "");' +
+        `\n            if (view === "product" && q.get("id") === ${jsStringLiteral(url.searchParams.get("id"))} && location.pathname.indexOf("/product/") === 0) base = ${jsStringLiteral(productBase)};`,
+    );
+  }
+  if (
+    view === "product" &&
+    url.searchParams.get("id") &&
+    /^\/(?:product|p)\//.test(url.pathname)
+  ) {
+    // Pretty-URL boot: suite.js / affiliate-track.js route off
+    // ?view=product&id= (and ?ref= for attribution), none of
+    // which the pretty path carries. Add view/id to the query
+    // via replaceState as the FIRST head script — before
+    // commerce.html's lang-strip/syncMeta script and every
+    // module — preserving the pathname and every other param
+    // (ref/aff/mode/lang/utm) byte-for-byte, so affiliate
+    // tracking and bulk mode behave exactly as on the legacy
+    // URL. The visible URL stays /product/<slug>-<id>?ref=...
+    const bootId = jsStringLiteral(url.searchParams.get("id"));
+    const boot =
+      `<script>(function(){try{var u=new URL(location.href);` +
+      `if(u.searchParams.get("view")!=="product"||u.searchParams.get("id")!==${bootId}){` +
+      `u.searchParams.set("view","product");u.searchParams.set("id",${bootId});` +
+      `history.replaceState(null,"",u.pathname+u.search+u.hash);}}catch(e){}})();</script>`;
+    out = out.replace(/<head[^>]*>/, (m) => `${m}\n    ${boot}`);
+  }
   {
     // Loop 32 round2 rendered half: syncMeta would lift the
     // empty-department noindex pre-paint. Pin noindex for THIS
@@ -4122,7 +4223,7 @@ async function injectAffiliateShopMeta(html, request, url) {
               item: {
                 "@type": "Product",
                 name: String(product.name ?? ""),
-                url: `${origin}/commerce.html?view=product&id=${encodeURIComponent(String(product.id ?? ""))}`,
+                url: origin + productPath(product.name, product.id ?? ""),
                 ...(product.image_path
                   ? { image: absolutizeImage(product.image_path, origin) }
                   : {}),
@@ -4196,6 +4297,59 @@ function injectAffiliateTermsMeta(html, request, url) {
   }
   return out;
 }
+// Public affiliate leaderboard (2026-12-16): /affiliate-leaderboard
+// is the canonical, indexable URL (the router rewrites it to
+// affiliate-leaderboard.html; the .html spelling 301s back).
+// Static head in the file is the EN fallback; here canonical/OG/
+// hreflang are absolutized against the resolved origin, ?lang=bn
+// gets the BN title/description, and period/lang variants
+// canonicalise to the bare URL (en/x-default) / ?lang=bn (bn),
+// mirroring the commerce lang rule. Filter params noindex it,
+// same rule as every other landing.
+function injectLeaderboardMeta(html, request, url) {
+  const origin = siteOrigin(request);
+  const bn = url.searchParams.get("lang") === "bn";
+  const filterNoindex = FILTER_NOINDEX_PARAMS.some(
+    (key) => (url.searchParams.get(key) || "").trim() !== "",
+  );
+  let out = html;
+  if (bn) {
+    out = setTitleAndDesc(
+      out,
+      "অ্যাফিলিয়েট লিডারবোর্ড · Nook Market",
+      "Nook Market অ্যাফিলিয়েট লিডারবোর্ড — বাংলাদেশে সবচেয়ে সক্রিয় Nook অ্যাফিলিয়েটদের সাপ্তাহিক ও মাসিক র‍্যাংকিং। নাম গোপনীয়তার জন্য আংশিক লুকানো।",
+    );
+  }
+  out = setCanonicalAndAlternates(
+    out,
+    `${origin}/affiliate-leaderboard${bn ? "?lang=bn" : ""}`,
+    filterNoindex
+      ? null
+      : {
+          en: `${origin}/affiliate-leaderboard?lang=en`,
+          bn: `${origin}/affiliate-leaderboard?lang=bn`,
+          "x-default": `${origin}/affiliate-leaderboard`,
+        },
+  );
+  if (filterNoindex) out = setRobotsNoindex(out);
+  out = injectSharedMeta(out, origin, bn);
+  if (!filterNoindex) {
+    out = injectLd(out, [
+      breadcrumbLd([
+        [bn ? "হোম" : "Home", `${origin}/${bn ? "?lang=bn" : ""}`],
+        [
+          bn ? "অ্যাফিলিয়েট প্রোগ্রাম" : "Affiliate programme",
+          `${origin}/commerce.html?view=affiliate${bn ? "&lang=bn" : ""}`,
+        ],
+        [
+          bn ? "অ্যাফিলিয়েট লিডারবোর্ড" : "Affiliate Leaderboard",
+          `${origin}/affiliate-leaderboard${bn ? "?lang=bn" : ""}`,
+        ],
+      ]),
+    ]);
+  }
+  return out;
+}
 // Returns the rewritten HTML, or null when this page gets no
 // injection.
 async function injectPageMeta(html, servedPath, request, url) {
@@ -4218,6 +4372,9 @@ async function injectPageMeta(html, servedPath, request, url) {
   }
   if (servedPath === "/shop.html") {
     return injectAffiliateShopMeta(html, request, url);
+  }
+  if (servedPath === "/affiliate-leaderboard.html") {
+    return injectLeaderboardMeta(html, request, url);
   }
   if (servedPath === "/404.html") {
     return injectNotFoundMeta(html, url);
@@ -4311,6 +4468,7 @@ async function loadSitemapCatalogUncached() {
         .filter((row) => row?.id && /^[\w-]+$/.test(String(row.id)))
         .map((row) => ({
           id: String(row.id),
+          name: typeof row.name === "string" ? row.name : "",
           lastmod:
             typeof row.created_at === "string" &&
             /^\d{4}-\d{2}-\d{2}/.test(row.created_at)
@@ -4381,6 +4539,7 @@ async function buildSitemap(origin, info) {
     // stocked. Unknown stock keeps the loc (fail open).
     const { departments, articles } = await loadMetaData();
     const catalog = await loadDeptCatalog();
+    const sitemapCatalog = await loadSitemapCatalog();
     const stocked = (slug) => deptIsEmpty(catalog, slug) !== true;
     const pruned = withLastmod.replace(
       /\s*<url>[\s\S]*?<\/url>/g,
@@ -4398,6 +4557,17 @@ async function buildSitemap(origin, info) {
         // The demo store is noindex — never advertised, even
         // if the template lists it.
         if (/[?&](?:slug|id)=demo-store(?:&|&amp;|$)/.test(loc)) return "";
+        // Product name URLs (2026-12-16): a legacy
+        // view=product&id= template loc leaves the sitemap —
+        // the slug form is re-added from the catalogue below.
+        // Only when the catalogue actually loaded, so a backend
+        // outage never strips every product loc at once.
+        if (
+          sitemapCatalog?.products?.length &&
+          /view=product(?:&|&amp;)/.test(loc)
+        ) {
+          return "";
+        }
         // Loop 34: noindex help articles leave the sitemap
         // even if a template edit ever lists one.
         const article = loc.match(/[?&]article=([\w-]+)/)?.[1];
@@ -4472,6 +4642,7 @@ async function buildSitemap(origin, info) {
     // includes coupon-affiliate (removed from the noindex set).
     extra("/commerce.html?view=affiliate", "weekly", "0.7");
     extra("/affiliate-terms.html", "monthly", "0.5");
+    extra("/affiliate-leaderboard", "weekly", "0.6");
     for (const id of articles.keys()) {
       // Loop 34: not-applicable / coupon-off articles are
       // noindex (injectCommerceMeta) — never advertise them.
@@ -4483,13 +4654,14 @@ async function buildSitemap(origin, info) {
       );
     }
     // Loop 34 (E5 P2): the catalogue itself — every product
-    // (canonical view=product&id=) and every stocked store
-    // (canonical view=store&slug=), backend-cached above.
-    const sitemapCatalog = await loadSitemapCatalog();
+    // (canonical /product/<slug>-<id> since 2026-12-16; slug
+    // from the catalogue name, "product" fallback) and every
+    // stocked store (canonical view=store&slug=), backend-
+    // cached above (loaded before pruning, see there).
     if (sitemapCatalog) {
       for (const product of sitemapCatalog.products) {
         extra(
-          `/commerce.html?view=product&id=${encodeURIComponent(product.id)}`,
+          productPath(product.name, product.id),
           "weekly",
           "0.6",
           product.lastmod ?? lastmod,
@@ -5056,6 +5228,106 @@ createServer(async (request, response) => {
         request.method === "HEAD" ? undefined : `Redirecting to ${location}`,
       );
       return;
+    }
+    // Product name URLs + public leaderboard (2026-12-16).
+    // Leaderboard first: the extensionless rule below would
+    // otherwise 301 /affiliate-leaderboard to the .html file,
+    // but the extensionless URL is the canonical one.
+    if (/^\/affiliate-leaderboard\/*$/.test(path)) {
+      if (path !== "/affiliate-leaderboard") {
+        const location = `/affiliate-leaderboard${url.search}`;
+        response.writeHead(301, {
+          ...baseHeaders,
+          Location: location,
+          "Cache-Control": "no-cache",
+        });
+        response.end(request.method === "HEAD" ? undefined : `Redirecting to ${location}`);
+        return;
+      }
+      path = "/affiliate-leaderboard.html";
+    } else if (path === "/affiliate-leaderboard.html") {
+      const location = `/affiliate-leaderboard${url.search}`;
+      response.writeHead(301, {
+        ...baseHeaders,
+        Location: location,
+        "Cache-Control": "no-cache",
+      });
+      response.end(request.method === "HEAD" ? undefined : `Redirecting to ${location}`);
+      return;
+    }
+    // Legacy product URL -> slug URL. Only a backend-proven
+    // product redirects (bogus/unverifiable keeps serving the
+    // fail-closed noindex shell, exactly as before). Every
+    // non-identity param is preserved verbatim — ref/aff/mode
+    // (affiliate attribution + bulk mode), lang, utm_*, anything
+    // — so tracking can never break across the redirect; only
+    // view/id drop, because identity now lives in the path and
+    // the pretty page's boot script re-adds them client-side.
+    if (
+      path === "/commerce.html" &&
+      url.searchParams.get("view") === "product" &&
+      url.searchParams.get("id")
+    ) {
+      const id = url.searchParams.get("id");
+      const verdict = await verifyEntity("product", id);
+      if (verdict.state === "valid") {
+        const params = new URLSearchParams(url.search);
+        params.delete("view");
+        params.delete("id");
+        const rest = params.toString();
+        const location =
+          productPath(verdict.name, id) + (rest ? `?${rest}` : "");
+        response.writeHead(301, {
+          ...baseHeaders,
+          Location: location,
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Security-Policy": STATIC_CSP,
+          "Cache-Control": "no-cache",
+        });
+        response.end(
+          request.method === "HEAD" ? undefined : `Redirecting to ${location}`,
+        );
+        return;
+      }
+    }
+    // Pretty product URL: /product/<slug>-<id> serves the
+    // commerce product view; /p/<slug>-<id>, a stale/wrong slug,
+    // an id-only segment and trailing slashes all 301 to the
+    // one canonical spelling (query preserved verbatim, so
+    // ?ref= attribution survives). A proven-bogus id is a true
+    // 404; a backend error serves the noindex shell instead of
+    // 404ing a maybe-real product. Serving rewrites the local
+    // path to the commerce shell and stamps view/id into the
+    // server-side url (injectCommerceMeta + canonical); the
+    // browser URL is untouched — the boot script injected by
+    // injectCommerceMeta adds view/id client-side.
+    const productRoute = path.match(/^\/(product|p)\/([^/]+?)\/*$/);
+    if (productRoute) {
+      const { id, verdict } = await resolveProductSegment(productRoute[2]);
+      if (verdict.state === "bogus") {
+        await sendNotFound(request, response, url, path);
+        return;
+      }
+      if (verdict.state === "valid") {
+        const canonicalPath = productPath(verdict.name, id);
+        if (path !== canonicalPath) {
+          const location = canonicalPath + url.search;
+          response.writeHead(301, {
+            ...baseHeaders,
+            Location: location,
+            "Content-Type": "text/plain; charset=utf-8",
+            "Content-Security-Policy": STATIC_CSP,
+            "Cache-Control": "no-cache",
+          });
+          response.end(
+            request.method === "HEAD" ? undefined : `Redirecting to ${location}`,
+          );
+          return;
+        }
+      }
+      url.searchParams.set("view", "product");
+      if (id) url.searchParams.set("id", id);
+      path = "/commerce.html";
     }
     // Council Loop 34 (E5 P3): extensionless page URLs 404ed
     // (/terms, /privacy — the shape users and external sites

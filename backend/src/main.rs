@@ -247,6 +247,16 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/affiliate/orders", "GET,HEAD"),
     ("/api/v1/affiliate/analytics", "GET,HEAD"),
     ("/api/v1/affiliate/leaderboard", "GET,HEAD"),
+    ("/api/v1/public/affiliate-leaderboard", "GET,HEAD"),
+    ("/api/v1/affiliate/ab-test", "GET,HEAD"),
+    ("/api/v1/affiliate/payouts/:id/receipt", "GET,HEAD"),
+    ("/api/v1/affiliate/webhooks", "GET,HEAD,POST"),
+    ("/api/v1/affiliate/webhooks/:id", "DELETE"),
+    ("/api/v1/affiliate/webhooks/:id/deliveries", "GET,HEAD"),
+    (
+        "/api/v1/affiliate/webhooks/:id/deliveries/:delivery_id/retry",
+        "POST",
+    ),
     ("/api/v1/affiliate/campaigns/:id/join", "POST"),
     ("/api/v1/affiliate/kyc", "GET,HEAD,PUT"),
     ("/api/v1/affiliate/links", "POST,GET,HEAD"),
@@ -1524,6 +1534,99 @@ async fn query_param_guard(mut req: axum::http::Request<axum::body::Body>, next:
     next.run(req).await
 }
 
+/// Affiliate program on/off + approval mode at registration
+/// (2026-12-16). The signup handler itself lives in `slice_b4`;
+/// this guard enforces `affiliate_program_controls` around it:
+///
+/// * enabled = 0: a NEW registration is refused with a clear 403.
+///   A repeat signup from someone already registered is an
+///   idempotent read of their existing record and still passes,
+///   so existing affiliates are never locked out of their status.
+/// * approval_mode = 'auto': a fresh registration is approved
+///   immediately (the row slice_b4 just created as 'pending' is
+///   flipped, and the response is patched to say so). KYC is
+///   untouched: earning/withdrawal still need approved KYC
+///   (CEO middle model). 'manual' leaves the row pending.
+///
+/// An absent/invalid token passes through untouched: the handler's
+/// own auth extractor produces the 401.
+async fn affiliate_signup_guard(
+    State(state): State<AppState>,
+    req: axum::http::Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    if req.uri().path() != "/api/v1/affiliate/signup" || *req.method() != axum::http::Method::POST {
+        return next.run(req).await;
+    }
+    let (mut parts, body) = req.into_parts();
+    let auth = match nook_backend::auth::AuthUser::from_request_parts(&mut parts, &state).await {
+        Ok(auth) => auth,
+        Err(_) => return next.run(axum::http::Request::from_parts(parts, body)).await,
+    };
+    let req = axum::http::Request::from_parts(parts, body);
+    let existing: Option<String> =
+        sqlx::query_scalar("SELECT id FROM affiliates WHERE user_id = ?")
+            .bind(&auth.user_id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten();
+    if existing.is_some() {
+        return next.run(req).await;
+    }
+    let controls = match nook_backend::routes::affiliate::program_controls(&state.pool).await {
+        Ok(c) => c,
+        // Controls unreadable: do not invent a block; the
+        // handler + DB remain the source of truth.
+        Err(_) => return next.run(req).await,
+    };
+    if !controls.enabled {
+        return ApiError::Forbidden(
+            "the affiliate program is currently paused by admin, so new affiliate \
+             registration is not open right now. Please try again later."
+                .into(),
+        )
+        .into_response();
+    }
+    let res = next.run(req).await;
+    if controls.approval_mode != "auto" || res.status() != StatusCode::CREATED {
+        return res;
+    }
+    // Auto-approve the just-created pending row, then patch the
+    // response so it never claims "pending manual approval".
+    let flipped = sqlx::query(
+        "UPDATE affiliates SET status = 'approved' \
+         WHERE user_id = ? AND status = 'pending'",
+    )
+    .bind(&auth.user_id)
+    .execute(&state.pool)
+    .await;
+    if !matches!(flipped, Ok(done) if done.rows_affected() == 1) {
+        return res;
+    }
+    let (mut parts, body) = res.into_parts();
+    let bytes = match axum::body::to_bytes(body, 1024 * 1024).await {
+        Ok(b) => b,
+        Err(_) => return Response::from_parts(parts, axum::body::Body::empty()),
+    };
+    let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap_or_else(|_| json!({}));
+    if let Some(data) = value.get_mut("data").and_then(|d| d.as_object_mut()) {
+        data.insert("status".into(), json!("approved"));
+        data.insert("approval_mode".into(), json!("auto"));
+        data.insert(
+            "approval_note".into(),
+            json!(
+                "Auto-approved: your affiliate account is approved. KYC verification \
+                 is still required before earning or withdrawing commission."
+            ),
+        );
+    }
+    let body = serde_json::to_vec(&value).unwrap_or_else(|_| bytes.to_vec());
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.remove(header::ETAG);
+    Response::from_parts(parts, axum::body::Body::from(body))
+}
+
 fn build_router(state: AppState, config: &Config) -> Router {
     let cors = config.cors_layer();
     Router::new()
@@ -1561,6 +1664,13 @@ fn build_router(state: AppState, config: &Config) -> Router {
         // and CORS/security/response-policy still stamp its
         // 400s like any handler error.
         .layer(middleware::from_fn(query_param_guard))
+        // Affiliate program controls at registration (2026-12-16):
+        // enabled=0 blocks new signups, approval_mode=auto approves
+        // a fresh signup (KYC still gates earning/withdrawal).
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            affiliate_signup_guard,
+        ))
         // Loop 43 (E7 P3): admin authz before extractor
         // validation. Innermost layer, inside the CORS
         // route_layer below, so guard 401/403s carry the CORS
@@ -1661,6 +1771,9 @@ async fn main() -> anyhow::Result<()> {
     // as a one-shot account-enumeration timing tell.
     nook_backend::auth::prewarm_dummy_password_hash();
     let pool = db::connect_and_migrate(&config.database_url).await?;
+    // Affiliate webhook delivery worker (2026-12-16): drains the
+    // queued deliveries with backoff; see affiliate_studio.
+    nook_backend::routes::affiliate_studio::spawn_webhook_worker(pool.clone());
     let state = AppState {
         pool,
         jwt_secret: config.jwt_secret.clone(),
@@ -3330,6 +3443,136 @@ mod tests {
             .await
             .unwrap();
         assert!(head_bytes.is_empty());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn affiliate_signup_guard_program_off_and_auto_approve() {
+        // Program controls at registration (2026-12-16), through
+        // the real router: enabled=0 blocks a NEW signup (existing
+        // record still readable), approval_mode=auto approves a
+        // fresh signup at once, manual stays pending.
+        use tower::ServiceExt;
+        let dir = std::env::temp_dir().join(format!("nook-test-affguard-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let secret = "affguard-test-secret-0123456789abcdef";
+        let config = Config {
+            database_url: format!("sqlite://{}/test.db?mode=rwc", dir.display()),
+            jwt_secret: secret.to_string(),
+            port: 3001,
+            cors_origins: nook_backend::config::parse_cors_origins(None),
+            trust_proxy: TrustProxy::none(),
+        };
+        let pool = db::connect_and_migrate(&config.database_url)
+            .await
+            .expect("migrations must run");
+        for id in ["guard-u1", "guard-u2", "guard-u3"] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) \
+                 VALUES (?, ?, 'x', 'Guard', 'buyer')",
+            )
+            .bind(id)
+            .bind(format!("{id}@nook.test"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: secret.to_string(),
+        };
+        let app = build_router(state, &config);
+        let signup = |user: &'static str| {
+            let token = nook_backend::auth::encode_token(
+                user,
+                &format!("{user}@nook.test"),
+                "buyer",
+                secret,
+                None,
+            )
+            .unwrap();
+            let mut req = axum::http::Request::builder()
+                .method("POST")
+                .uri("/api/v1/affiliate/signup")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(axum::body::Body::from(
+                    r#"{"name":"Guard User","email":"g@nook.test","channel":"Influencer"}"#,
+                ))
+                .unwrap();
+            req.extensions_mut()
+                .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 245], 51234))));
+            req
+        };
+        let body_json = |res: Response| async move {
+            let status = res.status();
+            let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            (status, v)
+        };
+
+        // Manual (default): pending.
+        let (status, v) = body_json(app.clone().oneshot(signup("guard-u1")).await.unwrap()).await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        assert_eq!(v["data"]["status"], "pending");
+
+        // Program off: new signup refused, existing record passes.
+        sqlx::query("UPDATE affiliate_program_controls SET enabled=0 WHERE id=1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (status, v) = body_json(app.clone().oneshot(signup("guard-u2")).await.unwrap()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{v}");
+        assert!(
+            v["error"]["message"].as_str().unwrap().contains("paused"),
+            "{v}"
+        );
+        let (status, v) = body_json(app.clone().oneshot(signup("guard-u1")).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK, "existing record readable: {v}");
+        assert_eq!(v["data"]["already_signed_up"], true);
+
+        // Auto: fresh signup approved immediately, KYC note honest.
+        sqlx::query(
+            "UPDATE affiliate_program_controls SET enabled=1, approval_mode='auto' WHERE id=1",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (status, v) = body_json(app.clone().oneshot(signup("guard-u2")).await.unwrap()).await;
+        assert_eq!(status, StatusCode::CREATED, "{v}");
+        assert_eq!(v["data"]["status"], "approved");
+        assert_eq!(v["data"]["approval_mode"], "auto");
+        assert!(
+            v["data"]["approval_note"].as_str().unwrap().contains("KYC"),
+            "{v}"
+        );
+        let db_status: String =
+            sqlx::query_scalar("SELECT status FROM affiliates WHERE user_id='guard-u2'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(db_status, "approved");
+        // The earlier manual signup is untouched by auto mode.
+        let db_status: String =
+            sqlx::query_scalar("SELECT status FROM affiliates WHERE user_id='guard-u1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(db_status, "pending");
+
+        // Public leaderboard route is wired and needs no auth.
+        let mut req = axum::http::Request::builder()
+            .method("GET")
+            .uri("/api/v1/public/affiliate-leaderboard?period=week")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 245], 51234))));
+        let (status, v) = body_json(app.clone().oneshot(req).await.unwrap()).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        assert_eq!(v["data"]["period"], "week");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

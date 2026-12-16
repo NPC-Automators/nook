@@ -16,6 +16,7 @@
 <title>Affiliate Shop — Nook</title><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/market-assets/market.css"></head>
 <body><main class="wrap" id="shop"><p>Loading...</p><noscript><p>This affiliate shop needs JavaScript to load its products. Browse <a href="/commerce.html?view=affiliate">Nook Market affiliate programme</a> instead.</p></noscript></main><script>
 const slug=location.pathname.split('/').filter(Boolean).pop();
+const pslug=p=>{const s=String(p.name||'product').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'product';return '/product/'+s+'-'+encodeURIComponent(p.id)};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 fetch('/api/v1/public/affiliate-shop/'+encodeURIComponent(slug)).then(r=>r.json()).then(j=>{const d=j.data;
 document.title=d.title+' — Nook';var md=document.querySelector('meta[name="description"]');if(md&&d.bio)md.setAttribute('content',d.bio);var cn=document.querySelector('link[rel="canonical"]');if(cn)cn.setAttribute('href',location.origin+'/shop/'+encodeURIComponent(d.slug||slug));
@@ -23,6 +24,6 @@ document.getElementById('shop').innerHTML='<h1>'+esc(d.title)+'</h1><p>'+esc(d.b
 (d.cover_url?'<img alt="'+esc(d.title)+'" src="'+esc(d.cover_url)+'" style="width:100%;max-height:320px;object-fit:cover;border-radius:16px">':'')+
 '<div class="grid">'+d.products.map(p=>'<article class="card">'+(p.image_path?'<img alt="'+esc(p.name)+'" loading="lazy" src="'+esc(p.image_path)+'">':'')+
 '<h3>'+esc(p.name)+'</h3><p class="price">৳'+p.price+'</p><p>Stock '+p.stock+' · Rating '+p.rating+'</p>'+
-'<a class="btn" href="/commerce.html?view=product&id='+encodeURIComponent(p.id)+'&ref='+encodeURIComponent(d.affiliate_code)+'">Kintun</a></article>').join('')+'</div>';
+'<a class="btn" href="'+pslug(p)+'?ref='+encodeURIComponent(d.affiliate_code)+'">Kintun</a></article>').join('')+'</div>';
 }).catch(()=>document.getElementById('shop').innerHTML='<h1>Shop paoa jay nai</h1>');
 </script></body></html>
