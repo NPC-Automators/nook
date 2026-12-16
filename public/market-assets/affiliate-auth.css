@@ -35,7 +35,7 @@
 .afa-card-sub { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 0 0 22px; }
 .afa-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 22px; }
 .afa-tab { border: 1px solid transparent; background: var(--tile); color: var(--ink); font: inherit; font-size: 14.5px; font-weight: 700; padding: 13px 10px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s; min-height: 48px; }
-.afa-tab[aria-selected="true"] { background: var(--red); color: #fff; }
+.afa-tab[aria-selected="true"] { background: var(--red-text); color: #fff; } /* AA 5.18:1, --red is 3.48:1 */
 .afa-tab:hover:not([aria-selected="true"]) { background: var(--red-soft); }
 .afa-panel { animation: afa-in .16s ease-out; }
 .afa-panel[hidden] { display: none; }
@@ -81,6 +81,10 @@
 @media (max-width: 1100px) { .afa-art { display: none; } .afa-main { gap: 32px; } }
 @media (max-width: 900px) {
   .afa-main { grid-template-columns: 1fr; gap: 28px; padding: 28px 0 36px; align-items: start; }
+  /* Returning affiliates reach the sign-in form first; the promo /
+     benefits marketing follows below. Desktop split is unchanged. */
+  .afa-card { order: -1; }
+  .afa-promo { order: 0; }
   .afa-promo h1 { font-size: 34px; }
   .afa-benefits { grid-template-columns: repeat(3, 1fr); gap: 14px; }
   .afa-benefit { flex-direction: column; align-items: flex-start; gap: 9px; }
@@ -99,3 +103,18 @@
   .afa-foot nav { margin-left: 0; }
   .afa-input { font-size: 16px; }
 }
+
+/* Dark mode (body.af-dark, shared key nook-affiliate-dark): the
+   signed-out gate matches the dashboard shell. */
+body.af-dark .afa-page, body.af-dark .afa-head { background: #10131a; color: #f4f6f8; }
+body.af-dark .afa-card { background: #171a21; color: #f4f6f8; box-shadow: none; }
+body.af-dark .afa-input { background: #10131a; color: #f4f6f8; }
+body.af-dark .afa-tab { background: var(--tile); color: #f4f6f8; }
+body.af-dark .afa-tab[aria-selected="true"] { background: var(--red-text); color: #fff; }
+body.af-dark .afa-tab:hover:not([aria-selected="true"]), body.af-dark .afa-help:hover { background: var(--red-soft); }
+body.af-dark .afa-help, body.af-dark .afa-social a { background: #171a21; color: #f4f6f8; }
+body.af-dark .afa-social a:hover { background: var(--tile); }
+body.af-dark .afa-benefit-ico { background: var(--red-soft); color: #ffb59d; }
+body.af-dark .afa-badge { background: var(--ax-cream); color: #f4f6f8; }
+body.af-dark .afa-forgot, body.af-dark .afa-check a, body.af-dark .afa-switch button,
+body.af-dark .afa-back:hover, body.af-dark .afa-foot nav a:hover { color: #ffb59d; }

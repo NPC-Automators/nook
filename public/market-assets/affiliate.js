@@ -86,10 +86,33 @@ const ICONS = {
   shield: '<path d="M12 3l7 2.5V11c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V5.5Z"/><path d="m9 11.5 2.2 2.2L15.5 9.5"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>',
   lock: '<rect x="4.5" y="11" width="15" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0Z"/><path d="M7 5H4a1 1 0 0 0-1 1c0 2.2 1.8 4 4 4M17 5h3a1 1 0 0 1 1 1c0 2.2-1.8 4-4 4"/>',
   eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c6.5 0 10 6 10 6a17.6 17.6 0 0 1-3.2 3.5M6.6 6.9A16.9 16.9 0 0 0 2 12s3.5 6 10 6c1.5 0 2.9-.3 4.1-.9"/>',
 };
 export const icon = (name, cls = "af-ico") =>
   `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+
+/* Dark mode: one shared localStorage key. The studio preferences
+   checkbox writes the same key ("1"/"0"); affiliate.html applies it
+   inline before first paint and this re-applies it on boot, so every
+   affiliate page (gate included) matches even before studio loads.
+   Accept the common truthy spellings so either writer syncs. */
+const DARK_KEY = "nook-affiliate-dark";
+function applyDarkMode() {
+  let on = false;
+  try { on = ["1", "true", "dark", "yes", "on"].includes(String(localStorage.getItem(DARK_KEY) || "").toLowerCase()); } catch {}
+  document.body?.classList.toggle("af-dark", on);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", on ? "#10131a" : "#F45116");
+  return on;
+}
+applyDarkMode();
+/* Persist any later toggle (e.g. studio prefs flipping body.af-dark)
+   back to the shared key, so the choice survives reload/navigation. */
+if (document.body && window.MutationObserver) {
+  new MutationObserver(() => {
+    try { localStorage.setItem(DARK_KEY, document.body.classList.contains("af-dark") ? "1" : "0"); } catch {}
+  }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+}
 
 let toastTimer = 0;
 export function toast(message) {
@@ -108,17 +131,20 @@ export function toast(message) {
 }
 
 /* ---------------- routing ---------------- */
+/* Order is grouped Earn -> Promote -> Grow -> Account so the group
+   headings studio design() injects from data-nav stay contiguous
+   (one heading per group, never repeated). Icons are distinct SVGs. */
 const SECTIONS = [
   { name: "dashboard", icon: "home", label: () => t("Overview", "ওভারভিউ"), title: () => t("Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড"), desc: () => t("Track your performance and grow your earnings with Nook.", "আপনার পারফরম্যান্স দেখুন এবং Nook-এর সঙ্গে আয় বাড়ান।") },
-  { name: "products", icon: "box", label: () => t("Products", "পণ্য"), title: () => t("Products", "পণ্য"), desc: () => t("Browse products to promote and generate your affiliate links.", "প্রচারের জন্য পণ্য দেখুন এবং অ্যাফিলিয়েট লিংক তৈরি করুন।"), module: "affiliate-products.js" },
-  { name: "links", icon: "link", label: () => t("My Links", "আমার লিংক"), title: () => t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক"), desc: () => t("Your links and how each one performs.", "আপনার লিংক ও প্রতিটির পারফরম্যান্স।"), module: "affiliate-links.js" },
   { name: "earnings", icon: "wallet", label: () => t("Earnings", "আয়"), title: () => t("Earnings", "আয়"), desc: () => t("Commission earned, pending, approved and rejected.", "অর্জিত, অপেক্ষমাণ, অনুমোদিত ও প্রত্যাখ্যাত কমিশন।"), module: "affiliate-links.js" },
   { name: "payments", icon: "card", label: () => t("Payments", "পেমেন্ট"), title: () => t("Payments", "পেমেন্ট"), desc: () => t("Payment methods and withdrawal requests.", "পেমেন্ট পদ্ধতি ও উত্তোলনের অনুরোধ।"), module: "affiliate-money.js" },
-  { name: "orders", icon: "box", label: () => t("Orders", "অর্ডার"), title: () => t("Referred Orders", "রেফার করা অর্ডার"), desc: () => t("Orders placed through your links and their commission status.", "আপনার লিংক দিয়ে দেওয়া অর্ডার ও তার কমিশনের অবস্থা।"), module: "affiliate-insights.js" },
-  { name: "analytics", icon: "link", label: () => t("Analytics", "অ্যানালিটিক্স"), title: () => t("Analytics", "অ্যানালিটিক্স"), desc: () => t("Clicks, orders, conversion and earnings by product, source and link.", "পণ্য, উৎস ও লিংক অনুযায়ী ক্লিক, অর্ডার, কনভার্সন ও আয়।"), module: "affiliate-insights.js" },
-  { name: "leaderboard", icon: "shield", label: () => t("Leaderboard", "লিডারবোর্ড"), title: () => t("Leaderboard", "লিডারবোর্ড"), desc: () => t("Weekly and monthly affiliate ranking. Champion bonus is not decided yet (Demo).", "সাপ্তাহিক ও মাসিক অ্যাফিলিয়েট র‍্যাংকিং। চ্যাম্পিয়ন বোনাস এখনো ঠিক হয়নি (ডেমো)।"), module: "affiliate-insights.js" },
-  { name: "growth", icon: "link", label: () => t("Growth", "গ্রোথ"), title: () => t("Growth Tools", "গ্রোথ টুলস"), desc: () => t("Banners, referral, campaigns, API tokens and demo commission tiers.", "ব্যানার, রেফারেল, ক্যাম্পেইন, API টোকেন ও ডেমো কমিশন ধাপ।"), module: "affiliate-growth.js" },
-  { name: "guide", icon: "shield", label: () => t("Guide", "গাইড"), title: () => t("Affiliate Guide", "অ্যাফিলিয়েট গাইড"), desc: () => t("How to create a link, share it, track results and request a withdrawal.", "কীভাবে লিংক তৈরি, শেয়ার, ফলাফল দেখা ও উত্তোলনের অনুরোধ করবেন।"), module: "affiliate-guide.js" },
+  { name: "orders", icon: "cart", label: () => t("Orders", "অর্ডার"), title: () => t("Referred Orders", "রেফার করা অর্ডার"), desc: () => t("Orders placed through your links and their commission status.", "আপনার লিংক দিয়ে দেওয়া অর্ডার ও তার কমিশনের অবস্থা।"), module: "affiliate-insights.js" },
+  { name: "products", icon: "box", label: () => t("Products", "পণ্য"), title: () => t("Products", "পণ্য"), desc: () => t("Browse products to promote and generate your affiliate links.", "প্রচারের জন্য পণ্য দেখুন এবং অ্যাফিলিয়েট লিংক তৈরি করুন।"), module: "affiliate-products.js" },
+  { name: "links", icon: "link", label: () => t("My Links", "আমার লিংক"), title: () => t("My Affiliate Links", "আমার অ্যাফিলিয়েট লিংক"), desc: () => t("Your links and how each one performs.", "আপনার লিংক ও প্রতিটির পারফরম্যান্স।"), module: "affiliate-links.js" },
+  { name: "analytics", icon: "chart", label: () => t("Analytics", "অ্যানালিটিক্স"), title: () => t("Analytics", "অ্যানালিটিক্স"), desc: () => t("Clicks, orders, conversion and earnings by product, source and link.", "পণ্য, উৎস ও লিংক অনুযায়ী ক্লিক, অর্ডার, কনভার্সন ও আয়।"), module: "affiliate-insights.js" },
+  { name: "leaderboard", icon: "trophy", label: () => t("Leaderboard", "লিডারবোর্ড"), title: () => t("Leaderboard", "লিডারবোর্ড"), desc: () => t("Weekly and monthly affiliate ranking. Champion bonus is not decided yet (Demo).", "সাপ্তাহিক ও মাসিক অ্যাফিলিয়েট র‍্যাংকিং। চ্যাম্পিয়ন বোনাস এখনো ঠিক হয়নি (ডেমো)।"), module: "affiliate-insights.js" },
+  { name: "growth", icon: "bolt", label: () => t("Growth", "গ্রোথ"), title: () => t("Growth Tools", "গ্রোথ টুলস"), desc: () => t("Banners, referral, campaigns, API tokens and demo commission tiers.", "ব্যানার, রেফারেল, ক্যাম্পেইন, API টোকেন ও ডেমো কমিশন ধাপ।"), module: "affiliate-growth.js" },
+  { name: "guide", icon: "help", label: () => t("Guide", "গাইড"), title: () => t("Affiliate Guide", "অ্যাফিলিয়েট গাইড"), desc: () => t("How to create a link, share it, track results and request a withdrawal.", "কীভাবে লিংক তৈরি, শেয়ার, ফলাফল দেখা ও উত্তোলনের অনুরোধ করবেন।"), module: "affiliate-guide.js" },
   { name: "account", icon: "user", label: () => t("Account", "অ্যাকাউন্ট"), title: () => t("Account", "অ্যাকাউন্ট"), desc: () => t("Profile, KYC, notifications and support.", "প্রোফাইল, KYC, বিজ্ঞপ্তি ও সহায়তা।"), module: "affiliate-account.js" },
 ];
 const sectionOf = (name) => SECTIONS.find((s) => s.name === name) || SECTIONS[0];
@@ -195,10 +221,12 @@ function shellHTML() {
       <main class="af-content" id="af-content"></main>
     </div>
     <nav class="af-bottom-nav" aria-label="${t("Affiliate menu", "অ্যাফিলিয়েট মেনু")}">
-      ${["dashboard", "products", "links", "orders", "earnings", "account"]
-        .map((n) => SECTIONS.find((x) => x.name === n))
-        .filter(Boolean)
-        .map((s) => `<a href="/affiliate.html?section=${s.name}" data-nav="${s.name}">${icon(s.icon)}<span>${esc(s.label())}</span></a>`).join("")}
+      ${[["dashboard", t("Overview", "ওভারভিউ")], ["products", t("Products", "পণ্য")],
+          ["links", t("Links", "লিংক")], ["payments", t("Payments", "পেমেন্ট")],
+          ["account", t("Account", "অ্যাকাউন্ট")]]
+        .map(([n, short]) => ({ s: SECTIONS.find((x) => x.name === n), short }))
+        .filter((x) => x.s)
+        .map(({ s, short }) => `<a href="/affiliate.html?section=${s.name}" data-nav="${s.name}" aria-label="${esc(s.label())}">${icon(s.icon)}<span>${esc(short)}</span></a>`).join("")}
     </nav>
   </div>`;
 }
@@ -528,6 +556,9 @@ function applyHTML() {
         <select class="af-select" name="channel" required>
           ${CHANNELS.map((c) => `<option value="${esc(c)}">${esc(t(c, CHANNEL_BN[c] || c))}</option>`).join("")}
         </select></label>
+      <details class="af-optional">
+        <summary>${t("Optional details", "ঐচ্ছিক তথ্য")} <span class="af-muted">${t("(social links, followers, note)", "(সোশ্যাল লিংক, ফলোয়ার, নোট)")}</span></summary>
+        <div class="af-form af-optional-fields">
       <label class="af-field">${t("Facebook page (optional)", "Facebook page (ঐচ্ছিক)")}<input class="af-input" name="facebook_page" maxlength="300" placeholder="facebook.com/yourpage"></label>
       <label class="af-field">${t("Instagram (optional)", "Instagram (ঐচ্ছিক)")}<input class="af-input" name="instagram" maxlength="300" placeholder="instagram.com/yourname"></label>
       <label class="af-field">${t("YouTube (optional)", "YouTube (ঐচ্ছিক)")}<input class="af-input" name="youtube" maxlength="300" placeholder="youtube.com/@yourchannel"></label>
@@ -535,6 +566,8 @@ function applyHTML() {
       <label class="af-field">${t("Followers (optional)", "ফলোয়ার সংখ্যা (ঐচ্ছিক)")}<input class="af-input" name="followers" type="number" min="0"></label>
       <label class="af-field">${t("Anything we should know? (optional)", "আমাদের কি কিছু জানা উচিত? (ঐচ্ছিক)")}
         <textarea class="af-textarea" name="note" rows="3" maxlength="500" placeholder="${t("Your audience, page or site — optional", "আপনার দর্শক, পাতা বা সাইট — ঐচ্ছিক")}"></textarea></label>
+        </div>
+      </details>
       <p class="af-note">${t("Before joining, read the", "যোগ দেওয়ার আগে পড়ুন")} <a href="/affiliate-terms.html" target="_blank" rel="noopener">${t("Affiliate Terms and Rules", "অ্যাফিলিয়েট শর্ত ও নিয়ম")}</a>. ${t("Demo rates shown anywhere are examples only, not a promise.", "কোথাও দেখানো ডেমো হার শুধু উদাহরণ, প্রতিশ্রুতি নয়।")}</p>
       <p class="af-form-error" id="af-apply-error" role="alert" hidden></p>
       <button class="af-btn" type="submit">${t("Register interest", "আগ্রহ নিবন্ধন করুন")}</button>
@@ -783,22 +816,24 @@ async function renderDashboard(container, c) {
   const ordersSeries = series.map((s) => Number(s.orders) || 0);
   const isEmpty = !(Number(d?.clicks) || Number(d?.orders) || Number(d?.earnings_taka)
     || Number(d?.unique_visitors) || Number(d?.product_views));
+  const hasField = (v) => v != null && Number.isFinite(Number(v));
+  /* Money first: available balance (when the API carries it) and
+     total earnings lead, then clicks/orders/conversion. */
   const kpis = [
-    { icon: "click", label: t("Total Clicks", "মোট ক্লিক"), value: num(d?.clicks), spark: sparkline(clicksSeries) },
-    { icon: "cart", label: t("Total Orders", "মোট অর্ডার"), value: num(d?.orders), spark: sparkline(ordersSeries) },
-    { icon: "wallet", label: t("Total Earnings", "মোট আয়"), value: money(d?.earnings_taka), spark: "" },
-    { icon: "percent", label: t("Conversion Rate", "কনভার্সন হার"), value: pct(d?.conversion_rate), spark: "" },
-  ];
+    hasField(d?.available_balance_taka) && { icon: "wallet", label: t("Available Balance", "উত্তোলনযোগ্য ব্যালান্স"), value: money(d.available_balance_taka), sub: t("Ready to withdraw", "উত্তোলনের জন্য প্রস্তুত"), spark: "" },
+    { icon: "wallet", label: t("Total Earnings", "মোট আয়"), value: money(d?.earnings_taka), sub: rangeLabel(), spark: "" },
+    { icon: "click", label: t("Total Clicks", "মোট ক্লিক"), value: num(d?.clicks), sub: rangeLabel(), spark: sparkline(clicksSeries) },
+    { icon: "cart", label: t("Total Orders", "মোট অর্ডার"), value: num(d?.orders), sub: rangeLabel(), spark: sparkline(ordersSeries) },
+    { icon: "percent", label: t("Conversion Rate", "কনভার্সন হার"), value: pct(d?.conversion_rate), sub: rangeLabel(), spark: "" },
+  ].filter(Boolean);
   /* Journey + money metrics: shown only when the dashboard response
      actually carries the field (older backend = no card, never a
      fake 0). Windowed figures get the range label; balance/paid are
      all-time, so they say so instead. */
-  const hasField = (v) => v != null && Number.isFinite(Number(v));
   const extraKpis = [
     hasField(d?.unique_visitors) && { icon: "user", label: t("Unique Visitors", "অনন্য ভিজিটর"), value: num(d.unique_visitors), sub: rangeLabel() },
     hasField(d?.product_views) && { icon: "eye", label: t("Product Views", "পণ্য দেখা"), value: num(d.product_views), sub: rangeLabel() },
     hasField(d?.delivered_orders) && { icon: "check", label: t("Delivered Orders", "ডেলিভারি হওয়া অর্ডার"), value: num(d.delivered_orders), sub: rangeLabel() },
-    hasField(d?.available_balance_taka) && { icon: "wallet", label: t("Available Balance", "উত্তোলনযোগ্য ব্যালান্স"), value: money(d.available_balance_taka), sub: t("Ready to withdraw", "উত্তোলনের জন্য প্রস্তুত") },
     hasField(d?.paid_taka) && { icon: "card", label: t("Paid Out", "পরিশোধিত"), value: money(d.paid_taka), sub: t("All time", "সর্বমোট") },
   ].filter(Boolean);
   const top = Array.isArray(d?.top_products) ? d.top_products.slice(0, 5) : [];
@@ -811,16 +846,16 @@ async function renderDashboard(container, c) {
       ${kpis.map((k) => `<div class="af-card af-kpi">
         <span class="af-kpi-ico">${icon(k.icon)}</span>
         <div><div class="af-kpi-label">${esc(k.label)}</div><div class="af-kpi-value">${esc(k.value)}</div>
-        <div class="af-kpi-sub">${esc(rangeLabel())}</div></div>${k.spark}</div>`).join("")}
+        <div class="af-kpi-sub">${esc(k.sub)}</div></div>${k.spark}</div>`).join("")}
     </div>
+    ${isEmpty ? `<div class="af-banner">${icon("link")}<p>${t("No tracked activity yet. Browse products and generate your first affiliate link to start.", "এখনো কোনো ট্র্যাক করা কার্যকলাপ নেই। পণ্য দেখে আপনার প্রথম অ্যাফিলিয়েট লিংক তৈরি করে শুরু করুন।")}
+      <button class="af-view-all" data-nav="products">${t("Browse products", "পণ্য দেখুন")} →</button></p></div>` : ""}
     ${extraKpis.length ? `<div class="af-kpis" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
       ${extraKpis.map((k) => `<div class="af-card af-kpi">
         <span class="af-kpi-ico">${icon(k.icon)}</span>
         <div><div class="af-kpi-label">${esc(k.label)}</div><div class="af-kpi-value">${esc(k.value)}</div>
         <div class="af-kpi-sub">${esc(k.sub)}</div></div></div>`).join("")}
     </div>` : ""}
-    ${isEmpty ? `<div class="af-banner">${icon("link")}<p>${t("No tracked activity yet. Browse products and generate your first affiliate link to start.", "এখনো কোনো ট্র্যাক করা কার্যকলাপ নেই। পণ্য দেখে আপনার প্রথম অ্যাফিলিয়েট লিংক তৈরি করে শুরু করুন।")}
-      <button class="af-view-all" data-nav="products">${t("Browse products", "পণ্য দেখুন")} →</button></p></div>` : ""}
     <div class="af-dash-mid">
       <section class="af-card" aria-label="${t("Performance Overview", "পারফরম্যান্স ওভারভিউ")}">
         <div class="af-card-head"><h3>${icon("chart")}${t("Performance Overview", "পারফরম্যান্স ওভারভিউ")}</h3>
@@ -891,6 +926,7 @@ registry.set("dashboard", renderDashboard);
 
 /* ---------------- boot ---------------- */
 async function boot(fetchIdentity = true) {
+  applyDarkMode();
   const root = document.getElementById("af-root");
   document.documentElement.lang = storeLanguage();
   if (fetchIdentity) {

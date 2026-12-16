@@ -1684,7 +1684,7 @@ const META_DESC = {
   protection: ["Buyer Protection on Nook Market — cover for items that do not arrive, arrive damaged, or are not as described.", "Nook Market-এ ক্রেতা সুরক্ষা — পণ্য না পৌঁছালে, ক্ষতিগ্রস্ত অবস্থায় পৌঁছালে, বা বর্ণনার সঙ্গে না মিললে সুরক্ষা।"],
   ipr: ["Report intellectual-property infringement on Nook Market.", "Nook Market-এ মেধাস্বত্ব লঙ্ঘনের প্রতিবেদন করুন।"],
   transparency: ["Nook Market Transparency Center — how the marketplace works and how listings are handled.", "Nook Market স্বচ্ছতা কেন্দ্র — মার্কেটপ্লেস কীভাবে কাজ করে এবং তালিকা কীভাবে পরিচালিত হয়।"],
-  affiliate: ["Nook Market affiliate programme — promote products and earn commission on sales through your code.", "Nook Market অ্যাফিলিয়েট প্রোগ্রাম — পণ্য প্রচার করুন এবং আপনার কোডের মাধ্যমে বিক্রিতে কমিশন পান।"],
+  affiliate: ["Nook Market affiliate programme in Bangladesh — invite-only pilot with manual approval. Approved affiliates create tracking links and earn commission per campaign; no fixed rate is promised.", "বাংলাদেশে Nook Market অ্যাফিলিয়েট প্রোগ্রাম — শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম, অনুমোদন ম্যানুয়াল। অনুমোদিত অ্যাফিলিয়েটরা ট্র্যাকিং লিংক তৈরি করেন এবং ক্যাম্পেইন অনুযায়ী কমিশন পান; কোনো নির্দিষ্ট হারের প্রতিশ্রুতি নেই।"],
   categories: ["Browse all categories on Nook Market, a marketplace for Bangladesh. Prices are shown in taka (BDT).", "Nook Market-এর সব বিভাগ দেখুন — বাংলাদেশের একটি মার্কেটপ্লেস। দাম টাকায় (BDT) দেখানো হয়।"],
   seller: ["Sell on Nook Market — open a store and list products for buyers in Bangladesh.", "Nook Market-এ বিক্রি করুন — দোকান খুলুন এবং বাংলাদেশের ক্রেতাদের জন্য পণ্য তালিকাভুক্ত করুন।"],
   wholesale: ["Wholesale on Nook Market — volume pricing and supplier listings for Bangladesh.", "Nook Market-এ পাইকারি — বাংলাদেশের জন্য ভলিউম দাম ও সরবরাহকারীদের তালিকা।"],
@@ -1735,7 +1735,7 @@ const META_TITLE = {
   protection: ["Buyer protection", "ক্রেতা সুরক্ষা"],
   ipr: ["Report IPR infringement", "আইপিআর লঙ্ঘনের অভিযোগ জানান"],
   transparency: ["Transparency Center", "স্বচ্ছতা কেন্দ্র"],
-  affiliate: ["Affiliate programme", "অ্যাফিলিয়েট প্রোগ্রাম"],
+  affiliate: ["Nook Affiliate Programme in Bangladesh", "বাংলাদেশে নুক অ্যাফিলিয়েট প্রোগ্রাম"],
   seller: ["Seller Center", "বিক্রেতা কেন্দ্র"],
 };
 const META_GATED_VIEWS = new Set([
@@ -1755,7 +1755,13 @@ const META_KNOWN_VIEWS = new Set([
 // Nook — foreign-tax / Korea-bank / quarantine notices whose own
 // titles say "Not applicable to Nook", plus the coupon articles
 // while coupons are decided OFF (coupon-coins stays indexable:
-// coins are still live). They stay readable at their URL but
+// coins are still live). Affiliate SEO (2026-12-16):
+// "coupon-affiliate" ("Do you have an Affiliate Program?") is NOT
+// a coupon article — its body describes the live invite-only
+// affiliate programme — so it was removed from this set: it is
+// indexable and joins the sitemap via the articles loop in
+// buildSitemap. Every other article below is unchanged. They
+// stay readable at their URL but
 // ship noindex + self-canonical, hreflang dropped, and leave
 // the sitemap (sendSitemap) until coupons return / a notice
 // becomes applicable. Rendered half: pinned in
@@ -1764,7 +1770,7 @@ const META_NOINDEX_HELP_ARTICLES = new Set([
   "tax-korea", "tax-eu", "tax-nz", "tax-astep",
   "refund-korea-bank", "rules-quarantine",
   "coupon-apply", "coupon-why-not", "coupon-get",
-  "coupon-affiliate", "coupon-combine", "coupon-not-received",
+  "coupon-combine", "coupon-not-received",
   "rules-coupon-terms",
 ]);
 // Council Loop 37 (S2): client search/filter/pagination params.
@@ -1779,6 +1785,77 @@ const FILTER_NOINDEX_PARAMS = [
   "page", "sort", "brand", "rating", "seller", "deal", "stock",
   "deals",
 ];
+// Affiliate SEO (2026-12-16): programme copy shared by the
+// server-rendered initial HTML (injectCommerceMeta) and the
+// FAQPage JSON-LD. The strings mirror the visible suite.js
+// affiliatePage() copy verbatim (EN + BN) so crawlers, schema
+// and JS readers all see the same honest terms: invite-only
+// pilot, manual approval, dashboard tracking links for approved
+// affiliates, approval + KYC before earning/withdrawing, and
+// commission per campaign with no fixed rate promised (any
+// Demo-labelled figure is an example). Keep in sync with
+// suite.js affiliatePage() when either side changes.
+// Canonical decision: /commerce.html?view=affiliate stays the
+// canonical programme URL everywhere (canonical/OG/hreflang/
+// sitemap/breadcrumbs) because suite routing keys off ?view=;
+// /affiliate-programme[/] 301-redirects to it (see router),
+// preserving lang and other query params.
+const AFFILIATE_PROGRAMME_COPY = {
+  en: {
+    crumb: "Affiliate programme",
+    home: "Home",
+    h1: "Nook Affiliate Programme in Bangladesh",
+    summary:
+      "Promote Nook products to your audience in Bangladesh. The programme is an invite-only pilot with manual approval; approved affiliates create tracking links in the dashboard, and commission is set per campaign with no fixed rate promised.",
+    pilotHeading: "Invite-only pilot",
+    pilotBody:
+      "Nook's product-affiliate programme is an invite-only pilot with manual approval. Register your interest below; approved affiliates can create tracking links in the Affiliate Dashboard and share them in their channels. Approval and KYC verification are required before earning commission or withdrawing. Commission rates are set per campaign — there is no fixed rate promised on this page, and any figure labelled Demo is an example, not a promised rate.",
+    termsLabel: "Read the Affiliate Terms and Rules",
+    dashboardLabel: "Open Affiliate Dashboard",
+    stepsHeading: "Promote and earn in 4 simple steps",
+    steps: [
+      ["1. Choose products and create tracking links", "Approved affiliates pick products from the live Nook catalogue and create tracking links in the Affiliate Dashboard."],
+      ["2. Promote in your channels", "Share your links where your audience already is — any of the 8 channels below."],
+      ["3. Bring more traffic and orders", "Orders that come through your links can count toward commission, subject to approval, KYC verification and the campaign terms."],
+      ["4. Get commission", "Commission is set per campaign, with no fixed rate promised. Earning and withdrawal require approval and KYC verification; any figure labelled Demo is an example, not a promised rate."],
+    ],
+    faqHeading: "Frequently asked questions",
+    faqs: [
+      ["How does the Affiliate Program work?", "The programme is an invite-only pilot with manual approval. Approved affiliates choose products from the Nook catalogue, create tracking links in the Affiliate Dashboard, share them in their channels, and can earn commission on orders that come through those links, subject to approval, KYC verification and the campaign terms."],
+      ["Who can join?", "The pilot is invite-only. Anyone who can promote products to an audience in Bangladesh can register interest; approval is manual, and approval plus KYC verification are required before earning commission or withdrawing."],
+      ["What commission rate will I earn?", "Commission rates are set per campaign, so no fixed rate is promised on this page. Any figure labelled Demo in the dashboard is an example, not a promised rate."],
+      ["What kind of support does Nook provide?", "Approved affiliates get the Affiliate Dashboard for tracking links, clicks, orders and earnings, and help through the Help Center. An affiliate API and real-time order pushes are not available yet."],
+      ["How do I join?", "Fill in the register-interest form above — it is sent to Nook under your account, so you need to be signed in. Approval is manual; read the Affiliate Terms and Rules before you start, and complete KYC verification before earning or withdrawing."],
+    ],
+  },
+  bn: {
+    crumb: "অ্যাফিলিয়েট প্রোগ্রাম",
+    home: "হোম",
+    h1: "বাংলাদেশে নুক অ্যাফিলিয়েট প্রোগ্রাম",
+    summary:
+      "বাংলাদেশে আপনার দর্শকদের কাছে নুকের পণ্য প্রচার করুন। প্রোগ্রামটি শুধু আমন্ত্রিতদের জন্য পরীক্ষামূলক এবং অনুমোদন ম্যানুয়াল; অনুমোদিত অ্যাফিলিয়েটরা ড্যাশবোর্ডে ট্র্যাকিং লিংক তৈরি করেন, এবং কমিশন নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী — কোনো নির্দিষ্ট হারের প্রতিশ্রুতি দেওয়া হয় না।",
+    pilotHeading: "শুধু আমন্ত্রিতদের পরীক্ষামূলক প্রোগ্রাম",
+    pilotBody:
+      "নুকের পণ্য-অ্যাফিলিয়েট প্রোগ্রাম শুধু আমন্ত্রিতদের জন্য পরীক্ষামূলক এবং অনুমোদন ম্যানুয়াল। নিচে আপনার আগ্রহ নিবন্ধন করুন; অনুমোদিত অ্যাফিলিয়েটরা অ্যাফিলিয়েট ড্যাশবোর্ডে ট্র্যাকিং লিংক তৈরি করে নিজের চ্যানেলে শেয়ার করতে পারেন। কমিশন অর্জন বা উত্তোলনের আগে অনুমোদন ও KYC যাচাই প্রয়োজন। কমিশনের হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী — এই পাতায় কোনো নির্দিষ্ট হারের প্রতিশ্রুতি দেওয়া হয় না, এবং Demo লেখা কোনো সংখ্যা উদাহরণ মাত্র, প্রতিশ্রুত হার নয়।",
+    termsLabel: "অ্যাফিলিয়েট শর্তাবলি পড়ুন",
+    dashboardLabel: "অ্যাফিলিয়েট ড্যাশবোর্ড খুলুন",
+    stepsHeading: "৪টি সহজ ধাপে প্রচার করুন ও আয় করুন",
+    steps: [
+      ["১. পণ্য বেছে নিন ও ট্র্যাকিং লিংক তৈরি করুন", "অনুমোদিত অ্যাফিলিয়েটরা লাইভ নুক ক্যাটালগ থেকে পণ্য বেছে অ্যাফিলিয়েট ড্যাশবোর্ডে ট্র্যাকিং লিংক তৈরি করেন।"],
+      ["২. আপনার চ্যানেলে প্রচার করুন", "আপনার দর্শক যেখানে আছেন সেখানে আপনার লিংক শেয়ার করুন — নিচের ৮টি চ্যানেলের যেকোনোটিতে।"],
+      ["৩. আরও ট্র্যাফিক ও অর্ডার আনুন", "আপনার লিংক দিয়ে আসা অর্ডার অনুমোদন, KYC যাচাই ও ক্যাম্পেইনের শর্ত সাপেক্ষে কমিশনে গোনা হতে পারে।"],
+      ["৪. কমিশন পান", "কমিশন নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী, কোনো নির্দিষ্ট হারের প্রতিশ্রুতি নেই। অর্জন ও উত্তোলনের জন্য অনুমোদন ও KYC যাচাই প্রয়োজন; Demo লেখা কোনো সংখ্যা উদাহরণ মাত্র, প্রতিশ্রুত হার নয়।"],
+    ],
+    faqHeading: "সচরাচর জিজ্ঞাসিত প্রশ্ন",
+    faqs: [
+      ["অ্যাফিলিয়েট প্রোগ্রাম কীভাবে কাজ করে?", "প্রোগ্রামটি শুধু আমন্ত্রিতদের জন্য পরীক্ষামূলক এবং অনুমোদন ম্যানুয়াল। অনুমোদিত অ্যাফিলিয়েটরা নুক ক্যাটালগ থেকে পণ্য বেছে অ্যাফিলিয়েট ড্যাশবোর্ডে ট্র্যাকিং লিংক তৈরি করেন, নিজের চ্যানেলে শেয়ার করেন, এবং অনুমোদন, KYC যাচাই ও ক্যাম্পেইনের শর্ত সাপেক্ষে সেই লিংক দিয়ে আসা অর্ডারে কমিশন পেতে পারেন।"],
+      ["কে যোগ দিতে পারেন?", "পাইলট শুধু আমন্ত্রিতদের জন্য। বাংলাদেশে দর্শকদের কাছে পণ্য প্রচার করতে পারেন এমন যে কেউ আগ্রহ নিবন্ধন করতে পারেন; অনুমোদন ম্যানুয়াল, এবং কমিশন অর্জন বা উত্তোলনের আগে অনুমোদন ও KYC যাচাই প্রয়োজন।"],
+      ["আমি কত কমিশন পাব?", "কমিশনের হার নির্ধারণ হয় ক্যাম্পেইন অনুযায়ী, তাই এই পাতায় কোনো নির্দিষ্ট হারের প্রতিশ্রুতি দেওয়া হয় না। ড্যাশবোর্ডে Demo লেখা কোনো সংখ্যা উদাহরণ মাত্র, প্রতিশ্রুত হার নয়।"],
+      ["নুক কী ধরনের সহায়তা দেয়?", "অনুমোদিত অ্যাফিলিয়েটরা ট্র্যাকিং লিংক, ক্লিক, অর্ডার ও আয়ের জন্য অ্যাফিলিয়েট ড্যাশবোর্ড পান, এবং সহায়তা পান সহায়তা কেন্দ্র থেকে। অ্যাফিলিয়েট API ও রিয়েল-টাইম অর্ডার পুশ এখনো উপলব্ধ নয়।"],
+      ["আমি কীভাবে যোগ দেব?", "উপরের আগ্রহ নিবন্ধনের ফর্মটি পূরণ করুন — এটি আপনার অ্যাকাউন্টে নুকে পাঠানো হবে, তাই সাইন ইন থাকতে হবে। অনুমোদন ম্যানুয়াল; শুরু করার আগে অ্যাফিলিয়েট শর্তাবলি পড়ুন, এবং অর্জন বা উত্তোলনের আগে KYC যাচাই সম্পন্ন করুন।"],
+    ],
+  },
+};
 // Council Loop 38 (S4, E5 P3): the taxonomy names the tech
 // department "Electronics" (BN ইলেকট্রনিকস) — byte-identical
 // to the electronics alias landing (tech+phones+computers+
@@ -3075,6 +3152,17 @@ async function injectCommerceMeta(html, request, url) {
     // script escaping rule has no exceptions). Anchor is the
     // exact `var metaDesc = {` opener; if the shell drifts the
     // static head above still stands for non-JS crawlers.
+    // Affiliate SEO (2026-12-16) rendered half: syncMeta's own
+    // affiliate pair predates the Bangladesh title/description
+    // above and would overwrite the static description pre-paint.
+    // Swap that one exact pair for META_DESC.affiliate; if the
+    // shell drifts the static head still stands for non-JS
+    // crawlers. Canonical/OG/hreflang need no patch: the
+    // canonical programme URL is this same ?view=affiliate URL.
+    .replace(
+      '"affiliate": ["Nook Market affiliate programme — promote products and earn commission on sales through your code.", "Nook Market অ্যাফিলিয়েট প্রোগ্রাম — পণ্য প্রচার করুন এবং আপনার কোডের মাধ্যমে বিক্রিতে কমিশন পান।"],',
+      () => `"affiliate": ${jsonForInlineScript(META_DESC.affiliate)},`,
+    )
     .replace(
       "var metaDesc = {",
       () =>
@@ -3395,13 +3483,62 @@ async function injectCommerceMeta(html, request, url) {
         "transparency", "affiliate", "superdeals",
       ].includes(view)
     ) {
-      const name = titleName(view);
+      const name =
+        view === "affiliate"
+          ? AFFILIATE_PROGRAMME_COPY[bn ? "bn" : "en"].crumb
+          : titleName(view);
       if (name) crumbs = [homeItem, [name, canonical]];
       if (view === "returns-policy") {
         faq = faqLd(meta.returnsFaq.map((entry) => [entry.q[bn ? 1 : 0], entry.a[bn ? 1 : 0]]));
       }
+      if (view === "affiliate") {
+        // FAQPage matching the visible programme FAQ verbatim
+        // (AFFILIATE_PROGRAMME_COPY mirrors suite.js copy).
+        faq = faqLd(AFFILIATE_PROGRAMME_COPY[bn ? "bn" : "en"].faqs);
+      }
     }
     out = injectLd(out, [breadcrumbLd(crumbs), faq]);
+  }
+  if (view === "affiliate") {
+    // Affiliate SEO (2026-12-16): crawlable programme content in
+    // the initial HTML. The commerce shell's #suite-main ships
+    // only a loading skeleton, so non-JS crawlers saw no H1,
+    // summary, steps or FAQ. Inject the same copy suite.js
+    // renders (AFFILIATE_PROGRAMME_COPY) inside #suite-main;
+    // suite paint replaces #suite-main innerHTML (skeleton, then
+    // the live page with the register-interest form), so JS
+    // readers never see duplicate content and the text cannot
+    // cloak-mismatch the rendered page. Explicit ?lang=bn gets
+    // the BN copy; a stored-BN reader is corrected by the JS
+    // render, exactly as with the static head above.
+    const copy = AFFILIATE_PROGRAMME_COPY[bn ? "bn" : "en"];
+    const escText = (value) => escapeAttr(value);
+    const ssr =
+      `<nav class="crumb" aria-label="Breadcrumb"><a href="/">${escText(copy.home)}</a><span aria-hidden="true">›</span><span>${escText(copy.crumb)}</span></nav>` +
+      `<div class="suite-heading"><div><h1>${escText(copy.h1)}</h1><p>${escText(copy.summary)}</p></div></div>` +
+      `<div class="policy-body">` +
+      `<section class="surface pad"><h2>${escText(copy.pilotHeading)}</h2><p>${escText(copy.pilotBody)}</p>` +
+      `<p><a href="/affiliate-terms.html" style="text-decoration:underline">${escText(copy.termsLabel)}</a> · <a href="/affiliate.html">${escText(copy.dashboardLabel)}</a></p></section>` +
+      `<section class="surface pad"><h2>${escText(copy.stepsHeading)}</h2><ol class="pkf-steps">` +
+      copy.steps
+        .map(
+          ([stepTitle, stepBody]) =>
+            `<li><strong>${escText(stepTitle)}</strong><span>${escText(stepBody)}</span></li>`,
+        )
+        .join("") +
+      `</ol></section>` +
+      `<section class="surface pad faq"><h2>${escText(copy.faqHeading)}</h2>` +
+      copy.faqs
+        .map(
+          ([question, answer]) =>
+            `<details><summary>${escText(question)}</summary><p>${escText(answer)}</p></details>`,
+        )
+        .join("") +
+      `</section></div>`;
+    out = out.replace(
+      /(<main id="suite-main"[^>]*>)[\s\S]*?(<\/main>)/,
+      (match, open, close) => `${open}${ssr}${close}`,
+    );
   }
   return out;
 }
@@ -4328,7 +4465,11 @@ async function buildSitemap(origin, info) {
     extra("/commerce.html?view=seller-register", "weekly", "0.6");
     // Affiliate SEO (2026-12-15): programme + terms are indexable
     // affiliate landings; dedupe in extra() keeps one loc each
-    // even if the template already lists them.
+    // even if the template already lists them. 2026-12-16: the
+    // programme loc stays the canonical ?view=affiliate URL —
+    // /affiliate-programme 301-redirects to it, so the easy URL
+    // is never advertised here. The help-article loop below now
+    // includes coupon-affiliate (removed from the noindex set).
     extra("/commerce.html?view=affiliate", "weekly", "0.7");
     extra("/affiliate-terms.html", "monthly", "0.5");
     for (const id of articles.keys()) {
@@ -4889,6 +5030,31 @@ createServer(async (request, response) => {
     }
     if (path === "/returns-policy") {
       sendRedirect(response, "/commerce.html?view=returns-policy");
+      return;
+    }
+    // Affiliate SEO (2026-12-16): easy programme URL (with or
+    // without trailing slash) 301-redirects to the canonical
+    // programme URL, preserving lang and any other query params
+    // (a stray view param is replaced, never duplicated). The
+    // old URL keeps working and stays canonical everywhere —
+    // canonical/OG/hreflang/sitemap all name ?view=affiliate,
+    // which is also what suite routing keys off.
+    if (/^\/affiliate-programme\/*$/.test(path)) {
+      const params = new URLSearchParams(url.search);
+      params.delete("view");
+      const rest = params.toString();
+      const location =
+        "/commerce.html?view=affiliate" + (rest ? `&${rest}` : "");
+      response.writeHead(301, {
+        ...baseHeaders,
+        Location: location,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Security-Policy": STATIC_CSP,
+        "Cache-Control": "no-cache",
+      });
+      response.end(
+        request.method === "HEAD" ? undefined : `Redirecting to ${location}`,
+      );
       return;
     }
     // Council Loop 34 (E5 P3): extensionless page URLs 404ed

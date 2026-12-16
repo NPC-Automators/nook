@@ -1,19 +1,31 @@
 /* Affiliate studio + design pass */
 .af-btn,.af-nav a,button{min-height:44px}.af-body input,.af-body select,.af-body textarea{font-size:16px}
+/* Studio/plus buttons inherit shell .af-btn colors; keep contrast and focus visible */
+.af-studio .af-btn,#af-plus-card .af-btn{min-height:44px}
+.af-studio .af-btn:focus-visible,#af-plus-card .af-btn:focus-visible,.af-global-search:focus-visible{outline:3px solid var(--red,#f45116);outline-offset:2px}
 .af-nav-group{color:#ffb59d;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:14px 12px 4px}
+.af-more-tools-heading{margin:28px 0 12px;font-size:20px;font-weight:900;color:var(--ink,inherit)}
+.af-inline-status{display:inline-block;margin:6px 0 6px 8px;font-size:13px;font-weight:700}
+.af-inline-status.is-ok{color:#137333}
+.af-inline-status.is-error{color:#b3261e}
+body.af-dark .af-inline-status.is-ok{color:#7dd79a}
+body.af-dark .af-inline-status.is-error{color:#ff9d94}
 .af-studio{margin-bottom:16px}.af-studio-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
-.af-studio input,.af-studio select,.af-studio textarea{width:100%;box-sizing:border-box;margin:4px 0;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink)}
-.af-studio label{font-size:13px;font-weight:700}.af-studio .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.af-studio input,.af-studio select,.af-studio textarea,#af-plus-card input,#af-plus-card textarea{width:100%;box-sizing:border-box;margin:4px 0;padding:10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--ink);min-height:44px;font-size:16px}
+.af-studio input[type=checkbox],#af-plus-card input[type=checkbox]{width:auto;min-height:auto}
+.af-studio label,#af-plus-card label{font-size:13px;font-weight:700}.af-studio .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .af-studio .muted{color:var(--muted,#667085);font-size:13px}.af-studio canvas{max-width:100%;height:auto;border:1px solid var(--line);border-radius:12px}
 .af-skeleton{min-height:120px;border-radius:14px;background:linear-gradient(90deg,#eee,#f7f7f7,#eee);background-size:200% 100%;animation:afsk 1.2s infinite}
+body.af-dark .af-skeleton{background:linear-gradient(90deg,#1d222d,#262c38,#1d222d);background-size:200% 100%}
 @keyframes afsk{to{background-position:-200% 0}}
 .af-empty{padding:22px;text-align:center;border:1px dashed var(--line);border-radius:12px}
-.af-global-search{width:min(320px,45vw);padding:10px;border:1px solid var(--line);border-radius:10px}
+.af-global-search{width:min(320px,45vw);min-height:44px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--ink,inherit);font-size:16px;box-sizing:border-box}
 body.af-dark{--surface:#171a21;--ink:#f4f6f8;--line:#303642;--tile:#222733;background:#10131a;color:#f4f6f8}
 body.af-dark .af-card,body.af-dark .af-top{background:#171a21;color:#f4f6f8}
 .af-product-card img{max-height:150px;object-fit:cover}.af-commission-big{font-size:20px;font-weight:900;color:var(--red)}
 /* My Links desktop table: no one-letter wrap, actions stay visible */
 .af-links-table{table-layout:auto;width:100%}.af-links-table td,.af-links-table th{white-space:normal;word-break:normal;overflow-wrap:anywhere}
 .af-links-table td:first-child{min-width:180px}.af-links-table td:last-child{position:sticky;right:0;background:var(--surface);white-space:nowrap}
-@media(max-width:700px){.af-global-search{display:none}.af-studio-grid{grid-template-columns:1fr}}
+/* Global search stays visible on mobile; shell CSS handles its layout */
+@media(max-width:700px){.af-global-search{width:min(220px,55vw);flex:1 1 auto}.af-studio-grid{grid-template-columns:1fr}}
 @media print{body *{visibility:hidden}#af-statement,#af-statement *{visibility:visible}#af-statement{position:absolute;inset:0}}

@@ -21,6 +21,15 @@
     <script src="/market-assets/affiliate-studio.js" defer></script>
   </head>
   <body class="af-body">
+    <script>
+      /* Apply the saved dark choice before first paint (shared key
+         with affiliate.js / studio prefs) to avoid a light flash. */
+      try {
+        if (["1", "true", "dark", "yes", "on"].indexOf(String(localStorage.getItem("nook-affiliate-dark") || "").toLowerCase()) !== -1) {
+          document.body.classList.add("af-dark");
+        }
+      } catch (e) { /* storage unavailable: light, as before */ }
+    </script>
     <!-- Council Loop 42 FE-4 (E5 P3): the signed-out/apply gate that
          affiliate.js renders into #af-root starts at <h2> with no <h1>
          (heads=2); the signed-in shell does render its own <h1>.

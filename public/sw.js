@@ -74,7 +74,7 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v165"; // Affiliate QA fixes: shop attribution, empty-shop noindex, slug caps, slash/case redirects, lazy CSS retry, 2026-12-15
+const CACHE_VERSION = "nook-v166"; // Affiliate SEO/UI: programme SSR+FAQ+Bangladesh title, help article indexable, overview earnings-first, EN/BN studio language, menu/bottom-nav/dark/contrast, 2026-12-16
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
