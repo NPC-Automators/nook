@@ -1756,6 +1756,205 @@ fn build_router(state: AppState, config: &Config) -> Router {
 /// why a wrong-password error can appear to hang. Serve live traffic
 /// from a release binary; do not lower the Argon2 cost to compensate
 /// for a debug build.
+/// P1 (2026-12-16 scan #16/#17): migration safety around
+/// `db::connect_and_migrate` (the runner itself lives in `db.rs`).
+///
+/// Before migrating, this guard:
+/// 1. Writes a `<db>.migrating` marker (pid + start epoch) beside the
+///    DB file. `watchdog-live.sh` checks it and will NOT pkill/restart
+///    the backend while a live, fresh (<30 min) marker exists — a slow
+///    migration used to exceed the watchdog's ~36 s health window, get
+///    killed mid-transaction, roll back, restart, and livelock.
+/// 2. If the DB file already exists and embedded migrations are
+///    pending (or the applied set cannot be determined), takes an
+///    automatic pre-migration snapshot via `VACUUM INTO` to
+///    `<db>.pre-migration-<UTC timestamp>-v<max pending>.bak` beside
+///    the DB, keeping the newest 5. Snapshot failure aborts startup
+///    BEFORE any migration runs (fail safe); a missing/empty DB file
+///    is a fresh install and needs no snapshot.
+///
+/// Rollback / restore: stop the backend, delete `<db>-wal`/`<db>-shm`,
+/// copy the chosen `.pre-migration-*.bak` over `<db>`, then start the
+/// binary version that matches that snapshot's schema (an older binary
+/// against a newer DB dies with sqlx VersionMissing — restore the
+/// snapshot, don't just downgrade the binary).
+const MIGRATION_SNAPSHOTS_KEPT: usize = 5;
+
+/// Filesystem path from a `sqlite:` URL, or `None` for in-memory /
+/// unparseable URLs (nothing to snapshot or mark).
+fn sqlite_db_path(database_url: &str) -> Option<std::path::PathBuf> {
+    let rest = database_url
+        .strip_prefix("sqlite://")
+        .or_else(|| database_url.strip_prefix("sqlite:"))?;
+    let path = rest.split('?').next().unwrap_or("");
+    if path.is_empty() || path == ":memory:" {
+        return None;
+    }
+    Some(std::path::PathBuf::from(path))
+}
+
+fn migrating_marker_path(db_path: &std::path::Path) -> std::path::PathBuf {
+    let mut name = db_path.file_name().unwrap_or_default().to_os_string();
+    name.push(".migrating");
+    db_path.with_file_name(name)
+}
+
+fn snapshot_prefix(db_path: &std::path::Path) -> String {
+    format!(
+        "{}.pre-migration-",
+        db_path.file_name().unwrap_or_default().to_string_lossy()
+    )
+}
+
+/// Which snapshot file names to delete so only the newest `keep`
+/// (by embedded timestamp, i.e. lexicographic) survive.
+fn snapshots_to_prune(mut names: Vec<String>, keep: usize) -> Vec<String> {
+    names.sort();
+    let excess = names.len().saturating_sub(keep);
+    names.into_iter().take(excess).collect()
+}
+
+async fn vacuum_into(pool: &sqlx::SqlitePool, dest: &std::path::Path) -> anyhow::Result<()> {
+    // VACUUM INTO takes a bound filename parameter in SQLite.
+    sqlx::query("VACUUM INTO ?")
+        .bind(dest.to_string_lossy().as_ref())
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Write the migrating marker; returns its path for later removal.
+/// Marker failure is a warning only — snapshot failure is the
+/// fail-safe gate, and a missing marker just reverts to the old
+/// watchdog behaviour.
+fn write_migrating_marker(db_path: &std::path::Path) -> Option<std::path::PathBuf> {
+    let marker = migrating_marker_path(db_path);
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let body = format!("pid={}\nstarted_epoch={epoch}\n", std::process::id());
+    match std::fs::write(&marker, body) {
+        Ok(()) => Some(marker),
+        Err(e) => {
+            tracing::warn!("could not write migrating marker {}: {e}", marker.display());
+            None
+        }
+    }
+}
+
+/// Pre-migration guard (see block comment above). On `Ok`, returns the
+/// marker path to remove after `connect_and_migrate` finishes; on
+/// snapshot failure returns `Err` and startup must abort unmigrated.
+async fn pre_migration_guard(
+    database_url: &str,
+) -> anyhow::Result<Option<std::path::PathBuf>> {
+    let Some(db_path) = sqlite_db_path(database_url) else {
+        return Ok(None);
+    };
+    let marker = write_migrating_marker(&db_path);
+    let existing = std::fs::metadata(&db_path)
+        .map(|m| m.is_file() && m.len() > 0)
+        .unwrap_or(false);
+    if !existing {
+        tracing::info!("fresh database at {} — no pre-migration snapshot needed", db_path.display());
+        return Ok(marker);
+    }
+    let guard = async {
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&db_path)
+            .create_if_missing(false)
+            .busy_timeout(std::time::Duration::from_secs(5));
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await?;
+        let result = snapshot_if_pending(&pool, &db_path).await;
+        pool.close().await;
+        result
+    }
+    .await;
+    if let Err(e) = guard {
+        if let Some(marker) = &marker {
+            let _ = std::fs::remove_file(marker);
+        }
+        return Err(anyhow::anyhow!(
+            "pre-migration snapshot failed ({e:#}) — refusing to migrate without a rollback snapshot"
+        ));
+    }
+    Ok(marker)
+}
+
+async fn snapshot_if_pending(
+    pool: &sqlx::SqlitePool,
+    db_path: &std::path::Path,
+) -> anyhow::Result<()> {
+    // Same embedded set db::connect_and_migrate will apply.
+    let embedded: Vec<i64> = sqlx::migrate!("./migrations")
+        .migrations
+        .iter()
+        .map(|m| m.version)
+        .collect();
+    let has_table: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='_sqlx_migrations'",
+    )
+    .fetch_optional(pool)
+    .await?;
+    let applied: Vec<i64> = if has_table.is_some() {
+        // A failed (success=0) row means a previous migration died;
+        // treat it as pending so we snapshot before retrying it.
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success = 1")
+            .fetch_all(pool)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let pending: Vec<i64> = embedded
+        .iter()
+        .copied()
+        .filter(|v| !applied.contains(v))
+        .collect();
+    if pending.is_empty() {
+        tracing::info!("no pending migrations — no pre-migration snapshot needed");
+        return Ok(());
+    }
+    let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+    let max_pending = pending.iter().max().copied().unwrap_or(0);
+    let mut dest = db_path.with_file_name(format!(
+        "{}{stamp}-v{max_pending}.bak",
+        snapshot_prefix(db_path)
+    ));
+    if dest.exists() {
+        // Same-second restart: never overwrite an earlier snapshot.
+        dest = db_path.with_file_name(format!(
+            "{}{stamp}-v{max_pending}-p{}.bak",
+            snapshot_prefix(db_path),
+            std::process::id()
+        ));
+    }
+    vacuum_into(pool, &dest).await?;
+    tracing::info!(
+        "pre-migration snapshot: {} (pending migrations: {:?})",
+        dest.display(),
+        pending
+    );
+    // Prune to the newest MIGRATION_SNAPSHOTS_KEPT snapshots.
+    let prefix = snapshot_prefix(db_path);
+    if let Some(dir) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            let names: Vec<String> = entries
+                .flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with(&prefix) && n.ends_with(".bak"))
+                .collect();
+            for name in snapshots_to_prune(names, MIGRATION_SNAPSHOTS_KEPT) {
+                let _ = std::fs::remove_file(dir.join(&name));
+            }
+        }
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -1770,7 +1969,23 @@ async fn main() -> anyhow::Result<()> {
     // after a restart does not pay hash-generation + verify (~2x)
     // as a one-shot account-enumeration timing tell.
     nook_backend::auth::prewarm_dummy_password_hash();
-    let pool = db::connect_and_migrate(&config.database_url).await?;
+    // P1 #16/#17: migrating marker (watchdog must not kill us
+    // mid-migration) + pre-migration snapshot before any pending
+    // migration applies. Marker removed once migration finishes,
+    // success or failure (watchdog backoff throttles repeat failures).
+    let migrating_marker = pre_migration_guard(&config.database_url).await?;
+    let pool = match db::connect_and_migrate(&config.database_url).await {
+        Ok(pool) => pool,
+        Err(e) => {
+            if let Some(marker) = &migrating_marker {
+                let _ = std::fs::remove_file(marker);
+            }
+            return Err(e.into());
+        }
+    };
+    if let Some(marker) = &migrating_marker {
+        let _ = std::fs::remove_file(marker);
+    }
     // Affiliate webhook delivery worker (2026-12-16): drains the
     // queued deliveries with backoff; see affiliate_studio.
     nook_backend::routes::affiliate_studio::spawn_webhook_worker(pool.clone());
@@ -1831,6 +2046,131 @@ mod tests {
     /// handler needs `State<AppState>` since Loop 39 B2).
     async fn ok_stub() -> Json<serde_json::Value> {
         Json(json!({ "status": "ok" }))
+    }
+
+    #[test]
+    fn sqlite_db_path_parsing() {
+        assert_eq!(
+            sqlite_db_path("sqlite://nook.db"),
+            Some(std::path::PathBuf::from("nook.db"))
+        );
+        assert_eq!(
+            sqlite_db_path("sqlite:///home/x/db/nook.db?mode=rwc"),
+            Some(std::path::PathBuf::from("/home/x/db/nook.db"))
+        );
+        assert_eq!(sqlite_db_path("sqlite::memory:"), None);
+        assert_eq!(sqlite_db_path("postgres://x"), None);
+    }
+
+    #[test]
+    fn snapshot_prune_keeps_newest() {
+        let names: Vec<String> = (1..=7)
+            .map(|i| format!("nook.db.pre-migration-2026121{i}-000000-v49.bak"))
+            .collect();
+        let pruned = snapshots_to_prune(names, 5);
+        assert_eq!(pruned.len(), 2);
+        assert!(pruned[0].contains("20261211"));
+        assert!(pruned[1].contains("20261212"));
+        assert!(snapshots_to_prune(vec!["a".into()], 5).is_empty());
+    }
+
+    /// P1 #17: pending migrations on an existing DB produce a
+    /// queryable snapshot beside it; marker is written and the
+    /// snapshot carries the pre-migration data.
+    #[tokio::test]
+    async fn pre_migration_guard_snapshots_existing_db() {
+        let dir = std::env::temp_dir().join(format!(
+            "nook-premig-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("nook.db");
+        let url = format!("sqlite://{}", db.display());
+        // Existing DB with data but no _sqlx_migrations → all pending.
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&db)
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE t (v TEXT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO t VALUES ('keep-me')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+
+        let marker = pre_migration_guard(&url).await.unwrap();
+        let marker = marker.expect("marker path returned");
+        assert!(marker.exists(), "migrating marker written");
+        let body = std::fs::read_to_string(&marker).unwrap();
+        assert!(body.contains(&format!("pid={}", std::process::id())));
+
+        let snaps: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains(".pre-migration-")
+            })
+            .collect();
+        assert_eq!(snaps.len(), 1, "exactly one snapshot: {snaps:?}");
+        let snap_pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&snaps[0])
+                    .read_only(true),
+            )
+            .await
+            .unwrap();
+        let v: String = sqlx::query_scalar("SELECT v FROM t")
+            .fetch_one(&snap_pool)
+            .await
+            .unwrap();
+        assert_eq!(v, "keep-me");
+        snap_pool.close().await;
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Fresh DB (no file): guard succeeds, writes marker, no snapshot.
+    #[tokio::test]
+    async fn pre_migration_guard_fresh_db_no_snapshot() {
+        let dir = std::env::temp_dir().join(format!(
+            "nook-premig-fresh-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("nook.db");
+        let marker = pre_migration_guard(&format!("sqlite://{}", db.display()))
+            .await
+            .unwrap()
+            .expect("marker path returned");
+        assert!(marker.exists());
+        let snaps = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().contains(".pre-migration-"))
+            .count();
+        assert_eq!(snaps, 0);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[tokio::test]

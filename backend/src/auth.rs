@@ -72,8 +72,9 @@ pub struct Claims {
     /// Admin OTP second factor (2026-12-11): `Some("admin_otp_verified")`
     /// only on admin tokens minted after an OTP verification (and
     /// preserved across refresh). Absent on every other token,
-    /// including pre-OTP admin sessions. When OTP is configured the
-    /// extractor rejects admin tokens without it.
+    /// including pre-OTP admin sessions. The extractor always
+    /// (fail-closed, P1-11) rejects admin tokens without it,
+    /// regardless of mailer configuration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
 }
@@ -232,13 +233,17 @@ impl FromRequestParts<AppState> for AuthUser {
                 if token_version != claims.ver {
                     return Err(ApiError::Unauthorized("invalid token".into()));
                 }
-                // Admin OTP second factor: once OTP is configured,
-                // an admin token is only honoured if it was minted
-                // after an OTP verification. This closes every
-                // bypass at once — pre-OTP sessions, password-login
-                // admin tokens, storefront Google logins — because
-                // they all lack the scope claim. Non-admin users
-                // and the not-yet-configured state are unaffected.
+                // Admin OTP second factor, FAIL-CLOSED (P1-11 fix
+                // 2026-12-16): an admin token is only honoured if it
+                // was minted after an OTP verification, regardless
+                // of whether the mailer is currently configured.
+                // A missing/broken SMTP_* config must never turn
+                // admin access back into single-factor — it locks
+                // admin sign-in until the mailer is fixed instead.
+                // This closes every bypass at once — pre-OTP
+                // sessions, password-login admin tokens, storefront
+                // Google logins — because they all lack the scope
+                // claim. Non-admin users are unaffected.
                 let live_role: String = row.try_get("role")?;
                 // Admin suspension (migration 039): a suspended
                 // account's live tokens die immediately, not only at
@@ -253,7 +258,6 @@ impl FromRequestParts<AppState> for AuthUser {
                     ));
                 }
                 if live_role == ROLE_ADMIN
-                    && crate::admin_otp::admin_otp_enforced()
                     && claims.scope.as_deref() != Some(crate::admin_otp::ADMIN_OTP_VERIFIED_SCOPE)
                 {
                     return Err(ApiError::Unauthorized("admin otp required".into()));
@@ -279,6 +283,231 @@ pub fn require_role(user: &AuthUser, roles: &[&str]) -> Result<(), ApiError> {
             "requires one of these roles: {}",
             roles.join(", ")
         )))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Email verification + admin-access overrides (P1-9 / P1-11 / P1-15,
+// security scan 2026-12-16)
+// ---------------------------------------------------------------------------
+//
+// These three tables are created idempotently here because this fix
+// batch may not add a migration file. A formal migration should adopt
+// exactly this schema with `CREATE TABLE IF NOT EXISTS` (so it is a
+// no-op on a DB where the in-code creation already ran):
+//
+//   user_email_verification(user_id PK FK users CASCADE, email,
+//     verified_at NULL = explicitly unverified, method, created_at,
+//     updated_at)
+//   email_verification_tokens(id PK, user_id FK users CASCADE,
+//     token_hash, purpose 'verify'|'claim', expires_at, used_at,
+//     created_at) + index on user_id
+//   admin_access_overrides(email PK, state 'granted'|'revoked',
+//     actor_user_id, reason, created_at, updated_at)
+//
+// Email-verified semantics: an explicit row wins (`verified_at` set =
+// verified, NULL = unverified). No row = grandfathered ONLY for
+// accounts created before the cutoff below (the 3 live users and any
+// pre-fix account); a post-cutoff account with no row (e.g. created
+// by a path that forgot to record verification state) is treated as
+// UNVERIFIED, fail-closed for money-earning gates. Every account
+// creation path must record a row: Google = verified, password
+// register / Facebook = unverified until the emailed token (or a
+// verified Google claim / password reset) proves inbox ownership.
+
+/// Accounts created before this UTC instant with no verification row
+/// are grandfathered as verified (existing live users). New accounts
+/// always get an explicit row at creation, so this only covers
+/// pre-fix rows.
+pub const EMAIL_VERIFICATION_GRANDFATHER_CUTOFF: &str = "2026-12-17 00:00:00";
+
+/// Create the P1-9/11/15 tables if absent. Idempotent; safe to call
+/// on every relevant request (three `IF NOT EXISTS` statements).
+pub async fn ensure_auth_security_schema_conn(
+    conn: &mut sqlx::SqliteConnection,
+) -> Result<(), ApiError> {
+    for stmt in [
+        "CREATE TABLE IF NOT EXISTS user_email_verification (\
+            user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, \
+            email TEXT NOT NULL, \
+            verified_at TEXT, \
+            method TEXT, \
+            created_at TEXT NOT NULL DEFAULT (datetime('now')), \
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE TABLE IF NOT EXISTS email_verification_tokens (\
+            id TEXT PRIMARY KEY, \
+            user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, \
+            token_hash TEXT NOT NULL, \
+            purpose TEXT NOT NULL DEFAULT 'verify' \
+                CHECK (purpose IN ('verify', 'claim')), \
+            expires_at TEXT NOT NULL, \
+            used_at TEXT, \
+            created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+        "CREATE INDEX IF NOT EXISTS idx_email_verification_tokens_user \
+            ON email_verification_tokens(user_id)",
+        "CREATE TABLE IF NOT EXISTS admin_access_overrides (\
+            email TEXT PRIMARY KEY, \
+            state TEXT NOT NULL CHECK (state IN ('granted', 'revoked')), \
+            actor_user_id TEXT, \
+            reason TEXT, \
+            created_at TEXT NOT NULL DEFAULT (datetime('now')), \
+            updated_at TEXT NOT NULL DEFAULT (datetime('now')))",
+    ] {
+        sqlx::query(stmt).execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+/// Pool wrapper for [`ensure_auth_security_schema_conn`].
+pub async fn ensure_auth_security_schema(pool: &sqlx::SqlitePool) -> Result<(), ApiError> {
+    let mut conn = pool.acquire().await?;
+    ensure_auth_security_schema_conn(&mut conn).await
+}
+
+/// Is this user's email proven owned? Explicit row wins; no row is
+/// grandfathered only for pre-cutoff accounts (see module note).
+pub async fn email_is_verified_conn(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: &str,
+) -> Result<bool, ApiError> {
+    ensure_auth_security_schema_conn(conn).await?;
+    let row: Option<(Option<String>, String)> = sqlx::query_as(
+        "SELECT v.verified_at, u.created_at FROM users u \
+         LEFT JOIN user_email_verification v ON v.user_id = u.id \
+         WHERE u.id = ?",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(match row {
+        // Unknown user: not verified (fail closed).
+        None => false,
+        Some((Some(_), _)) => true,
+        Some((None, created_at)) => {
+            // Distinguish "row exists, verified_at NULL" from "no
+            // row": both decode as None above, so re-check row
+            // presence only in the ambiguous case.
+            let has_row: i64 = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM user_email_verification WHERE user_id = ?)",
+            )
+            .bind(user_id)
+            .fetch_one(&mut *conn)
+            .await?;
+            has_row == 0 && created_at.as_str() < EMAIL_VERIFICATION_GRANDFATHER_CUTOFF
+        }
+    })
+}
+
+/// Pool wrapper for [`email_is_verified_conn`].
+pub async fn email_is_verified(pool: &sqlx::SqlitePool, user_id: &str) -> Result<bool, ApiError> {
+    let mut conn = pool.acquire().await?;
+    email_is_verified_conn(&mut conn, user_id).await
+}
+
+/// Gate for money-earning roles/benefits (seller/affiliate
+/// activation, per-user money benefits): unverified accounts are
+/// refused until they prove inbox ownership. Seller/affiliate/coin/
+/// coupon handlers must call this before activation/claim.
+pub async fn require_email_verified(
+    pool: &sqlx::SqlitePool,
+    user_id: &str,
+) -> Result<(), ApiError> {
+    if email_is_verified(pool, user_id).await? {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(
+            "email verification required: verify your email before using seller, affiliate or money-benefit features"
+                .into(),
+        ))
+    }
+}
+
+/// Record verification state. Marking unverified never downgrades an
+/// already-verified row (a later Facebook login must not un-verify a
+/// Google-verified email); marking verified always wins.
+pub async fn set_email_verification_conn(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: &str,
+    email: &str,
+    verified: bool,
+    method: &str,
+) -> Result<(), ApiError> {
+    ensure_auth_security_schema_conn(conn).await?;
+    sqlx::query(
+        "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+         VALUES (?, ?, CASE WHEN ? THEN datetime('now') END, ?) \
+         ON CONFLICT(user_id) DO UPDATE SET \
+            email = excluded.email, \
+            verified_at = CASE WHEN excluded.verified_at IS NOT NULL \
+                               THEN excluded.verified_at \
+                               ELSE user_email_verification.verified_at END, \
+            method = CASE WHEN excluded.verified_at IS NOT NULL \
+                               OR user_email_verification.verified_at IS NULL \
+                          THEN excluded.method \
+                          ELSE user_email_verification.method END, \
+            updated_at = datetime('now')",
+    )
+    .bind(user_id)
+    .bind(email)
+    .bind(verified)
+    .bind(method)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Admin-access override for an email: `Some("granted")`,
+/// `Some("revoked")` or `None` (fall back to the env allowlist).
+/// This row is the single source of truth that role-patch writes:
+/// demotion writes `revoked` (allowlist can never resurrect it),
+/// promotion writes `granted` (non-allowlist admin can sign in).
+pub async fn admin_override_state_conn(
+    conn: &mut sqlx::SqliteConnection,
+    email: &str,
+) -> Result<Option<String>, ApiError> {
+    ensure_auth_security_schema_conn(conn).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT state FROM admin_access_overrides WHERE email = ?",
+    )
+    .bind(email.trim().to_lowercase())
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Write the admin-access override for an email (role-patch path).
+pub async fn set_admin_override_conn(
+    conn: &mut sqlx::SqliteConnection,
+    email: &str,
+    state: &str,
+    actor_user_id: Option<&str>,
+    reason: Option<&str>,
+) -> Result<(), ApiError> {
+    ensure_auth_security_schema_conn(conn).await?;
+    sqlx::query(
+        "INSERT INTO admin_access_overrides (email, state, actor_user_id, reason) \
+         VALUES (?, ?, ?, ?) \
+         ON CONFLICT(email) DO UPDATE SET state = excluded.state, \
+            actor_user_id = excluded.actor_user_id, \
+            reason = excluded.reason, updated_at = datetime('now')",
+    )
+    .bind(email.trim().to_lowercase())
+    .bind(state)
+    .bind(actor_user_id)
+    .bind(reason)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Effective admin eligibility (P1-11): revoked always wins; granted
+/// (role-patch promotion) or env-allowlisted admits. `users.role`
+/// alone never admits — a demoted/env-removed admin whose role row
+/// still says `admin` is stripped at next verified Google login.
+pub fn admin_eligible(allowlisted: bool, override_state: Option<&str>) -> bool {
+    match override_state {
+        Some("revoked") => false,
+        Some("granted") => true,
+        _ => allowlisted,
     }
 }
 
@@ -556,6 +785,18 @@ mod tests {
         )
         .unwrap();
         assert!(decode_token(&legacy_token, secret).is_err());
+    }
+
+    #[test]
+    fn admin_eligibility_revoked_wins_granted_admits() {
+        // P1-11: demotion (revoked) beats the env allowlist forever;
+        // promotion (granted) admits a non-allowlisted admin.
+        assert!(!admin_eligible(true, Some("revoked")));
+        assert!(!admin_eligible(false, Some("revoked")));
+        assert!(admin_eligible(false, Some("granted")));
+        assert!(admin_eligible(true, Some("granted")));
+        assert!(admin_eligible(true, None));
+        assert!(!admin_eligible(false, None));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 use crate::auth::{require_role, AuthUser};
 use crate::error::{ApiError, Result};
 use crate::models::ApiResponse;
+use crate::ratelimit::check_rate;
 use crate::state::AppState;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -112,6 +113,20 @@ async fn aff(pool: &SqlitePool, user: &str) -> Result<(String, String, String)> 
         .await?
         .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))?;
     Ok((r.try_get("id")?, r.try_get("code")?, r.try_get("name")?))
+}
+/// Status-aware studio write gate (P1 F-02): pending = read +
+/// links only, rejected/suspended = read-only own data, approved =
+/// full. `link_write` marks the link-management writes pending may
+/// still do. Removal-type actions (delete webhook, revoke login)
+/// deliberately keep plain `aff()`.
+async fn aff_write(
+    pool: &SqlitePool,
+    user: &str,
+    link_write: bool,
+    action: &str,
+) -> Result<(String, String, String)> {
+    crate::routes::affiliate::require_affiliate_write(pool, user, link_write, action).await?;
+    aff(pool, user).await
 }
 fn s(v: &serde_json::Value, k: &str) -> Option<String> {
     v.get(k)
@@ -227,8 +242,30 @@ async fn ensure_storefront(
 async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
     let pool = &st.pool;
     let (id, code, name) = aff(pool, &auth.user_id).await?;
-    let _=sqlx::query("INSERT INTO affiliate_login_history(id,affiliate_id) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM affiliate_login_history WHERE affiliate_id=? AND seen_at>=datetime('now','-1 day') AND revoked_at IS NULL)").bind(Uuid::new_v4().to_string()).bind(&id).bind(&id).execute(pool).await;
-    let shop = ensure_storefront(pool, &id, &code, &name).await?;
+    // Read-only statuses get no write side effects from this GET:
+    // no login-history row, no auto-created storefront.
+    let status: String = sqlx::query_scalar("SELECT status FROM affiliates WHERE id=?")
+        .bind(&id)
+        .fetch_one(pool)
+        .await?;
+    let read_only = !matches!(status.as_str(), "approved" | "pending");
+    if !read_only {
+        let _=sqlx::query("INSERT INTO affiliate_login_history(id,affiliate_id) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM affiliate_login_history WHERE affiliate_id=? AND seen_at>=datetime('now','-1 day') AND revoked_at IS NULL)").bind(Uuid::new_v4().to_string()).bind(&id).bind(&id).execute(pool).await;
+    }
+    let shop = if read_only {
+        match sqlx::query(
+            "SELECT slug,title,bio,cover_url,published FROM affiliate_storefronts WHERE affiliate_id=?",
+        )
+        .bind(&id)
+        .fetch_optional(pool)
+        .await?
+        {
+            Some(r) => serde_json::json!({"slug":r.try_get::<String,_>("slug")?,"title":r.try_get::<String,_>("title")?,"bio":r.try_get::<String,_>("bio")?,"cover_url":r.try_get::<Option<String>,_>("cover_url")?,"published":false,"path":format!("/shop/{}",r.try_get::<String,_>("slug")?)}),
+            None => serde_json::json!({"slug":"","title":name,"bio":"","cover_url":null,"published":false,"path":""}),
+        }
+    } else {
+        ensure_storefront(pool, &id, &code, &name).await?
+    };
     let cols=sqlx::query("SELECT c.id,c.name,c.sort_order,(SELECT GROUP_CONCAT(product_id) FROM (SELECT product_id FROM affiliate_collection_items WHERE collection_id=c.id ORDER BY pinned DESC,sort_order)) product_ids FROM affiliate_collections c WHERE affiliate_id=? ORDER BY sort_order,created_at").bind(&id).fetch_all(pool).await?;
     let saved: Vec<String> =
         sqlx::query_scalar("SELECT product_id FROM affiliate_saved_products WHERE affiliate_id=?")
@@ -330,7 +367,8 @@ async fn put_storefront(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (id, code, name) = aff(&st.pool, &auth.user_id).await?;
+    let (id, code, name) =
+        aff_write(&st.pool, &auth.user_id, false, "editing your storefront").await?;
     let cur = ensure_storefront(&st.pool, &id, &code, &name).await?;
     let slug = slugify(&s(&b, "slug").unwrap_or(cur["slug"].as_str().unwrap().into()));
     if slug.len() < 3 {
@@ -401,10 +439,12 @@ async fn public_shops(State(st): State<AppState>) -> Result<J> {
     // sitemap. Slug/title/updated_at only; no affiliate identity
     // or earnings data is exposed.
     let rows = sqlx::query(
-        "SELECT slug,title,updated_at FROM affiliate_storefronts s WHERE published=1 \
+        "SELECT s.slug,s.title,s.updated_at FROM affiliate_storefronts s \
+         JOIN affiliates a ON a.id=s.affiliate_id AND a.status='approved' \
+         WHERE s.published=1 \
          AND (EXISTS (SELECT 1 FROM affiliate_collections c JOIN affiliate_collection_items i ON i.collection_id=c.id WHERE c.affiliate_id=s.affiliate_id) \
               OR EXISTS (SELECT 1 FROM affiliate_saved_products sp WHERE sp.affiliate_id=s.affiliate_id)) \
-         ORDER BY updated_at DESC LIMIT 1000",
+         ORDER BY s.updated_at DESC LIMIT 1000",
     )
     .fetch_all(&st.pool)
     .await?;
@@ -429,7 +469,7 @@ async fn create_collection(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, false, "creating a collection").await?;
     let cid = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO affiliate_collections(id,affiliate_id,name) VALUES(?,?,?)")
         .bind(&cid)
@@ -450,7 +490,7 @@ async fn put_collection_items(
     Path(cid): Path<String>,
     Json(b): Json<ItemsBody>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, false, "editing a collection").await?;
     let own: Option<String> =
         sqlx::query_scalar("SELECT id FROM affiliate_collections WHERE id=? AND affiliate_id=?")
             .bind(&cid)
@@ -475,7 +515,7 @@ async fn toggle_saved(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, false, "saving products").await?;
     let pid =
         s(&b, "product_id").ok_or_else(|| ApiError::BadRequest("product_id required".into()))?;
     let del =
@@ -498,7 +538,7 @@ async fn mark_recent(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, false, "saving recent products").await?;
     let pid =
         s(&b, "product_id").ok_or_else(|| ApiError::BadRequest("product_id required".into()))?;
     sqlx::query("INSERT INTO affiliate_recent_products(affiliate_id,product_id,viewed_at) VALUES(?,?,datetime('now')) ON CONFLICT(affiliate_id,product_id) DO UPDATE SET viewed_at=datetime('now')").bind(&id).bind(&pid).execute(&st.pool).await?;
@@ -635,7 +675,7 @@ async fn bulk_links(
     auth: AuthUser,
     Json(b): Json<BulkBody>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, true, "creating links").await?;
     let mut out = vec![];
     for pid in b.product_ids.iter().take(100) {
         out.push(
@@ -670,7 +710,7 @@ async fn link_meta(
     Path(id): Path<String>,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (aid, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (aid, _, _) = aff_write(&st.pool, &auth.user_id, true, "editing a link").await?;
     let done=sqlx::query("UPDATE affiliate_links SET sub_id=COALESCE(?,sub_id),folder=COALESCE(?,folder),tag=COALESCE(?,tag),archived=COALESCE(?,archived),updated_at=datetime('now') WHERE id=? AND affiliate_id=?")
  .bind(s(&b,"sub_id")).bind(s(&b,"folder")).bind(s(&b,"tag"))
  .bind(b.get("archived").and_then(|x|x.as_bool()).map(|x|if x{1}else{0})).bind(&id).bind(&aid).execute(&st.pool).await?;
@@ -685,7 +725,7 @@ async fn clone_link(
     Path(id): Path<String>,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (aid, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (aid, _, _) = aff_write(&st.pool, &auth.user_id, true, "cloning a link").await?;
     let pid: Option<String> =
         sqlx::query_scalar("SELECT product_id FROM affiliate_links WHERE id=? AND affiliate_id=?")
             .bind(&id)
@@ -716,7 +756,7 @@ async fn create_dispute(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, false, "opening a dispute").await?;
     if let Some(oid) = s(&b, "order_id") {
         let own: Option<String> = sqlx::query_scalar(
             "SELECT order_id FROM affiliate_conversions WHERE affiliate_id=? AND order_id=?",
@@ -752,7 +792,7 @@ async fn put_prefs(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, false, "changing preferences").await?;
     let f = |k: &str, d: i64| {
         b.get(k)
             .and_then(|x| x.as_bool())
@@ -866,6 +906,21 @@ async fn statement_csv(State(st): State<AppState>, auth: AuthUser) -> Result<Res
 
 const WEBHOOK_MAX_ATTEMPTS: i64 = 5;
 const WEBHOOK_TIMEOUT_SECS: u64 = 5;
+/// Egress-abuse bounds (P1 webhook, 2026-12-16): at most 5 hooks
+/// per affiliate, payloads capped, global delivery concurrency
+/// capped, per-affiliate in-flight capped, queued backlog capped,
+/// and a hard ceiling on total attempts per delivery (manual
+/// retries included — a retry no longer resets the counter).
+const WEBHOOK_MAX_PER_AFFILIATE: i64 = 5;
+const WEBHOOK_MAX_PAYLOAD_BYTES: usize = 16 * 1024;
+const WEBHOOK_MAX_QUEUED_PER_AFFILIATE: i64 = 100;
+const WEBHOOK_MAX_IN_FLIGHT_PER_AFFILIATE: i64 = 2;
+const WEBHOOK_MAX_TOTAL_ATTEMPTS: i64 = 10;
+
+fn webhook_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEM.get_or_init(|| tokio::sync::Semaphore::new(8))
+}
 
 fn ip_is_public(ip: std::net::IpAddr) -> bool {
     use std::net::IpAddr;
@@ -905,10 +960,21 @@ fn ip_is_public(ip: std::net::IpAddr) -> bool {
 /// Synchronous URL checks (no DNS): https, real host, no embedded
 /// credentials, host not local/private. Returns the host.
 fn validate_webhook_url(url: &str) -> Result<String> {
+    if url.len() > 2048 {
+        return Err(ApiError::BadRequest("webhook url is too long".into()));
+    }
     let parsed = reqwest::Url::parse(url)
         .map_err(|_| ApiError::BadRequest("webhook url is not a valid URL".into()))?;
     if parsed.scheme() != "https" {
         return Err(ApiError::BadRequest("webhook url must be https".into()));
+    }
+    // Port 443 only: a webhook receiver on a non-standard port is
+    // exactly the egress-abuse shape (port-scanning / hitting
+    // unrelated services on a public host).
+    if let Some(port) = parsed.port() {
+        if port != 443 {
+            return Err(ApiError::BadRequest("webhook url must use port 443".into()));
+        }
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err(ApiError::BadRequest(
@@ -919,6 +985,7 @@ fn validate_webhook_url(url: &str) -> Result<String> {
         .host_str()
         .ok_or_else(|| ApiError::BadRequest("webhook url must have a host".into()))?
         .trim_matches(|c| c == '[' || c == ']')
+        .trim_end_matches('.')
         .to_ascii_lowercase();
     if host == "localhost"
         || host.ends_with(".localhost")
@@ -967,11 +1034,28 @@ pub async fn enqueue_webhook_event(
     event: &str,
     payload: serde_json::Value,
 ) {
-    let hooks =
-        sqlx::query("SELECT id, events FROM affiliate_webhooks WHERE affiliate_id=? AND active=1")
-            .bind(affiliate_id)
-            .fetch_all(pool)
-            .await;
+    let payload_text = payload.to_string();
+    if payload_text.len() > WEBHOOK_MAX_PAYLOAD_BYTES {
+        tracing::error!(
+            affiliate_id,
+            event,
+            "webhook payload over size cap; dropped"
+        );
+        return;
+    }
+    // Only a currently-approved affiliate with a non-suspended user
+    // receives deliveries; suspension deactivates hooks too, this
+    // is the belt to that braces.
+    let hooks = sqlx::query(
+        "SELECT w.id, w.events FROM affiliate_webhooks w \
+         JOIN affiliates a ON a.id = w.affiliate_id \
+         JOIN users u ON u.id = a.user_id \
+         WHERE w.affiliate_id=? AND w.active=1 \
+           AND a.status='approved' AND u.suspended_at IS NULL",
+    )
+    .bind(affiliate_id)
+    .fetch_all(pool)
+    .await;
     let hooks = match hooks {
         Ok(h) => h,
         Err(e) => {
@@ -979,6 +1063,19 @@ pub async fn enqueue_webhook_event(
             return;
         }
     };
+    let queued: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM affiliate_webhook_deliveries d \
+         JOIN affiliate_webhooks w ON w.id = d.webhook_id \
+         WHERE w.affiliate_id = ? AND d.status IN ('queued', 'sending')",
+    )
+    .bind(affiliate_id)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(i64::MAX);
+    if queued >= WEBHOOK_MAX_QUEUED_PER_AFFILIATE {
+        tracing::warn!(affiliate_id, event, "webhook backlog cap reached; dropped");
+        return;
+    }
     for hook in &hooks {
         let events: String = hook.try_get("events").unwrap_or_default();
         if !events.split(',').any(|e| e.trim() == event) {
@@ -992,7 +1089,7 @@ pub async fn enqueue_webhook_event(
         .bind(&delivery_id)
         .bind(hook.try_get::<String, _>("id").unwrap_or_default())
         .bind(event)
-        .bind(payload.to_string())
+        .bind(&payload_text)
         .execute(pool)
         .await;
         if inserted.is_ok() {
@@ -1008,6 +1105,54 @@ pub async fn enqueue_webhook_event(
 /// worker and an immediate kick can never double-send, then marks
 /// delivered / re-queues with backoff / failed.
 async fn deliver_webhook(pool: &SqlitePool, delivery_id: &str) {
+    // Per-affiliate in-flight cap: leave the row queued (the worker
+    // retries it) instead of piling concurrent sends on one actor.
+    let owner: Option<String> = sqlx::query_scalar(
+        "SELECT w.affiliate_id FROM affiliate_webhook_deliveries d \
+         JOIN affiliate_webhooks w ON w.id = d.webhook_id WHERE d.id = ?",
+    )
+    .bind(delivery_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    if let Some(owner) = &owner {
+        let in_flight: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM affiliate_webhook_deliveries d \
+             JOIN affiliate_webhooks w ON w.id = d.webhook_id \
+             WHERE w.affiliate_id = ? AND d.status = 'sending'",
+        )
+        .bind(owner)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(0);
+        if in_flight >= WEBHOOK_MAX_IN_FLIGHT_PER_AFFILIATE {
+            return;
+        }
+    }
+    // Global concurrency bound across all affiliates.
+    let _permit = match webhook_semaphore().acquire().await {
+        Ok(p) => p,
+        Err(_) => return,
+    };
+    // Re-check the per-affiliate cap after the wait: tasks that
+    // queued on the semaphore must not all fire at once for one
+    // affiliate. Still best-effort (claim below is the arbiter),
+    // but the window is now one query wide.
+    if let Some(owner) = &owner {
+        let in_flight: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM affiliate_webhook_deliveries d \
+             JOIN affiliate_webhooks w ON w.id = d.webhook_id \
+             WHERE w.affiliate_id = ? AND d.status = 'sending'",
+        )
+        .bind(owner)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(0);
+        if in_flight >= WEBHOOK_MAX_IN_FLIGHT_PER_AFFILIATE {
+            return;
+        }
+    }
     let claimed = sqlx::query(
         // next_retry_at doubles as the claim timestamp while
         // 'sending' so the worker can reclaim crash-stuck rows.
@@ -1039,6 +1184,26 @@ async fn deliver_webhook(pool: &SqlitePool, delivery_id: &str) {
         if row.try_get::<i64, _>("active").unwrap_or(0) != 1 {
             return Err("webhook is inactive".to_string());
         }
+        if attempts > WEBHOOK_MAX_TOTAL_ATTEMPTS {
+            return Err("webhook delivery attempt ceiling reached".to_string());
+        }
+        // Re-check approval at send time: a hook queued while
+        // approved must not fire after suspension/rejection.
+        let still_approved: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM affiliate_webhook_deliveries d \
+             JOIN affiliate_webhooks w ON w.id = d.webhook_id \
+             JOIN affiliates a ON a.id = w.affiliate_id \
+             JOIN users u ON u.id = a.user_id \
+             WHERE d.id = ? AND a.status = 'approved' \
+               AND u.suspended_at IS NULL",
+        )
+        .bind(delivery_id)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(0);
+        if still_approved == 0 {
+            return Err("affiliate is not approved".to_string());
+        }
         let url: String = row.try_get("url").map_err(|e| e.to_string())?;
         let host = validate_webhook_url(&url).map_err(|e| e.message().to_string())?;
         let parsed = reqwest::Url::parse(&url).map_err(|e| e.to_string())?;
@@ -1060,6 +1225,9 @@ async fn deliver_webhook(pool: &SqlitePool, delivery_id: &str) {
         }
         let client = builder.build().map_err(|e| e.to_string())?;
         let payload: String = row.try_get("payload").map_err(|e| e.to_string())?;
+        if payload.len() > WEBHOOK_MAX_PAYLOAD_BYTES {
+            return Err("webhook payload over size cap".to_string());
+        }
         let secret: String = row.try_get("secret").map_err(|e| e.to_string())?;
         let event: String = row.try_get("event").map_err(|e| e.to_string())?;
         let resp = client
@@ -1104,7 +1272,7 @@ async fn deliver_webhook(pool: &SqlitePool, delivery_id: &str) {
                 ),
                 Err(e) => (None, e),
             };
-            if attempts >= WEBHOOK_MAX_ATTEMPTS {
+            if attempts >= WEBHOOK_MAX_ATTEMPTS || attempts >= WEBHOOK_MAX_TOTAL_ATTEMPTS {
                 let _ = sqlx::query(
                     "UPDATE affiliate_webhook_deliveries SET status='failed', \
                      response_status=?, last_error=?, next_retry_at=NULL WHERE id=?",
@@ -1181,7 +1349,23 @@ async fn create_webhook(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
+    // Approved only (+ program on + proven inbox): a pending or
+    // banned affiliate gets no outbound-request primitive, and the
+    // creation test-delivery is part of that primitive.
+    check_rate("affiliate-webhook-create", &auth.user_id, 10)?;
+    let (id, _, _) = aff_write(&st.pool, &auth.user_id, false, "creating a webhook").await?;
+    crate::routes::affiliate::require_program_enabled(&st.pool, "creating a webhook").await?;
+    crate::auth::require_email_verified(&st.pool, &auth.user_id).await?;
+    let existing: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_webhooks WHERE affiliate_id=?")
+            .bind(&id)
+            .fetch_one(&st.pool)
+            .await?;
+    if existing >= WEBHOOK_MAX_PER_AFFILIATE {
+        return Err(ApiError::Conflict(format!(
+            "at most {WEBHOOK_MAX_PER_AFFILIATE} webhooks per affiliate; delete one first"
+        )));
+    }
     let url = s(&b, "url").ok_or_else(|| ApiError::BadRequest("url required".into()))?;
     validate_webhook_url(&url)?;
     // Only known events are stored; anything else is dropped, and
@@ -1277,27 +1461,35 @@ async fn retry_webhook_delivery(
     auth: AuthUser,
     Path((id, delivery_id)): Path<(String, String)>,
 ) -> Result<J> {
-    let (aid, _, _) = aff(&st.pool, &auth.user_id).await?;
+    check_rate("affiliate-webhook-retry", &auth.user_id, 10)?;
+    let (aid, _, _) = aff_write(
+        &st.pool,
+        &auth.user_id,
+        false,
+        "retrying a webhook delivery",
+    )
+    .await?;
     // Own webhook + own delivery only; a delivery that already
-    // landed is not re-sent. Exhausted attempts reset so a manual
-    // retry after fixing the receiver really tries again.
+    // landed is not re-sent. Attempts are NOT reset (that made
+    // manual retry an unlimited egress loop): each manual retry
+    // buys exactly one more attempt, up to a hard total ceiling.
     let done = sqlx::query(
         "UPDATE affiliate_webhook_deliveries \
-         SET status='queued', next_retry_at=NULL, \
-             attempts=CASE WHEN attempts >= ? THEN 0 ELSE attempts END \
+         SET status='queued', next_retry_at=NULL \
          WHERE id=? AND status <> 'delivered' AND status <> 'sending' \
+           AND attempts < ? \
            AND webhook_id IN (SELECT id FROM affiliate_webhooks \
-                              WHERE id=? AND affiliate_id=?)",
+                              WHERE id=? AND affiliate_id=? AND active=1)",
     )
-    .bind(WEBHOOK_MAX_ATTEMPTS)
     .bind(&delivery_id)
+    .bind(WEBHOOK_MAX_TOTAL_ATTEMPTS)
     .bind(&id)
     .bind(&aid)
     .execute(&st.pool)
     .await?;
     if done.rows_affected() == 0 {
         return Err(ApiError::NotFound(
-            "delivery not found or already delivered".into(),
+            "delivery not found, already delivered, or attempt ceiling reached".into(),
         ));
     }
     let pool = st.pool.clone();
@@ -1315,6 +1507,7 @@ async fn account_request(
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
+    check_rate("affiliate-account-request", &auth.user_id, 5)?;
     let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
     let kind = s(&b, "kind").unwrap_or("export".into());
     if !matches!(kind.as_str(), "export" | "delete") {
@@ -1349,14 +1542,17 @@ async fn partner_aff(pool: &SqlitePool, h: &HeaderMap) -> Result<String> {
         .and_then(|x| x.to_str().ok())
         .and_then(|x| x.strip_prefix("Bearer "))
         .ok_or_else(|| ApiError::Forbidden("partner token required".into()))?;
-    let hash = crate::routes::affiliate::visitor_hash(token.trim());
-    sqlx::query_scalar(
-        "SELECT affiliate_id FROM affiliate_api_tokens WHERE token_hash=? AND revoked_at IS NULL",
-    )
-    .bind(hash)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| ApiError::Forbidden("invalid partner token".into()))
+    check_rate(
+        "affiliate-partner-api",
+        &crate::routes::affiliate::partner_token_hash(token.trim()),
+        120,
+    )?;
+    check_rate("affiliate-partner-api-global", "all", 1200)?;
+    // Shared resolver: SHA-256 hash, 90-day expiry, affiliate
+    // approved, user not suspended, last_used_at stamped.
+    let (_token_id, affiliate_id) =
+        crate::routes::affiliate::resolve_partner_token(pool, token.trim()).await?;
+    Ok(affiliate_id)
 }
 async fn partner_products(
     State(st): State<AppState>,
@@ -1448,10 +1644,53 @@ async fn admin_adjustment(
     if !matches!(kind.as_str(), "adjust" | "freeze" | "unfreeze") {
         return Err(ApiError::BadRequest("bad kind".into()));
     }
+    let commission_id = s(&b, "commission_id")
+        .ok_or_else(|| ApiError::BadRequest("commission_id required".into()))?;
+    let amount = b.get("amount_taka").and_then(|x| x.as_i64()).unwrap_or(0);
+    let reason = s(&b, "reason").ok_or_else(|| ApiError::BadRequest("reason required".into()))?;
+    // The commission must exist (no orphan adjustments) and the
+    // amount must stay inside the money it touches: an `adjust`
+    // may not drive the effective commission below zero or above
+    // 10x its snapshot (plus a flat ceiling), a `freeze` withholds
+    // between 0 (= all) and the effective amount, `unfreeze`
+    // carries no amount. Bounds are checked against the same
+    // effective formula the balance reads use (snapshot + prior
+    // signed adjustments).
+    let row = sqlx::query(
+        "SELECT c.amount_taka, \
+                COALESCE((SELECT SUM(adj.amount_taka) \
+                            FROM affiliate_commission_adjustments adj \
+                           WHERE adj.commission_id = c.id \
+                             AND adj.kind = 'adjust'), 0) AS prior_adjust \
+         FROM affiliate_commissions c WHERE c.id = ?",
+    )
+    .bind(&commission_id)
+    .fetch_optional(&st.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("commission not found".into()))?;
+    let snapshot: i64 = row.try_get("amount_taka")?;
+    let prior: i64 = row.try_get("prior_adjust")?;
+    let effective = snapshot + prior;
+    const ADJUST_ABS_CEILING: i64 = 10_000_000;
+    let valid = match kind.as_str() {
+        "adjust" => {
+            amount != 0
+                && amount.abs() <= ADJUST_ABS_CEILING
+                && effective + amount >= 0
+                && effective + amount <= snapshot.saturating_mul(10).saturating_add(100_000)
+        }
+        "freeze" => (0..=effective.max(0)).contains(&amount),
+        _ => amount == 0,
+    };
+    if !valid {
+        return Err(ApiError::BadRequest(format!(
+            "amount_taka {amount} is out of bounds for a {kind} on a commission              worth {effective} taka"
+        )));
+    }
     sqlx::query("INSERT INTO affiliate_commission_adjustments(id,commission_id,admin_user_id,kind,amount_taka,reason) VALUES(?,?,?,?,?,?)")
- .bind(Uuid::new_v4().to_string()).bind(s(&b,"commission_id").ok_or_else(||ApiError::BadRequest("commission_id required".into()))?)
- .bind(&auth.user_id).bind(&kind).bind(b.get("amount_taka").and_then(|x|x.as_i64()).unwrap_or(0))
- .bind(s(&b,"reason").ok_or_else(||ApiError::BadRequest("reason required".into()))?).execute(&st.pool).await?;
+ .bind(Uuid::new_v4().to_string()).bind(&commission_id)
+ .bind(&auth.user_id).bind(&kind).bind(amount)
+ .bind(&reason).execute(&st.pool).await?;
     Ok(ok(serde_json::json!({"saved":true,"kind":kind})))
 }
 async fn admin_kyc_request(
@@ -1708,6 +1947,8 @@ mod tests {
             "https://intranet/x",
             "https://printer.local/x",
             "not a url",
+            "https://hooks.example.com:8443/x",
+            "https://localhost./x",
         ] {
             assert!(validate_webhook_url(bad).is_err(), "accepted {bad}");
         }
@@ -1864,8 +2105,9 @@ mod tests {
         assert!(last_error.unwrap().contains("private"));
         assert!(next_retry.is_some(), "backoff scheduled");
 
-        // Exhausted attempts -> failed; manual retry re-queues and
-        // resets attempts; another affiliate cannot retry it.
+        // Exhausted attempts -> failed; manual retry re-queues
+        // (attempts NOT reset: one more try, hard ceiling);
+        // another affiliate cannot retry it.
         sqlx::query(
             "UPDATE affiliate_webhook_deliveries SET status='queued', attempts=4, \
              next_retry_at=NULL WHERE id=?",
@@ -1918,6 +2160,207 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn status_gates_webhook_caps_and_adjustment_bounds() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("aff-sw-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = connect_and_migrate(&format!("sqlite://{}/t.db?mode=rwc", dir.display()))
+            .await
+            .unwrap();
+        for (id, role) in [
+            ("sw1", "buyer"),
+            ("sw2", "buyer"),
+            ("sw3", "buyer"),
+            ("swadm", "admin"),
+            ("swsell", "seller"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users(id,email,password_hash,name,role) VALUES(?,?,'x','T',?)",
+            )
+            .bind(id)
+            .bind(format!("{id}@t.test"))
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query("INSERT INTO stores(id,owner_user_id,name,slug,status) VALUES('swst','swsell','Shop','swshop','active')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT OR IGNORE INTO categories(id,name) VALUES('beauty','Beauty')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO products(id,store_id,category,name,price,original,rating,sold,stock,status) VALUES('swp1','swst','beauty','Cream',1000,1200,4.5,100,10,'active')").execute(&pool).await.unwrap();
+        // sw1 pending, sw2 suspended, sw3 approved.
+        sqlx::query("INSERT INTO affiliates(id,user_id,name,email,channel,code,status) VALUES('swa1','sw1','P','sw1@t.test','x','NK-AF-SW1111','pending'),('swa2','sw2','S','sw2@t.test','x','NK-AF-SW2222','suspended'),('swa3','sw3','A','sw3@t.test','x','NK-AF-SW3333','approved')").execute(&pool).await.unwrap();
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+
+        // Pending: links yes, everything else write-shaped no.
+        bulk_links(
+            State(st.clone()),
+            auth("sw1", "buyer"),
+            Json(BulkBody {
+                product_ids: vec!["swp1".into()],
+                sub_id: None,
+                folder: None,
+                tag: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(put_storefront(
+            State(st.clone()),
+            auth("sw1", "buyer"),
+            Json(serde_json::json!({"title": "x"})),
+        )
+        .await
+        .is_err());
+        assert!(create_collection(
+            State(st.clone()),
+            auth("sw1", "buyer"),
+            Json(serde_json::json!({"name": "c"})),
+        )
+        .await
+        .is_err());
+        assert!(create_webhook(
+            State(st.clone()),
+            auth("sw1", "buyer"),
+            Json(serde_json::json!({"url": "https://hooks.example.com/x"})),
+        )
+        .await
+        .is_err());
+
+        // Suspended: read own studio, no writes at all.
+        studio(State(st.clone()), auth("sw2", "buyer"))
+            .await
+            .unwrap();
+        assert!(bulk_links(
+            State(st.clone()),
+            auth("sw2", "buyer"),
+            Json(BulkBody {
+                product_ids: vec!["swp1".into()],
+                sub_id: None,
+                folder: None,
+                tag: None,
+            }),
+        )
+        .await
+        .is_err());
+        assert!(create_dispute(
+            State(st.clone()),
+            auth("sw2", "buyer"),
+            Json(serde_json::json!({"reason": "x"})),
+        )
+        .await
+        .is_err());
+        assert!(put_prefs(
+            State(st.clone()),
+            auth("sw2", "buyer"),
+            Json(serde_json::json!({"dark_mode": true})),
+        )
+        .await
+        .is_err());
+        // Enqueue for a suspended affiliate fires nothing even if
+        // a hook row is still marked active.
+        sqlx::query("INSERT INTO affiliate_webhooks(id,affiliate_id,url,events,secret,active) VALUES('swwh2','swa2','https://hooks.example.com/x','order','s',1)").execute(&pool).await.unwrap();
+        enqueue_webhook_event(
+            &pool,
+            "swa2",
+            "order",
+            serde_json::json!({"event": "order"}),
+        )
+        .await;
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_webhook_deliveries")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+
+        // Approved: non-443 port refused; 5-hook cap enforced.
+        assert!(create_webhook(
+            State(st.clone()),
+            auth("sw3", "buyer"),
+            Json(serde_json::json!({"url": "https://hooks.example.com:8443/x"})),
+        )
+        .await
+        .is_err());
+        for i in 0..5 {
+            sqlx::query("INSERT INTO affiliate_webhooks(id,affiliate_id,url,events,secret,active) VALUES(?,?,?,?,?,1)")
+                .bind(format!("swwh3-{i}"))
+                .bind("swa3")
+                .bind("https://hooks.example.com/x")
+                .bind("order")
+                .bind("s")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let err = create_webhook(
+            State(st.clone()),
+            auth("sw3", "buyer"),
+            Json(serde_json::json!({"url": "https://hooks.example.com/y"})),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        // Oversize payload is dropped at enqueue.
+        enqueue_webhook_event(
+            &pool,
+            "swa3",
+            "order",
+            serde_json::json!({"blob": "x".repeat(WEBHOOK_MAX_PAYLOAD_BYTES + 1)}),
+        )
+        .await;
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_webhook_deliveries")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+
+        // Adjustment validation: existence + amount bounds.
+        sqlx::query(
+            "INSERT INTO affiliate_commissions (id, affiliate_id, order_ref, product_name, amount_taka, status) \
+             VALUES ('swcom', 'swa3', 'NK-1', 'Cream', 100, 'approved')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let adj = |body: serde_json::Value| {
+            let st = st.clone();
+            async move { admin_adjustment(State(st), auth("swadm", "admin"), Json(body)).await }
+        };
+        assert!(matches!(
+            adj(serde_json::json!({"commission_id": "nope", "kind": "adjust", "amount_taka": -10, "reason": "r"}))
+                .await
+                .unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        assert!(adj(serde_json::json!({"commission_id": "swcom", "kind": "adjust", "amount_taka": -101, "reason": "r"}))
+            .await
+            .is_err());
+        adj(serde_json::json!({"commission_id": "swcom", "kind": "adjust", "amount_taka": -40, "reason": "r"}))
+            .await
+            .unwrap();
+        // Effective is now 60: freezing 61 is out of bounds.
+        assert!(adj(serde_json::json!({"commission_id": "swcom", "kind": "freeze", "amount_taka": 61, "reason": "r"}))
+            .await
+            .is_err());
+        adj(serde_json::json!({"commission_id": "swcom", "kind": "freeze", "amount_taka": 60, "reason": "r"}))
+            .await
+            .unwrap();
+        assert!(adj(serde_json::json!({"commission_id": "swcom", "kind": "unfreeze", "amount_taka": 5, "reason": "r"}))
+            .await
+            .is_err());
+        adj(serde_json::json!({"commission_id": "swcom", "kind": "unfreeze", "amount_taka": 0, "reason": "r"}))
+            .await
+            .unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -47,8 +47,11 @@ use crate::admin_otp::{
     OTP_RESEND_COOLDOWN_SECS, OTP_TTL_SECS,
 };
 use crate::auth::{
-    decode_token, dummy_password_hash, encode_token_full, encode_token_scoped, hash_password_async,
-    validate_password, verify_password_async, AuthUser, ROLE_ADMIN, ROLE_BUYER,
+    admin_eligible, admin_override_state_conn, decode_token, dummy_password_hash,
+    email_is_verified, email_is_verified_conn, encode_token_full, encode_token_scoped,
+    ensure_auth_security_schema, ensure_auth_security_schema_conn, hash_password_async,
+    set_email_verification_conn, validate_password, verify_password_async, AuthUser, ROLE_ADMIN,
+    ROLE_BUYER,
 };
 use crate::config::JWT_MAX_SESSION_SECS;
 use crate::error::{ApiError, Result};
@@ -82,6 +85,8 @@ pub fn router() -> Router<AppState> {
         .route("/set-password", post(set_password))
         .route("/password-reset/request", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
+        .route("/email-verification/resend", post(resend_email_verification))
+        .route("/email-verification/confirm", post(confirm_email_verification))
         .route("/account", axum::routing::delete(delete_account))
 }
 
@@ -547,6 +552,144 @@ async fn mark_password_set(pool: &sqlx::SqlitePool, user_id: &str) {
     .await;
 }
 
+// ---------------------------------------------------------------------------
+// Email verification + unverified-account claim (P1-9 / P1-15)
+// ---------------------------------------------------------------------------
+//
+// New password/Facebook accounts are email-UNVERIFIED: they may buy,
+// but money-earning roles/benefits stay gated
+// (`crate::auth::require_email_verified`) until inbox ownership is
+// proven. Proving ownership of an unverified account is a CLAIM: the
+// pre-claim credentials (Facebook identity, squatter password,
+// sessions) must not survive it, or a squatter who registered the
+// victim's email first keeps access forever (pre-hijack).
+
+/// Verification/claim tokens live 24 hours from issue.
+const EMAIL_VERIFICATION_TTL_SECS: i64 = 24 * 3600;
+/// Minimum gap between token emails for the same user+purpose, so
+/// unauthenticated claim triggers cannot spam the inbox owner.
+const EMAIL_VERIFICATION_COOLDOWN_SECS: i64 = 60;
+
+/// Issue a verification (`verify`, authenticated owner) or claim
+/// (`claim`, unauthenticated register against an unverified account)
+/// token. Only the Argon2id hash is stored. Returns the raw token,
+/// or `None` when a fresh unused token was issued inside the
+/// cooldown (caller must not send another email then).
+async fn create_email_verification_token(
+    pool: &sqlx::SqlitePool,
+    user_id: &str,
+    purpose: &str,
+) -> Result<Option<String>> {
+    ensure_auth_security_schema(pool).await?;
+    let recent: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM email_verification_tokens          WHERE user_id = ? AND purpose = ? AND used_at IS NULL            AND created_at > datetime('now', ?))",
+    )
+    .bind(user_id)
+    .bind(purpose)
+    .bind(format!("-{EMAIL_VERIFICATION_COOLDOWN_SECS} seconds"))
+    .fetch_one(pool)
+    .await?;
+    if recent == 1 {
+        return Ok(None);
+    }
+    let token = generate_reset_token();
+    let token_hash = hash_password_async(token.clone()).await?;
+    let expires_at =
+        (chrono::Utc::now() + chrono::Duration::seconds(EMAIL_VERIFICATION_TTL_SECS)).to_rfc3339();
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    // One active token per user+purpose.
+    sqlx::query(
+        "DELETE FROM email_verification_tokens          WHERE user_id = ? AND purpose = ? AND used_at IS NULL",
+    )
+    .bind(user_id)
+    .bind(purpose)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO email_verification_tokens             (id, user_id, token_hash, purpose, expires_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(user_id)
+    .bind(&token_hash)
+    .bind(purpose)
+    .bind(&expires_at)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(token))
+}
+
+/// Create + email a verification/claim token to the account's own
+/// stored email (never request input beyond the account lookup).
+/// Best-effort: returns whether the mailer accepted it; callers
+/// never fail the primary flow (register) on a mailer outage — the
+/// user can resend from their session.
+async fn send_email_verification(
+    pool: &sqlx::SqlitePool,
+    user_id: &str,
+    email: &str,
+    purpose: &str,
+) -> bool {
+    let token = match create_email_verification_token(pool, user_id, purpose).await {
+        Ok(Some(token)) => token,
+        Ok(None) => return false, // cooldown: a fresh email is already out
+        Err(_) => return false,
+    };
+    let text = if purpose == "claim" {
+        format!(
+            "Someone tried to create a Nook account with this email, but an              unverified account already uses it.\n\n             If this email is yours, claim the account with this token: {token}\n\n             Claiming removes any Facebook sign-in and password set before              verification, and asks you to set your own password. The token              expires in 24 hours and can be used once. If you did not do              this, ignore this email.\n"
+        )
+    } else {
+        format!(
+            "Verify your email for your Nook account with this token: {token}\n\n             It expires in 24 hours and can be used once. Seller, affiliate              and money-benefit features need a verified email. If you did              not create a Nook account, ignore this email.\n"
+        )
+    };
+    match crate::admin_otp::send_email(email, "Verify your Nook email", &text).await {
+        Ok(()) => true,
+        Err(category) => {
+            eprintln!("email_verification send failed category={category}");
+            false
+        }
+    }
+}
+
+/// Claim cleanup inside the caller's transaction: every credential
+/// that existed before inbox ownership was proven dies — social
+/// identities (the Facebook pre-hijack), outstanding verification
+/// tokens, and money-earning/admin portal roles the squatter may
+/// have added. The caller additionally replaces the password hash
+/// (or resets it to the social-only marker on a Google claim),
+/// resets the primary role and bumps `token_version` so live
+/// squatter sessions die too. Account row/data stay with the
+/// verified owner; a store/affiliate record created pre-claim is
+/// NOT deleted here (cross-file data decision) but its portal role
+/// is revoked until the owner re-activates as a verified user.
+async fn revoke_preclaim_access_conn(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: &str,
+) -> Result<()> {
+    ensure_auth_security_schema_conn(conn).await?;
+    sqlx::query("DELETE FROM user_identities WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "DELETE FROM user_roles WHERE user_id = ? AND role IN ('admin', 'seller', 'affiliate')",
+    )
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, 'buyer')")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// Row used only by login: the public fields plus the stored hash.
 /// Kept private to this module so the hash cannot leak elsewhere.
 #[derive(Debug, sqlx::FromRow)]
@@ -712,11 +855,32 @@ async fn register_inner(
                     "your account is suspended; contact support".into(),
                 ));
             }
+            // Fail-closed admin OTP (P1-11): password sign-in can
+            // never mint an admin session, here or at /login.
+            if row.role == ROLE_ADMIN {
+                return Err(ApiError::Forbidden(
+                    "admin sign-in requires Google and the emailed OTP code".into(),
+                ));
+            }
             let user: User = row.into();
             let token = issue_token(state, &user)?;
             return Ok((
                 StatusCode::OK,
                 Json(ApiResponse::new(AuthResponse { user, token })),
+            ));
+        }
+        // P1-9 claim path: the existing account's email was never
+        // verified (Facebook squat or unverified password signup),
+        // so the inbox owner must not dead-end at 409 while the
+        // squatter keeps access. Email a single-use claim token to
+        // that inbox; confirming it (with a new password) unlinks
+        // pre-claim identities and replaces the password. A
+        // verified account keeps the plain sign-in conflict.
+        if !email_is_verified(&state.pool, &row.id).await? {
+            send_email_verification(&state.pool, &row.id, email, "claim").await;
+            return Err(ApiError::Conflict(
+                "An unverified account with this email already exists. We emailed a claim token to this address; use it to claim the account and set your password, or sign in if it is yours."
+                    .into(),
             ));
         }
         return Err(ApiError::Conflict(
@@ -726,6 +890,12 @@ async fn register_inner(
 
     let id = Uuid::new_v4().to_string();
     let password_hash = hash_password_async(req.password.clone()).await?;
+    // P1-15: a new password account starts email-UNVERIFIED (buyer
+    // use is unaffected; seller/affiliate/money benefits gate on
+    // verification). User + verification row land atomically so no
+    // creation path can leave a row-less post-cutoff account that
+    // looks grandfathered.
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO users (id, email, password_hash, name, phone, role) \
          VALUES (?, ?, ?, ?, ?, ?)",
@@ -736,8 +906,13 @@ async fn register_inner(
     .bind(&name)
     .bind(phone)
     .bind(ROLE_BUYER)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    set_email_verification_conn(&mut tx, &id, email, false, "password_unverified").await?;
+    tx.commit().await?;
+    // Best-effort verification email; a mailer outage must not fail
+    // registration (resend endpoint exists for the signed-in user).
+    send_email_verification(&state.pool, &id, email, "verify").await;
 
     let user = fetch_user_by_id(&state.pool, &id).await?;
     let token = issue_token(state, &user)?;
@@ -809,6 +984,15 @@ pub async fn login(
             "your account is suspended; contact support".into(),
         ));
     }
+    // Fail-closed admin OTP (P1-11): even a correct admin password
+    // never mints a session — admin sign-in is Google + emailed
+    // OTP only (portal separation). Checked after the password
+    // verifies so a wrong guess learns nothing.
+    if row.role == ROLE_ADMIN {
+        return Err(ApiError::Forbidden(
+            "admin sign-in requires Google and the emailed OTP code".into(),
+        ));
+    }
     guard.succeed(&auth_key("email", &email));
     // Password proven: a legacy social-only heuristic match (see
     // is_social_only_user) must not survive a real password login.
@@ -878,7 +1062,9 @@ pub async fn get_me(
             .fetch_optional(&state.pool)
             .await?
             .flatten();
+    let email_verified = email_is_verified(&state.pool, &auth.user_id).await?;
     if let Some(obj) = value.as_object_mut() {
+        obj.insert("email_verified".into(), serde_json::json!(email_verified));
         obj.insert(
             "account_type".into(),
             serde_json::Value::String(user.role.clone()),
@@ -1304,18 +1490,225 @@ pub async fn confirm_password_reset(
         record_reset_attempt(ip_str.as_deref(), &email, "confirm");
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
     }
-    sqlx::query(
-        "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
-    )
-    .bind(&new_hash)
-    .bind(&user.id)
-    .execute(&mut *tx)
-    .await?;
+    // P1-9: a reset proves inbox ownership. On an UNVERIFIED
+    // account that is a claim — pre-claim identities (Facebook
+    // squat), portal roles and the old password must not survive,
+    // and the primary role resets to buyer. On a verified account
+    // this is an ordinary reset: linked identities/role stay.
+    let was_verified = email_is_verified_conn(&mut tx, &user.id).await?;
+    if !was_verified {
+        revoke_preclaim_access_conn(&mut tx, &user.id).await?;
+        set_email_verification_conn(&mut tx, &user.id, &email, true, "password_reset").await?;
+        sqlx::query(
+            "UPDATE users SET password_hash = ?, role = ?,                     token_version = token_version + 1 WHERE id = ?",
+        )
+        .bind(&new_hash)
+        .bind(ROLE_BUYER)
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query(
+            "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
+        )
+        .bind(&new_hash)
+        .bind(&user.id)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     mark_password_set(&state.pool, &user.id).await;
     clear_reset_attempts(&email, "confirm");
     Ok(Json(ApiResponse::new(PasswordResetConfirmResponse {
         ok: true,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Email verification endpoints (P1-9 / P1-15)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+pub struct EmailVerificationResendResponse {
+    pub ok: bool,
+    pub email_verified: bool,
+    /// True only when the mailer accepted a fresh token email.
+    pub email_sent: bool,
+}
+
+/// POST /email-verification/resend (AuthUser) — email a fresh
+/// `verify` token to the signed-in user's own stored address.
+/// Already-verified users get a no-op success. Rate-limited with
+/// the reset tracker; the token cooldown also applies.
+pub async fn resend_email_verification(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+) -> Result<Json<ApiResponse<EmailVerificationResendResponse>>> {
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
+    check_reset_limit(ip_str.as_deref(), &auth.email, "email-verify")?;
+    record_reset_attempt(ip_str.as_deref(), &auth.email, "email-verify");
+    if email_is_verified(&state.pool, &auth.user_id).await? {
+        return Ok(Json(ApiResponse::new(EmailVerificationResendResponse {
+            ok: true,
+            email_verified: true,
+            email_sent: false,
+        })));
+    }
+    let email_sent =
+        send_email_verification(&state.pool, &auth.user_id, &auth.email, "verify").await;
+    Ok(Json(ApiResponse::new(EmailVerificationResendResponse {
+        ok: true,
+        email_verified: false,
+        email_sent,
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EmailVerificationConfirm {
+    pub email: String,
+    pub token: String,
+    /// Required for a `claim` token (the claimant sets their own
+    /// password as pre-claim credentials are revoked); optional
+    /// for a plain `verify` token.
+    #[serde(default)]
+    pub new_password: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EmailVerificationConfirmResponse {
+    pub ok: bool,
+    pub email_verified: bool,
+    /// True when this was a claim: pre-claim identities/password/
+    /// sessions were revoked and the new password now applies.
+    pub claimed: bool,
+}
+
+/// POST /email-verification/confirm {email, token, new_password?}.
+/// The token (emailed to the account's inbox, Argon2-hashed at
+/// rest, single-use, 24h) proves inbox ownership:
+/// - `verify` token: mark verified; identities/password stay (the
+///   signed-in owner verifying their own account, incl. a
+///   legitimate Facebook-first user keeping Facebook sign-in).
+/// - `claim` token: the account was unverified and someone else
+///   may hold its credentials — revoke pre-claim identities,
+///   portal roles and sessions, reset primary role to buyer, and
+///   set the claimant's new password (required).
+/// Unknown email / bad / expired / used token: one neutral 401.
+pub async fn confirm_email_verification(
+    State(state): State<AppState>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(req): Json<EmailVerificationConfirm>,
+) -> Result<Json<ApiResponse<EmailVerificationConfirmResponse>>> {
+    let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
+    let email = normalize_email(&req.email);
+    if !is_valid_email(&email) {
+        return Err(ApiError::BadRequest("invalid email address".into()));
+    }
+    check_reset_limit(ip_str.as_deref(), &email, "email-verify-confirm")?;
+    if let Some(pw) = req.new_password.as_deref() {
+        validate_password(pw)?;
+    }
+    const BAD_TOKEN: &str = "invalid or expired verification token";
+    ensure_auth_security_schema(&state.pool).await?;
+    let user_id: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
+        .bind(&email)
+        .fetch_optional(&state.pool)
+        .await?;
+    let Some(user_id) = user_id else {
+        let _ = verify_password_async(req.token.clone(), dummy_password_hash().to_string()).await;
+        record_reset_attempt(ip_str.as_deref(), &email, "email-verify-confirm");
+        return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
+    };
+    let rows = sqlx::query(
+        "SELECT id, token_hash, purpose, expires_at FROM email_verification_tokens          WHERE user_id = ? AND used_at IS NULL",
+    )
+    .bind(&user_id)
+    .fetch_all(&state.pool)
+    .await?;
+    let now = chrono::Utc::now();
+    let mut matched: Option<(String, String)> = None;
+    let mut paid_verify = false;
+    for row in &rows {
+        let hash: String = row.try_get("token_hash")?;
+        let expires_at: String = row.try_get("expires_at")?;
+        let expired = chrono::DateTime::parse_from_rfc3339(&expires_at)
+            .map(|exp| exp.with_timezone(&chrono::Utc) <= now)
+            .unwrap_or(true);
+        if !expired {
+            paid_verify = true;
+            if verify_password_async(req.token.clone(), hash).await? {
+                matched = Some((row.try_get("id")?, row.try_get("purpose")?));
+                break;
+            }
+        }
+    }
+    if matched.is_none() && !paid_verify {
+        let _ = verify_password_async(req.token.clone(), dummy_password_hash().to_string()).await;
+    }
+    let Some((token_id, purpose)) = matched else {
+        record_reset_attempt(ip_str.as_deref(), &email, "email-verify-confirm");
+        return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
+    };
+    let claimed = purpose == "claim";
+    if claimed && req.new_password.is_none() {
+        return Err(ApiError::BadRequest(
+            "new_password is required to claim this account".into(),
+        ));
+    }
+    let new_hash = match req.new_password.as_deref() {
+        Some(pw) => Some(hash_password_async(pw.to_string()).await?),
+        None => None,
+    };
+    // Atomic single-use claim of the token first (same pattern as
+    // password-reset confirm): only the winning tx mutates.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let claimed_row = sqlx::query(
+        "UPDATE email_verification_tokens SET used_at = datetime('now')          WHERE id = ? AND used_at IS NULL",
+    )
+    .bind(&token_id)
+    .execute(&mut *tx)
+    .await?;
+    if claimed_row.rows_affected() != 1 {
+        record_reset_attempt(ip_str.as_deref(), &email, "email-verify-confirm");
+        return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
+    }
+    if claimed {
+        // Revoke first (this also deletes the just-used token row
+        // and every other outstanding token), then set the
+        // claimant's password + buyer role and kill old sessions.
+        revoke_preclaim_access_conn(&mut tx, &user_id).await?;
+        sqlx::query(
+            "UPDATE users SET password_hash = ?, role = ?,                     token_version = token_version + 1 WHERE id = ?",
+        )
+        .bind(new_hash.as_deref().expect("claim requires new_password"))
+        .bind(ROLE_BUYER)
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
+    } else if let Some(hash) = new_hash.as_deref() {
+        sqlx::query(
+            "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
+        )
+        .bind(hash)
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
+    }
+    set_email_verification_conn(
+        &mut tx,
+        &user_id,
+        &email,
+        true,
+        if claimed { "email_claim" } else { "email_token" },
+    )
+    .await?;
+    tx.commit().await?;
+    clear_reset_attempts(&email, "email-verify-confirm");
+    Ok(Json(ApiResponse::new(EmailVerificationConfirmResponse {
+        ok: true,
+        email_verified: true,
+        claimed,
     })))
 }
 
@@ -1756,12 +2149,15 @@ pub async fn delete_account(
 //   servers or written to access logs); failures redirect with
 //   `#auth_error=<short_code>` and leak no provider details.
 //
-// Account linking decision: an existing account with the same email is
-// logged in (linked by verified email). Google requires
-// `email_verified=true`; Facebook only returns an email the account
-// holder confirmed with Facebook. New social users get role `buyer` and
-// a hash of a random unknown password (`password_hash` is NOT NULL), so
-// password login stays impossible until they set one via reset.
+// Account linking decision: an existing account is linked/logged in
+// only on a VERIFIED email. Google requires `email_verified=true`;
+// Facebook asserts no verified email, so it never links by email and
+// a Facebook-first account starts email-unverified — the real inbox
+// owner can claim it (verified Google / emailed claim token /
+// password reset), which revokes the Facebook identity (P1-9).
+// New social users get role `buyer` and a hash of a random unknown
+// password (`password_hash` is NOT NULL), so password login stays
+// impossible until they set one.
 //
 // Secrets, authorization codes and provider tokens are never logged.
 // ---------------------------------------------------------------------------
@@ -2155,7 +2551,7 @@ fn parse_admin_allowlist(raw: Option<&str>) -> Vec<String> {
     out
 }
 
-fn admin_google_emails() -> Vec<String> {
+pub(crate) fn admin_google_emails() -> Vec<String> {
     parse_admin_allowlist(std::env::var("ADMIN_GOOGLE_EMAIL").ok().as_deref())
 }
 
@@ -2171,21 +2567,100 @@ fn is_admin_allowlisted(
             .any(|allowed| allowed == &normalize_email(&profile.email))
 }
 
+/// Effective admin eligibility for a social login (P1-11): only a
+/// verified Google email can be admin; a `revoked` override (role-
+/// patch demotion) beats the env allowlist forever, a `granted`
+/// override (role-patch promotion) admits a non-allowlisted admin.
+/// Overrides are checked for both the profile email and the stored
+/// account email (they can differ after a provider email change);
+/// revoked on either wins.
+async fn effective_admin_eligible_conn(
+    conn: &mut sqlx::SqliteConnection,
+    provider: OAuthProvider,
+    profile: &SocialProfile,
+    admin_allowlist: &[String],
+    account_email: &str,
+) -> Result<bool> {
+    if provider != OAuthProvider::Google || !profile.email_verified {
+        return Ok(false);
+    }
+    let profile_email = normalize_email(&profile.email);
+    let mut granted = false;
+    for email in [&profile_email, &normalize_email(account_email)] {
+        match admin_override_state_conn(conn, email).await?.as_deref() {
+            Some("revoked") => return Ok(false),
+            Some("granted") => granted = true,
+            _ => {}
+        }
+    }
+    if granted {
+        return Ok(true);
+    }
+    Ok(admin_eligible(
+        is_admin_allowlisted(provider, profile, admin_allowlist),
+        None,
+    ))
+}
+
+/// Strip admin from an account whose verified Google login is no
+/// longer eligible (demoted via role patch, or removed from the
+/// allowlist with no granted override): primary role back to
+/// buyer, `user_roles` admin row deleted, sessions revoked. This
+/// is what makes demotion durable — the allowlist can never
+/// resurrect it because the revoked override is checked first.
+async fn strip_admin_role(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+) -> Result<User> {
+    sqlx::query(
+        "UPDATE users SET role = ?, token_version = token_version + 1 WHERE id = ?",
+    )
+    .bind(ROLE_BUYER)
+    .bind(user_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("DELETE FROM user_roles WHERE user_id = ? AND role = 'admin'")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, 'buyer')")
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(sqlx::query_as::<_, User>(
+        "SELECT id, email, name, phone, role, created_at, token_version \
+         FROM users WHERE id = ?",
+    )
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 /// Find-or-create the Nook account for a social profile, atomically:
 /// the user row (when new) and its user_identities row land in ONE
 /// transaction, so a failure can never leave a half-created account.
 ///
-/// Resolution order (never duplicates, never overwrites role,
-/// password or name of an existing account):
+/// Resolution order (never duplicates, never merges on an
+/// unverified email):
 ///   1. Known (provider, provider_user_id) identity -> that user,
 ///      even if the provider email changed since linking.
-///   2. Existing account with the same verified email -> link the
-///      identity to it and log it in.
+///   2. Existing account with the same VERIFIED email -> link the
+///      identity to it and log it in. If that account's email was
+///      never verified, this is a CLAIM (P1-9): pre-claim
+///      identities (Facebook squat), password, portal roles and
+///      sessions are revoked before the verified identity links,
+///      so the squatter keeps no access.
 ///   3. Otherwise create a fresh `buyer` (random unknown password
-///      hash; `password_hash` is NOT NULL) + identity.
+///      hash; `password_hash` is NOT NULL) + identity. A Facebook-
+///      first account is email-UNVERIFIED (P1-15 gate applies);
+///      it does not claim/squat the email against the real owner,
+///      who can claim it via verified Google or an emailed claim
+///      token / password reset.
 ///
-/// A provider identity already linked to a DIFFERENT user than the
-/// email match is a hard error, never a silent merge.
+/// Admin (P1-11): granted only when effectively eligible
+/// (allowlisted or role-patch-granted, never revoked); an admin
+/// account that is no longer eligible is stripped on verified
+/// Google login instead of being silently re-granted.
 async fn find_or_create_social_user(
     state: &AppState,
     provider: OAuthProvider,
@@ -2193,11 +2668,12 @@ async fn find_or_create_social_user(
     admin_allowlist: &[String],
 ) -> Result<User> {
     let email = normalize_email(&profile.email);
-    let grant_admin = is_admin_allowlisted(provider, profile, admin_allowlist);
     let provider_name = provider.as_str();
-    let mut tx = state.pool.begin().await?;
+    ensure_auth_security_schema(&state.pool).await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
 
     // 1. Known identity wins.
+    let mut resolved: Option<User> = None;
     if let Some(provider_user_id) = profile.provider_user_id.as_deref() {
         let linked: Option<String> = sqlx::query_scalar(
             "SELECT user_id FROM user_identities \
@@ -2208,95 +2684,149 @@ async fn find_or_create_social_user(
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(user_id) = linked {
-            let user = sqlx::query_as::<_, User>(
-                "SELECT id, email, name, phone, role, created_at, token_version \
-                 FROM users WHERE id = ?",
-            )
-            .bind(&user_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let user = if grant_admin {
-                grant_admin_role(&mut tx, &user.id).await?
-            } else {
-                user
-            };
-            tx.commit().await?;
-            return Ok(user);
+            resolved = Some(
+                sqlx::query_as::<_, User>(
+                    "SELECT id, email, name, phone, role, created_at, token_version \
+                     FROM users WHERE id = ?",
+                )
+                .bind(&user_id)
+                .fetch_one(&mut *tx)
+                .await?,
+            );
         }
     }
 
-    // 2. Existing account by verified email: link, never overwrite.
-    let existing: Option<User> = sqlx::query_as::<_, User>(
-        "SELECT id, email, name, phone, role, created_at, token_version \
-         FROM users WHERE email = ?",
-    )
-    .bind(&email)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let user = match existing {
-        Some(user) => {
-            // Logical scan 2026-12-14: never link/login an existing
-            // account on an UNVERIFIED provider email (Facebook
-            // asserts none) — whoever controls a Facebook account
-            // claiming that email would take over the Nook account.
-            // Known-identity logins above are unaffected (that
-            // identity was linked when it was created/verified).
-            if !profile.email_verified {
-                return Err(ApiError::Conflict(
-                    "an account with this email already exists; sign in with your password or Google instead"
-                        .into(),
-                ));
+    // 2. Existing account by email.
+    let mut is_new = false;
+    if resolved.is_none() {
+        let existing: Option<User> = sqlx::query_as::<_, User>(
+            "SELECT id, email, name, phone, role, created_at, token_version \
+             FROM users WHERE email = ?",
+        )
+        .bind(&email)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match existing {
+            Some(user) => {
+                // Never link/login an existing account on an
+                // UNVERIFIED provider email (Facebook asserts
+                // none) — whoever controls a Facebook account
+                // claiming that email would take over the Nook
+                // account. Known-identity logins above are
+                // unaffected (that identity was linked when it
+                // was created/verified).
+                if !profile.email_verified {
+                    return Err(ApiError::Conflict(
+                        "an account with this email already exists; sign in with your password or Google instead"
+                            .into(),
+                    ));
+                }
+                resolved = Some(user);
             }
-            user
+            None => {
+                // 3. Fresh buyer account.
+                is_new = true;
+                let display_name = profile
+                    .name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_string)
+                    .unwrap_or_else(|| {
+                        email
+                            .split('@')
+                            .next()
+                            .filter(|p| !p.is_empty())
+                            .unwrap_or("Nook User")
+                            .to_string()
+                    });
+                // 256-bit random password nobody knows; only its
+                // Argon2id hash is stored, marker-prefixed so
+                // set-password/delete know no real password exists
+                // yet (see SOCIAL_ONLY_HASH_PREFIX).
+                let password_hash = format!(
+                    "{SOCIAL_ONLY_HASH_PREFIX}{}",
+                    hash_password_async(generate_reset_token()).await?
+                );
+                let id = Uuid::new_v4().to_string();
+                sqlx::query(
+                    "INSERT INTO users (id, email, password_hash, name, phone, role, avatar_url) \
+                     VALUES (?, ?, ?, ?, NULL, ?, ?)",
+                )
+                .bind(&id)
+                .bind(&email)
+                .bind(&password_hash)
+                .bind(&display_name)
+                .bind(ROLE_BUYER)
+                .bind(&profile.avatar_url)
+                .execute(&mut *tx)
+                .await?;
+                // Verification state at creation: Google-verified
+                // email is verified; Facebook (unverified) is not
+                // and stays gated until the owner proves the inbox.
+                set_email_verification_conn(
+                    &mut tx,
+                    &id,
+                    &email,
+                    profile.email_verified,
+                    if profile.email_verified {
+                        "google"
+                    } else if provider == OAuthProvider::Facebook {
+                        "facebook_unverified"
+                    } else {
+                        "social_unverified"
+                    },
+                )
+                .await?;
+                resolved = Some(
+                    sqlx::query_as::<_, User>(
+                        "SELECT id, email, name, phone, role, created_at, token_version \
+                         FROM users WHERE id = ?",
+                    )
+                    .bind(&id)
+                    .fetch_one(&mut *tx)
+                    .await?,
+                );
+            }
         }
-        None => {
-            // 3. Fresh buyer account.
-            let display_name = profile
-                .name
-                .as_deref()
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    email
-                        .split('@')
-                        .next()
-                        .filter(|p| !p.is_empty())
-                        .unwrap_or("Nook User")
-                        .to_string()
-                });
-            // 256-bit random password nobody knows; only its Argon2id
-            // hash is stored, marker-prefixed so set-password/delete
-            // know no real password exists yet (see
-            // SOCIAL_ONLY_HASH_PREFIX).
+    }
+    let user = resolved.expect("resolved above");
+
+    // Claim / verification bookkeeping. Only a verified provider
+    // email that MATCHES the stored account email proves ownership
+    // of that inbox.
+    let email_matches = normalize_email(&user.email) == email;
+    if profile.email_verified && email_matches && !is_new {
+        if email_is_verified_conn(&mut tx, &user.id).await? {
+            // Already verified (incl. grandfathered): ordinary
+            // link/login, credentials untouched. Record the method
+            // only if no row exists yet — set_* never downgrades.
+            set_email_verification_conn(&mut tx, &user.id, &email, true, "google").await?;
+        } else {
+            // CLAIM of an unverified account (P1-9): revoke every
+            // pre-claim credential before linking the verified
+            // identity below — Facebook identity, squatter
+            // password, portal roles, live sessions.
+            revoke_preclaim_access_conn(&mut tx, &user.id).await?;
             let password_hash = format!(
                 "{SOCIAL_ONLY_HASH_PREFIX}{}",
                 hash_password_async(generate_reset_token()).await?
             );
-            let id = Uuid::new_v4().to_string();
             sqlx::query(
-                "INSERT INTO users (id, email, password_hash, name, phone, role, avatar_url) \
-                 VALUES (?, ?, ?, ?, NULL, ?, ?)",
+                "UPDATE users SET password_hash = ?, role = ?, \
+                        token_version = token_version + 1 WHERE id = ?",
             )
-            .bind(&id)
-            .bind(&email)
             .bind(&password_hash)
-            .bind(&display_name)
-            .bind(if grant_admin { ROLE_ADMIN } else { ROLE_BUYER })
-            .bind(&profile.avatar_url)
+            .bind(ROLE_BUYER)
+            .bind(&user.id)
             .execute(&mut *tx)
             .await?;
-            sqlx::query_as::<_, User>(
-                "SELECT id, email, name, phone, role, created_at, token_version \
-                 FROM users WHERE id = ?",
-            )
-            .bind(&id)
-            .fetch_one(&mut *tx)
-            .await?
+            set_email_verification_conn(&mut tx, &user.id, &email, true, "google_claim").await?;
         }
-    };
+    }
 
-    // Record the identity (idempotent for repeat logins). The
+    // Record the identity (idempotent for repeat logins; after a
+    // claim this re-links only the verified identity). The
     // UNIQUE(provider, provider_user_id) / UNIQUE(user_id, provider)
     // constraints are the backstop against races and cross-account
     // linking; a violation rolls the whole transaction back.
@@ -2325,10 +2855,28 @@ async fn find_or_create_social_user(
             .await?;
         }
     }
-    let user = if grant_admin {
+
+    // Admin grant/strip (P1-11 single source of truth).
+    let eligible =
+        effective_admin_eligible_conn(&mut tx, provider, profile, admin_allowlist, &user.email)
+            .await?;
+    let current = sqlx::query_as::<_, User>(
+        "SELECT id, email, name, phone, role, created_at, token_version \
+         FROM users WHERE id = ?",
+    )
+    .bind(&user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let user = if eligible {
         grant_admin_role(&mut tx, &user.id).await?
+    } else if current.role == ROLE_ADMIN
+        && provider == OAuthProvider::Google
+        && profile.email_verified
+    {
+        // Demoted / no longer eligible: strip, never resurrect.
+        strip_admin_role(&mut tx, &user.id).await?
     } else {
-        user
+        current
     };
     tx.commit().await?;
     Ok(user)
@@ -2551,15 +3099,31 @@ async fn oauth_callback(
         eprintln!("oauth_callback auth_error code=account_suspended");
         return redirect_302(format!("{origin}/#auth_error=account_suspended"));
     }
-    // Admin OTP second factor: the allowlisted admin Google login
-    // is challenged whenever OTP is configured — regardless of
-    // which origin the flow started from, so a storefront Google
-    // login cannot skip it. Until SMTP is configured this logs a
-    // warning and behaves exactly as before (no lockout).
-    let is_allowlisted_admin =
-        is_admin_allowlisted(provider, &profile, &allowlist) && user.role == ROLE_ADMIN;
+    // Admin OTP second factor, FAIL-CLOSED (P1-11): ANY admin-role
+    // login is challenged — allowlisted or role-patch-promoted —
+    // regardless of origin, so a storefront login cannot skip it.
+    // If the mailer is not configured, or the provider is not a
+    // verified Google email (Facebook), admin sign-in is refused
+    // outright: no full token is ever minted without OTP.
+    let is_admin_login = user.role == ROLE_ADMIN;
+    let is_verified_google = provider == OAuthProvider::Google && profile.email_verified;
     let otp_cfg = admin_otp_config();
-    if admin_login_step(is_allowlisted_admin, otp_cfg.is_some()) == AdminLoginStep::OtpChallenge {
+    if admin_login_step(is_admin_login, is_verified_google, otp_cfg.is_some())
+        == AdminLoginStep::Deny
+    {
+        let code = if is_verified_google {
+            "otp_not_configured"
+        } else {
+            "admin_login_requires_google"
+        };
+        eprintln!("oauth_callback auth_error code={code}");
+        return redirect_302(format!(
+            "https://admin-nook.npcautomators.com/#auth_error={code}"
+        ));
+    }
+    if admin_login_step(is_admin_login, is_verified_google, otp_cfg.is_some())
+        == AdminLoginStep::OtpChallenge
+    {
         let cfg = otp_cfg.expect("checked by admin_login_step");
         let mailer = SmtpOtpMailer::new(cfg);
         let now = chrono::Utc::now().timestamp();
@@ -2578,11 +3142,6 @@ async fn oauth_callback(
             )),
             Err(_) => auth_error_redirect("server_error"),
         };
-    }
-    if is_allowlisted_admin {
-        eprintln!(
-            "admin_otp WARNING: admin login without OTP challenge — SMTP_* not fully configured"
-        );
     }
     match issue_token(&state, &user) {
         // Fragment, not query: never sent to servers / access logs. The
@@ -2882,8 +3441,9 @@ fn spend_otp_pending(jti: &str, exp: i64, now: i64) {
 
 /// Resolve a pending token to its admin user, re-checking every
 /// invariant server-side: user exists, primary role is admin,
-/// token_version matches, and the email is STILL an allowlisted
-/// admin Google email. Anything else is a plain 401.
+/// token_version matches, and the email is STILL admin-eligible
+/// (allowlisted or role-patch-granted, never revoked — P1-11).
+/// Anything else is a plain 401.
 async fn admin_otp_pending_user(
     state: &AppState,
     pending_token: &str,
@@ -2897,13 +3457,16 @@ async fn admin_otp_pending_user(
     let user = fetch_user_by_id(&state.pool, &claims.sub)
         .await
         .map_err(|_| ApiError::Unauthorized("invalid otp session".into()))?;
-    let still_allowlisted = allowlist
+    let allowlisted = allowlist
         .iter()
         .any(|allowed| allowed == &normalize_email(&user.email));
+    let mut conn = state.pool.acquire().await?;
+    let override_state = admin_override_state_conn(&mut conn, &user.email).await?;
+    let still_eligible = admin_eligible(allowlisted, override_state.as_deref());
     if user.role != ROLE_ADMIN
         || user.token_version != claims.ver
         || normalize_email(&user.email) != normalize_email(&claims.email)
-        || !still_allowlisted
+        || !still_eligible
     {
         return Err(ApiError::Unauthorized("invalid otp session".into()));
     }
@@ -3010,20 +3573,29 @@ pub async fn admin_otp_resend(
     })))
 }
 
-/// What an allowlisted admin Google login gets next. Pure so the
-/// gating is unit-tested: OTP challenge only when this login is
-/// the allowlisted admin AND OTP is fully configured.
+/// What a social login gets next. Pure so the gating is
+/// unit-tested, FAIL-CLOSED (P1-11): an admin-role login gets an
+/// OTP challenge only via a verified Google email with a
+/// configured mailer; every other admin login is denied (never a
+/// full token). Non-admin logins are unaffected.
 #[derive(Debug, PartialEq, Eq)]
 enum AdminLoginStep {
     FullToken,
     OtpChallenge,
+    Deny,
 }
 
-fn admin_login_step(is_allowlisted_admin: bool, otp_configured: bool) -> AdminLoginStep {
-    if is_allowlisted_admin && otp_configured {
+fn admin_login_step(
+    is_admin_login: bool,
+    is_verified_google: bool,
+    otp_configured: bool,
+) -> AdminLoginStep {
+    if !is_admin_login {
+        AdminLoginStep::FullToken
+    } else if is_verified_google && otp_configured {
         AdminLoginStep::OtpChallenge
     } else {
-        AdminLoginStep::FullToken
+        AdminLoginStep::Deny
     }
 }
 
@@ -3273,11 +3845,40 @@ mod tests {
         )
         .await
         .unwrap_err();
-        // 2026-12-08 owner decision: 409 message names the real reason
-        // so a returning user is pointed at sign-in instead of a
-        // generic failure.
+        // P1-9: the duplicate account is email-UNVERIFIED, so the
+        // 409 offers the emailed claim path instead of dead-ending
+        // the inbox owner while a squatter holds the account.
         assert!(
-            matches!(err, ApiError::Conflict(ref m) if m == "An account with this email already exists. Sign in instead.")
+            matches!(err, ApiError::Conflict(ref m) if m.contains("claim token")),
+            "{err:?}"
+        );
+        // Once verified, the plain sign-in conflict returns
+        // (2026-12-08 owner decision: message names the real reason).
+        let user_id: String =
+            sqlx::query_scalar("SELECT id FROM users WHERE email = 'dup@nook.test'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        let mut conn = state.pool.acquire().await.unwrap();
+        set_email_verification_conn(&mut conn, &user_id, "dup@nook.test", true, "email_token")
+            .await
+            .unwrap();
+        drop(conn);
+        let err = register(
+            state_arg(&state),
+            None,
+            Json(RegisterRequest {
+                email: "dup@nook.test".into(),
+                password: TEST_NEW_PASSWORD.into(),
+                name: "Dup 3".into(),
+                phone: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::Conflict(ref m) if m == "An account with this email already exists. Sign in instead."),
+            "{err:?}"
         );
     }
 
@@ -5107,7 +5708,12 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(fb_new.email, "fbnew@nook.test");
-        let login_resp = login(
+        // P1-9 claim semantics: the password account was email-
+        // UNVERIFIED, so the verified Google login claimed it and
+        // the pre-claim password no longer works (a password
+        // squatter must not survive the owner's Google claim). The
+        // owner can set a fresh password from the Google session.
+        let login_err = login(
             state_arg(&state),
             None,
             Json(LoginRequest {
@@ -5116,8 +5722,9 @@ mod tests {
             }),
         )
         .await
-        .expect("password login still works after social link");
-        assert_eq!(login_resp.0.data.user.id, registered.user.id);
+        .unwrap_err();
+        assert!(matches!(login_err, ApiError::Unauthorized(_)), "{login_err:?}");
+        assert!(email_is_verified(&state.pool, &registered.user.id).await.unwrap());
         // The issued social JWT is the normal session token shape.
         let token = issue_token(&state, &created).unwrap();
         let claims = decode_token(&token, &state.jwt_secret).unwrap();
@@ -5427,13 +6034,23 @@ mod tests {
 
     #[test]
     fn admin_login_step_gating() {
-        // Allowlisted admin + configured OTP -> challenge.
-        assert_eq!(admin_login_step(true, true), AdminLoginStep::OtpChallenge);
-        // Not configured yet -> today's behaviour, no lockout.
-        assert_eq!(admin_login_step(true, false), AdminLoginStep::FullToken);
+        // Admin + verified Google + configured OTP -> challenge.
+        assert_eq!(
+            admin_login_step(true, true, true),
+            AdminLoginStep::OtpChallenge
+        );
+        // FAIL-CLOSED (P1-11): admin + no mailer config -> denied,
+        // never a full token.
+        assert_eq!(admin_login_step(true, true, false), AdminLoginStep::Deny);
+        // Admin via Facebook/unverified -> denied even with mailer.
+        assert_eq!(admin_login_step(true, false, true), AdminLoginStep::Deny);
+        assert_eq!(admin_login_step(true, false, false), AdminLoginStep::Deny);
         // Everyone else is never challenged.
-        assert_eq!(admin_login_step(false, true), AdminLoginStep::FullToken);
-        assert_eq!(admin_login_step(false, false), AdminLoginStep::FullToken);
+        assert_eq!(admin_login_step(false, true, true), AdminLoginStep::FullToken);
+        assert_eq!(
+            admin_login_step(false, false, false),
+            AdminLoginStep::FullToken
+        );
     }
 
     #[tokio::test]
@@ -6103,5 +6720,419 @@ mod tests {
         assert!(admin_otp_verify_core(&state, &pending2, &code2, &allow, now + 102)
             .await
             .is_err());
+    }
+
+    // ---- P1-9 / P1-11 / P1-15 (security scan 2026-12-16) ----
+
+    fn fb_profile(email: &str, id: &str) -> SocialProfile {
+        SocialProfile {
+            email: email.into(),
+            email_verified: false,
+            name: Some("Fb User".into()),
+            provider_user_id: Some(id.into()),
+            avatar_url: None,
+        }
+    }
+
+    fn google_profile(email: &str, id: &str) -> SocialProfile {
+        SocialProfile {
+            email: email.into(),
+            email_verified: true,
+            name: Some("Google User".into()),
+            provider_user_id: Some(id.into()),
+            avatar_url: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn facebook_squat_google_claim_unlinks_facebook() {
+        let (state, _dir) = test_state().await;
+        // Attacker Facebook-first squats the victim's email.
+        let squat = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &fb_profile("victim@nook.test", "fb-attacker"),
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(squat.role, ROLE_BUYER);
+        assert!(
+            !email_is_verified(&state.pool, &squat.id).await.unwrap(),
+            "FB-first account must be email-unverified"
+        );
+        assert!(
+            crate::auth::require_email_verified(&state.pool, &squat.id)
+                .await
+                .is_err(),
+            "unverified account must fail the money-role gate"
+        );
+        // Real owner arrives with verified Google: claim, same
+        // account row, Facebook identity revoked.
+        let claimed = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &google_profile("victim@nook.test", "google-victim"),
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(claimed.id, squat.id);
+        assert!(email_is_verified(&state.pool, &claimed.id).await.unwrap());
+        let fb_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_identities WHERE user_id = ? AND provider = 'facebook'",
+        )
+        .bind(&claimed.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(fb_rows, 0, "FB identity must not survive the claim");
+        // Attacker FB login no longer works: identity gone and the
+        // unverified-email link path conflicts.
+        let relogin = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &fb_profile("victim@nook.test", "fb-attacker"),
+            &[],
+        )
+        .await;
+        assert!(matches!(relogin, Err(ApiError::Conflict(_))), "{relogin:?}");
+        // Owner Google login still works (known identity).
+        let again = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &google_profile("victim@nook.test", "google-victim"),
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(again.id, claimed.id);
+    }
+
+    #[tokio::test]
+    async fn facebook_squat_register_claim_token_unlinks_facebook() {
+        let (state, _dir) = test_state().await;
+        let squat = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &fb_profile("claimme@nook.test", "fb-squatter-2"),
+            &[],
+        )
+        .await
+        .unwrap();
+        // Owner tries to register: not a dead-end 409 — a claim
+        // token is emailed to the inbox (mailer unconfigured in
+        // tests, token row still issued).
+        let err = register(
+            state_arg(&state),
+            None,
+            Json(RegisterRequest {
+                email: "claimme@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+                name: "Owner".into(),
+                phone: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        match &err {
+            ApiError::Conflict(msg) => assert!(msg.contains("claim"), "{msg}"),
+            other => panic!("expected claim conflict, got {other:?}"),
+        }
+        let claim_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM email_verification_tokens              WHERE user_id = ? AND purpose = 'claim' AND used_at IS NULL",
+        )
+        .bind(&squat.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(claim_rows, 1);
+        // Confirm with a fresh raw token (the emailed one is hashed
+        // at rest; tests mint their own through the same issuer).
+        sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ?")
+            .bind(&squat.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let raw = create_email_verification_token(&state.pool, &squat.id, "claim")
+            .await
+            .unwrap()
+            .expect("token issued");
+        // Claim without a new password is refused.
+        let err = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "claimme@nook.test".into(),
+                token: raw.clone(),
+                new_password: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let out = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "claimme@nook.test".into(),
+                token: raw.clone(),
+                new_password: Some(TEST_NEW_PASSWORD.into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(out.0.data.claimed && out.0.data.email_verified);
+        let fb_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_identities WHERE user_id = ? AND provider = 'facebook'",
+        )
+        .bind(&squat.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(fb_rows, 0, "FB identity must not survive the claim");
+        // Token is single-use.
+        let replay = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "claimme@nook.test".into(),
+                token: raw,
+                new_password: Some(TEST_PASSWORD.into()),
+            }),
+        )
+        .await;
+        assert!(matches!(replay, Err(ApiError::Unauthorized(_))), "{replay:?}");
+        // Owner password login works; attacker FB login does not.
+        let logged = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "claimme@nook.test".into(),
+                password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(logged.0.data.user.id, squat.id);
+        let relogin = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &fb_profile("claimme@nook.test", "fb-squatter-2"),
+            &[],
+        )
+        .await;
+        assert!(matches!(relogin, Err(ApiError::Conflict(_))), "{relogin:?}");
+    }
+
+    #[tokio::test]
+    async fn email_verification_gate_grandfather_and_confirm() {
+        let (state, _dir) = test_state().await;
+        // New password registration: unverified, gate closed.
+        let created = register_user(&state, "gate@nook.test", TEST_PASSWORD, "Gate").await;
+        assert!(!email_is_verified(&state.pool, &created.user.id).await.unwrap());
+        assert!(
+            crate::auth::require_email_verified(&state.pool, &created.user.id)
+                .await
+                .is_err()
+        );
+        // Verify-token confirm opens the gate, keeps the password.
+        sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ?")
+            .bind(&created.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let raw = create_email_verification_token(&state.pool, &created.user.id, "verify")
+            .await
+            .unwrap()
+            .unwrap();
+        let out = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "gate@nook.test".into(),
+                token: raw,
+                new_password: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(!out.0.data.claimed && out.0.data.email_verified);
+        crate::auth::require_email_verified(&state.pool, &created.user.id)
+            .await
+            .unwrap();
+        let _ = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "gate@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        // Grandfathered: pre-cutoff account with no row = verified
+        // (the existing live users).
+        let old = register_user(&state, "old@nook.test", TEST_PASSWORD, "Old").await;
+        sqlx::query("DELETE FROM user_email_verification WHERE user_id = ?")
+            .bind(&old.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE users SET created_at = '2026-12-01 00:00:00' WHERE id = ?")
+            .bind(&old.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        assert!(email_is_verified(&state.pool, &old.user.id).await.unwrap());
+        // Post-cutoff account with no row = unverified (fail
+        // closed for creation paths that forget the row).
+        let future = register_user(&state, "future@nook.test", TEST_PASSWORD, "Future").await;
+        sqlx::query("DELETE FROM user_email_verification WHERE user_id = ?")
+            .bind(&future.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE users SET created_at = '2027-01-01 00:00:00' WHERE id = ?")
+            .bind(&future.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        assert!(!email_is_verified(&state.pool, &future.user.id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn admin_revoked_not_resurrected_promoted_granted_otp_ok() {
+        let (state, _dir) = test_state().await;
+        let allow = vec!["boss@nook.test".to_string()];
+        let boss = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &google_profile("boss@nook.test", "google-boss-11"),
+            &allow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(boss.role, ROLE_ADMIN);
+        // Role-patch demotion writes `revoked` (admin.rs); the next
+        // allowlisted Google login must NOT resurrect admin.
+        let mut conn = state.pool.acquire().await.unwrap();
+        crate::auth::set_admin_override_conn(
+            &mut conn,
+            "boss@nook.test",
+            "revoked",
+            Some("other-admin"),
+            Some("left the team"),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        let demoted = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &google_profile("boss@nook.test", "google-boss-11"),
+            &allow,
+        )
+        .await
+        .unwrap();
+        assert_eq!(demoted.role, ROLE_BUYER, "demotion must be durable");
+        let admin_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_roles WHERE user_id = ? AND role = 'admin'",
+        )
+        .bind(&boss.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(admin_rows, 0);
+        // Promoted non-allowlist admin: `granted` override admits
+        // Google login as admin and the OTP pending check passes
+        // with an empty allowlist.
+        let promoted = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &google_profile("promoted@nook.test", "google-promoted"),
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(promoted.role, ROLE_BUYER);
+        let mut conn = state.pool.acquire().await.unwrap();
+        crate::auth::set_admin_override_conn(
+            &mut conn,
+            "promoted@nook.test",
+            "granted",
+            Some("boss"),
+            Some("promotion"),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        let promoted = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &google_profile("promoted@nook.test", "google-promoted"),
+            &[],
+        )
+        .await
+        .unwrap();
+        assert_eq!(promoted.role, ROLE_ADMIN);
+        let now = chrono::Utc::now().timestamp();
+        let pending = sign_admin_otp_pending(&state, &promoted, now).unwrap();
+        admin_otp_pending_user(&state, &pending, &[], now)
+            .await
+            .expect("granted admin must pass OTP pending check");
+        // Revoking after promotion kills the pending session too.
+        let mut conn = state.pool.acquire().await.unwrap();
+        crate::auth::set_admin_override_conn(
+            &mut conn,
+            "promoted@nook.test",
+            "revoked",
+            Some("boss"),
+            Some("demotion"),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        assert!(
+            admin_otp_pending_user(&state, &pending, &[], now).await.is_err(),
+            "revoked admin pending token must be rejected"
+        );
+    }
+
+    #[tokio::test]
+    async fn admin_password_login_denied_and_scopeless_token_rejected() {
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "pwadmin@nook.test", TEST_PASSWORD, "Pw").await;
+        sqlx::query("UPDATE users SET role = 'admin' WHERE id = ?")
+            .bind(&created.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        // Correct password still cannot mint an admin session.
+        let err = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "pwadmin@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        // Fail-closed extractor: a scope-less admin token is
+        // rejected regardless of mailer configuration.
+        let admin = fetch_user_by_id(&state.pool, &created.user.id).await.unwrap();
+        let token = issue_token(&state, &admin).unwrap();
+        let req = Request::builder()
+            .uri("/me")
+            .header("authorization", format!("Bearer {token}"))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        let err = AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(_)), "{err:?}");
     }
 }

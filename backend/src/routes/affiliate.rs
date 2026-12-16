@@ -193,6 +193,60 @@ async fn require_affiliate(pool: &SqlitePool, user_id: &str) -> Result<String> {
         .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))
 }
 
+/// Status-aware write gates (P1 F-01/F-02, 2026-12-16). Reads of
+/// own data stay open for every status; writes do not:
+/// * pending: dashboard reads + link management only (CEO rule),
+/// * rejected / suspended: read-only own data — no writes,
+///   webhooks, tokens, campaigns or tickets (removal-type actions
+///   like revoking a token / deactivating a link stay allowed so a
+///   banned actor can still switch their own things OFF),
+/// * approved: full surface.
+/// A suspended USER is refused here too (the JWT extractor already
+/// blocks non-admins; this keeps the gate true for every caller).
+pub(crate) async fn affiliate_id_status(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> Result<(String, String)> {
+    let row = sqlx::query(
+        "SELECT a.id, a.status, u.suspended_at FROM affiliates a \
+         JOIN users u ON u.id = a.user_id WHERE a.user_id = ?",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("no affiliate record for this user".into()))?;
+    if row.try_get::<Option<String>, _>("suspended_at")?.is_some() {
+        return Err(ApiError::Forbidden("account is suspended".into()));
+    }
+    Ok((row.try_get("id")?, row.try_get("status")?))
+}
+
+/// Pure status rule, unit-tested: `link_write` allows pending
+/// (links are the one pending write), otherwise approved only.
+pub(crate) fn affiliate_write_allowed(status: &str, link_write: bool) -> bool {
+    status == "approved" || (link_write && status == "pending")
+}
+
+pub(crate) async fn require_affiliate_write(
+    pool: &SqlitePool,
+    user_id: &str,
+    link_write: bool,
+    action: &str,
+) -> Result<String> {
+    let (id, status) = affiliate_id_status(pool, user_id).await?;
+    if affiliate_write_allowed(&status, link_write) {
+        return Ok(id);
+    }
+    Err(ApiError::Forbidden(format!(
+        "affiliate account is {status}: {action} is not available{}",
+        if status == "pending" {
+            " until approval (dashboard and links stay open while pending)"
+        } else {
+            "; your own data stays readable"
+        }
+    )))
+}
+
 /// The caller's affiliate (id, status), or None when they have not
 /// registered interest yet. Read-only dashboard sections use this so
 /// a new/pending user gets an honest empty state with their status
@@ -387,27 +441,177 @@ async fn earnings_summary(
     Ok(summary)
 }
 
-/// Withdrawable balance: approved commission minus every withdrawal
-/// that is pending, approved or paid (a rejected request frees its
-/// amount). Clamped at 0 so inconsistent data can never show a
-/// negative balance. Generic over the executor so the withdrawal
-/// handler can re-check it inside its transaction.
+/// Signed admin adjustment total for one commission row (alias
+/// `c`): `adjust` rows in `affiliate_commission_adjustments`
+/// (migration 048) are signed deltas — positive adds to the
+/// commission, negative claws back. They were write-only theatre
+/// until the 2026-12-16 P1 fix wired them into every balance read
+/// below; this expression is the single canonical definition.
+fn commission_adjust_expr(alias: &str) -> String {
+    format!(
+        "COALESCE((SELECT SUM(adj.amount_taka) \
+                     FROM affiliate_commission_adjustments adj \
+                    WHERE adj.commission_id = {alias}.id \
+                      AND adj.kind = 'adjust'), 0)"
+    )
+}
+
+/// Amount currently withheld by an admin freeze on one commission
+/// row (alias `c`). The LATEST freeze/unfreeze event decides: a
+/// `freeze` with amount 0 (the admin UI default) withholds the
+/// whole effective commission; a positive amount withholds that
+/// much, capped at the effective commission; `unfreeze` releases.
+/// A freeze recorded while the commission is still pending takes
+/// effect automatically once it matures to approved, because the
+/// balance queries join on current status.
+fn commission_frozen_expr(alias: &str) -> String {
+    let adjust = commission_adjust_expr(alias);
+    let latest = |col: &str| {
+        format!(
+            "(SELECT f.{col} FROM affiliate_commission_adjustments f \
+              WHERE f.commission_id = {alias}.id \
+                AND f.kind IN ('freeze', 'unfreeze') \
+              ORDER BY f.created_at DESC, f.rowid DESC LIMIT 1)"
+        )
+    };
+    format!(
+        "(CASE WHEN {kind} = 'freeze' THEN \
+            CASE WHEN COALESCE({amount}, 0) > 0 \
+                 THEN MIN({amount}, MAX({alias}.amount_taka + {adjust}, 0)) \
+                 ELSE MAX({alias}.amount_taka + {adjust}, 0) END \
+          ELSE 0 END)",
+        kind = latest("kind"),
+        amount = latest("amount_taka"),
+    )
+}
+
+/// Effective (withdrawable) value of one commission row:
+/// snapshot amount + signed adjustments − frozen withholding.
+/// Every affiliate balance in this module — affiliate-facing
+/// available, withdrawal create, admin approve/paid cover check,
+/// admin wallets — MUST derive from this one formula so the nets
+/// can never disagree again (P1: three different nets).
+fn commission_effective_expr(alias: &str) -> String {
+    format!(
+        "({alias}.amount_taka + {} - {})",
+        commission_adjust_expr(alias),
+        commission_frozen_expr(alias)
+    )
+}
+
+/// Withdrawable balance: effective approved/paid commission
+/// (snapshot amount + adjustments − frozen, see
+/// [`commission_effective_expr`]) minus every withdrawal that is
+/// pending, approved or paid (a rejected request frees its
+/// amount). `exclude_withdrawal_id` lets the admin approve/paid
+/// cover check ignore the withdrawal being decided. Clamped at 0
+/// for display/gating; a negative raw value (e.g. clawback after
+/// payout) still offsets future earnings because the underlying
+/// rows remain in the sum. Generic over the executor so handlers
+/// can re-check inside their transaction.
+async fn available_taka_excluding<'e, E>(
+    exec: E,
+    affiliate_id: &str,
+    exclude_withdrawal_id: Option<&str>,
+) -> Result<i64>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let sql = format!(
+        "SELECT (SELECT COALESCE(SUM({}), 0) FROM affiliate_commissions c \
+                  WHERE c.affiliate_id = ? AND c.status IN ('approved', 'paid')) \
+              - (SELECT COALESCE(SUM(amount_taka), 0) FROM affiliate_withdrawals \
+                  WHERE affiliate_id = ? \
+                    AND status IN ('pending', 'approved', 'paid') \
+                    AND (? IS NULL OR id <> ?))",
+        commission_effective_expr("c")
+    );
+    let available: i64 = sqlx::query_scalar(&sql)
+        .bind(affiliate_id)
+        .bind(affiliate_id)
+        .bind(exclude_withdrawal_id)
+        .bind(exclude_withdrawal_id)
+        .fetch_one(exec)
+        .await?;
+    Ok(available.max(0))
+}
+
 async fn available_taka<'e, E>(exec: E, affiliate_id: &str) -> Result<i64>
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
-    let available: i64 = sqlx::query_scalar(
-        "SELECT (SELECT COALESCE(SUM(amount_taka), 0) FROM affiliate_commissions \
-                  WHERE affiliate_id = ? AND status IN ('approved', 'paid')) \
-              - (SELECT COALESCE(SUM(amount_taka), 0) FROM affiliate_withdrawals \
-                  WHERE affiliate_id = ? \
-                    AND status IN ('pending', 'approved', 'paid'))",
+    available_taka_excluding(exec, affiliate_id, None).await
+}
+
+/// Migration-050 column probe (seller.rs pattern): the payout
+/// snapshot / token-expiry columns exist only after migration
+/// 050, so every read/write of them is pragma-checked and a
+/// pre-050 DB keeps working on the audit/age fallbacks.
+/// `table`/`column` are internal literals, never user input.
+async fn table_has_column(
+    conn: &mut sqlx::SqliteConnection,
+    table: &'static str,
+    column: &'static str,
+) -> bool {
+    sqlx::query_scalar::<_, i64>(&format!(
+        "SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'"
+    ))
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap_or(0)
+        > 0
+}
+
+/// Pool wrapper for [`table_has_column`].
+async fn pool_has_column(pool: &SqlitePool, table: &'static str, column: &'static str) -> bool {
+    match pool.acquire().await {
+        Ok(mut conn) => table_has_column(&mut conn, table, column).await,
+        Err(_) => false,
+    }
+}
+
+/// Payout destination snapshot for one withdrawal: `(kind,
+/// account)` as stamped at request time — account from
+/// `affiliate_withdrawals.payout_account` (migration 050) when
+/// present, kind (and the account, pre-050) from the
+/// `withdrawal_requested` audit detail. Never the affiliate's
+/// current KYC destination: a later destination change must not
+/// redirect or rewrite an earlier request. Legacy rows with no
+/// snapshot return `(None, None)` and callers fall back to the
+/// current destination explicitly.
+async fn withdrawal_payout_snapshot(
+    conn: &mut sqlx::SqliteConnection,
+    withdrawal_id: &str,
+) -> (Option<String>, Option<String>) {
+    let audit: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT json_extract(detail, '$.payment_kind'), \
+                json_extract(detail, '$.payout_account') \
+         FROM affiliate_audit_logs \
+         WHERE entity = 'affiliate_withdrawal' AND entity_id = ? \
+           AND action = 'withdrawal_requested' AND detail IS NOT NULL \
+         ORDER BY created_at DESC, rowid DESC LIMIT 1",
     )
-    .bind(affiliate_id)
-    .bind(affiliate_id)
-    .fetch_one(exec)
-    .await?;
-    Ok(available.max(0))
+    .bind(withdrawal_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .ok()
+    .flatten();
+    let (kind, audit_account) = audit.unwrap_or((None, None));
+    let column_account = if table_has_column(conn, "affiliate_withdrawals", "payout_account").await
+    {
+        sqlx::query_scalar::<_, Option<String>>(
+            "SELECT payout_account FROM affiliate_withdrawals WHERE id = ?",
+        )
+        .bind(withdrawal_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .ok()
+        .flatten()
+        .flatten()
+    } else {
+        None
+    };
+    (kind, column_account.or(audit_account))
 }
 
 /// Withdrawal gate: only an approved affiliate with approved KYC
@@ -547,7 +751,8 @@ async fn create_link(
     auth: AuthUser,
     Json(body): Json<CreateLinkBody>,
 ) -> Result<(StatusCode, Json<ApiResponse<LinkOut>>)> {
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let affiliate_id =
+        require_affiliate_write(&state.pool, &auth.user_id, true, "creating a link").await?;
     require_program_enabled(&state.pool, "creating a new link").await?;
     let product_id = body
         .product_id
@@ -1810,6 +2015,9 @@ async fn create_withdrawal(
             "KYC verification is {kyc}: approved KYC is required before withdrawal"
         )));
     }
+    // Money out requires a proven inbox (grandfathered accounts
+    // pass inside the helper).
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     if body.amount_taka <= 0 {
         return Err(ApiError::BadRequest(
             "amount_taka must be a positive integer".into(),
@@ -1895,18 +2103,49 @@ async fn create_withdrawal(
             "amount_taka exceeds available balance of ৳{available}"
         )));
     }
-    sqlx::query(
-        "INSERT INTO affiliate_withdrawals \
-            (id, affiliate_id, payment_method_id, method_label, amount_taka) \
-         VALUES (?, ?, ?, ?, ?)",
+    // Payout snapshot (migration 050): read the approved-KYC
+    // destination inside this transaction and stamp it on the
+    // withdrawal row, so a later destination change can never
+    // redirect (or rewrite the record of) this request. The
+    // gate above already proved an approved destination exists.
+    // Pre-050 DBs (no column) rely on the audit-detail snapshot
+    // below, written either way as the fallback record.
+    let destination: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT payment_kind, payment_account FROM affiliate_kyc \
+         WHERE affiliate_id = ?",
     )
-    .bind(&id)
     .bind(&affiliate_id)
-    .bind(&method_id)
-    .bind(&method_label)
-    .bind(body.amount_taka)
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let (payout_kind, payout_account) = destination.unwrap_or((None, None));
+    if table_has_column(&mut tx, "affiliate_withdrawals", "payout_account").await {
+        sqlx::query(
+            "INSERT INTO affiliate_withdrawals \
+                (id, affiliate_id, payment_method_id, method_label, amount_taka, payout_account) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(&affiliate_id)
+        .bind(&method_id)
+        .bind(&method_label)
+        .bind(body.amount_taka)
+        .bind(&payout_account)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO affiliate_withdrawals \
+                (id, affiliate_id, payment_method_id, method_label, amount_taka) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(&affiliate_id)
+        .bind(&method_id)
+        .bind(&method_label)
+        .bind(body.amount_taka)
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::query(
         "INSERT INTO affiliate_payouts \
             (id, withdrawal_id, affiliate_id, amount_taka, method_label) \
@@ -1919,6 +2158,16 @@ async fn create_withdrawal(
     .bind(&method_label)
     .execute(&mut *tx)
     .await?;
+    // Audit fallback snapshot (admin-only log): kind + account +
+    // amount at request time, keyed by withdrawal id. Admin
+    // list/pay show this snapshot, never the then-current KYC
+    // destination (see withdrawal_payout_snapshot).
+    let snapshot_detail = serde_json::json!({
+        "payment_kind": payout_kind,
+        "payout_account": payout_account,
+        "amount_taka": body.amount_taka,
+    })
+    .to_string();
     audit_tx(
         &mut tx,
         Some(&auth.user_id),
@@ -1926,7 +2175,7 @@ async fn create_withdrawal(
         "withdrawal_requested",
         Some("affiliate_withdrawal"),
         Some(&id),
-        None,
+        Some(&snapshot_detail),
     )
     .await?;
     tx.commit().await?;
@@ -2519,10 +2768,73 @@ pub(crate) async fn attribute_checkout(
     Ok(())
 }
 
+/// Is this order's store genuinely running `affiliate_id`'s synced
+/// AFF coupon? P1 fix (2026-12-16): checkout resolves the affiliate
+/// by parsing only the `AFF-<short>-…` prefix, so a seller-minted
+/// lookalike coupon (`AFF-<own-short>-X`, any percent) used to mint
+/// commission at a store that never opted in, and a seller could
+/// PATCH the synced row past the 5%/৳200 cap. Attribution now
+/// requires ALL of: affiliate approved; the order's store has an
+/// enabled `affiliate_coupon_settings` row (1–5%); and an ACTIVE
+/// store coupon row exists whose code is exactly the system code
+/// for this affiliate+store slug, at exactly the setting percent,
+/// percent-kind, no flat off, max_discount capped at ৳200, not
+/// Select. Anything else is a seller-minted fake — no commission.
+async fn genuine_aff_coupon_for_order(
+    pool: &SqlitePool,
+    affiliate_id: &str,
+    order_id: &str,
+) -> Result<bool> {
+    let row = sqlx::query(
+        "SELECT o.store_id AS store_id, a.code AS affiliate_code, \
+                a.status AS aff_status, st.slug AS store_slug, \
+                s.discount_percent AS discount_percent \
+         FROM orders o JOIN affiliates a ON a.id = ? \
+         LEFT JOIN stores st ON st.id = o.store_id \
+         LEFT JOIN affiliate_coupon_settings s ON s.store_id = o.store_id \
+         WHERE o.id = ?",
+    )
+    .bind(affiliate_id)
+    .bind(order_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    let aff_status: String = row.try_get("aff_status")?;
+    let store_id: Option<String> = row.try_get("store_id")?;
+    let store_slug: Option<String> = row.try_get("store_slug")?;
+    let percent: Option<i64> = row.try_get("discount_percent")?;
+    let (Some(store_id), Some(store_slug), Some(percent)) = (store_id, store_slug, percent) else {
+        return Ok(false);
+    };
+    if aff_status != "approved" || !(1..=5).contains(&percent) {
+        return Ok(false);
+    }
+    let affiliate_code: String = row.try_get("affiliate_code")?;
+    let expected = super::affiliate_plus::coupon_code(&affiliate_code, &store_slug);
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM product_coupons \
+         WHERE UPPER(code) = ? AND store_id = ? AND scope = 'store' \
+           AND kind = 'percent' AND percent = ? AND off = 0 \
+           AND max_discount IS NOT NULL AND max_discount BETWEEN 1 AND 200 \
+           AND is_select = 0 AND active = 1",
+    )
+    .bind(expected.to_ascii_uppercase())
+    .bind(&store_id)
+    .bind(percent)
+    .fetch_one(pool)
+    .await?;
+    Ok(n > 0)
+}
+
 /// Coupon attribution (2026-12-15): a buyer who used an affiliate
 /// coupon code counts for that affiliate even without a tracking
 /// cookie. Idempotent per order like cookie attribution; when a
 /// cookie conversion already exists it wins (UNIQUE order_id).
+/// P1 fix (2026-12-16): each order must pass
+/// [`genuine_aff_coupon_for_order`] — a seller-minted AFF- lookalike
+/// or a cap-bypassing edit of the synced row earns nothing.
 pub(crate) async fn attribute_checkout_affiliate(
     pool: &SqlitePool,
     buyer_user_id: &str,
@@ -2537,6 +2849,14 @@ pub(crate) async fn attribute_checkout_affiliate(
         visitor_hash: None,
     };
     for order_id in order_ids {
+        if !genuine_aff_coupon_for_order(pool, affiliate_id, order_id).await? {
+            tracing::warn!(
+                order_id,
+                affiliate_id,
+                "AFF coupon attribution refused: not the genuine synced affiliate coupon for this store"
+            );
+            continue;
+        }
         attribute_order(pool, buyer_user_id, &attribution, order_id).await?;
     }
     Ok(())
@@ -2563,8 +2883,11 @@ async fn attribute_order(
     let order = sqlx::query(
         "SELECT o.store_id, o.order_number, o.subtotal, o.discount_total, o.coins_discount, \
                 o.total, a.user_id AS affiliate_user_id, a.status AS aff_status, \
-                a.commission_rate \
-         FROM orders o JOIN affiliates a ON a.id = ? WHERE o.id = ?",
+                a.commission_rate, st.owner_user_id AS store_owner_user_id, \
+                u.suspended_at AS affiliate_user_suspended_at \
+         FROM orders o JOIN affiliates a ON a.id = ? \
+         JOIN users u ON u.id = a.user_id \
+         LEFT JOIN stores st ON st.id = o.store_id WHERE o.id = ?",
     )
     .bind(&attribution.affiliate_id)
     .bind(order_id)
@@ -2585,10 +2908,22 @@ async fn attribute_order(
     // Suspended / rejected / still-pending affiliates earn no new
     // attribution at all (resolve_attribution already gates this;
     // keep the conversion writer safe on its own too).
-    if aff_status != "approved" {
+    if aff_status != "approved"
+        || order
+            .try_get::<Option<String>, _>("affiliate_user_suspended_at")?
+            .is_some()
+    {
         return Ok(());
     }
     let self_purchase = affiliate_user == buyer_user_id;
+    // Wash trade (P1, 2026-12-16): a buyer purchasing from a store
+    // THEY own earns no commission for anyone — the money goes in a
+    // circle and only the commission would be real. The conversion
+    // is still recorded honestly; no commission is planned. The
+    // CEO self-purchase rule is unchanged for THIRD-PARTY stores
+    // (affiliate buys from someone else's store: still earns).
+    let store_owner: Option<String> = order.try_get("store_owner_user_id")?;
+    let own_store_purchase = store_owner.as_deref() == Some(buyer_user_id);
 
     let items = sqlx::query(
         "SELECT oi.id, oi.product_id, oi.name, oi.line_total, \
@@ -2612,7 +2947,12 @@ async fn attribute_order(
     // already-approved balances stay withdrawable.
     let kyc = kyc_status(pool, &attribution.affiliate_id).await?;
     let program_on = program_controls(pool).await?.enabled;
-    if program_on && earning_ready(&aff_status, &kyc) {
+    // Earning requires a proven inbox; grandfathered accounts pass
+    // inside the helper. Unverified: conversion recorded, no money.
+    let email_ok = crate::auth::email_is_verified(pool, &affiliate_user)
+        .await
+        .unwrap_or(false);
+    if program_on && earning_ready(&aff_status, &kyc) && !own_store_purchase && email_ok {
         // Cumulative rounding (QA 2026-12-15): per-item round()
         // inflated many-small-item orders.
         let mut cum_commission = 0.0f64;
@@ -2771,6 +3111,18 @@ async fn attribute_order(
     .bind(&attribution.affiliate_id)
     .execute(&mut *tx)
     .await?;
+    if own_store_purchase {
+        audit_tx(
+            &mut tx,
+            Some(buyer_user_id),
+            Some(&attribution.affiliate_id),
+            "own_store_purchase_no_commission",
+            Some("order"),
+            Some(order_id),
+            None,
+        )
+        .await?;
+    }
     if self_purchase {
         audit_tx(
             &mut tx,
@@ -2878,7 +3230,13 @@ pub(crate) async fn sync_lifecycle(
     let settings = load_settings(pool).await;
     let rows = sqlx::query(
         "SELECT cv.id AS conversion_id, cv.order_id, cv.affiliate_id, \
-                cv.link_id, cv.click_id, o.status AS order_status, \
+                cv.link_id, cv.click_id, cv.buyer_user_id, \
+                a.user_id AS affiliate_user_id, \
+                st.owner_user_id AS store_owner_user_id, \
+                EXISTS(SELECT 1 FROM disputes d WHERE d.order_id = o.id \
+                         AND d.status IN ('open', 'waiting_seller', 'escalated')) \
+                    AS dispute_open, \
+                o.status AS order_status, \
                 COALESCE(o.refund_total, 0) AS refund_total, \
                 MAX(o.subtotal - o.discount_total - o.coins_discount, 0) \
                     AS goods_total, \
@@ -2887,6 +3245,8 @@ pub(crate) async fn sync_lifecycle(
                              AND h.status IN ('delivered', 'completed')), \
                          o.updated_at) AS delivered_at \
          FROM affiliate_conversions cv JOIN orders o ON o.id = cv.order_id \
+         JOIN affiliates a ON a.id = cv.affiliate_id \
+         LEFT JOIN stores st ON st.id = o.store_id \
          WHERE (? IS NULL OR cv.affiliate_id = ?) \
            AND (? IS NULL OR cv.order_id = ?) \
            AND (o.status IN ('cancelled', 'delivered', 'completed') \
@@ -2915,7 +3275,33 @@ pub(crate) async fn sync_lifecycle(
         let refund_total: i64 = row.try_get("refund_total")?;
         let goods_total: i64 = row.try_get("goods_total")?;
         let delivered_at: String = row.try_get("delivered_at")?;
+        let buyer_user_id: Option<String> = row.try_get("buyer_user_id")?;
+        let affiliate_user_id: String = row.try_get("affiliate_user_id")?;
+        let store_owner: Option<String> = row.try_get("store_owner_user_id")?;
+        let dispute_open: i64 = row.try_get("dispute_open")?;
+        // Wash trade: buyer bought from their own store. No
+        // delivered/payment-confirmed events, no maturation, and
+        // any commission planned before this rule reverses.
+        let own_store_purchase =
+            buyer_user_id.is_some() && buyer_user_id.as_deref() == store_owner.as_deref();
+        // Checked before the tx opens: the helper may touch its
+        // schema table, which must not contend with this tx's lock.
+        let email_ok = crate::auth::email_is_verified(pool, &affiliate_user_id)
+            .await
+            .unwrap_or(false);
         let mut tx = pool.begin().await?;
+        if own_store_purchase && order_status != "cancelled" {
+            reverse_order_commissions(&mut tx, &oid, &aff).await?;
+            sqlx::query(
+                "UPDATE affiliate_conversions SET status = 'reversed', \
+                 updated_at = datetime('now') WHERE id = ? AND status <> 'reversed'",
+            )
+            .bind(&conversion_id)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            continue;
+        }
         if order_status == "cancelled" {
             insert_event_tx(
                 &mut tx,
@@ -2970,10 +3356,27 @@ pub(crate) async fn sync_lifecycle(
                 }
             }
             if !fully_refunded && matches!(order_status.as_str(), "delivered" | "completed") {
-                for kind in ["delivered", "payment_confirmed"] {
+                // Delivery is a fact; payment is only "confirmed"
+                // once no dispute is open on the order (a disputed
+                // COD/refund is not collected money). Both events
+                // are idempotent, so a held payment_confirmed is
+                // emitted by the first sync after the dispute closes.
+                insert_event_tx(
+                    &mut tx,
+                    "delivered",
+                    Some(&aff),
+                    link_id.as_deref(),
+                    click_id.as_deref(),
+                    None,
+                    None,
+                    None,
+                    Some(&oid),
+                )
+                .await?;
+                if dispute_open == 0 {
                     insert_event_tx(
                         &mut tx,
-                        kind,
+                        "payment_confirmed",
                         Some(&aff),
                         link_id.as_deref(),
                         click_id.as_deref(),
@@ -2983,16 +3386,18 @@ pub(crate) async fn sync_lifecycle(
                         Some(&oid),
                     )
                     .await?;
-                }
-                let matured: i64 = sqlx::query_scalar(
-                    "SELECT datetime(?, '+' || ? || ' days') <= datetime('now')",
-                )
-                .bind(&delivered_at)
-                .bind(settings.return_period_days.max(0))
-                .fetch_one(&mut *tx)
-                .await?;
-                if matured == 1 {
-                    approve_order_commissions(&mut tx, &oid, &aff).await?;
+                    let matured: i64 = sqlx::query_scalar(
+                        "SELECT datetime(?, '+' || ? || ' days') <= datetime('now')",
+                    )
+                    .bind(&delivered_at)
+                    .bind(settings.return_period_days.max(0))
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    // Maturation also holds for an unverified inbox
+                    // (grandfathered accounts pass the helper).
+                    if matured == 1 && email_ok {
+                        approve_order_commissions(&mut tx, &oid, &aff).await?;
+                    }
                 }
             }
         }
@@ -3245,7 +3650,13 @@ async fn patch_link_status(
             "status must be active or inactive".into(),
         ));
     }
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    // Reactivating a link is a write (pending/approved only);
+    // deactivating stays open for every status (switching OFF).
+    let affiliate_id = if body.status == "active" {
+        require_affiliate_write(&state.pool, &auth.user_id, true, "activating a link").await?
+    } else {
+        require_affiliate(&state.pool, &auth.user_id).await?
+    };
     let done = sqlx::query(
         "UPDATE affiliate_links SET status = ?, updated_at = datetime('now') \
          WHERE id = ? AND affiliate_id = ?",
@@ -3514,6 +3925,17 @@ async fn admin_patch_affiliate(
     let obj = body
         .as_object()
         .ok_or_else(|| ApiError::BadRequest("body must be an object".into()))?;
+    // Activation requires a proven inbox (grandfathered accounts
+    // pass inside the helper). Checked before the tx opens.
+    if obj.get("status").and_then(|v| v.as_str()) == Some("approved") {
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT user_id FROM affiliates WHERE id = ?")
+                .bind(&id)
+                .fetch_optional(&state.pool)
+                .await?;
+        let owner = owner.ok_or_else(|| ApiError::NotFound(format!("affiliate {id} not found")))?;
+        crate::auth::require_email_verified(&state.pool, &owner).await?;
+    }
     let mut tx = state.pool.begin().await?;
     let before_status: Option<String> =
         sqlx::query_scalar("SELECT status FROM affiliates WHERE id = ?")
@@ -3535,6 +3957,36 @@ async fn admin_patch_affiliate(
             .bind(&id)
             .execute(&mut *tx)
             .await?;
+        if status != "approved" {
+            // Leaving approved (suspended / rejected / back to
+            // pending) kills the outbound surface in the same tx:
+            // partner tokens revoked, webhooks deactivated, queued
+            // deliveries failed so nothing fires after the ban.
+            // The resolvers also re-check status on every call, so
+            // even a token minted later cannot bypass this.
+            sqlx::query(
+                "UPDATE affiliate_api_tokens SET revoked_at = datetime('now') \
+                 WHERE affiliate_id = ? AND revoked_at IS NULL",
+            )
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE affiliate_webhook_deliveries SET status = 'failed', \
+                        last_error = 'affiliate no longer approved', \
+                        next_retry_at = NULL \
+                 WHERE status IN ('queued', 'sending') \
+                   AND webhook_id IN (SELECT id FROM affiliate_webhooks \
+                                       WHERE affiliate_id = ?)",
+            )
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("UPDATE affiliate_webhooks SET active = 0 WHERE affiliate_id = ?")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     if let Some(rate) = obj.get("commission_rate") {
         let rate: Option<f64> = if rate.is_null() {
@@ -3945,16 +4397,45 @@ async fn admin_list_withdrawals(
     require_role(&auth, &["admin"])?;
     // Admin queue must show post-sync truth, not stale approvals.
     lazy_sync(&state.pool, None).await;
-    // Admin-only endpoint: include the FULL payout destination from
-    // approved KYC so a manual payout is actually possible. The
+    // Admin-only endpoint: include the FULL payout destination so
+    // a manual payout is actually possible — the SNAPSHOT stamped
+    // at request time (migration-050 payout_account column, kind
+    // from the audit detail), never the affiliate's current KYC
+    // destination. Only legacy rows with no snapshot fall back to
+    // current KYC, flagged via destination_source. The
     // affiliate-facing payments API stays masked (last4 only).
-    let rows = sqlx::query(
+    let mut conn = state.pool.acquire().await?;
+    let snapshot_account_expr =
+        if table_has_column(&mut conn, "affiliate_withdrawals", "payout_account").await {
+            "w.payout_account"
+        } else {
+            "NULL"
+        };
+    drop(conn);
+    let rows = sqlx::query(&format!(
         "SELECT w.id, w.affiliate_id, a.name AS affiliate_name, \
                 a.status AS affiliate_status, \
                 w.amount_taka, w.payment_method_id, w.method_label, \
                 w.status, w.created_at, w.processed_at, \
                 k.status AS kyc_status, k.full_name AS kyc_full_name, \
                 k.phone AS kyc_phone, k.payment_kind, k.payment_account, \
+                {snapshot_account_expr} AS snapshot_account, \
+                (SELECT json_extract(al.detail, '$.payment_kind') \
+                   FROM affiliate_audit_logs al \
+                  WHERE al.entity = 'affiliate_withdrawal' \
+                    AND al.entity_id = w.id \
+                    AND al.action = 'withdrawal_requested' \
+                    AND al.detail IS NOT NULL \
+                  ORDER BY al.created_at DESC, al.rowid DESC LIMIT 1) \
+                    AS snapshot_kind, \
+                (SELECT json_extract(al.detail, '$.payout_account') \
+                   FROM affiliate_audit_logs al \
+                  WHERE al.entity = 'affiliate_withdrawal' \
+                    AND al.entity_id = w.id \
+                    AND al.action = 'withdrawal_requested' \
+                    AND al.detail IS NOT NULL \
+                  ORDER BY al.created_at DESC, al.rowid DESC LIMIT 1) \
+                    AS audit_account, \
                 (SELECT CASE WHEN pm.last4 IS NOT NULL AND pm.last4 <> '' \
                              THEN pm.kind || ' ••••' || pm.last4 \
                              ELSE pm.kind END \
@@ -3963,24 +4444,65 @@ async fn admin_list_withdrawals(
          FROM affiliate_withdrawals w \
          JOIN affiliates a ON a.id = w.affiliate_id \
          LEFT JOIN affiliate_kyc k ON k.affiliate_id = w.affiliate_id \
-         ORDER BY w.created_at DESC, w.rowid DESC LIMIT 500",
-    )
+         ORDER BY w.created_at DESC, w.rowid DESC LIMIT 500"
+    ))
     .fetch_all(&state.pool)
     .await?;
     let withdrawals: Vec<serde_json::Value> = rows
         .iter()
         .map(|row| {
-            let kind = row
+            let current_kind = row
                 .try_get::<Option<String>, _>("payment_kind")
                 .ok()
                 .flatten();
-            let account = row
+            let current_account = row
                 .try_get::<Option<String>, _>("payment_account")
                 .ok()
                 .flatten();
+            let snapshot_account = row
+                .try_get::<Option<String>, _>("snapshot_account")
+                .ok()
+                .flatten()
+                .filter(|a| !a.trim().is_empty())
+                .or_else(|| {
+                    row.try_get::<Option<String>, _>("audit_account")
+                        .ok()
+                        .flatten()
+                        .filter(|a| !a.trim().is_empty())
+                });
+            let snapshot_kind = row
+                .try_get::<Option<String>, _>("snapshot_kind")
+                .ok()
+                .flatten()
+                .filter(|k| !k.trim().is_empty());
+            let has_snapshot = snapshot_account.is_some();
+            let kind = if has_snapshot {
+                snapshot_kind.or_else(|| current_kind.clone())
+            } else {
+                current_kind.clone()
+            };
+            let account = snapshot_account.or_else(|| current_account.clone());
             let destination_full = match (&kind, &account) {
                 (Some(k), Some(a)) if !a.trim().is_empty() => Some(format!("{k} {a}")),
                 _ => None,
+            };
+            // Masked display follows the snapshot too, not the
+            // payment method's current label.
+            let destination_masked = if has_snapshot {
+                match (&kind, &account) {
+                    (Some(k), Some(a)) => Some(format!("{k} {}", mask_tail(a, 4))),
+                    _ => None,
+                }
+            } else {
+                row.try_get::<Option<String>, _>("destination_masked")
+                    .ok()
+                    .flatten()
+            };
+            let payout_account = account.clone();
+            let destination_source = if has_snapshot {
+                "snapshot"
+            } else {
+                "current_kyc_legacy"
             };
             serde_json::json!({
                 "id": row.try_get::<String, _>("id").unwrap_or_default(),
@@ -3997,10 +4519,10 @@ async fn admin_list_withdrawals(
                 "method_label": row
                     .try_get::<Option<String>, _>("method_label")
                     .ok().flatten(),
-                "destination_masked": row
-                    .try_get::<Option<String>, _>("destination_masked")
-                    .ok().flatten(),
+                "destination_masked": destination_masked,
                 "destination_full": destination_full,
+                "payout_account": payout_account,
+                "destination_source": destination_source,
                 "payout_destination": {
                     "kind": kind,
                     "account": account,
@@ -4097,24 +4619,11 @@ async fn admin_patch_withdrawal(
         )));
     }
     if to != "rejected" {
-        // Balance re-check excluding this withdrawal itself:
-        // approved+paid commission minus every OTHER open/paid
-        // withdrawal must still cover this amount.
-        let cover: i64 = sqlx::query_scalar(
-            "SELECT (SELECT COALESCE(SUM(amount_taka), 0) \
-                       FROM affiliate_commissions \
-                      WHERE affiliate_id = ? \
-                        AND status IN ('approved', 'paid')) \
-                  - (SELECT COALESCE(SUM(amount_taka), 0) \
-                       FROM affiliate_withdrawals \
-                      WHERE affiliate_id = ? AND id <> ? \
-                        AND status IN ('pending', 'approved', 'paid'))",
-        )
-        .bind(&affiliate_id)
-        .bind(&affiliate_id)
-        .bind(&id)
-        .fetch_one(&mut *tx)
-        .await?;
+        // Balance re-check excluding this withdrawal itself, using
+        // the SAME canonical effective-commission formula as the
+        // affiliate-facing balance (adjustments + freeze honored):
+        // frozen/clawed-back money cannot cover an approval/payout.
+        let cover = available_taka_excluding(&mut *tx, &affiliate_id, Some(&id)).await?;
         if amount > cover {
             return Err(ApiError::Conflict(format!(
                 "withdrawal of ৳{amount} exceeds the affiliate's \
@@ -4143,11 +4652,18 @@ async fn admin_patch_withdrawal(
     .await?;
     if to == "paid" {
         let mut remaining = amount;
-        let approved = sqlx::query(
-            "SELECT c.id, c.amount_taka - COALESCE((SELECT -SUM(l.amount_taka) FROM affiliate_commission_ledger l WHERE l.commission_id = c.id AND l.kind = 'payout'), 0) AS amount_taka FROM affiliate_commissions c \
+        // Allocatable per commission = effective value (snapshot +
+        // adjustments − frozen withholding) minus what earlier
+        // payouts already allocated in the ledger. Frozen or
+        // clawed-back taka is never allocated to a payout.
+        let approved = sqlx::query(&format!(
+            "SELECT c.id, {} - COALESCE((SELECT -SUM(l.amount_taka) FROM affiliate_commission_ledger l WHERE l.commission_id = c.id AND l.kind = 'payout'), 0) AS amount_taka, \
+                    {} AS frozen_taka FROM affiliate_commissions c \
              WHERE c.affiliate_id = ? AND c.status = 'approved' \
              ORDER BY c.created_at, c.rowid",
-        )
+            commission_effective_expr("c"),
+            commission_frozen_expr("c")
+        ))
         .bind(&affiliate_id)
         .fetch_all(&mut *tx)
         .await?;
@@ -4157,6 +4673,7 @@ async fn admin_patch_withdrawal(
             }
             let cid: String = commission.try_get("id")?;
             let camount: i64 = commission.try_get("amount_taka")?;
+            let frozen_taka: i64 = commission.try_get("frozen_taka").unwrap_or(0);
             if camount <= 0 {
                 continue;
             }
@@ -4173,7 +4690,11 @@ async fn admin_patch_withdrawal(
             .bind(&id)
             .execute(&mut *tx)
             .await?;
-            if allocated == camount {
+            // Flip to paid only when nothing is withheld: a frozen
+            // remainder must stay 'approved' so it becomes
+            // allocatable again after an unfreeze (the allocation
+            // scan above only reads approved rows).
+            if allocated == camount && frozen_taka <= 0 {
                 sqlx::query(
                     "UPDATE affiliate_commissions SET status = 'paid', \
                      updated_at = datetime('now') WHERE id = ?",
@@ -4218,9 +4739,39 @@ async fn admin_patch_withdrawal(
         reason.as_deref(),
     )
     .await?;
+    // Pay/approve response carries the request-time snapshot
+    // destination (migration-050 column / audit fallback), never
+    // the affiliate's current KYC destination. Legacy rows with
+    // no snapshot fall back to current KYC, flagged as such.
+    let (snapshot_kind, snapshot_account) = withdrawal_payout_snapshot(&mut tx, &id).await;
+    let (payout_kind, payout_account, destination_source) = match snapshot_account {
+        Some(account) => (snapshot_kind, Some(account), "snapshot"),
+        None => {
+            let current: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+                "SELECT payment_kind, payment_account FROM affiliate_kyc \
+                 WHERE affiliate_id = ?",
+            )
+            .bind(&affiliate_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let (kind, account) = current.unwrap_or((None, None));
+            (kind, account, "current_kyc_legacy")
+        }
+    };
+    let destination_full = match (&payout_kind, &payout_account) {
+        (Some(k), Some(a)) if !a.trim().is_empty() => Some(format!("{k} {a}")),
+        _ => None,
+    };
     tx.commit().await?;
     Ok(Json(ApiResponse::new(serde_json::json!({
         "id": id, "status": to, "amount_taka": amount,
+        "payout_account": payout_account.clone(),
+        "destination_full": destination_full,
+        "destination_source": destination_source,
+        "payout_destination": {
+            "kind": payout_kind,
+            "account": payout_account,
+        },
     }))))
 }
 
@@ -4402,6 +4953,11 @@ async fn admin_create_rule(
     Ok((StatusCode::CREATED, Json(ApiResponse::new(rule_json(&row)))))
 }
 
+/// Rule edits are PROSPECTIVE only: already-earned commission rows
+/// carry their own snapshot (`amount_taka` + `rate_percent` +
+/// `base_amount_taka`, written at attribution time in
+/// `attribute_order`) and are never recomputed from current rules.
+/// Editing/deleting a rule changes only future attributions.
 async fn admin_update_rule(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -4597,7 +5153,11 @@ async fn submit_kyc(
     auth: AuthUser,
     Json(body): Json<SubmitKycBody>,
 ) -> Result<Json<ApiResponse<KycOut>>> {
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    // KYC is the activation path, so pending may submit; rejected /
+    // suspended are read-only. Inbox must be proven first.
+    let affiliate_id =
+        require_affiliate_write(&state.pool, &auth.user_id, true, "submitting KYC").await?;
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     check_rate("affiliate-kyc", &auth.user_id, AFFILIATE_PER_MIN)?;
     if kyc_status(&state.pool, &affiliate_id).await? == "approved" {
         return Err(ApiError::Conflict(
@@ -4738,6 +5298,18 @@ async fn admin_review_kyc(
         return Err(ApiError::BadRequest(
             "review_note is required when rejecting KYC".into(),
         ));
+    }
+    if body.status == "approved" {
+        // KYC approval + affiliate approval = earning switched on;
+        // the inbox must be proven first (grandfathered pass).
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT user_id FROM affiliates WHERE id = ?")
+                .bind(&id)
+                .fetch_optional(&state.pool)
+                .await?;
+        if let Some(owner) = owner {
+            crate::auth::require_email_verified(&state.pool, &owner).await?;
+        }
     }
     let mut tx = state.pool.begin().await?;
     let done = sqlx::query(
@@ -5053,7 +5625,9 @@ async fn claim_referral(
     Json(body): Json<ClaimReferralBody>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     check_rate("affiliate-referral-claim", &auth.user_id, AFFILIATE_PER_MIN)?;
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let affiliate_id =
+        require_affiliate_write(&state.pool, &auth.user_id, false, "claiming a referral").await?;
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     let referrer: Option<String> =
         sqlx::query_scalar("SELECT id FROM affiliates WHERE UPPER(referral_code) = UPPER(?)")
             .bind(body.code.trim())
@@ -5188,6 +5762,25 @@ async fn admin_bulk_approve_affiliates(
     }
     let mut approved = Vec::new();
     let mut skipped = Vec::new();
+    // Activation requires a proven inbox (grandfathered pass).
+    // Resolved before the tx opens; unverified ids are skipped
+    // with an explicit reason, never silently approved.
+    let mut unverified: std::collections::HashSet<String> = Default::default();
+    for id in &ids {
+        let owner: Option<String> =
+            sqlx::query_scalar("SELECT user_id FROM affiliates WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&state.pool)
+                .await?;
+        if let Some(owner) = owner {
+            if crate::auth::require_email_verified(&state.pool, &owner)
+                .await
+                .is_err()
+            {
+                unverified.insert(id.clone());
+            }
+        }
+    }
     let mut tx = state.pool.begin().await?;
     for id in &ids {
         let status: Option<String> =
@@ -5196,6 +5789,13 @@ async fn admin_bulk_approve_affiliates(
                 .fetch_optional(&mut *tx)
                 .await?;
         match status.as_deref() {
+            Some("pending") if unverified.contains(id) => {
+                skipped.push(serde_json::json!({
+                    "id": id,
+                    "status": "pending",
+                    "reason": "email_unverified",
+                }));
+            }
             Some("pending") => {
                 sqlx::query(
                     "UPDATE affiliates SET status = 'approved' \
@@ -5431,9 +6031,71 @@ async fn admin_create_campaign(
     ))
 }
 
-fn token_hash(token: &str) -> String {
-    // Stored hashed only; the plain token is shown once at creation.
-    visitor_hash(token)
+/// Partner-token lifetime. Migration 050 adds
+/// `affiliate_api_tokens.expires_at`: minting stamps it
+/// (now + TTL) when the column exists, and the resolver prefers
+/// it when set, falling back to `created_at` age for pre-050 /
+/// unstamped tokens — the gate holds either way.
+pub(crate) const PARTNER_TOKEN_TTL_DAYS: i64 = 90;
+const PARTNER_TOKEN_MAX_ACTIVE: i64 = 10;
+
+/// SHA-256 of a partner token, prefixed so the storage format is
+/// self-describing. P1 F-01 (2026-12-16): this replaces the old
+/// unsalted FNV `visitor_hash`. Old-format hashes simply never
+/// match a lookup again, so every pre-fix token stops working and
+/// must be re-minted by an approved affiliate — deliberate.
+pub(crate) fn partner_token_hash(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(token.trim().as_bytes());
+    format!(
+        "sha256:{}",
+        digest
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    )
+}
+
+/// The one partner-token resolver (stats + studio partner routes).
+/// A token is valid only while ALL hold: hash matches (SHA-256
+/// format), not revoked, younger than the TTL, affiliate status is
+/// `approved`, and the owning user is not suspended. Suspension
+/// therefore kills partner access immediately even before the
+/// revoke-on-suspend cascade runs.
+pub(crate) async fn resolve_partner_token(
+    pool: &SqlitePool,
+    token: &str,
+) -> Result<(String, String)> {
+    // Prefer the stamped expires_at (migration 050) when set;
+    // unstamped/pre-050 tokens keep the created_at-age rule.
+    let expiry_clause = if pool_has_column(pool, "affiliate_api_tokens", "expires_at").await {
+        "AND (CASE WHEN t.expires_at IS NOT NULL \
+                        THEN t.expires_at > datetime('now') \
+                        ELSE t.created_at >= datetime('now', ?) END) "
+    } else {
+        "AND t.created_at >= datetime('now', ?) "
+    };
+    let row = sqlx::query(&format!(
+        "SELECT t.id, t.affiliate_id FROM affiliate_api_tokens t \
+         JOIN affiliates a ON a.id = t.affiliate_id \
+         JOIN users u ON u.id = a.user_id \
+         WHERE t.token_hash = ? AND t.revoked_at IS NULL \
+           {expiry_clause}\
+           AND a.status = 'approved' AND u.suspended_at IS NULL"
+    ))
+    .bind(partner_token_hash(token))
+    .bind(format!("-{PARTNER_TOKEN_TTL_DAYS} days"))
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::Forbidden("invalid partner token".into()))?;
+    let token_id: String = row.try_get("id")?;
+    let affiliate_id: String = row.try_get("affiliate_id")?;
+    let _ =
+        sqlx::query("UPDATE affiliate_api_tokens SET last_used_at = datetime('now') WHERE id = ?")
+            .bind(&token_id)
+            .execute(pool)
+            .await;
+    Ok((token_id, affiliate_id))
 }
 
 async fn create_api_token(
@@ -5442,24 +6104,78 @@ async fn create_api_token(
     Json(body): Json<serde_json::Value>,
 ) -> Result<(StatusCode, Json<ApiResponse<serde_json::Value>>)> {
     check_rate("affiliate-api-token", &auth.user_id, AFFILIATE_PER_MIN)?;
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
-    let name = body
+    // Minting is approved-only (pending/rejected/suspended get no
+    // partner credential to sit on until approval) and needs a
+    // proven inbox.
+    let affiliate_id =
+        require_affiliate_write(&state.pool, &auth.user_id, false, "creating an API token").await?;
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
+    // Migration 050: stamp expires_at at mint when the column
+    // exists; active-count prefers it when set, else age.
+    let has_expires_at = pool_has_column(&state.pool, "affiliate_api_tokens", "expires_at").await;
+    let active_clause = if has_expires_at {
+        "AND (CASE WHEN expires_at IS NOT NULL \
+                    THEN expires_at > datetime('now') \
+                    ELSE created_at >= datetime('now', ?) END)"
+    } else {
+        "AND created_at >= datetime('now', ?)"
+    };
+    let active: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM affiliate_api_tokens \
+         WHERE affiliate_id = ? AND revoked_at IS NULL \
+           {active_clause}"
+    ))
+    .bind(&affiliate_id)
+    .bind(format!("-{PARTNER_TOKEN_TTL_DAYS} days"))
+    .fetch_one(&state.pool)
+    .await?;
+    if active >= PARTNER_TOKEN_MAX_ACTIVE {
+        return Err(ApiError::Conflict(format!(
+            "at most {PARTNER_TOKEN_MAX_ACTIVE} active API tokens; revoke one first"
+        )));
+    }
+    let name: String = body
         .get("name")
         .and_then(|v| v.as_str())
         .unwrap_or("partner-api")
         .trim()
-        .to_string();
+        .chars()
+        .take(80)
+        .collect();
     let token = format!("nk_aff_{}", Uuid::new_v4().simple());
     let id = Uuid::new_v4().to_string();
-    sqlx::query(
-        "INSERT INTO affiliate_api_tokens (id, affiliate_id, name, token_hash) VALUES (?, ?, ?, ?)",
-    )
-    .bind(&id)
-    .bind(&affiliate_id)
-    .bind(&name)
-    .bind(token_hash(&token))
-    .execute(&state.pool)
-    .await?;
+    let expires_at: Option<String> = if has_expires_at {
+        sqlx::query(
+            "INSERT INTO affiliate_api_tokens \
+                (id, affiliate_id, name, token_hash, expires_at) \
+             VALUES (?, ?, ?, ?, datetime('now', ?))",
+        )
+        .bind(&id)
+        .bind(&affiliate_id)
+        .bind(&name)
+        .bind(partner_token_hash(&token))
+        .bind(format!("+{PARTNER_TOKEN_TTL_DAYS} days"))
+        .execute(&state.pool)
+        .await?;
+        sqlx::query_scalar("SELECT expires_at FROM affiliate_api_tokens WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+    } else {
+        sqlx::query(
+            "INSERT INTO affiliate_api_tokens (id, affiliate_id, name, token_hash) VALUES (?, ?, ?, ?)",
+        )
+        .bind(&id)
+        .bind(&affiliate_id)
+        .bind(&name)
+        .bind(partner_token_hash(&token))
+        .execute(&state.pool)
+        .await?;
+        None
+    };
     audit_best_effort(
         &state.pool,
         Some(&auth.user_id),
@@ -5473,6 +6189,8 @@ async fn create_api_token(
         StatusCode::CREATED,
         Json(ApiResponse::new(serde_json::json!({
             "id": id, "name": name, "token": token,
+            "expires_in_days": PARTNER_TOKEN_TTL_DAYS,
+            "expires_at": expires_at,
             "notice_en": "Save this token now. It will not be shown again.",
             "notice_bn": "টোকেনটা এখনই সেভ করুন। আবার দেখানো হবে না।",
         }))),
@@ -5484,10 +6202,31 @@ async fn list_api_tokens(
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
-    let rows = sqlx::query(
-        "SELECT id, name, last_used_at, revoked_at, created_at FROM affiliate_api_tokens \
-         WHERE affiliate_id = ? ORDER BY created_at DESC",
-    )
+    // Prefer the stamped expires_at (migration 050) when set;
+    // unstamped tokens show the created_at + TTL computation.
+    let (expires_expr, expired_expr) =
+        if pool_has_column(&state.pool, "affiliate_api_tokens", "expires_at").await {
+            (
+                "COALESCE(expires_at, datetime(created_at, ?))",
+                "(revoked_at IS NULL AND (CASE WHEN expires_at IS NOT NULL \
+                    THEN expires_at <= datetime('now') \
+                    ELSE created_at < datetime('now', ?) END))",
+            )
+        } else {
+            (
+                "datetime(created_at, ?)",
+                "(revoked_at IS NULL AND created_at < datetime('now', ?))",
+            )
+        };
+    let rows = sqlx::query(&format!(
+        "SELECT id, name, last_used_at, revoked_at, created_at, \
+                {expires_expr} AS expires_at, \
+                {expired_expr} AS expired \
+         FROM affiliate_api_tokens \
+         WHERE affiliate_id = ? ORDER BY created_at DESC"
+    ))
+    .bind(format!("+{PARTNER_TOKEN_TTL_DAYS} days"))
+    .bind(format!("-{PARTNER_TOKEN_TTL_DAYS} days"))
     .bind(&affiliate_id)
     .fetch_all(&state.pool)
     .await?;
@@ -5500,6 +6239,8 @@ async fn list_api_tokens(
                 "last_used_at": r.try_get::<Option<String>, _>("last_used_at").unwrap_or(None),
                 "revoked_at": r.try_get::<Option<String>, _>("revoked_at").unwrap_or(None),
                 "created_at": r.try_get::<String, _>("created_at").unwrap_or_default(),
+                "expires_at": r.try_get::<Option<String>, _>("expires_at").unwrap_or(None),
+                "expired": r.try_get::<i64, _>("expired").unwrap_or(0) != 0,
             })
         })
         .collect();
@@ -5550,23 +6291,13 @@ async fn partner_stats(
         .ok_or_else(|| ApiError::Forbidden("partner token required".into()))?;
     // Per-token cap plus a global cap so token guessing is bounded
     // even when every guess is a different token.
-    check_rate("affiliate-partner-stats", &token_hash(bearer.trim()), 60)?;
+    check_rate(
+        "affiliate-partner-stats",
+        &partner_token_hash(bearer.trim()),
+        60,
+    )?;
     check_rate("affiliate-partner-stats-global", "all", 600)?;
-    let row = sqlx::query(
-        "SELECT id, affiliate_id FROM affiliate_api_tokens \
-         WHERE token_hash = ? AND revoked_at IS NULL",
-    )
-    .bind(token_hash(bearer.trim()))
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| ApiError::Forbidden("invalid partner token".into()))?;
-    let token_id: String = row.try_get("id")?;
-    let affiliate_id: String = row.try_get("affiliate_id")?;
-    let _ =
-        sqlx::query("UPDATE affiliate_api_tokens SET last_used_at = datetime('now') WHERE id = ?")
-            .bind(&token_id)
-            .execute(&state.pool)
-            .await;
+    let (_token_id, affiliate_id) = resolve_partner_token(&state.pool, bearer.trim()).await?;
     let clicks: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id = ? AND is_valid = 1",
     )
@@ -5940,7 +6671,10 @@ async fn admin_affiliate_wallets(
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     require_role(&auth, &["admin"])?;
     lazy_sync(&state.pool, None).await;
-    let rows = sqlx::query(
+    // available_taka uses the canonical effective-commission
+    // formula (adjustments + freeze honored) — identical net to
+    // the affiliate-facing balance and the payout cover check.
+    let rows = sqlx::query(&format!(
         "SELECT a.id, a.name, a.email, a.code, a.status, \
            COALESCE((SELECT SUM(amount_taka) FROM affiliate_commissions c \
              WHERE c.affiliate_id=a.id AND c.status='pending'),0) AS pending_taka, \
@@ -5948,10 +6682,13 @@ async fn admin_affiliate_wallets(
              WHERE c.affiliate_id=a.id AND c.status='approved'),0) AS approved_taka, \
            COALESCE((SELECT SUM(amount_taka) FROM affiliate_commissions c \
              WHERE c.affiliate_id=a.id AND c.status='paid'),0) AS paid_taka, \
+           COALESCE((SELECT SUM({}) FROM affiliate_commissions c \
+             WHERE c.affiliate_id=a.id AND c.status IN ('approved','paid')),0) AS effective_taka, \
            COALESCE((SELECT SUM(amount_taka) FROM affiliate_withdrawals w \
              WHERE w.affiliate_id=a.id AND w.status IN ('pending','approved','paid')),0) AS withdrawn_taka \
          FROM affiliates a ORDER BY approved_taka DESC, pending_taka DESC LIMIT 500",
-    )
+        commission_effective_expr("c")
+    ))
     .fetch_all(&state.pool)
     .await?;
     let wallets: Vec<serde_json::Value> = rows
@@ -5959,6 +6696,7 @@ async fn admin_affiliate_wallets(
         .map(|r| {
             let approved = r.try_get::<i64, _>("approved_taka").unwrap_or(0);
             let paid = r.try_get::<i64, _>("paid_taka").unwrap_or(0);
+            let effective = r.try_get::<i64, _>("effective_taka").unwrap_or(0);
             let withdrawn = r.try_get::<i64, _>("withdrawn_taka").unwrap_or(0);
             serde_json::json!({
                 "affiliate_id": r.try_get::<String, _>("id").unwrap_or_default(),
@@ -5969,8 +6707,9 @@ async fn admin_affiliate_wallets(
                 "pending_taka": r.try_get::<i64, _>("pending_taka").unwrap_or(0),
                 "approved_taka": approved,
                 "paid_taka": paid,
+                "effective_taka": effective,
                 "withdrawn_taka": withdrawn,
-                "available_taka": (approved + paid - withdrawn).max(0),
+                "available_taka": (effective - withdrawn).max(0),
             })
         })
         .collect();
@@ -6260,18 +6999,26 @@ async fn join_campaign(
     Path(id): Path<String>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    let affiliate_id = require_affiliate(&state.pool, &auth.user_id).await?;
+    let affiliate_id =
+        require_affiliate_write(&state.pool, &auth.user_id, false, "joining a campaign").await?;
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     require_program_enabled(&state.pool, "joining a campaign").await?;
-    let campaign =
-        sqlx::query("SELECT id, name, bonus_percent, status FROM affiliate_campaigns WHERE id = ?")
-            .bind(&id)
-            .fetch_optional(&state.pool)
-            .await?
-            .ok_or_else(|| ApiError::NotFound(format!("campaign {id} not found")))?;
+    let campaign = sqlx::query(
+        "SELECT id, name, bonus_percent, status, paused FROM affiliate_campaigns WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("campaign {id} not found")))?;
     let status: String = campaign.try_get("status")?;
     if status != "active" {
         return Err(ApiError::Conflict(
             "only an active campaign can be joined".into(),
+        ));
+    }
+    if campaign.try_get::<i64, _>("paused").unwrap_or(0) != 0 {
+        return Err(ApiError::Conflict(
+            "this campaign is paused by admin and cannot be joined right now".into(),
         ));
     }
     sqlx::query(
@@ -9384,6 +10131,841 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    async fn insert_commission(
+        pool: &SqlitePool,
+        id: &str,
+        affiliate_id: &str,
+        amount: i64,
+        status: &str,
+    ) {
+        sqlx::query(
+            "INSERT INTO affiliate_commissions \
+                (id, affiliate_id, order_ref, product_name, amount_taka, status) \
+             VALUES (?, ?, 'NK-ORDER-1', 'Puma sneakers', ?, ?)",
+        )
+        .bind(id)
+        .bind(affiliate_id)
+        .bind(amount)
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    async fn insert_adjustment(pool: &SqlitePool, commission_id: &str, kind: &str, amount: i64) {
+        sqlx::query(
+            "INSERT INTO affiliate_commission_adjustments \
+                (id, commission_id, kind, amount_taka, reason) \
+             VALUES (?, ?, ?, ?, 'test')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(commission_id)
+        .bind(kind)
+        .bind(amount)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn freeze_and_adjust_reduce_withdrawable_balance() {
+        // P1 (2026-12-16): freeze/adjust used to be write-only
+        // theatre — frozen commission stayed withdrawable.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "frz").await;
+        let st = state(pool);
+        insert_commission(&st.pool, "com-frz-1", "aff1-frz", 1000, "approved").await;
+        insert_commission(&st.pool, "com-frz-2", "aff1-frz", 500, "approved").await;
+        assert_eq!(available_taka(&st.pool, "aff1-frz").await.unwrap(), 1500);
+
+        // Freeze amount 0 = withhold the whole commission.
+        insert_adjustment(&st.pool, "com-frz-1", "freeze", 0).await;
+        assert_eq!(available_taka(&st.pool, "aff1-frz").await.unwrap(), 500);
+        // Withdrawal above the unfrozen balance is refused.
+        let err = create_withdrawal(
+            State(st.clone()),
+            auth("u1-frz"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 600,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let _ = create_withdrawal(
+            State(st.clone()),
+            auth("u1-frz"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 500,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(available_taka(&st.pool, "aff1-frz").await.unwrap(), 0);
+
+        // Unfreeze releases; signed adjustments move the balance.
+        insert_adjustment(&st.pool, "com-frz-1", "unfreeze", 0).await;
+        assert_eq!(available_taka(&st.pool, "aff1-frz").await.unwrap(), 1000);
+        insert_adjustment(&st.pool, "com-frz-2", "adjust", -200).await;
+        assert_eq!(available_taka(&st.pool, "aff1-frz").await.unwrap(), 800);
+        insert_adjustment(&st.pool, "com-frz-1", "adjust", 100).await;
+        assert_eq!(available_taka(&st.pool, "aff1-frz").await.unwrap(), 900);
+
+        // Partial freeze withholds only the named amount, and the
+        // admin wallet net agrees with the affiliate-facing net.
+        insert_adjustment(&st.pool, "com-frz-1", "freeze", 300).await;
+        assert_eq!(available_taka(&st.pool, "aff1-frz").await.unwrap(), 600);
+        let admin = seed_admin(&st.pool, "frz").await;
+        let wallets = admin_affiliate_wallets(State(st.clone()), admin)
+            .await
+            .unwrap()
+            .0
+            .data;
+        let row = wallets["wallets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["affiliate_id"] == "aff1-frz")
+            .unwrap();
+        assert_eq!(row["available_taka"], 600, "{row}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn admin_paid_skips_frozen_and_allocates_adjustments() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "frp").await;
+        let st = state(pool);
+        let admin = seed_admin(&st.pool, "frp").await;
+        insert_commission(&st.pool, "com-frp-1", "aff1-frp", 1000, "approved").await;
+        insert_adjustment(&st.pool, "com-frp-1", "adjust", 100).await;
+        insert_adjustment(&st.pool, "com-frp-1", "freeze", 400).await;
+        // Effective withdrawable: 1000 + 100 - 400 = 700.
+        assert_eq!(available_taka(&st.pool, "aff1-frp").await.unwrap(), 700);
+        let (_, withdrawal) = create_withdrawal(
+            State(st.clone()),
+            auth("u1-frp"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 700,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let wid = withdrawal.0.data.id.clone();
+        admin_patch_withdrawal(
+            State(st.clone()),
+            Path(wid),
+            admin.clone(),
+            Json(serde_json::json!({"status": "paid"})),
+        )
+        .await
+        .unwrap();
+        // Frozen remainder stays approved (allocatable after
+        // unfreeze), not flipped to paid.
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM affiliate_commissions WHERE id = 'com-frp-1'")
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(status, "approved");
+        assert_eq!(available_taka(&st.pool, "aff1-frp").await.unwrap(), 0);
+
+        insert_adjustment(&st.pool, "com-frp-1", "unfreeze", 0).await;
+        assert_eq!(available_taka(&st.pool, "aff1-frp").await.unwrap(), 400);
+        let (_, withdrawal2) = create_withdrawal(
+            State(st.clone()),
+            auth("u1-frp"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 400,
+                method_id: None,
+            }),
+        )
+        .await
+        .unwrap();
+        admin_patch_withdrawal(
+            State(st.clone()),
+            Path(withdrawal2.0.data.id.clone()),
+            admin,
+            Json(serde_json::json!({"status": "paid"})),
+        )
+        .await
+        .unwrap();
+        let status: String =
+            sqlx::query_scalar("SELECT status FROM affiliate_commissions WHERE id = 'com-frp-1'")
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(status, "paid");
+        assert_eq!(available_taka(&st.pool, "aff1-frp").await.unwrap(), 0);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn aff_coupon_attribution_requires_genuine_synced_coupon() {
+        // P1 (2026-12-16): a seller-minted AFF- lookalike must not
+        // mint commission; only the genuine synced coupon at a
+        // store that enabled the setting, within the 5% cap, earns.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "afg").await;
+        let st = state(pool);
+        sqlx::query("UPDATE affiliates SET commission_rate = 10 WHERE id = 'aff1-afg'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let conversions = |pool: SqlitePool| async move {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM affiliate_conversions")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
+
+        // No setting, no synced coupon: attribution refused.
+        let oid = seed_order(&st.pool, "o1-afg", "u3-afg", "placed").await;
+        attribute_checkout_affiliate(&st.pool, "u3-afg", "aff1-afg", &[oid])
+            .await
+            .unwrap();
+        assert_eq!(conversions(st.pool.clone()).await, 0);
+
+        // Genuine: setting enabled at 5% + exact synced row.
+        sqlx::query(
+            "INSERT INTO affiliate_coupon_settings (store_id, discount_percent) \
+             VALUES ('urban', 5)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let aff_code: String =
+            sqlx::query_scalar("SELECT code FROM affiliates WHERE id = 'aff1-afg'")
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        let genuine = crate::routes::affiliate_plus::coupon_code(&aff_code, "urban");
+        sqlx::query(
+            "INSERT INTO product_coupons \
+                (id, store_id, code, kind, percent, off, min_spend, scope, \
+                 max_discount, active) \
+             VALUES ('c-afg', 'urban', ?, 'percent', 5, 0, 0, 'store', 200, 1)",
+        )
+        .bind(&genuine)
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let oid = seed_order(&st.pool, "o2-afg", "u3-afg", "placed").await;
+        assert!(
+            genuine_aff_coupon_for_order(&st.pool, "aff1-afg", &oid)
+                .await
+                .unwrap(),
+            "genuine synced coupon must pass the gate (code {genuine})"
+        );
+        attribute_checkout_affiliate(&st.pool, "u3-afg", "aff1-afg", &[oid])
+            .await
+            .unwrap();
+        assert_eq!(conversions(st.pool.clone()).await, 1);
+        let commissions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_commissions")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(commissions, 1);
+
+        // Seller PATCHes the synced row past the cap: refused.
+        sqlx::query(
+            "UPDATE product_coupons SET percent = 100, max_discount = NULL WHERE id = 'c-afg'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let oid = seed_order(&st.pool, "o3-afg", "u3-afg", "placed").await;
+        attribute_checkout_affiliate(&st.pool, "u3-afg", "aff1-afg", &[oid])
+            .await
+            .unwrap();
+        assert_eq!(conversions(st.pool.clone()).await, 1);
+
+        // Seller disables the setting: refused even with a clean row.
+        sqlx::query(
+            "UPDATE product_coupons SET percent = 5, max_discount = 200 WHERE id = 'c-afg'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE affiliate_coupon_settings SET discount_percent = 0 WHERE store_id = 'urban'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let oid = seed_order(&st.pool, "o4-afg", "u3-afg", "placed").await;
+        attribute_checkout_affiliate(&st.pool, "u3-afg", "aff1-afg", &[oid])
+            .await
+            .unwrap();
+        assert_eq!(conversions(st.pool.clone()).await, 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn commission_rule_edit_does_not_rewrite_earned_commission() {
+        // Earned rows snapshot amount + rate at attribution time;
+        // a later rule edit is prospective only.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "snap").await;
+        let st = state(pool);
+        let admin = seed_admin(&st.pool, "snap").await;
+        sqlx::query(
+            "INSERT INTO affiliate_commission_rules \
+                (id, scope, scope_id, rate_percent, status) \
+             VALUES ('rule-snap', 'global', NULL, 10, 'active')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_commissions \
+                (id, affiliate_id, order_ref, product_name, amount_taka, \
+                 status, rate_percent, base_amount_taka) \
+             VALUES ('com-snap', 'aff1-snap', 'NK-1', 'P', 100, 'approved', 10, 1000)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        admin_update_rule(
+            State(st.clone()),
+            Path("rule-snap".to_string()),
+            admin,
+            Json(RuleBody {
+                scope: "global".into(),
+                scope_id: None,
+                rate_percent: Some(50.0),
+                status: Some("active".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let (amount, rate): (i64, f64) = sqlx::query_as(
+            "SELECT amount_taka, rate_percent FROM affiliate_commissions \
+             WHERE id = 'com-snap'",
+        )
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!((amount, rate), (100, 10.0));
+        assert_eq!(available_taka(&st.pool, "aff1-snap").await.unwrap(), 100);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn status_write_matrix_and_token_hash_format() {
+        // Pending: links only. Rejected/suspended: no writes.
+        assert!(affiliate_write_allowed("approved", false));
+        assert!(affiliate_write_allowed("approved", true));
+        assert!(affiliate_write_allowed("pending", true));
+        assert!(!affiliate_write_allowed("pending", false));
+        for s in ["rejected", "suspended", "whatever"] {
+            assert!(!affiliate_write_allowed(s, true), "{s}");
+            assert!(!affiliate_write_allowed(s, false), "{s}");
+        }
+        // SHA-256("abc") known vector, prefixed format.
+        assert_eq!(
+            partner_token_hash("abc"),
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[tokio::test]
+    async fn partner_token_mint_resolve_expiry_and_suspension_cascade() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "pt").await;
+        let st = state(pool);
+        let admin = seed_admin(&st.pool, "pt").await;
+
+        // Approved affiliate mints; stats resolve; hash is SHA-256.
+        let (_, res) = create_api_token(
+            State(st.clone()),
+            auth("u1-pt"),
+            Json(serde_json::json!({"name": "partner"})),
+        )
+        .await
+        .unwrap();
+        let token = res.0.data["token"].as_str().unwrap().to_string();
+        assert_eq!(res.0.data["expires_in_days"], PARTNER_TOKEN_TTL_DAYS);
+        let stored: String = sqlx::query_scalar(
+            "SELECT token_hash FROM affiliate_api_tokens WHERE affiliate_id='aff1-pt'",
+        )
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert!(stored.starts_with("sha256:"), "{stored}");
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        partner_stats(State(st.clone()), headers.clone())
+            .await
+            .unwrap();
+
+        // Pre-fix FNV-hashed token no longer resolves.
+        sqlx::query(
+            "INSERT INTO affiliate_api_tokens (id, affiliate_id, name, token_hash) \
+             VALUES ('old-pt', 'aff1-pt', 'old', ?)",
+        )
+        .bind(visitor_hash("nk_aff_old"))
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        assert!(resolve_partner_token(&st.pool, "nk_aff_old").await.is_err());
+
+        // Expired (>90 days old) token does not resolve.
+        sqlx::query(
+            "INSERT INTO affiliate_api_tokens (id, affiliate_id, name, token_hash, created_at) \
+             VALUES ('exp-pt', 'aff1-pt', 'exp', ?, datetime('now', '-91 days'))",
+        )
+        .bind(partner_token_hash("nk_aff_expired"))
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        assert!(resolve_partner_token(&st.pool, "nk_aff_expired")
+            .await
+            .is_err());
+
+        // Pending affiliate cannot mint, and a token row planted
+        // for them does not resolve.
+        sqlx::query("UPDATE affiliates SET status='pending' WHERE id='aff2-pt'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        assert!(create_api_token(
+            State(st.clone()),
+            auth("u2-pt"),
+            Json(serde_json::json!({})),
+        )
+        .await
+        .is_err());
+        sqlx::query(
+            "INSERT INTO affiliate_api_tokens (id, affiliate_id, name, token_hash) \
+             VALUES ('pend-pt', 'aff2-pt', 'p', ?)",
+        )
+        .bind(partner_token_hash("nk_aff_pending"))
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        assert!(resolve_partner_token(&st.pool, "nk_aff_pending")
+            .await
+            .is_err());
+
+        // Suspension cascade: tokens revoked, webhooks off, queued
+        // deliveries failed, stats refused.
+        sqlx::query(
+            "INSERT INTO affiliate_webhooks (id, affiliate_id, url, events, secret, active) \
+             VALUES ('wh-pt', 'aff1-pt', 'https://hooks.example.com/x', 'order', 's', 1)",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_webhook_deliveries (id, webhook_id, event, payload, status) \
+             VALUES ('del-pt', 'wh-pt', 'order', '{}', 'queued')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        admin_patch_affiliate(
+            State(st.clone()),
+            Path("aff1-pt".to_string()),
+            admin.clone(),
+            Json(serde_json::json!({"status": "suspended"})),
+        )
+        .await
+        .unwrap();
+        let (revoked, active, delivery): (i64, i64, String) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM affiliate_api_tokens \
+                      WHERE affiliate_id='aff1-pt' AND revoked_at IS NOT NULL), \
+                    (SELECT active FROM affiliate_webhooks WHERE id='wh-pt'), \
+                    (SELECT status FROM affiliate_webhook_deliveries WHERE id='del-pt')",
+        )
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert!(revoked >= 1);
+        assert_eq!(active, 0);
+        assert_eq!(delivery, "failed");
+        assert!(partner_stats(State(st.clone()), headers).await.is_err());
+
+        // Re-approved, fresh token, then USER suspension alone
+        // (admin.rs path, no cascade here) still kills resolution.
+        admin_patch_affiliate(
+            State(st.clone()),
+            Path("aff1-pt".to_string()),
+            admin,
+            Json(serde_json::json!({"status": "approved"})),
+        )
+        .await
+        .unwrap();
+        let (_, res) = create_api_token(
+            State(st.clone()),
+            auth("u1-pt"),
+            Json(serde_json::json!({})),
+        )
+        .await
+        .unwrap();
+        let token2 = res.0.data["token"].as_str().unwrap().to_string();
+        assert!(resolve_partner_token(&st.pool, &token2).await.is_ok());
+        sqlx::query("UPDATE users SET suspended_at=datetime('now') WHERE id='u1-pt'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        assert!(resolve_partner_token(&st.pool, &token2).await.is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn withdrawal_payout_snapshot_and_token_expires_at_stamp() {
+        // Migration 050 final gap: withdrawal create stamps
+        // payout_account; admin list/pay show the snapshot even
+        // after the KYC destination changes. Partner-token mint
+        // stamps expires_at (+90d) and the resolver prefers it
+        // over created_at age in both directions.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "snap").await;
+        let st = state(pool);
+        let admin = seed_admin(&st.pool, "snap").await;
+        seed_approved_kyc(&st.pool, "aff1-snap").await;
+        seed_commission(&st.pool, "aff1-snap", None, None, 1000, "approved").await;
+        let (code, res) = create_withdrawal(
+            State(st.clone()),
+            auth("u1-snap"),
+            Json(CreateWithdrawalBody {
+                amount_taka: 400,
+                method_id: Some("pm1-snap".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        let withdrawal_id = res.0.data.id.clone();
+        let stamped: Option<String> =
+            sqlx::query_scalar("SELECT payout_account FROM affiliate_withdrawals WHERE id = ?")
+                .bind(&withdrawal_id)
+                .fetch_one(&st.pool)
+                .await
+                .unwrap();
+        assert_eq!(stamped.as_deref(), Some("01712345678"));
+        // Destination changes after the request: admin surfaces
+        // must still show the request-time snapshot.
+        sqlx::query(
+            "UPDATE affiliate_kyc SET payment_kind = 'nagad', \
+                    payment_account = '01999999999' \
+             WHERE affiliate_id = 'aff1-snap'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let list = admin_list_withdrawals(State(st.clone()), admin.clone())
+            .await
+            .unwrap()
+            .0
+            .data;
+        let row = list["withdrawals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["id"] == withdrawal_id.as_str())
+            .expect("withdrawal listed")
+            .clone();
+        assert_eq!(row["payout_account"], "01712345678");
+        assert_eq!(row["destination_full"], "bkash 01712345678");
+        assert_eq!(row["destination_source"], "snapshot");
+        assert_eq!(row["payout_destination"]["kind"], "bkash");
+        assert_eq!(row["payout_destination"]["account"], "01712345678");
+        let paid = admin_patch_withdrawal(
+            State(st.clone()),
+            Path(withdrawal_id.clone()),
+            admin,
+            Json(serde_json::json!({"status": "paid"})),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert_eq!(paid["status"], "paid");
+        assert_eq!(paid["payout_account"], "01712345678");
+        assert_eq!(paid["destination_full"], "bkash 01712345678");
+        assert_eq!(paid["destination_source"], "snapshot");
+
+        // Mint stamps expires_at ≈ now + 90 days.
+        let (_, res) = create_api_token(
+            State(st.clone()),
+            auth("u1-snap"),
+            Json(serde_json::json!({"name": "snap"})),
+        )
+        .await
+        .unwrap();
+        assert!(res.0.data["expires_at"].is_string(), "{}", res.0.data);
+        let days: f64 = sqlx::query_scalar(
+            "SELECT julianday(expires_at) - julianday(created_at) \
+             FROM affiliate_api_tokens WHERE id = ?",
+        )
+        .bind(res.0.data["id"].as_str().unwrap())
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert!((89.0..=91.0).contains(&days), "expires_at offset {days}d");
+        // Resolver prefers expires_at: fresh created_at + past
+        // expires_at is dead; old created_at + future expires_at
+        // is alive.
+        sqlx::query(
+            "INSERT INTO affiliate_api_tokens \
+                (id, affiliate_id, name, token_hash, expires_at) \
+             VALUES ('past-snap', 'aff1-snap', 'past', ?, datetime('now', '-1 day')), \
+                    ('future-snap', 'aff1-snap', 'future', ?, datetime('now', '+1 day'))",
+        )
+        .bind(partner_token_hash("nk_aff_past_snap"))
+        .bind(partner_token_hash("nk_aff_future_snap"))
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE affiliate_api_tokens SET created_at = datetime('now', '-91 days') \
+             WHERE id = 'future-snap'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        assert!(resolve_partner_token(&st.pool, "nk_aff_past_snap")
+            .await
+            .is_err());
+        assert!(resolve_partner_token(&st.pool, "nk_aff_future_snap")
+            .await
+            .is_ok());
+        // List shows the stored expiry / expired flag, not the
+        // created_at computation.
+        let list = list_api_tokens(State(st.clone()), auth("u1-snap"))
+            .await
+            .unwrap()
+            .0
+            .data;
+        let by_id = |id: &str| {
+            list["tokens"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == id)
+                .unwrap_or_else(|| panic!("token {id} listed"))
+                .clone()
+        };
+        assert_eq!(by_id("past-snap")["expired"], true);
+        assert_eq!(by_id("future-snap")["expired"], false);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn own_store_wash_trade_earns_nothing_and_dispute_holds_maturation() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "wt").await;
+        let st = state(pool);
+        sqlx::query("UPDATE affiliates SET commission_rate = 10 WHERE id = 'aff1-wt'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let attribution = Attribution {
+            attribution_id: None,
+            affiliate_id: "aff1-wt".into(),
+            link_id: None,
+            click_id: None,
+            visitor_hash: None,
+        };
+        // Buyer u3 owns the store: wash trade, no commission.
+        sqlx::query("UPDATE stores SET owner_user_id='u3-wt' WHERE id='urban'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let oid = seed_order(&st.pool, "one-wt", "u3-wt", "delivered").await;
+        attribute_order(&st.pool, "u3-wt", &attribution, &oid)
+            .await
+            .unwrap();
+        let (commissions, conv_status): (i64, String) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM affiliate_commissions), \
+                    (SELECT status FROM affiliate_conversions WHERE order_id = ?)",
+        )
+        .bind(&oid)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(commissions, 0);
+        assert_eq!(conv_status, "no_commission_rule");
+        // Maturation sync emits no payment_confirmed for it either.
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status, at) \
+             VALUES ('h-wt', ?, 'delivered', datetime('now', '-20 days'))",
+        )
+        .bind(&oid)
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sync_lifecycle(&st.pool, None, Some(&oid)).await.unwrap();
+        let confirmed: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM affiliate_events \
+             WHERE order_id = ? AND kind = 'payment_confirmed'",
+        )
+        .bind(&oid)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(confirmed, 0);
+
+        // Third-party store again: commission plans, but an open
+        // dispute holds maturation + payment_confirmed.
+        sqlx::query("UPDATE stores SET owner_user_id=NULL WHERE id='urban'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let oid2 = seed_order(&st.pool, "two-wt", "u3-wt", "delivered").await;
+        attribute_order(&st.pool, "u3-wt", &attribution, &oid2)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status, at) \
+             VALUES ('h2-wt', ?, 'delivered', datetime('now', '-20 days'))",
+        )
+        .bind(&oid2)
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason) \
+             VALUES ('d-wt', ?, 'u3-wt', 'urban', 'refund', 'open', 'bad')",
+        )
+        .bind(&oid2)
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sync_lifecycle(&st.pool, None, Some(&oid2)).await.unwrap();
+        let (status, confirmed): (String, i64) = sqlx::query_as(
+            "SELECT (SELECT status FROM affiliate_commissions WHERE order_id = ?), \
+                    (SELECT COUNT(*) FROM affiliate_events \
+                      WHERE order_id = ? AND kind = 'payment_confirmed')",
+        )
+        .bind(&oid2)
+        .bind(&oid2)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(status, "pending", "dispute must hold maturation");
+        assert_eq!(confirmed, 0);
+        // Dispute closes: next sync matures and confirms.
+        sqlx::query("UPDATE disputes SET status='resolved' WHERE id='d-wt'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        sync_lifecycle(&st.pool, None, Some(&oid2)).await.unwrap();
+        let (status, confirmed): (String, i64) = sqlx::query_as(
+            "SELECT (SELECT status FROM affiliate_commissions WHERE order_id = ?), \
+                    (SELECT COUNT(*) FROM affiliate_events \
+                      WHERE order_id = ? AND kind = 'payment_confirmed')",
+        )
+        .bind(&oid2)
+        .bind(&oid2)
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!(status, "approved");
+        assert_eq!(confirmed, 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn email_verification_gates_activation_and_earning() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool, "ev").await;
+        let st = state(pool);
+        let admin = seed_admin(&st.pool, "ev").await;
+        // Mark u2 explicitly unverified (row exists, verified_at
+        // NULL) so grandfathering does not apply.
+        let _ = crate::auth::email_is_verified(&st.pool, "u2-ev").await;
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+             VALUES ('u2-ev', 'u2-ev@t.test', NULL, 'password')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE affiliates SET status='pending' WHERE id='aff2-ev'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        // Single approve refused; bulk approve skips with reason.
+        assert!(admin_patch_affiliate(
+            State(st.clone()),
+            Path("aff2-ev".to_string()),
+            admin.clone(),
+            Json(serde_json::json!({"status": "approved"})),
+        )
+        .await
+        .is_err());
+        let res = admin_bulk_approve_affiliates(
+            State(st.clone()),
+            admin.clone(),
+            Json(serde_json::json!({"ids": ["aff2-ev"]})),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(res.data["approved_count"], 0);
+        assert_eq!(res.data["skipped"][0]["reason"], "email_unverified");
+        // Verify, then approval works.
+        sqlx::query(
+            "UPDATE user_email_verification SET verified_at=datetime('now') \
+             WHERE user_id='u2-ev'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        admin_patch_affiliate(
+            State(st.clone()),
+            Path("aff2-ev".to_string()),
+            admin,
+            Json(serde_json::json!({"status": "approved"})),
+        )
+        .await
+        .unwrap();
+
+        // Earning: unverified approved affiliate plans no commission.
+        let _ = crate::auth::email_is_verified(&st.pool, "u1-ev").await;
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+             VALUES ('u1-ev', 'u1-ev@t.test', NULL, 'password')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE affiliates SET commission_rate = 10 WHERE id = 'aff1-ev'")
+            .execute(&st.pool)
+            .await
+            .unwrap();
+        let oid = seed_order(&st.pool, "one-ev", "u3-ev", "placed").await;
+        attribute_order(
+            &st.pool,
+            "u3-ev",
+            &Attribution {
+                attribution_id: None,
+                affiliate_id: "aff1-ev".into(),
+                link_id: None,
+                click_id: None,
+                visitor_hash: None,
+            },
+            &oid,
+        )
+        .await
+        .unwrap();
+        let commissions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_commissions")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
+        assert_eq!(commissions, 0);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

@@ -56,7 +56,10 @@ use serde_json::{json, Value};
 use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
-use crate::auth::{require_role, AuthUser};
+use crate::auth::{
+    admin_override_state_conn, email_is_verified_conn, require_role,
+    set_admin_override_conn, AuthUser,
+};
 use crate::error::{ApiError, Result};
 use crate::models::seller::{allowed_transition, ORDER_STATUSES};
 use crate::models::{ApiResponse, Paginated, Pagination};
@@ -66,20 +69,26 @@ use crate::state::AppState;
 /// (mirrors `models::seller::goods_total`, floored at 0).
 const GOODS_SQL: &str = "MAX(o.subtotal - o.discount_total - o.coins_discount, 0)";
 
-/// SQL marketplace fee on the goods total at `bp` basis points
-/// (admin-editable commission, migration 039; bp 500 = the old 5%),
-/// integer-truncated per order. `bp` is an i64 from settings, never
-/// request input, so interpolating it is safe.
-fn fee_sql(bp: i64) -> String {
-    format!("({GOODS_SQL} * {} / 10000)", bp.clamp(0, 5000))
-}
+/// Refund-reversed remaining goods: the commission/net basis.
+const REMAINING_SQL: &str =
+    "MAX(MAX(o.subtotal - o.discount_total - o.coins_discount, 0) - o.refund_total, 0)";
 
-/// Per-order seller commission with rule precedence
-/// seller rule > category rule > global `bp` (migration 043).
-/// Category is evaluated per order item and scaled by the goods
-/// share of the subtotal, so discounts/coins stay excluded exactly
-/// like `fee_sql`. Orders without items fall back to seller/global.
-fn commission_expr(bp: i64) -> String {
+/// Credit-eligibility for seller money (wash guard, mirrors
+/// seller.rs compute_finances): completed + recorded delivery +
+/// buyer is not the store owner. Requires `stores s` joined as
+/// `s.id = o.store_id` in the outer query.
+const CREDIT_SQL: &str = "o.status = 'completed' AND o.user_id IS NOT s.owner_user_id \
+    AND EXISTS(SELECT 1 FROM order_status_history h \
+               WHERE h.order_id = o.id AND h.status = 'delivered')";
+
+/// Computed (current-rate) per-order seller commission with
+/// rule precedence seller rule > category rule > global `bp`
+/// (migration 045). Category is evaluated per order item and
+/// scaled by the remaining-goods share of the subtotal, so
+/// discounts/coins/refunds stay excluded and the fee reverses
+/// on refunds. Orders without items fall back to seller/global.
+/// Byte-for-byte seller.rs `commission_canonical_sql`.
+fn commission_canonical_expr(bp: i64) -> String {
     let bp = bp.clamp(0, 5000);
     format!(
         "COALESCE((SELECT SUM(oi.line_total * COALESCE(\
@@ -89,14 +98,75 @@ fn commission_expr(bp: i64) -> String {
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'category' AND r.scope_id = p.category \
                 AND r.status = 'active'), {bp}) \
-            * {GOODS_SQL} / (10000 * MAX(o.subtotal, 1))) \
+            * {REMAINING_SQL} / (10000 * MAX(o.subtotal, 1))) \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
          WHERE oi.order_id = o.id), \
-         {GOODS_SQL} * COALESCE(\
+         {REMAINING_SQL} * COALESCE(\
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
                 AND r.status = 'active'), {bp}) / 10000)"
     )
+}
+
+/// Per-order seller commission used by every admin finance read
+/// (final-gap P1 #4, migration 051). Byte-for-byte seller.rs
+/// `commission_fee_sql`: ONE formula, so admin settlements /
+/// commission revenue and seller finances stay equal.
+///
+/// An order completed after 051 carries a frozen snapshot
+/// (`seller_commission_bp` / `seller_commission_fee_taka`,
+/// stamped once at the completed transition): the fee is the
+/// snapshot fee, capped at `remaining * snapshot_bp / 10000`
+/// so a refund after completion still reverses the fee
+/// proportionally at the FROZEN rate (no later refund: the cap
+/// never binds, fee is exactly the snapshot fee). A later
+/// rule/global rate edit cannot reprice a completed order.
+/// Orders without a snapshot (not yet completed, or legacy
+/// completed before 051 — deliberately not backfilled) use the
+/// computed canonical fee at current rates.
+fn commission_expr(bp: i64) -> String {
+    format!(
+        "CASE WHEN o.seller_commission_fee_taka IS NOT NULL \
+                   AND o.seller_commission_bp IS NOT NULL \
+              THEN MIN(MAX(o.seller_commission_fee_taka, 0), \
+                       {REMAINING_SQL} \
+                       * MIN(MAX(o.seller_commission_bp, 0), 5000) / 10000) \
+              WHEN o.seller_commission_fee_taka IS NOT NULL \
+              THEN MAX(o.seller_commission_fee_taka, 0) \
+              ELSE {} END",
+        commission_canonical_expr(bp)
+    )
+}
+
+/// Formerly a global-only fee (one of the three divergent nets);
+/// now an alias of `commission_expr` so every admin figure
+/// honors per-seller/category rules and refund reversal.
+fn fee_sql(bp: i64) -> String {
+    commission_expr(bp)
+}
+
+/// Canonical per-order seller net: remaining goods minus fee,
+/// floored at 0 per order (seller.rs combine_finances agrees).
+fn net_expr(bp: i64) -> String {
+    format!("MAX({REMAINING_SQL} - ({}), 0)", commission_expr(bp))
+}
+
+/// Open-dispute hold per order (P1-8): net held while a dispute
+/// on the order is open/waiting_seller/escalated.
+fn dispute_hold_expr(bp: i64) -> String {
+    format!(
+        "CASE WHEN EXISTS(SELECT 1 FROM disputes d WHERE d.order_id = o.id \
+                          AND d.status IN ('open', 'waiting_seller', 'escalated')) \
+              THEN {} ELSE 0 END",
+        net_expr(bp)
+    )
+}
+
+/// Reserved affiliate-coupon prefix (P1): AFF- codes are
+/// system-issued only; admin create/patch must not mint or
+/// reprice them (deactivation of a fake row stays allowed).
+fn is_aff_code(code: &str) -> bool {
+    code.trim().to_ascii_uppercase().starts_with("AFF-")
 }
 
 pub fn router() -> Router<AppState> {
@@ -782,15 +852,83 @@ async fn patch_user_role(
         return Err(ApiError::Conflict("you cannot demote yourself".into()));
     }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current: Option<String> = sqlx::query_scalar("SELECT role FROM users WHERE id = ?")
-        .bind(&id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    let current = current.ok_or_else(|| ApiError::NotFound("user not found".into()))?;
+    let current_row: Option<(String, String)> =
+        sqlx::query_as("SELECT role, email FROM users WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (current, email) =
+        current_row.ok_or_else(|| ApiError::NotFound("user not found".into()))?;
+    // P1-11 single source of truth: this patch also writes the
+    // admin-access override that social login consults. Promotion
+    // writes `granted` (a non-allowlisted admin can then sign in
+    // via Google + OTP); demotion writes `revoked` (the env
+    // allowlist can never resurrect the admin at next login).
+    let override_state = admin_override_state_conn(&mut tx, &email).await?;
+    let allowlisted = crate::routes::auth::admin_google_emails()
+        .iter()
+        .any(|allowed| allowed == &email.trim().to_lowercase());
     if current == new_role {
-        return Err(ApiError::Conflict(format!(
-            "user already has role '{new_role}'"
-        )));
+        // Same-role patch is only meaningful as an override repair:
+        // re-promoting a legacy promoted admin (role already admin,
+        // no granted override — previously a dead account), or
+        // pre-revoking an allowlisted/granted user who is not
+        // currently admin. Anything else stays a conflict.
+        let repair_state = if new_role == "admin" && override_state.as_deref() != Some("granted") {
+            Some("granted")
+        } else if new_role != "admin"
+            && (allowlisted || override_state.as_deref() == Some("granted"))
+        {
+            Some("revoked")
+        } else {
+            None
+        };
+        let Some(repair_state) = repair_state else {
+            return Err(ApiError::Conflict(format!(
+                "user already has role '{new_role}'"
+            )));
+        };
+        set_admin_override_conn(&mut tx, &email, repair_state, Some(&auth.user_id), Some(&why))
+            .await?;
+        if new_role == "admin" {
+            for role in ["admin", "buyer"] {
+                sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, ?)")
+                    .bind(&id)
+                    .bind(role)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        } else {
+            sqlx::query("DELETE FROM user_roles WHERE user_id = ? AND role = 'admin'")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        audit(
+            &mut tx,
+            &auth.user_id,
+            "user.role_change",
+            "user",
+            &id,
+            Some(&current),
+            Some(&new_role),
+            ip_of(&ip).as_deref(),
+            Some(&why),
+        )
+        .await?;
+        tx.commit().await?;
+        let mut user = fetch_user(&state.pool, &id).await?;
+        user["reason"] = json!(why);
+        user["admin_override"] = json!(repair_state);
+        return Ok(Json(ApiResponse::new(user)));
+    }
+    // P1-15: seller is a money-earning role — an unverified-email
+    // account cannot be activated into it (existing/grandfathered
+    // users are verified and unaffected).
+    if new_role == "seller" && !email_is_verified_conn(&mut tx, &id).await? {
+        return Err(ApiError::Forbidden(
+            "email verification required before seller activation".into(),
+        ));
     }
     if current == "admin" && new_role != "admin" {
         let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
@@ -812,6 +950,34 @@ async fn patch_user_role(
     .bind(&current)
     .execute(&mut *tx)
     .await?;
+    // Override + user_roles sync in the same transaction: demote
+    // deletes the admin portal row (it used to linger insert-only)
+    // and writes `revoked`; promote writes `granted`.
+    let written_override = if new_role == "admin" {
+        Some("granted")
+    } else if current == "admin" || override_state.as_deref() == Some("granted") {
+        Some("revoked")
+    } else {
+        None
+    };
+    if let Some(state_name) = written_override {
+        set_admin_override_conn(&mut tx, &email, state_name, Some(&auth.user_id), Some(&why))
+            .await?;
+    }
+    if new_role == "admin" {
+        for role in ["admin", "buyer"] {
+            sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, ?)")
+                .bind(&id)
+                .bind(role)
+                .execute(&mut *tx)
+                .await?;
+        }
+    } else {
+        sqlx::query("DELETE FROM user_roles WHERE user_id = ? AND role = 'admin'")
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
     audit(
         &mut tx,
         &auth.user_id,
@@ -827,6 +993,9 @@ async fn patch_user_role(
     tx.commit().await?;
     let mut user = fetch_user(&state.pool, &id).await?;
     user["reason"] = json!(why);
+    if let Some(state_name) = written_override {
+        user["admin_override"] = json!(state_name);
+    }
     Ok(Json(ApiResponse::new(user)))
 }
 
@@ -1971,6 +2140,13 @@ async fn patch_order_status(
             "order status changed before this update; please reload and retry".into(),
         ));
     }
+    // Final-gap P1 #4 (migration 051): freeze the per-order
+    // commission snapshot at completion, in the same tx as the
+    // flip (shared seller.rs stamp; NULL-guarded, never
+    // overwritten), so a later rate edit cannot reprice it.
+    if next == "completed" {
+        super::seller::stamp_commission_snapshot(&mut tx, &id).await?;
+    }
     // Same side effects as the buyer/seller paths: cancelling
     // restores stock + coins (shared orders.rs helper), delivering
     // grants the delivery coins (shared coins.rs helper).
@@ -2975,25 +3151,24 @@ async fn finance_summary(
 }
 
 /// Derived seller settlement figures inside a write transaction:
-/// (net, completed withdrawals, pending withdrawals, ledger paid).
-/// Net uses the same basis as `finance_seller_settlements`
-/// (gross order totals - commission - refunds, floored at 0).
+/// (net, completed withdrawals, pending withdrawals, ledger paid,
+/// dispute hold). Canonical net (P1 three-nets + double-pay):
+/// SUM(per-order MAX(remaining - fee, 0)) over credit-eligible
+/// orders only (completed + delivered history + non-self), fee
+/// honoring commission rules — identical to seller.rs
+/// compute_finances, so admin available == seller available.
 async fn seller_settlement_tx(
     tx: &mut Tx<'_>,
     store_id: &str,
     bp: i64,
-) -> Result<(i64, i64, i64, i64)> {
-    let fee = fee_sql(bp);
+) -> Result<(i64, i64, i64, i64, i64)> {
     let row = sqlx::query(&format!(
-        "SELECT COALESCE((SELECT SUM(o.total) FROM orders o \
-                           WHERE o.store_id = ? \
-                             AND o.status <> 'cancelled'), 0) AS gross, \
-                COALESCE((SELECT SUM({fee}) FROM orders o \
-                           WHERE o.store_id = ? \
-                             AND o.status <> 'cancelled'), 0) AS commission, \
-                COALESCE((SELECT SUM(o.refund_total) FROM orders o \
-                           WHERE o.store_id = ? \
-                             AND o.status <> 'cancelled'), 0) AS refunds, \
+        "SELECT COALESCE((SELECT SUM({net}) FROM orders o \
+                           JOIN stores s ON s.id = o.store_id \
+                           WHERE o.store_id = ? AND {CREDIT_SQL}), 0) AS net, \
+                COALESCE((SELECT SUM({hold}) FROM orders o \
+                           JOIN stores s ON s.id = o.store_id \
+                           WHERE o.store_id = ? AND {CREDIT_SQL}), 0) AS dispute_hold, \
                 COALESCE((SELECT SUM(w.amount) FROM seller_withdrawals w \
                            WHERE w.store_id = ? \
                              AND w.status = 'completed'), 0) AS withdrawn, \
@@ -3001,9 +3176,10 @@ async fn seller_settlement_tx(
                            WHERE w.store_id = ? \
                              AND w.status = 'pending'), 0) AS pending, \
                 COALESCE((SELECT SUM(l.amount) FROM seller_payout_ledger l \
-                           WHERE l.store_id = ?), 0) AS ledger_paid"
+                           WHERE l.store_id = ?), 0) AS ledger_paid",
+        net = net_expr(bp),
+        hold = dispute_hold_expr(bp),
     ))
-    .bind(store_id)
     .bind(store_id)
     .bind(store_id)
     .bind(store_id)
@@ -3011,12 +3187,12 @@ async fn seller_settlement_tx(
     .bind(store_id)
     .fetch_one(&mut **tx)
     .await?;
-    let net = (i(&row, "gross")? - i(&row, "commission")? - i(&row, "refunds")?).max(0);
     Ok((
-        net,
+        i(&row, "net")?,
         i(&row, "withdrawn")?,
         i(&row, "pending")?,
         i(&row, "ledger_paid")?,
+        i(&row, "dispute_hold")?,
     ))
 }
 
@@ -3037,27 +3213,32 @@ async fn finance_seller_settlements(
     .bind(clean(&q.q))
     .fetch_one(&state.pool)
     .await?;
-    // Derived settlement view: gross / commission / refunds from
-    // non-cancelled orders, withdrawn = completed withdrawal
-    // records, pending = pending records, ledger_paid = recorded
-    // payout-ledger entries (migration 039, record-only).
-    // `net` floors at 0 like seller finance (combine_finances).
-    // Basis note: admin figures use non-cancelled orders while
-    // seller finance uses completed orders only — they differ by
-    // design and are labelled as such.
-    let fee = commission_expr(crate::settings::commission_bp(&state.pool).await);
+    // Canonical settlement view (same basis as seller finances):
+    // gross = goods total of credit-eligible orders (shipping
+    // excluded), commission = rule-honoring fee on remaining,
+    // net = SUM(per-order MAX(remaining - fee, 0)). Available
+    // subtracts completed+pending withdrawals, ledger settlements
+    // and the open-dispute hold, so it equals the seller's
+    // available_balance for the same store.
+    let bp = crate::settings::commission_bp(&state.pool).await;
     let rows = sqlx::query(&format!(
         "SELECT st.id AS store_id, st.name AS store_name, \
                 st.payout_method, st.payout_account, \
-                COALESCE((SELECT SUM(o.total) FROM orders o \
-                           WHERE o.store_id = st.id \
-                             AND o.status <> 'cancelled'), 0) AS gross, \
+                COALESCE((SELECT SUM({GOODS_SQL}) FROM orders o \
+                           JOIN stores s ON s.id = o.store_id \
+                           WHERE o.store_id = st.id AND {CREDIT_SQL}), 0) AS gross, \
                 COALESCE((SELECT SUM({fee}) FROM orders o \
-                           WHERE o.store_id = st.id \
-                             AND o.status <> 'cancelled'), 0) AS commission, \
+                           JOIN stores s ON s.id = o.store_id \
+                           WHERE o.store_id = st.id AND {CREDIT_SQL}), 0) AS commission, \
                 COALESCE((SELECT SUM(o.refund_total) FROM orders o \
-                           WHERE o.store_id = st.id \
-                             AND o.status <> 'cancelled'), 0) AS refunds, \
+                           JOIN stores s ON s.id = o.store_id \
+                           WHERE o.store_id = st.id AND {CREDIT_SQL}), 0) AS refunds, \
+                COALESCE((SELECT SUM({net}) FROM orders o \
+                           JOIN stores s ON s.id = o.store_id \
+                           WHERE o.store_id = st.id AND {CREDIT_SQL}), 0) AS net, \
+                COALESCE((SELECT SUM({hold}) FROM orders o \
+                           JOIN stores s ON s.id = o.store_id \
+                           WHERE o.store_id = st.id AND {CREDIT_SQL}), 0) AS dispute_hold, \
                 COALESCE((SELECT SUM(w.amount) FROM seller_withdrawals w \
                            WHERE w.store_id = st.id \
                              AND w.status = 'completed'), 0) AS withdrawn, \
@@ -3068,7 +3249,10 @@ async fn finance_seller_settlements(
                            WHERE l.store_id = st.id), 0) AS ledger_paid \
          FROM stores st \
          WHERE (? IS NULL OR st.name LIKE ? ESCAPE '\\' OR st.id = ?) \
-         ORDER BY gross DESC, st.id LIMIT ? OFFSET ?"
+         ORDER BY gross DESC, st.id LIMIT ? OFFSET ?",
+        fee = commission_expr(bp),
+        net = net_expr(bp),
+        hold = dispute_hold_expr(bp),
     ))
     .bind(&pat)
     .bind(&pat)
@@ -3082,24 +3266,25 @@ async fn finance_seller_settlements(
         let gross = i(r, "gross")?;
         let commission = i(r, "commission")?;
         let refunds = i(r, "refunds")?;
+        let net = i(r, "net")?;
+        let dispute_hold = i(r, "dispute_hold")?;
         let withdrawn = i(r, "withdrawn")?;
         let pending = i(r, "pending")?;
         let ledger_paid = i(r, "ledger_paid")?;
-        let net = (gross - commission - refunds).max(0);
         items.push(json!({
             "store_id": s(r, "store_id")?, "store_name": s(r, "store_name")?,
             "payout_method": os(r, "payout_method")?,
             "payout_account_masked": mask_account(os(r, "payout_account")?),
-            // Admin-only endpoint: full destination needed to pay.
+            // Store's CURRENT destination: correct for a NEW ledger
+            // settlement recorded now. Withdrawal payouts use the
+            // per-withdrawal snapshot instead (list_withdrawals).
             "payout_account": os(r, "payout_account")?,
+            "payout_account_source": "store_current",
             "gross": gross, "commission": commission, "refunds": refunds,
             "net": net, "withdrawn": withdrawn, "pending": pending,
-            "ledger_paid": ledger_paid,
-            "payable": (net - withdrawn - ledger_paid).max(0),
-            // Available must also subtract ledger settlements, or
-            // the same taka looks withdrawable twice (once via the
-            // ledger, once via a seller withdrawal).
-            "available": (net - withdrawn - pending - ledger_paid).max(0),
+            "ledger_paid": ledger_paid, "dispute_hold": dispute_hold,
+            "payable": (net - withdrawn - ledger_paid - dispute_hold).max(0),
+            "available": (net - withdrawn - pending - ledger_paid - dispute_hold).max(0),
             "money_moved": false,
             "source": "derived_from_orders_and_withdrawal_records",
         }));
@@ -3110,15 +3295,29 @@ async fn finance_seller_settlements(
 const WITHDRAWAL_STATUSES: [&str; 4] = ["pending", "completed", "failed", "cancelled"];
 
 fn withdrawal_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
+    // P1-6: pay/show the destination SNAPSHOT taken at request
+    // time, never the store's current payout_account (a later
+    // destination change must not redirect an earlier request).
+    // Source precedence is applied by
+    // `apply_withdrawal_snapshot_column`: migration-050
+    // seller_withdrawals.payout_account first, then the wave-1
+    // admin_audit_log snapshot selected here. Legacy rows with
+    // neither show null + source "none" — admin must verify the
+    // destination out-of-band rather than pay the current one.
+    let account = os(r, "payout_account").unwrap_or(None);
     Ok(json!({
         "id": s(r, "id")?, "store_id": s(r, "store_id")?,
         "store_name": os(r, "store_name").unwrap_or(None),
         "user_id": s(r, "user_id")?, "amount": i(r, "amount")?,
         "method": s(r, "method")?,
-        "payout_account_masked": mask_account(
-            os(r, "payout_account").unwrap_or(None)),
-        // Admin-only endpoint: full destination needed to pay.
-        "payout_account": os(r, "payout_account").unwrap_or(None),
+        "payout_account_masked": mask_account(account.clone()),
+        // Admin-only endpoint: full snapshot destination to pay.
+        "payout_account": account,
+        "payout_account_source": if account.is_some() {
+            "snapshot"
+        } else {
+            "none"
+        },
         "status": s(r, "status")?, "reference": os(r, "reference")?,
         "created_at": s(r, "created_at")?,
         "money_moved": false,
@@ -3128,8 +3327,63 @@ fn withdrawal_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
 const WITHDRAWAL_COLS: &str = "w.id, w.store_id, w.user_id, w.amount, w.method, \
     w.status, w.reference, w.created_at, \
     (SELECT st.name FROM stores st WHERE st.id = w.store_id) AS store_name, \
-    (SELECT st.payout_account FROM stores st WHERE st.id = w.store_id) \
+    (SELECT json_extract(a.after_status, '$.account') \
+       FROM admin_audit_log a \
+      WHERE a.action = 'seller_withdrawal_request' \
+        AND a.target_type = 'seller_withdrawal' AND a.target_id = w.id \
+      ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) \
         AS payout_account";
+
+/// Prefer the migration-050 snapshot column over the audit-log
+/// snapshot when the column exists and is stamped. Pragma-checked
+/// so this compiles AND runs on a pre-050 DB (audit fallback).
+async fn apply_withdrawal_snapshot_column(
+    pool: &SqlitePool,
+    items: &mut [Value],
+) -> Result<()> {
+    let has_col: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('seller_withdrawals') \
+         WHERE name = 'payout_account'",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0);
+    if has_col == 0 || items.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<String> = items
+        .iter()
+        .filter_map(|i| i["id"].as_str().map(str::to_string))
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let placeholders = ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let sql = format!(
+        "SELECT id, payout_account FROM seller_withdrawals \
+         WHERE payout_account IS NOT NULL AND id IN ({placeholders})"
+    );
+    let mut q = sqlx::query(&sql);
+    for id in &ids {
+        q = q.bind(id);
+    }
+    let rows = q.fetch_all(pool).await?;
+    let mut by_id = std::collections::HashMap::new();
+    for r in &rows {
+        by_id.insert(s(r, "id")?, os(r, "payout_account")?);
+    }
+    for item in items.iter_mut() {
+        if let Some(id) = item["id"].as_str() {
+            if let Some(Some(account)) = by_id.get(id) {
+                item["payout_account"] = json!(account);
+                item["payout_account_masked"] =
+                    json!(mask_account(Some(account.clone())));
+                item["payout_account_source"] = json!("snapshot");
+            }
+        }
+    }
+    Ok(())
+}
 
 async fn list_withdrawals(
     State(state): State<AppState>,
@@ -3172,6 +3426,7 @@ async fn list_withdrawals(
     for r in &rows {
         items.push(withdrawal_json(r)?);
     }
+    apply_withdrawal_snapshot_column(&state.pool, &mut items).await?;
     Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
 }
 
@@ -3219,9 +3474,9 @@ async fn patch_withdrawal(
         // this store reduce what a withdrawal may complete for.
         let store_id: String = row.try_get("store_id")?;
         let amount: i64 = row.try_get("amount")?;
-        let (net, withdrawn, _pending, ledger_paid) =
+        let (net, withdrawn, _pending, ledger_paid, dispute_hold) =
             seller_settlement_tx(&mut tx, &store_id, bp).await?;
-        let available = (net - withdrawn - ledger_paid).max(0);
+        let available = (net - withdrawn - ledger_paid - dispute_hold).max(0);
         if amount > available {
             return Err(ApiError::Conflict(format!(
                 "withdrawal of ৳{amount} exceeds the store's available                  balance of ৳{available} after recorded ledger settlements"
@@ -3256,6 +3511,7 @@ async fn patch_withdrawal(
     .fetch_one(&state.pool)
     .await?;
     let mut out = withdrawal_json(&row)?;
+    apply_withdrawal_snapshot_column(&state.pool, std::slice::from_mut(&mut out)).await?;
     out["reason"] = json!(why);
     out["note"] = json!(
         "record status only: no payment gateway/payout rail exists, \
@@ -3489,7 +3745,8 @@ async fn patch_coupon(
     let why = clean(&body.reason).unwrap_or_default();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let current = sqlx::query(
-        "SELECT active, code, kind, percent, off, scope, product_id, store_id \
+        "SELECT active, code, kind, percent, off, min_spend, max_discount, \
+                expires_at, is_select, scope, product_id, store_id \
          FROM product_coupons WHERE id = ?",
     )
     .bind(&id)
@@ -3498,6 +3755,48 @@ async fn patch_coupon(
     .ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
     let current_active: i64 = current.try_get("active")?;
     let current_code: String = current.try_get("code")?;
+    // P1 AFF- reservation: renaming INTO the reserved prefix is
+    // refused; a synced AFF row's discount terms (code/percent/
+    // cap/kind/off/min_spend/is_select/scope/store) are immutable
+    // via admin patch too — only active-toggle (deactivating a
+    // fake/stale row) is allowed. Terms change via the seller's
+    // affiliate-coupon setting + re-sync.
+    if let Some(code) = body.code.as_deref().map(str::trim) {
+        if is_aff_code(code) && !code.eq_ignore_ascii_case(&current_code) {
+            return Err(ApiError::BadRequest(
+                "coupon codes starting with AFF- are reserved for affiliate coupons"
+                    .into(),
+            ));
+        }
+    }
+    if is_aff_code(&current_code) {
+        let cur_percent: i64 = current.try_get::<Option<i64>, _>("percent")?.unwrap_or(0);
+        let cur_off: i64 = current.try_get::<Option<i64>, _>("off")?.unwrap_or(0);
+        let cur_min: i64 = current.try_get::<Option<i64>, _>("min_spend")?.unwrap_or(0);
+        let cur_cap: Option<i64> = current.try_get("max_discount")?;
+        let cur_kind: String = current.try_get("kind")?;
+        let cur_scope: String = current.try_get("scope")?;
+        let cur_select: i64 = current.try_get::<Option<i64>, _>("is_select")?.unwrap_or(0);
+        let terms_changed = body.percent.is_some_and(|v| v != cur_percent)
+            || body.off.is_some_and(|v| v != cur_off)
+            || body.min_spend.is_some_and(|v| v != cur_min)
+            || body.max_discount.is_some_and(|v| Some(v) != cur_cap)
+            || body.kind.as_deref().is_some_and(|k| k != cur_kind)
+            || body.scope.as_deref().is_some_and(|k| k != cur_scope)
+            || body
+                .is_select
+                .is_some_and(|v| (v as i64) != cur_select)
+            || clean(&body.product_id).is_some()
+            || clean(&body.store_id).is_some()
+            || clean(&body.expires_at).is_some();
+        if terms_changed {
+            return Err(ApiError::Forbidden(
+                "affiliate (AFF-) coupons are system-managed; only deactivation \
+                 is allowed here"
+                    .into(),
+            ));
+        }
+    }
     if let Some(code) = body.code.as_deref().map(str::trim) {
         if !code.eq_ignore_ascii_case(&current_code) {
             let dup: i64 = sqlx::query_scalar(
@@ -4973,21 +5272,23 @@ async fn create_payout_ledger(
     // Double-pay guard: a ledger settlement may not exceed what is
     // still available after completed + pending withdrawals and
     // earlier ledger settlements.
-    let (net, withdrawn, pending, ledger_paid) =
+    let (net, withdrawn, pending, ledger_paid, dispute_hold) =
         seller_settlement_tx(&mut tx, &store_id, bp).await?;
-    let available = (net - withdrawn - pending - ledger_paid).max(0);
+    let available = (net - withdrawn - pending - ledger_paid - dispute_hold).max(0);
     if body.amount > available {
         return Err(ApiError::Conflict(format!(
             "settlement of ৳{} exceeds the store's available balance              of ৳{available} after withdrawals and recorded ledger settlements",
             body.amount
         )));
     }
-    // Snapshot the derived settlement figures at record time.
+    // Snapshot the derived settlement figures at record time, on
+    // the canonical credit basis (goods, rule fee, refunds).
     let snap = sqlx::query(&format!(
-        "SELECT COALESCE(SUM(o.total), 0) AS gross, \
+        "SELECT COALESCE(SUM({GOODS_SQL}), 0) AS gross, \
                 COALESCE(SUM({fee}), 0) AS commission, \
                 COALESCE(SUM(o.refund_total), 0) AS refunds \
-         FROM orders o WHERE o.store_id = ? AND o.status <> 'cancelled'"
+         FROM orders o JOIN stores s ON s.id = o.store_id \
+         WHERE o.store_id = ? AND {CREDIT_SQL}"
     ))
     .bind(&store_id)
     .fetch_one(&mut *tx)
@@ -5054,6 +5355,12 @@ async fn create_coupon(
         .filter(|c| !c.is_empty())
         .ok_or_else(|| ApiError::BadRequest("code is required".into()))?
         .to_string();
+    // P1 AFF- reservation: admin may not mint affiliate codes.
+    if is_aff_code(&code) {
+        return Err(ApiError::BadRequest(
+            "coupon codes starting with AFF- are reserved for affiliate coupons".into(),
+        ));
+    }
     let kind = body
         .kind
         .clone()
@@ -6109,6 +6416,12 @@ fn rule_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "scope_id": s(r, "scope_id")?,
         "scope_label": os(r, "scope_label").unwrap_or(None),
         "rate_percent": i(r, "rate_bp")? as f64 / 100.0,
+        // Migration 051: the rate is frozen per order at
+        // completion (snapshot bp/fee), so an edit is prospective
+        // for every order completing after it. Only legacy orders
+        // completed before 051 (NULL snapshot, not backfilled)
+        // still compute at current rates. Disclosed, never hidden.
+        "rate_application": "prospective_snapshot_at_completion_legacy_computed",
         "status": s(r, "status")?, "note": os(r, "note")?,
         "created_at": s(r, "created_at")?,
         "updated_at": s(r, "updated_at")?,
@@ -6160,6 +6473,56 @@ async fn validate_rule(
     ))
 }
 
+/// Legacy credit-eligible orders a rule scope already covers:
+/// completed before migration 051, so no commission snapshot
+/// (NULL) and their fee still computes at current rates. A rate
+/// create/edit reprices ONLY these (snapshotted orders are
+/// frozen), so it stays guarded while any exist: a reason is
+/// required and before/after is audited.
+async fn rule_affected_credit_orders(
+    pool: &SqlitePool,
+    scope: &str,
+    scope_id: &str,
+) -> Result<i64> {
+    let n: i64 = if scope == "seller" {
+        sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM orders o JOIN stores s ON s.id = o.store_id \
+             WHERE o.store_id = ? AND o.seller_commission_fee_taka IS NULL \
+               AND {CREDIT_SQL}"
+        ))
+        .bind(scope_id)
+        .fetch_one(pool)
+        .await?
+    } else {
+        sqlx::query_scalar(&format!(
+            "SELECT COUNT(DISTINCT o.id) FROM orders o \
+             JOIN stores s ON s.id = o.store_id \
+             JOIN order_items oi ON oi.order_id = o.id \
+             JOIN products p ON p.id = oi.product_id \
+             WHERE p.category = ? AND o.seller_commission_fee_taka IS NULL \
+               AND {CREDIT_SQL}"
+        ))
+        .bind(scope_id)
+        .fetch_one(pool)
+        .await?
+    };
+    Ok(n)
+}
+
+fn require_rule_reason(
+    body: &SellerCommissionRuleBody,
+    affected: i64,
+) -> Result<()> {
+    if affected > 0 && clean(&body.reason).is_none() && clean(&body.note).is_none() {
+        return Err(ApiError::BadRequest(format!(
+            "this rate change reprices {affected} legacy already-completed \
+             order(s) with no commission snapshot (completed before \
+             migration 051); a reason is required"
+        )));
+    }
+    Ok(())
+}
+
 async fn list_seller_commission_rules(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -6191,6 +6554,10 @@ async fn create_seller_commission_rule(
 ) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
     admin(&auth)?;
     let (scope, scope_id, rate_bp, status) = validate_rule(&state.pool, &body).await?;
+    require_rule_reason(
+        &body,
+        rule_affected_credit_orders(&state.pool, &scope, &scope_id).await?,
+    )?;
     let id = Uuid::new_v4().to_string();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let exists: i64 = sqlx::query_scalar(
@@ -6254,6 +6621,21 @@ async fn update_seller_commission_rule(
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
     let (scope, scope_id, rate_bp, status) = validate_rule(&state.pool, &body).await?;
+    let old: Option<(String, String, i64, String)> = sqlx::query_as(
+        "SELECT scope, scope_id, rate_bp, status FROM seller_commission_rules WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let mut affected =
+        rule_affected_credit_orders(&state.pool, &scope, &scope_id).await?;
+    if let Some((old_scope, old_scope_id, _, _)) = &old {
+        if old_scope != &scope || old_scope_id != &scope_id {
+            affected +=
+                rule_affected_credit_orders(&state.pool, old_scope, old_scope_id).await?;
+        }
+    }
+    require_rule_reason(&body, affected)?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let clash: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM seller_commission_rules \
@@ -6285,13 +6667,16 @@ async fn update_seller_commission_rule(
     if done.rows_affected() == 0 {
         return Err(ApiError::NotFound("commission rule not found".into()));
     }
+    let before = old
+        .as_ref()
+        .map(|(os_, oid, obp, ost)| format!("{os_}:{oid}={obp}bp/{ost}"));
     audit(
         &mut tx,
         &auth.user_id,
         "seller_commission_rule.update",
         "seller_commission_rule",
         &id,
-        None,
+        before.as_deref(),
         Some(&format!("{scope}:{scope_id}={}bp", rate_bp)),
         ip_of(&ip).as_deref(),
         clean(&body.reason).as_deref(),
@@ -6314,6 +6699,15 @@ async fn delete_seller_commission_rule(
     ip: Option<ConnectInfo<SocketAddr>>,
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
+    // Deleting a rule reprices only legacy NULL-snapshot orders
+    // (migration 051 froze the rest at completion); the
+    // before-value audit below is the record.
+    let old: Option<(String, String, i64, String)> = sqlx::query_as(
+        "SELECT scope, scope_id, rate_bp, status FROM seller_commission_rules WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let done = sqlx::query("DELETE FROM seller_commission_rules WHERE id = ?")
         .bind(&id)
@@ -6322,13 +6716,16 @@ async fn delete_seller_commission_rule(
     if done.rows_affected() == 0 {
         return Err(ApiError::NotFound("commission rule not found".into()));
     }
+    let before = old
+        .as_ref()
+        .map(|(os_, oid, obp, ost)| format!("{os_}:{oid}={obp}bp/{ost}"));
     audit(
         &mut tx,
         &auth.user_id,
         "seller_commission_rule.delete",
         "seller_commission_rule",
         &id,
-        None,
+        before.as_deref(),
         None,
         ip_of(&ip).as_deref(),
         None,
@@ -6426,6 +6823,19 @@ mod tests {
         .unwrap();
     }
 
+    /// Make the seeded order credit-eligible for seller money:
+    /// completed + delivered history + non-self buyer (canonical
+    /// net basis). Goods 1000, fee 50, net 950.
+    async fn credit_ready_order(pool: &SqlitePool) {
+        sqlx::query("UPDATE orders SET status = 'completed' WHERE id = 'order1'")
+            .execute(pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status) \
+             VALUES ('hist-delivered', 'order1', 'delivered')",
+        )
+        .execute(pool).await.unwrap();
+    }
+
     #[tokio::test]
     async fn patch_dispute_refund_restores_stock_and_coins_once() {
         // Shared-helper wiring: an admin refund of half the goods
@@ -6453,6 +6863,10 @@ mod tests {
         .execute(&state.pool)
         .await
         .unwrap();
+        // Wave-1 dispute guard: a partial refund needs a delivered
+        // order (before shipment: cancel or refund in full).
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'order1'")
+            .execute(&state.pool).await.unwrap();
         sqlx::query(
             "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, response_due_at) \
              VALUES ('disp1', 'order1', 'buyer1', 'store1', 'damaged', 'escalated', 'broken', datetime('now', '+5 days'))",
@@ -6720,14 +7134,19 @@ mod tests {
         let (state, _dir) = test_state().await;
         seed_user(&state.pool, "admin1", "admin").await;
         seed_store_product_order(&state.pool).await;
+        credit_ready_order(&state.pool).await;
         sqlx::query(
             "INSERT INTO seller_withdrawals \
-             (id, store_id, user_id, amount, method, status, reference) \
-             VALUES ('wd1', 'store1', 'seller1', 500, 'bKash', 'pending', 'WD-1')",
+             (id, store_id, user_id, amount, method, status, reference, payout_account) \
+             VALUES ('wd1', 'store1', 'seller1', 500, 'bKash', 'pending', 'WD-1', '01712345678')",
         )
         .execute(&state.pool)
         .await
         .unwrap();
+        // Store destination changes AFTER the request: admin must
+        // still see/pay the snapshot, not the current account.
+        sqlx::query("UPDATE stores SET payout_account = '01999999999' WHERE id = 'store1'")
+            .execute(&state.pool).await.unwrap();
         // 'approved' does not exist in the schema: honest 400.
         let err = patch_withdrawal(
             State(state.clone()),
@@ -6757,6 +7176,8 @@ mod tests {
         assert_eq!(out.0.data["status"], "completed");
         assert_eq!(out.0.data["money_moved"], false);
         assert_eq!(out.0.data["payout_account_masked"], "••••5678");
+        assert_eq!(out.0.data["payout_account"], "01712345678", "snapshot, not current store account");
+        assert_eq!(out.0.data["payout_account_source"], "snapshot");
         // Terminal now: a second transition 409s (no double payout).
         let err = patch_withdrawal(
             State(state.clone()),
@@ -6771,6 +7192,84 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn commission_snapshot_admin_completion_and_rate_edit() {
+        // Final-gap P1 #4 (migration 051): admin completion stamps
+        // the snapshot (category rule honored); a later category
+        // rule + global edit must not move admin settlements net /
+        // commission revenue; stamp-once.
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('item1', 'order1', 'prod1', 'Widget', 1000, 1, 1000)",
+        ).execute(&state.pool).await.unwrap();
+        // Category rule 3% on 'tech' (prod1's category).
+        sqlx::query(
+            "INSERT INTO seller_commission_rules (id, scope, scope_id, rate_bp, status) \
+             VALUES ('cat-rule', 'category', 'tech', 300, 'active')",
+        ).execute(&state.pool).await.unwrap();
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'order1'")
+            .execute(&state.pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status) \
+             VALUES ('hist-delivered', 'order1', 'delivered')",
+        ).execute(&state.pool).await.unwrap();
+        patch_order_status(
+            State(state.clone()), auth("admin1", "admin"), Path("order1".into()), None,
+            Json(StatusBody { status: "completed".into(), reason: Some("delivered ok".into()) }),
+        ).await.unwrap();
+        let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT seller_commission_bp, seller_commission_fee_taka \
+             FROM orders WHERE id = 'order1'",
+        ).fetch_one(&state.pool).await.unwrap();
+        assert_eq!(snap, (Some(300), Some(30)), "category rule frozen at completion");
+
+        let settlements = |state: AppState| async move {
+            finance_seller_settlements(
+                State(state), auth("admin1", "admin"),
+                Query(ListQuery {
+                    q: None, status: None, role: None, category: None,
+                    store_id: None, action: None, kyc: None, tier: None,
+                    from: None, to: None, page: 1, per_page: 20,
+                }),
+            ).await.unwrap()
+        };
+        let out = settlements(state.clone()).await;
+        assert_eq!(out.0.items[0]["commission"], 30);
+        assert_eq!(out.0.items[0]["net"], 970);
+        assert_eq!(out.0.items[0]["available"], 970);
+
+        // Rate edits after completion: category 3% -> 20%,
+        // global 5% -> 10%. Admin figures must not move.
+        sqlx::query("UPDATE seller_commission_rules SET rate_bp = 2000 WHERE id = 'cat-rule'")
+            .execute(&state.pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value) \
+             VALUES ('seller_commission_percent', '10') \
+             ON CONFLICT(key) DO UPDATE SET value = '10'",
+        ).execute(&state.pool).await.unwrap();
+        let out = settlements(state.clone()).await;
+        assert_eq!(out.0.items[0]["commission"], 30, "edit must not reprice snapshot");
+        assert_eq!(out.0.items[0]["net"], 970);
+        assert_eq!(out.0.items[0]["available"], 970);
+        let fin = finance_summary(
+            State(state.clone()), auth("admin1", "admin"),
+            Query(DaysQuery { days: Some(30) }),
+        ).await.unwrap();
+        assert_eq!(fin.0.data["commission_revenue"], 30);
+        // Stamp-once: re-stamping after the edit is a no-op.
+        let mut tx = state.pool.begin().await.unwrap();
+        super::super::seller::stamp_commission_snapshot(&mut tx, "order1").await.unwrap();
+        tx.commit().await.unwrap();
+        let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT seller_commission_bp, seller_commission_fee_taka \
+             FROM orders WHERE id = 'order1'",
+        ).fetch_one(&state.pool).await.unwrap();
+        assert_eq!(snap, (Some(300), Some(30)), "snapshot never overwritten");
     }
 
     #[tokio::test]
@@ -7038,6 +7537,7 @@ mod tests {
         let (state, _dir) = test_state().await;
         seed_user(&state.pool, "admin1", "admin").await;
         seed_store_product_order(&state.pool).await;
+        credit_ready_order(&state.pool).await;
         let (status, out) = create_payout_ledger(
             State(state.clone()),
             auth("admin1", "admin"),
@@ -7053,7 +7553,8 @@ mod tests {
         .unwrap();
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(out.0.data["money_moved"], false);
-        assert_eq!(out.0.data["gross"], 1060);
+        // Canonical basis: goods only (shipping excluded).
+        assert_eq!(out.0.data["gross"], 1000);
         assert_eq!(out.0.data["commission"], 50);
         let list = list_payout_ledger(
             State(state.clone()),
@@ -7077,7 +7578,7 @@ mod tests {
         .unwrap();
         assert_eq!(list.0.data["items"].as_array().unwrap().len(), 1);
         assert_eq!(list.0.data["money_moved"], false);
-        // net = 1060 - 50 = 1010; payable = 1010 - 0 - 400 = 610.
+        // net = 1000 - 50 = 950; payable = 950 - 0 - 400 = 550.
         let settlements = finance_seller_settlements(
             State(state.clone()),
             auth("admin1", "admin"),
@@ -7099,7 +7600,9 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(settlements.0.items[0]["ledger_paid"], 400);
-        assert_eq!(settlements.0.items[0]["payable"], 610);
+        assert_eq!(settlements.0.items[0]["payable"], 550);
+        assert_eq!(settlements.0.items[0]["available"], 550);
+        assert_eq!(settlements.0.items[0]["net"], 950);
     }
 
     #[tokio::test]
@@ -7560,7 +8063,8 @@ mod tests {
         let (state, _dir) = test_state().await;
         seed_user(&state.pool, "admin1", "admin").await;
         seed_store_product_order(&state.pool).await;
-        // net = 1060 - 50 commission = 1010.
+        credit_ready_order(&state.pool).await;
+        // net = 1000 goods - 50 commission = 950 (canonical).
         let _ = create_payout_ledger(
             State(state.clone()),
             auth("admin1", "admin"),
@@ -7594,7 +8098,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(settlements.0.items[0]["available"], 610);
+        assert_eq!(settlements.0.items[0]["available"], 550);
         assert_eq!(settlements.0.items[0]["payout_account"], "01712345678");
         // A second settlement beyond available is refused.
         let err = create_payout_ledger(
@@ -7603,7 +8107,7 @@ mod tests {
             None,
             Json(PayoutLedgerBody {
                 store_id: "store1".into(),
-                amount: 611,
+                amount: 551,
                 note: Some("double pay".into()),
                 reason: None,
             }),
@@ -7615,7 +8119,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO seller_withdrawals \
              (id, store_id, user_id, amount, method, status, reference) \
-             VALUES ('wd-big', 'store1', 'seller1', 700, 'bKash', 'pending', 'WD-BIG')",
+             VALUES ('wd-big', 'store1', 'seller1', 600, 'bKash', 'pending', 'WD-BIG')",
         )
         .execute(&state.pool)
         .await
@@ -7930,4 +8434,188 @@ mod tests {
         assert_eq!(list.0.items[0]["commission"], 20);
         assert_eq!(list.0.items[0]["commission_rate_percent"], 2.0);
     }
+
+    #[tokio::test]
+    async fn role_patch_writes_admin_override_and_seller_gate() {
+        // P1-11: promotion writes `granted`, demotion writes
+        // `revoked` + deletes the user_roles admin row, so social
+        // login can neither resurrect a demoted admin nor dead-end
+        // a promoted one. P1-15: unverified email cannot be
+        // patched into the money-earning seller role.
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_user(&state.pool, "admin2", "admin").await;
+        seed_user(&state.pool, "buyer1", "buyer").await;
+        let role_body = |role: &str| RoleBody {
+            role: role.into(),
+            reason: Some("test".into()),
+        };
+        // Promote buyer -> admin: granted override + portal rows.
+        let out = patch_user_role(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("buyer1".into()),
+            None,
+            Json(role_body("admin")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["admin_override"], "granted");
+        let mut conn = state.pool.acquire().await.unwrap();
+        assert_eq!(
+            admin_override_state_conn(&mut conn, "buyer1@example.com")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("granted")
+        );
+        drop(conn);
+        // Demote admin2 -> buyer: revoked override, admin portal
+        // row deleted.
+        let out = patch_user_role(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("admin2".into()),
+            None,
+            Json(role_body("buyer")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["admin_override"], "revoked");
+        let mut conn = state.pool.acquire().await.unwrap();
+        assert_eq!(
+            admin_override_state_conn(&mut conn, "admin2@example.com")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("revoked")
+        );
+        drop(conn);
+        let admin_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_roles WHERE user_id = 'admin2' AND role = 'admin'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(admin_rows, 0);
+        // Legacy promoted admin repair: admin1 has no override;
+        // admin -> admin patch writes `granted` instead of 409.
+        let out = patch_user_role(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("admin1".into()),
+            None,
+            Json(role_body("admin")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["admin_override"], "granted");
+        // Seller gate: explicitly unverified buyer cannot activate.
+        seed_user(&state.pool, "buyer2", "buyer").await;
+        let mut conn = state.pool.acquire().await.unwrap();
+        crate::auth::set_email_verification_conn(
+            &mut conn,
+            "buyer2",
+            "buyer2@example.com",
+            false,
+            "password_unverified",
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        let err = patch_user_role(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("buyer2".into()),
+            None,
+            Json(role_body("seller")),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        let role: String = sqlx::query_scalar("SELECT role FROM users WHERE id = 'buyer2'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert_eq!(role, "buyer");
+    }
+
+    #[tokio::test]
+    async fn aff_prefix_reserved_admin_coupon_create_and_patch() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let mut body = coupon_body();
+        body.code = Some("aff-sale".into());
+        body.kind = Some("percent".into());
+        body.percent = Some(100);
+        body.scope = Some("store".into());
+        body.store_id = Some("store1".into());
+        body.active = Some(true);
+        let err = create_coupon(State(state.clone()), auth("admin1", "admin"), None, Json(body))
+            .await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        // Synced AFF row: percent/cap patch refused, deactivate ok,
+        // rename into AFF- refused.
+        sqlx::query(
+            "INSERT INTO product_coupons (id, store_id, code, kind, percent, off, \
+             min_spend, scope, max_discount, active, is_select) \
+             VALUES ('c-aff', 'store1', 'AFF-ABC-STOREONE-1234', 'percent', 5, 0, 0, \
+                     'store', 200, 1, 0), \
+                    ('c-plain', 'store1', 'PLAIN5', 'percent', 5, 0, 0, 'store', 200, 1, 0)",
+        ).execute(&state.pool).await.unwrap();
+        let mut body = coupon_body();
+        body.percent = Some(100);
+        body.max_discount = Some(100000);
+        let err = patch_coupon(
+            State(state.clone()), auth("admin1", "admin"), Path("c-aff".into()), None, Json(body),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        let mut body = coupon_body();
+        body.active = Some(false);
+        let out = patch_coupon(
+            State(state.clone()), auth("admin1", "admin"), Path("c-aff".into()), None, Json(body),
+        ).await.unwrap();
+        assert_eq!(out.0.data["active"], false);
+        let mut body = coupon_body();
+        body.code = Some("AFF-NEW".into());
+        let err = patch_coupon(
+            State(state.clone()), auth("admin1", "admin"), Path("c-plain".into()), None, Json(body),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn withdrawal_shows_audit_snapshot_not_current_store_account() {
+        // P1-6 legacy path: no 050 column value, wave-1 audit
+        // snapshot present, store account since changed.
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        sqlx::query(
+            "INSERT INTO seller_withdrawals \
+             (id, store_id, user_id, amount, method, status, reference) \
+             VALUES ('wd-snap', 'store1', 'seller1', 100, 'bKash', 'pending', 'WD-S')",
+        ).execute(&state.pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO admin_audit_log \
+             (id, actor_user_id, action, target_type, target_id, after_status) \
+             VALUES ('a1', 'seller1', 'seller_withdrawal_request', \
+                     'seller_withdrawal', 'wd-snap', \
+                     '{\"method\":\"bKash\",\"account\":\"01712345678\",\"amount\":100}')",
+        ).execute(&state.pool).await.unwrap();
+        sqlx::query("UPDATE stores SET payout_account = '01999999999' WHERE id = 'store1'")
+            .execute(&state.pool).await.unwrap();
+        let list = list_withdrawals(
+            State(state.clone()), auth("admin1", "admin"),
+            Query(ListQuery {
+                q: None, status: None, role: None, category: None,
+                store_id: None, action: None, kyc: None, tier: None,
+                from: None, to: None, page: 1, per_page: 20,
+            }),
+        ).await.unwrap();
+        assert_eq!(list.0.items[0]["payout_account"], "01712345678");
+        assert_eq!(list.0.items[0]["payout_account_source"], "snapshot");
+    }
+
 }

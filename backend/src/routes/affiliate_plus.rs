@@ -146,9 +146,12 @@ async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
         .bind(store_id)
         .execute(pool)
         .await?;
-    let affiliates = sqlx::query("SELECT code FROM affiliates WHERE status = 'approved'")
-        .fetch_all(pool)
-        .await?;
+    let affiliates = sqlx::query(
+        "SELECT a.code FROM affiliates a JOIN users u ON u.id = a.user_id \
+         WHERE a.status = 'approved' AND u.suspended_at IS NULL",
+    )
+    .fetch_all(pool)
+    .await?;
     for a in affiliates {
         let code: String = a.try_get("code")?;
         let ccode = coupon_code(&code, &slug);
@@ -171,6 +174,15 @@ async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
 /// Which affiliate owns an AFF- coupon code, if any. Used by
 /// checkout so a coupon sale counts for that affiliate even
 /// without a tracking-link cookie.
+///
+/// Full-code verification (P1, 2026-12-16), consistent with
+/// `genuine_aff_coupon_for_order` in affiliate.rs: parsing only
+/// the `AFF-<short>-…` prefix let a seller-minted lookalike
+/// resolve to an affiliate at a store that never opted in. The
+/// WHOLE code must now be exactly the system code for that
+/// affiliate at a store with an enabled 1–5% setting and an
+/// active synced coupon row at exactly that percent (percent
+/// kind, no flat off, max_discount 1–200, not Select).
 pub async fn affiliate_id_for_coupon(pool: &SqlitePool, code: &str) -> Option<String> {
     let code = code.trim().to_ascii_uppercase();
     let rest = code.strip_prefix("AFF-")?;
@@ -178,15 +190,34 @@ pub async fn affiliate_id_for_coupon(pool: &SqlitePool, code: &str) -> Option<St
     if short.len() < 4 {
         return None;
     }
-    sqlx::query_scalar(
-        "SELECT id FROM affiliates WHERE status = 'approved' \
-         AND substr(code, 7) = ? LIMIT 1",
+    let rows = sqlx::query(
+        "SELECT a.id AS affiliate_id, a.code AS affiliate_code, st.slug AS store_slug \
+         FROM affiliates a \
+         JOIN users u ON u.id = a.user_id AND u.suspended_at IS NULL \
+         JOIN product_coupons pc ON UPPER(pc.code) = ? \
+         JOIN stores st ON st.id = pc.store_id \
+         JOIN affiliate_coupon_settings s ON s.store_id = pc.store_id \
+         WHERE a.status = 'approved' AND substr(a.code, 7) = ? \
+           AND s.discount_percent BETWEEN 1 AND 5 \
+           AND pc.scope = 'store' AND pc.kind = 'percent' \
+           AND pc.percent = s.discount_percent AND pc.off = 0 \
+           AND pc.max_discount IS NOT NULL \
+           AND pc.max_discount BETWEEN 1 AND 200 \
+           AND pc.is_select = 0 AND pc.active = 1",
     )
+    .bind(&code)
     .bind(short)
-    .fetch_optional(pool)
+    .fetch_all(pool)
     .await
-    .ok()
-    .flatten()
+    .ok()?;
+    for row in &rows {
+        let affiliate_code: String = row.try_get("affiliate_code").ok()?;
+        let store_slug: String = row.try_get("store_slug").ok()?;
+        if coupon_code(&affiliate_code, &store_slug).to_ascii_uppercase() == code {
+            return row.try_get("affiliate_id").ok();
+        }
+    }
+    None
 }
 
 async fn affiliate_plus(
@@ -379,6 +410,13 @@ async fn update_social(
     auth: AuthUser,
     Json(body): Json<SocialBody>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    crate::routes::affiliate::require_affiliate_write(
+        &state.pool,
+        &auth.user_id,
+        false,
+        "editing social links",
+    )
+    .await?;
     let (affiliate_id, _, _) = require_affiliate(&state.pool, &auth.user_id).await?;
     if let Some(f) = body.followers {
         if !(0..=1_000_000_000).contains(&f) {
@@ -462,6 +500,13 @@ async fn create_ticket(
     auth: AuthUser,
     Json(body): Json<TicketBody>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    crate::routes::affiliate::require_affiliate_write(
+        &state.pool,
+        &auth.user_id,
+        false,
+        "opening a support ticket",
+    )
+    .await?;
     let (affiliate_id, _, _) = require_affiliate(&state.pool, &auth.user_id).await?;
     let subject = clean_text(&body.subject, 200, "subject")?;
     let text = clean_text(&body.body, 4000, "body")?;
@@ -513,6 +558,13 @@ async fn reply_ticket(
     Path(id): Path<String>,
     Json(body): Json<ReplyBody>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    crate::routes::affiliate::require_affiliate_write(
+        &state.pool,
+        &auth.user_id,
+        false,
+        "replying to a support ticket",
+    )
+    .await?;
     let (affiliate_id, _, _) = require_affiliate(&state.pool, &auth.user_id).await?;
     let owner: Option<String> =
         sqlx::query_scalar("SELECT affiliate_id FROM affiliate_support_tickets WHERE id = ?")
@@ -710,12 +762,36 @@ async fn admin_fraud_alerts(
 
 async fn seller_store(pool: &SqlitePool, user_id: &str) -> Result<(String, String)> {
     let row = sqlx::query(
-        "SELECT id, slug FROM stores WHERE owner_user_id = ? ORDER BY created_at LIMIT 1",
+        "SELECT id, slug, status FROM stores WHERE owner_user_id = ? ORDER BY created_at LIMIT 1",
     )
     .bind(user_id)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| ApiError::NotFound("no store for this seller".into()))?;
+    Ok((row.try_get("id")?, row.try_get("slug")?))
+}
+
+/// Write-side seller gate: seller/admin role and an ACTIVE store.
+/// A suspended store (or a demoted owner) must not mint or change
+/// AFF coupons; reads of the current setting stay open to the owner.
+async fn require_active_seller_store(
+    pool: &SqlitePool,
+    auth: &AuthUser,
+) -> Result<(String, String)> {
+    require_role(auth, &["seller", "admin"])?;
+    let row = sqlx::query(
+        "SELECT id, slug, status FROM stores WHERE owner_user_id = ? ORDER BY created_at LIMIT 1",
+    )
+    .bind(&auth.user_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("no store for this seller".into()))?;
+    let status: String = row.try_get("status")?;
+    if status != "active" {
+        return Err(ApiError::Forbidden(format!(
+            "store is {status}: affiliate coupon settings need an active store"
+        )));
+    }
     Ok((row.try_get("id")?, row.try_get("slug")?))
 }
 
@@ -754,7 +830,7 @@ async fn seller_put_coupon_setting(
             "discount_percent must be between 0 and 5 (small discount only)".into(),
         ));
     }
-    let (store_id, slug) = seller_store(&state.pool, &auth.user_id).await?;
+    let (store_id, slug) = require_active_seller_store(&state.pool, &auth).await?;
     sqlx::query(
         "INSERT INTO affiliate_coupon_settings (store_id, discount_percent) VALUES (?, ?) \
          ON CONFLICT(store_id) DO UPDATE SET discount_percent = excluded.discount_percent, \
@@ -932,5 +1008,151 @@ mod tests {
     fn payout_calendar_labels() {
         assert_eq!(next_payout_dates(3)[0], "15 tarikh (ei mash)");
         assert_eq!(next_payout_dates(20)[0], "1 tarikh (porer mash)");
+    }
+
+    #[tokio::test]
+    async fn status_gates_and_aff_coupon_full_code_verification() {
+        let (pool, dir) = test_pool().await;
+        for (id, role) in [
+            ("psell", "seller"),
+            ("paff", "buyer"),
+            ("ppend", "buyer"),
+            ("psusp", "buyer"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) \
+                 VALUES (?, ?, 'x', 'Test', ?)",
+            )
+            .bind(id)
+            .bind(format!("{id}@t.test"))
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status) \
+             VALUES ('pst', 'psell', 'Shop', 'pshop', 'active')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliates (id, user_id, name, email, channel, code, status) VALUES \
+             ('pa1', 'paff', 'A', 'paff@t.test', 'x', 'NK-AF-PLUS1234', 'approved'), \
+             ('pa2', 'ppend', 'P', 'ppend@t.test', 'x', 'NK-AF-PEND1234', 'pending'), \
+             ('pa3', 'psusp', 'S', 'psusp@t.test', 'x', 'NK-AF-SUSP1234', 'suspended')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+        // Pending + suspended: reads ok, social/ticket writes no.
+        for user in ["ppend", "psusp"] {
+            affiliate_plus(State(st.clone()), auth(user, "buyer"))
+                .await
+                .unwrap();
+            list_tickets(State(st.clone()), auth(user, "buyer"))
+                .await
+                .unwrap();
+            assert!(update_social(
+                State(st.clone()),
+                auth(user, "buyer"),
+                Json(SocialBody {
+                    facebook_page: Some("facebook.com/x".into()),
+                    instagram: None,
+                    youtube: None,
+                    website: None,
+                    followers: None,
+                }),
+            )
+            .await
+            .is_err());
+            assert!(create_ticket(
+                State(st.clone()),
+                auth(user, "buyer"),
+                Json(TicketBody {
+                    subject: "hi".into(),
+                    body: "help".into(),
+                }),
+            )
+            .await
+            .is_err());
+        }
+
+        // AFF resolver: only the genuine synced full code resolves.
+        seller_put_coupon_setting(
+            State(st.clone()),
+            auth("psell", "seller"),
+            Json(CouponSettingBody {
+                discount_percent: 3,
+            }),
+        )
+        .await
+        .unwrap();
+        let genuine = coupon_code("NK-AF-PLUS1234", "pshop");
+        assert_eq!(
+            affiliate_id_for_coupon(&pool, &genuine).await.as_deref(),
+            Some("pa1")
+        );
+        // Lookalikes: right prefix, wrong store part / hash.
+        assert_eq!(
+            affiliate_id_for_coupon(&pool, "AFF-PLUS1234-OTHER-0000").await,
+            None
+        );
+        let tampered = format!("{}0", &genuine[..genuine.len() - 1]);
+        if tampered != genuine {
+            assert_eq!(affiliate_id_for_coupon(&pool, &tampered).await, None);
+        }
+        // Seller-minted coupon row with a lookalike code at a store
+        // that never enabled the setting: still nothing.
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status) \
+             VALUES ('pst2', 'psell', 'Shop2', 'pshop2', 'active')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_coupons \
+             (id, store_id, code, kind, percent, off, min_spend, scope, max_discount, active) \
+             VALUES ('pfake', 'pst2', 'AFF-PLUS1234-PSHOP2-ABCD', 'percent', 50, 0, 0, 'store', 200, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            affiliate_id_for_coupon(&pool, "AFF-PLUS1234-PSHOP2-ABCD").await,
+            None
+        );
+        // Setting switched off: genuine code stops resolving.
+        seller_put_coupon_setting(
+            State(st.clone()),
+            auth("psell", "seller"),
+            Json(CouponSettingBody {
+                discount_percent: 0,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(affiliate_id_for_coupon(&pool, &genuine).await, None);
+        // Suspended store cannot change the setting.
+        sqlx::query("UPDATE stores SET status='suspended' WHERE id='pst'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(seller_put_coupon_setting(
+            State(st.clone()),
+            auth("psell", "seller"),
+            Json(CouponSettingBody {
+                discount_percent: 3,
+            }),
+        )
+        .await
+        .is_err());
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -1,22 +1,23 @@
 //! Admin-login email OTP second factor (2026-12-11, owner order).
 //!
-//! Scope: ONLY allowlisted admin Google logins
-//! (`ADMIN_GOOGLE_EMAIL`, comma-separated, see `routes::auth`).
-//! When OTP is configured, that login does not receive a full
-//! admin JWT until a 6-digit code — emailed to that admin's OWN
-//! verified Google email (owner order 2026-12-11; never a shared
-//! inbox, never request input) — is verified.
-//! Buyer/seller/affiliate, Facebook and password logins are
-//! completely unaffected.
+//! Scope: admin Google logins — env-allowlisted
+//! (`ADMIN_GOOGLE_EMAIL`, comma-separated, see `routes::auth`) or
+//! role-patch-promoted (`admin_access_overrides` granted, P1-11).
+//! That login does not receive a full admin JWT until a 6-digit
+//! code — emailed to that admin's OWN verified Google email (owner
+//! order 2026-12-11; never a shared inbox, never request input) —
+//! is verified. Buyer/seller/affiliate logins are unaffected;
+//! Facebook/password logins can never mint an admin session.
 //!
-//! Gating (deliberate, owner-approved): OTP is enforced only when
-//! the full `SMTP_*` sender set is present and valid. Until the sender credentials exist, admin login
-//! behaves exactly as before (no lockout) and startup logs a clear
-//! warning. Filling the env keys + restarting the backend turns
-//! enforcement on with no code change; from that moment the
-//! `AuthUser` extractor also rejects admin tokens that were not
-//! minted after an OTP verification (scope claim), so pre-OTP
-//! sessions and password-login admin tokens cannot bypass it.
+//! Gating, FAIL-CLOSED (P1-11 fix 2026-12-16): OTP is always
+//! enforced for admin access, regardless of mailer configuration.
+//! If the `SMTP_*` sender set is missing/invalid, admin sign-in is
+//! refused (no full token) until the mailer is fixed — a broken
+//! mailer must never silently downgrade admin to single-factor.
+//! The `AuthUser` extractor likewise always rejects admin tokens
+//! that were not minted after an OTP verification (scope claim),
+//! so pre-OTP sessions and password-login admin tokens cannot
+//! bypass it.
 //!
 //! The code itself is never stored or logged: only its Argon2id
 //! hash lands in `admin_login_otps` (migration 038).
@@ -40,7 +41,8 @@ pub const OTP_MAX_ATTEMPTS: i64 = 5;
 pub const OTP_RESEND_COOLDOWN_SECS: i64 = 60;
 
 /// Fully-configured OTP settings. Constructed only when every env
-/// key is present and sane — `None` means "not enforcing".
+/// key is present and sane — `None` means codes cannot be sent, so
+/// admin sign-in must be refused (fail-closed), never unchallenged.
 #[derive(Debug, Clone)]
 pub struct AdminOtpConfig {
     pub smtp_host: String,
@@ -76,10 +78,13 @@ pub fn admin_otp_config() -> Option<AdminOtpConfig> {
     admin_otp_config_from(|k| std::env::var(k).ok())
 }
 
-/// Is OTP enforcement on right now? Read per call so a restart with
-/// new env is the only switch needed (env is process-fixed anyway).
+/// Is OTP enforcement on? Always (fail-closed, P1-11): admin access
+/// requires the OTP-verified scope whether or not the mailer is
+/// configured. Kept for callers (startup log) that reported the old
+/// config-gated state; use [`admin_otp_config`] to ask whether a
+/// code can actually be sent right now.
 pub fn admin_otp_enforced() -> bool {
-    admin_otp_config().is_some()
+    true
 }
 
 /// Mail delivery seam: production uses SMTP; tests capture the
@@ -326,15 +331,25 @@ mod tests {
             map.remove(key);
             assert!(
                 admin_otp_config_from(getter(map)).is_none(),
-                "missing {key} must disable enforcement"
+                "missing {key} must make the mailer unusable"
             );
             let mut map = full();
             map.insert(key, "  ");
             assert!(
                 admin_otp_config_from(getter(map)).is_none(),
-                "blank {key} must disable enforcement"
+                "blank {key} must make the mailer unusable"
             );
         }
+    }
+
+    #[test]
+    fn otp_enforcement_is_fail_closed_regardless_of_config() {
+        // P1-11: even with no SMTP_* config at all, admin access
+        // still requires OTP; the config only decides whether a
+        // code can be sent, never whether the challenge applies.
+        assert!(admin_otp_enforced());
+        assert!(admin_otp_config_from(getter(HashMap::new())).is_none());
+        assert!(admin_otp_enforced());
     }
 
     #[test]
