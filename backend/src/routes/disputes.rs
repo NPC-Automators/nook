@@ -1551,6 +1551,10 @@ mod tests {
         let state = test_state(pool.clone());
         // Accept path.
         let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        // P1-8: refunds need a delivered order (unshipped = full
+        // refund + cancel only), so deliver o1 before accepting.
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'o1'")
+            .execute(&pool).await.unwrap();
         sqlx::query(
             "UPDATE disputes SET counter_offer_amount = 40, counter_offer_by = 'seller', \
              counter_offer_status = 'pending' WHERE id = ?",
@@ -1636,6 +1640,10 @@ mod tests {
         .await
         .unwrap();
         let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        // P1-8: refunds need a delivered order (unshipped = full
+        // refund + cancel only), so deliver o1 before accepting.
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'o1'")
+            .execute(&pool).await.unwrap();
         sqlx::query(
             "UPDATE disputes SET counter_offer_amount = 40, counter_offer_by = 'seller', \
              counter_offer_status = 'pending' WHERE id = ?",
@@ -1919,7 +1927,8 @@ mod tests {
         // never more than was bought/spent.
         let (pool, _dir) = test_pool().await;
         let state = test_state(pool.clone());
-        sqlx::query("UPDATE orders SET coins_used = 50 WHERE id = 'o1'")
+        // P1-8: partial refunds need a delivered order.
+        sqlx::query("UPDATE orders SET coins_used = 50, status = 'delivered' WHERE id = 'o1'")
             .execute(&pool)
             .await
             .unwrap();

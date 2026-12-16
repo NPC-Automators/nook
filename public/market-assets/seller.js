@@ -5614,7 +5614,12 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     modal(storeLabel("Edit payout method"), `<form class="suite-form" data-form="seller-payout-edit">
     <label>${storeLabel("Payout method")}<select name="method">${PAYOUT_METHODS.map((m) => `<option value="${esc(m)}" ${m === method ? "selected" : ""}>${esc(storeLabel(m))}</option>`).join("")}</select></label>
     <label>${storeLabel("Account number")}<input name="account" required maxlength="17" placeholder="01XXXXXXXXX" value="${esc(account)}"></label>
-    <p class="muted">${t("Saved to your store on Nook — payouts go here. bKash / Nagad need a BD mobile number (01XXXXXXXXX); Bank transfer needs a 10–17 digit account number.", "আপনার Nook দোকানে সংরক্ষিত — পেআউট এখানেই যাবে। bKash / Nagad-এর জন্য বাংলাদেশি মোবাইল নম্বর (01XXXXXXXXX) লাগবে; ব্যাংক ট্রান্সফারের জন্য ১০–১৭ অঙ্কের অ্যাকাউন্ট নম্বর লাগবে।")}</p><button class="solid">${t("Save payout method", "পেআউট পদ্ধতি সংরক্ষণ করুন")}</button></form>`);
+    <label>${t("Current password", "বর্তমান পাসওয়ার্ড")}<input name="current_password" type="password" autocomplete="current-password" maxlength="128" placeholder="${t("Required to change the payout destination", "পেআউটের গন্তব্য বদলাতে প্রয়োজন")}"></label>
+    <p class="muted">${t("Saved to your store on Nook — payouts go here. bKash / Nagad need a BD mobile number (01XXXXXXXXX); Bank transfer needs a 10–17 digit account number. Changing the destination needs your current password and cancels any pending payout request.", "আপনার Nook দোকানে সংরক্ষিত — পেআউট এখানেই যাবে। bKash / Nagad-এর জন্য বাংলাদেশি মোবাইল নম্বর (01XXXXXXXXX) লাগবে; ব্যাংক ট্রান্সফারের জন্য ১০–১৭ অঙ্কের অ্যাকাউন্ট নম্বর লাগবে। গন্তব্য বদলাতে বর্তমান পাসওয়ার্ড লাগবে এবং অপেক্ষমাণ পেআউট অনুরোধ বাতিল হয়ে যাবে।")}</p><button class="solid">${t("Save payout method", "পেআউট পদ্ধতি সংরক্ষণ করুন")}</button></form>
+    <form class="suite-form" data-form="seller-set-password">
+    <p class="muted">${t("Signed in with Google/Facebook and have no password yet? Set one first — then use it above to change the payout destination. Setting a password signs you out everywhere; sign in again with it.", "Google/Facebook দিয়ে সাইন ইন করেছেন এবং এখনো পাসওয়ার্ড নেই? আগে একটি পাসওয়ার্ড সেট করুন — তারপর উপরে সেটি দিয়ে পেআউটের গন্তব্য বদলান। পাসওয়ার্ড সেট করলে সব জায়গা থেকে সাইন আউট হয়ে যাবেন; আবার সেটি দিয়ে সাইন ইন করুন।")}</p>
+    <label>${t("New account password", "নতুন অ্যাকাউন্ট পাসওয়ার্ড")}<input name="new_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="${t("At least 8 characters", "কমপক্ষে ৮ অক্ষর")}"></label>
+    <button class="solid">${t("Set account password", "অ্যাকাউন্ট পাসওয়ার্ড সেট করুন")}</button></form>`);
   } else if (action === "seller-payment-new" || action === "seller-payment-edit") {
     const m = action === "seller-payment-edit" ? list("payments").find((x) => x.id === value) : null;
     modal(m ? t("Edit payment method", "পেমেন্ট পদ্ধতি সম্পাদনা করুন") : t("Add payment method", "পেমেন্ট পদ্ধতি যোগ করুন"), `<p class="muted">${t("Saved in this browser only — this doesn't change how buyers pay or how Nook pays you.", "শুধু এই ব্রাউজারেই সংরক্ষিত হয় — এটি ক্রেতাদের পেমেন্ট বা Nook-এর পেমেন্ট বদলায় না।")}</p><form class="suite-form" data-form="seller-payment"><input type="hidden" name="id" value="${esc(m?.id ?? "")}">
@@ -6750,9 +6755,42 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
     if (method === "Bank transfer") {
       if (!/^\d{10,17}$/.test(account)) { notify(t("Bank payout needs a 10–17 digit account number.", "ব্যাংক পেআউটের জন্য ১০–১৭ সংখ্যার অ্যাকাউন্ট নম্বর লিখুন।")); return false; }
     } else if (!BD_PHONE.test(account)) { notify(t(`Enter a valid BD mobile number for ${method} (01XXXXXXXXX).`, `${method}-এর জন্য সঠিক বাংলাদেশি মোবাইল নম্বর লিখুন (০১XXXXXXXXX)।`)); return false; }
-    void api(`${SELLER_API}/store`, { method: "PATCH", body: { payout_method: method, payout_account: account }, auth: true })
-      .then((updated) => { saveApiCache({ store: updated }); lastFetch.store = Date.now(); repaintSeller(); notify(storeLabel("Payout method saved.")); })
-      .catch((err) => notify(apiErrMessage(err)));
+    /* P1 wave 2: a destination change requires current_password
+       (social-only sellers set one via the form below first). Keep
+       the modal open until the PATCH settles so a wrong/missing
+       password can be corrected in place — return false. */
+    const currentPassword = String(data.current_password ?? "");
+    void api(`${SELLER_API}/store`, { method: "PATCH", body: { payout_method: method, payout_account: account, current_password: currentPassword || undefined }, auth: true })
+      .then((updated) => { saveApiCache({ store: updated }); lastFetch.store = Date.now(); document.querySelector("dialog[open]")?.close(); repaintSeller(); notify(storeLabel("Payout method saved.")); })
+      .catch((err) => {
+        const msg = String(err?.message || "");
+        if (/set an account password first/i.test(msg)) notify(t("Set an account password first (form below), sign in again, then retry with it to change the payout destination.", "আগে অ্যাকাউন্ট পাসওয়ার্ড সেট করুন (নিচের ফর্ম), আবার সাইন ইন করুন, তারপর সেটি দিয়ে পেআউটের গন্তব্য বদলান।"));
+        else if (/current password is required/i.test(msg)) notify(t("Enter your current password to change the payout destination.", "পেআউটের গন্তব্য বদলাতে বর্তমান পাসওয়ার্ড লিখুন।"));
+        else if (/current password is incorrect/i.test(msg)) notify(t("Current password is incorrect.", "বর্তমান পাসওয়ার্ড ভুল।"));
+        else notify(apiErrMessage(err));
+      });
+    return false;
+  } else if (type === "seller-set-password") {
+    /* P1 wave 2: first password for a social-only seller
+       (POST /auth/set-password). Success bumps token_version, so
+       this session is revoked — clear it and go to sign-in. */
+    const newPassword = String(data.new_password ?? "");
+    if (newPassword.length < 8 || newPassword.length > 128) { notify(t("Password must be 8–128 characters.", "পাসওয়ার্ড ৮–১২৮ অক্ষরের হতে হবে।")); return false; }
+    void api("/api/v1/auth/set-password", { method: "POST", body: { new_password: newPassword }, auth: true, authRequired: false })
+      .then(() => {
+        clearToken();
+        document.querySelector("dialog[open]")?.close();
+        window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+        paint();
+        notify(t("Account password set — sign in again with it.", "অ্যাকাউন্ট পাসওয়ার্ড সেট হয়েছে — সেটি দিয়ে আবার সাইন ইন করুন।"));
+        showLogin();
+      })
+      .catch((err) => {
+        if (/password is already set/i.test(String(err?.message || "")))
+          notify(t("A password is already set — enter it as your current password above.", "ইতিমধ্যে পাসওয়ার্ড সেট আছে — উপরে বর্তমান পাসওয়ার্ড হিসেবে সেটি লিখুন।"));
+        else notify(apiErrMessage(err));
+      });
+    return false;
   } else if (type === "seller-payment") {
     write("seller-payments", [{ id: data.id || recordId("REC"), f0: data.method, f1: data.provider || "" }, ...list("payments").filter((x) => x.id !== data.id)]);
   } else if (type === "seller-support") {

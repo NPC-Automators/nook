@@ -6222,8 +6222,9 @@ function orderDetailPage() {
   const canCancel = status === "placed" || status === "confirmed";
   /* Slice B2: only a shipped/delivered order can be confirmed received
      (POST /orders/:id/confirm-receipt → completed, +5 delivery coins
-     once per order). */
-  const canConfirmReceipt = status === "shipped" || status === "delivered";
+     once per order). P1 wave 2: the button is hidden while merely
+     shipped — receipt can only be confirmed once delivered. */
+  const canConfirmReceipt = status === "delivered";
   const dispute = (serverDisputes ?? []).find((x) => x.order_id === d.id);
   const prot = serverOrderProtection;
   const eta = orderEta(d);
@@ -6475,7 +6476,7 @@ function ordActionButtons(o, dispute) {
   const status = o.status;
   const isDelivered = status === "delivered" || status === "completed";
   const canCancel = status === "placed" || status === "confirmed";
-  return `${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${status === "shipped" || status === "delivered" ? button("Confirm receipt", "confirm-receipt", o.id, "solid") : ""}${dispute ? badge(t(`Dispute: ${disputeStatusLabel(dispute.status)}`, `বিরোধ: ${disputeStatusLabel(dispute.status)}`), "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}${button("Delete order", "delete-order", o.id, "quiet")}`;
+  return `${button("Track order", "track", o.id)}${button("Invoice", "invoice", o.id)}${canCancel ? button("Cancel order", "cancel-order", o.id) : ""}${status === "delivered" ? button("Confirm receipt", "confirm-receipt", o.id, "solid") : ""}${dispute ? badge(t(`Dispute: ${disputeStatusLabel(dispute.status)}`, `বিরোধ: ${disputeStatusLabel(dispute.status)}`), "red") : status === "cancelled" ? "" : button("Open dispute", "dispute", o.id)}${isDelivered ? button("Request a return", "return", o.id) : ""}${button("Reorder", "reorder", o.id)}${button("Delete order", "delete-order", o.id, "quiet")}`;
 }
 function ordTimeline(o, detail) {
   if (o.status === "cancelled") return "";

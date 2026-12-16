@@ -262,6 +262,31 @@ pub(crate) async fn grant_delivery_coins(
     user_id: &str,
     order_id: &str,
 ) -> Result<bool> {
+    // P1-15 final gap: earn-credit requires a proven inbox for
+    // new accounts (grandfathered pass). The order still
+    // delivers; an unverified buyer simply earns no coins.
+    if !crate::auth::email_is_verified_conn(&mut **tx, user_id).await? {
+        return Ok(false);
+    }
+    // Security scan 2026-12-16 P1-2 (wash trade): no delivery coins
+    // unless the order really reached delivered/completed AND the
+    // buyer is not the store owner (self-purchase earns nothing).
+    // Both callers flip the status in this same transaction first
+    // (seller delivered / buyer confirm-receipt), so the in-tx read
+    // sees the new status.
+    let eligible: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM orders o LEFT JOIN stores s ON s.id = o.store_id \
+         WHERE o.id = ? AND o.user_id = ? \
+           AND o.status IN ('delivered', 'completed') \
+           AND (s.owner_user_id IS NULL OR s.owner_user_id <> o.user_id)",
+    )
+    .bind(order_id)
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if eligible == 0 {
+        return Ok(false);
+    }
     let existing: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM coins_ledger \
          WHERE user_id = ? AND order_id = ? AND reason = 'delivery'",
@@ -302,6 +327,36 @@ pub(crate) async fn grant_review_coins(
     user_id: &str,
     review_id: &str,
 ) -> Result<bool> {
+    // P1-15 final gap: earn-credit requires a proven inbox for
+    // new accounts (grandfathered pass). The review still posts;
+    // an unverified author simply earns no coins.
+    if !crate::auth::email_is_verified_conn(&mut **tx, user_id).await? {
+        return Ok(false);
+    }
+    // Security scan 2026-12-16 P1-2 (wash trade): review coins only
+    // for a verified purchase — a delivered/completed order by the
+    // author containing the reviewed product, from a store the
+    // author does not own. A review with no such order (or of the
+    // author's own product) still posts; it just earns no coins.
+    let eligible: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM reviews r \
+         JOIN products p ON p.id = r.product_id \
+         LEFT JOIN stores s ON s.id = p.store_id \
+         JOIN order_items oi ON oi.product_id = r.product_id \
+         JOIN orders o ON o.id = oi.order_id \
+         WHERE r.id = ? AND r.user_id = ? AND o.user_id = ? \
+           AND o.status IN ('delivered', 'completed') \
+           AND (s.owner_user_id IS NULL OR s.owner_user_id <> ?)",
+    )
+    .bind(review_id)
+    .bind(user_id)
+    .bind(user_id)
+    .bind(user_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if eligible == 0 {
+        return Ok(false);
+    }
     let existing: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM coins_ledger \
          WHERE user_id = ? AND review_id = ? AND reason = 'review'",
@@ -415,6 +470,10 @@ async fn get_ledger(
 /// (`{"error": {"code": "conflict", "message": "already checked in today"}}`).
 /// A successful check-in is a creation: 201 (B5-17).
 async fn check_in(State(state): State<AppState>, auth: AuthUser) -> Result<Response> {
+    // P1-15 final gap: check-in is an earn-credit claim — new
+    // accounts need a proven inbox first (grandfathered pass).
+    // Browsing balance/ledger stays open.
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     // Dhaka calendar date (UTC+6) — the same day boundary as do_check_in.
     let today = (Utc::now() + Duration::hours(6))
         .format("%Y-%m-%d")
@@ -595,6 +654,10 @@ async fn exchange_coins(
             "coins must be a multiple of {EXCHANGE_COINS_PER_STEP}, at least {EXCHANGE_COINS_PER_STEP} (100 coins = ৳10 coupon)"
         )));
     }
+    // P1-15 final gap: exchanging coins claims a money benefit
+    // (a bound coupon) — new accounts need a proven inbox first
+    // (grandfathered pass).
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     let result = do_exchange(&state.pool, &auth.user_id, req.coins).await?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(result))).into_response())
 }
@@ -784,6 +847,19 @@ mod tests {
         // a second grant for the same review is a no-op, a review on
         // another product pays again, and the grant expires in 12 months.
         let (pool, _dir) = test_pool().await;
+        // P1-2: grants need a verified purchase — seed another
+        // seller's store, two products, a completed order by u1
+        // containing both, and u1's reviews of them.
+        for q in [
+            "INSERT INTO users (id,email,password_hash,name,role) VALUES ('seller1','s@t','x','S','seller')",
+            "INSERT INTO stores (id,owner_user_id,name,slug,type,status) VALUES ('st1','seller1','S','st1','marketplace','active')",
+            "INSERT INTO products (id,store_id,category,name,price,original,stock,sold) VALUES ('p1','st1','women','A',50,50,8,2),('p2','st1','women','B',50,50,8,2)",
+            "INSERT INTO orders (id,user_id,store_id,order_number,status,subtotal,total) VALUES ('o1','u1','st1','N-1','completed',100,100)",
+            "INSERT INTO order_items (id,order_id,product_id,name,unit_price,qty,line_total) VALUES ('oi1','o1','p1','A',50,1,50),('oi2','o1','p2','B',50,1,50)",
+            "INSERT INTO reviews (id,product_id,user_id,rating,body) VALUES ('r1','p1','u1',5,'ok'),('r2','p2','u1',5,'ok')",
+        ] {
+            sqlx::query(q).execute(&pool).await.unwrap();
+        }
         let mut tx = pool.begin().await.unwrap();
         assert!(grant_review_coins(&mut tx, "u1", "r1").await.unwrap());
         assert!(!grant_review_coins(&mut tx, "u1", "r1").await.unwrap());
@@ -802,6 +878,29 @@ mod tests {
         assert_eq!(rows[0].2.as_deref(), Some("r1"));
         assert!(rows[0].3.as_deref().is_some_and(|e| e.len() >= 10));
         assert_eq!(rows[1].2.as_deref(), Some("r2"));
+    }
+
+    #[tokio::test]
+    async fn wash_trade_grants_no_delivery_or_review_coins() {
+        // P1-2: self-purchase (buyer owns the store) and
+        // not-yet-delivered orders earn no delivery coins; a review
+        // with no verified purchase earns no review coins.
+        let (pool, _dir) = test_pool().await;
+        for q in [
+            "INSERT INTO stores (id,owner_user_id,name,slug,type,status) VALUES ('own','u1','Own','own','marketplace','active')",
+            "INSERT INTO products (id,store_id,category,name,price,original,stock,sold) VALUES ('p1','own','women','A',50,50,8,2)",
+            "INSERT INTO orders (id,user_id,store_id,order_number,status,subtotal,total) VALUES ('self1','u1','own','N-1','completed',100,100),('ship1','u1','own','N-2','shipped',100,100)",
+            "INSERT INTO order_items (id,order_id,product_id,name,unit_price,qty,line_total) VALUES ('oi1','self1','p1','A',50,1,50)",
+            "INSERT INTO reviews (id,product_id,user_id,rating,body) VALUES ('r1','p1','u1',5,'self')",
+        ] {
+            sqlx::query(q).execute(&pool).await.unwrap();
+        }
+        let mut tx = pool.begin().await.unwrap();
+        assert!(!grant_delivery_coins(&mut tx, "u1", "self1").await.unwrap());
+        assert!(!grant_delivery_coins(&mut tx, "u1", "ship1").await.unwrap());
+        assert!(!grant_review_coins(&mut tx, "u1", "r1").await.unwrap());
+        tx.commit().await.unwrap();
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 0);
     }
 
     #[tokio::test]
@@ -1015,6 +1114,63 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn unverified_new_account_cannot_claim_or_earn_coins() {
+        // P1-15 final gap: explicit unverified row blocks the
+        // check-in earn-credit and the exchange claim, and the
+        // delivery grant is skipped (order itself unaffected).
+        // Verifying unblocks check-in.
+        let (pool, _dir) = test_pool().await;
+        seed_coins(&pool, 100).await;
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+             VALUES ('u1', 'a@t', NULL, 'password')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for q in [
+            "INSERT INTO users (id,email,password_hash,name,role) VALUES ('seller1','s@t','x','S','seller')",
+            "INSERT INTO stores (id,owner_user_id,name,slug,type,status) VALUES ('st1','seller1','S','st1','marketplace','active')",
+            "INSERT INTO orders (id,user_id,store_id,order_number,status,subtotal,total) VALUES ('o1','u1','st1','N-1','delivered',100,100)",
+        ] {
+            sqlx::query(q).execute(&pool).await.unwrap();
+        }
+        let (state, auth) = test_state(pool.clone());
+        let err = check_in(State(state.clone()), auth.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err}");
+        let err = exchange_coins(
+            State(state.clone()),
+            auth.clone(),
+            Json(ExchangeRequest { coins: 100 }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err}");
+        let mut tx = pool.begin().await.unwrap();
+        assert!(!grant_delivery_coins(&mut tx, "u1", "o1").await.unwrap());
+        tx.commit().await.unwrap();
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 100);
+        let coupons: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE code LIKE 'EXCH-%'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(coupons, 0);
+        sqlx::query(
+            "UPDATE user_email_verification SET verified_at = datetime('now') \
+             WHERE user_id = 'u1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let res = check_in(State(state), auth).await.unwrap();
+        assert_eq!(res.status(), StatusCode::CREATED);
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 120);
     }
 
     #[tokio::test]

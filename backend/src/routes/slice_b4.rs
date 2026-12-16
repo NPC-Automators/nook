@@ -561,6 +561,15 @@ async fn collect_coupon(
             })),
         ));
     }
+    // P1-15 final gap: claiming a money benefit into the wallet
+    // requires a proven inbox for new accounts (grandfathered
+    // existing users pass inside the helper). Checked only here —
+    // after the bound-owner mask / inactive / expired / redeemed /
+    // already-collected outcomes — so browsing, validating and
+    // idempotent re-collect stay open and no coupon-existence
+    // oracle is introduced. (The collect endpoint lives in this
+    // file; coupons.rs is read-only list/validate.)
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     sqlx::query("INSERT INTO coupon_wallet (user_id, coupon_id) VALUES (?, ?)")
         .bind(&auth.user_id)
         .bind(&coupon_id)
@@ -914,6 +923,16 @@ async fn affiliate_signup(
             })),
         ));
     }
+    // P1-15 final gap: affiliate signup is a money-earning role,
+    // so creating the record requires a proven inbox for new
+    // accounts (grandfathered existing users pass inside the
+    // helper). Activation/earning were already gated in
+    // affiliate.rs; this closes the signup hole itself. The
+    // idempotent repeat-signup return above stays open (it
+    // creates nothing), and no user account is created here —
+    // AuthUser is required — so there is no brand-new account
+    // whose unverified state needs recording in this handler.
+    crate::auth::require_email_verified(&state.pool, &auth.user_id).await?;
     let id = Uuid::new_v4().to_string();
     let code = format!(
         "NK-AF-{}",
@@ -1741,6 +1760,88 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::TooManyRequests(..)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn unverified_new_account_blocked_from_affiliate_signup_and_coupon_collect() {
+        // P1-15 final gap: explicit unverified row (what password
+        // registration records for a brand-new account) blocks
+        // both money-benefit claims; verifying unblocks; a
+        // pre-cutoff account with no row is grandfathered.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+             VALUES ('u-buyer', 'b@t.test', NULL, 'password')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let st = state(pool);
+        let signup = |user: AuthUser| {
+            affiliate_signup(
+                State(st.clone()),
+                user,
+                Json(AffiliateSignupBody {
+                    name: "Buyer One".into(),
+                    email: "b@t.test".into(),
+                    channel: "Influencer".into(),
+                    note: None,
+                    facebook_page: None,
+                    instagram: None,
+                    youtube: None,
+                    website: None,
+                    followers: None,
+                }),
+            )
+        };
+        let err = signup(buyer()).await.unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err}");
+        let err = collect_coupon(State(st.clone()), Path("NOOK10".into()), buyer())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err}");
+        // Nothing was created by the blocked claims.
+        let (affiliates, wallet): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM affiliates WHERE user_id = 'u-buyer'), \
+                    (SELECT COUNT(*) FROM coupon_wallet WHERE user_id = 'u-buyer')",
+        )
+        .fetch_one(&st.pool)
+        .await
+        .unwrap();
+        assert_eq!((affiliates, wallet), (0, 0));
+        // Grandfathered: pre-cutoff account, no verification row.
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role, created_at) \
+             VALUES ('u-old', 'old@t.test', 'x', 'Old', 'buyer', '2026-01-01 00:00:00')",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let old = AuthUser {
+            user_id: "u-old".into(),
+            email: "old@t.test".into(),
+            role: "buyer".into(),
+        };
+        let (code, _) = collect_coupon(State(st.clone()), Path("NOOK10".into()), old)
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        // Once verified, the same claims succeed.
+        sqlx::query(
+            "UPDATE user_email_verification SET verified_at = datetime('now') \
+             WHERE user_id = 'u-buyer'",
+        )
+        .execute(&st.pool)
+        .await
+        .unwrap();
+        let (code, _) = signup(buyer()).await.unwrap();
+        assert_eq!(code, StatusCode::CREATED);
+        let (code, _) = collect_coupon(State(st.clone()), Path("NOOK10".into()), buyer())
+            .await
+            .unwrap();
+        assert_eq!(code, StatusCode::CREATED);
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -30,6 +30,10 @@
 //! exactly; they differ only for scoped codes on mixed carts.
 //!
 //! # Wallet
+//! Claim-to-wallet (`POST /api/v1/coupons/:code/collect`) lives in
+//! slice_b4.rs, not here — this module is read-only list/validate,
+//! which stay open to unverified accounts. The collect claim is
+//! email-verification gated there for new accounts (P1-15).
 //! `GET /api/v1/coupons` lists every active, unexpired coupon (sitewide +
 //! store + product) with `already_redeemed` and `already_collected` for
 //! this user. Redemptions are
@@ -250,6 +254,98 @@ async fn load_coupons(pool: &SqlitePool, codes: &[String]) -> Result<Vec<CouponR
     qb.push(")");
     let rows = qb.build_query_as::<CouponRow>().fetch_all(pool).await?;
     Ok(rows)
+}
+
+/// Reserved affiliate-coupon prefix (P1 fix, 2026-12-16). `AFF-`
+/// codes are system-issued only: `affiliate_plus::sync_store_coupons`
+/// mints one per approved affiliate at a store whose seller enabled
+/// a 1–5% discount capped at ৳200. A seller-minted lookalike
+/// (`AFF-SALE` at 100%, or a synced row PATCHed past the cap) must
+/// never validate, list, or preview a discount here. Checkout
+/// (orders.rs) and seller/admin coupon create/patch (seller.rs /
+/// admin.rs) need the same reservation — outside this file's
+/// ownership, flagged to the coordinator.
+fn is_aff_code(code: &str) -> bool {
+    code.trim().to_ascii_uppercase().starts_with("AFF-")
+}
+
+/// Discount-relevant shape of a genuine synced AFF row.
+fn aff_coupon_shape_ok(row: &CouponRow) -> bool {
+    row.scope == "store"
+        && row.kind == "percent"
+        && (1..=5).contains(&row.percent)
+        && row.off == 0
+        && row.max_discount.is_some_and(|cap| (1..=200).contains(&cap))
+        && row.is_select == 0
+        && row.store_id.is_some()
+}
+
+/// Every genuine AFF coupon identity currently issuable:
+/// (CODE, store_id, percent) for each approved affiliate × each
+/// store with an enabled affiliate-coupon setting, using the exact
+/// system code derivation. A row is genuine only if it matches one
+/// of these AND has the synced shape — so a fake code, a store that
+/// never opted in, a suspended affiliate, or a cap-bypassing edit
+/// (percent/max_discount/is_select changed) all fail closed.
+async fn genuine_aff_coupon_keys(
+    pool: &SqlitePool,
+) -> Result<HashSet<(String, String, i64)>> {
+    let settings = sqlx::query(
+        "SELECT s.store_id, s.discount_percent, st.slug \
+         FROM affiliate_coupon_settings s \
+         JOIN stores st ON st.id = s.store_id \
+         WHERE s.discount_percent BETWEEN 1 AND 5",
+    )
+    .fetch_all(pool)
+    .await?;
+    if settings.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let codes: Vec<String> =
+        sqlx::query_scalar("SELECT code FROM affiliates WHERE status = 'approved'")
+            .fetch_all(pool)
+            .await?;
+    let mut keys = HashSet::new();
+    for setting in &settings {
+        let store_id: String = setting.try_get("store_id")?;
+        let percent: i64 = setting.try_get("discount_percent")?;
+        let slug: String = setting.try_get("slug")?;
+        for code in &codes {
+            keys.insert((
+                super::affiliate_plus::coupon_code(code, &slug).to_ascii_uppercase(),
+                store_id.clone(),
+                percent,
+            ));
+        }
+    }
+    Ok(keys)
+}
+
+fn aff_coupon_genuine(row: &CouponRow, keys: &HashSet<(String, String, i64)>) -> bool {
+    if !is_aff_code(&row.code) {
+        return true;
+    }
+    aff_coupon_shape_ok(row)
+        && row.store_id.as_ref().is_some_and(|store_id| {
+            keys.contains(&(
+                row.code.trim().to_ascii_uppercase(),
+                store_id.clone(),
+                row.percent,
+            ))
+        })
+}
+
+/// Drop non-genuine AFF rows from a listing (no-op, and no extra
+/// queries, when the listing contains no AFF codes).
+async fn retain_genuine_aff(pool: &SqlitePool, rows: Vec<CouponRow>) -> Result<Vec<CouponRow>> {
+    if !rows.iter().any(|r| is_aff_code(&r.code)) {
+        return Ok(rows);
+    }
+    let keys = genuine_aff_coupon_keys(pool).await?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| aff_coupon_genuine(r, &keys))
+        .collect())
 }
 
 /// Coupon ids this user already redeemed, for several coupons in ONE
@@ -708,6 +804,8 @@ async fn list_coupons(
     )
     .fetch_all(&state.pool)
     .await?;
+    // Reserved AFF- prefix: seller-minted lookalikes never list.
+    let rows = retain_genuine_aff(&state.pool, rows).await?;
     // B5-21: ONE query for the redeemed set, in-memory lookup — no N+1.
     let redeemed_ids: HashSet<String> =
         sqlx::query_scalar("SELECT coupon_id FROM coupons_redemptions WHERE user_id = ?")
@@ -777,6 +875,7 @@ async fn list_public_coupons(
     )
     .fetch_all(&state.pool)
     .await?;
+    let rows = retain_genuine_aff(&state.pool, rows).await?;
     let owners = coupon_owners(
         &state.pool,
         &rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>(),
@@ -806,6 +905,12 @@ async fn get_coupon(
         .await?
         .ok_or_else(|| ApiError::NotFound(format!("coupon not found: {code}")))?;
     if bound_to_other_user(&state.pool, &row.id, &auth.user_id).await? {
+        return Err(ApiError::NotFound(format!("coupon not found: {code}")));
+    }
+    // Reserved AFF- prefix: a non-genuine AFF row is not-found.
+    if is_aff_code(&row.code)
+        && !aff_coupon_genuine(&row, &genuine_aff_coupon_keys(&state.pool).await?)
+    {
         return Err(ApiError::NotFound(format!("coupon not found: {code}")));
     }
     let redeemed = already_redeemed(&state.pool, &auth.user_id, &row.id).await?;
@@ -858,6 +963,20 @@ async fn validate_coupon(
     let priced = price_items(&state.pool, &items).await?;
     let subtotal: i64 = priced.iter().map(|it| it.line_total()).sum();
     let coupon = load_coupon(&state.pool, &code).await?;
+    // Reserved AFF- prefix: only the genuine synced affiliate
+    // coupon (enabled setting, exact system code, ≤5%/৳200 cap)
+    // validates; a seller-minted lookalike is indistinguishable
+    // from an unknown code.
+    let coupon = match coupon {
+        Some(c) if is_aff_code(&c.code) => {
+            if aff_coupon_genuine(&c, &genuine_aff_coupon_keys(&state.pool).await?) {
+                Some(c)
+            } else {
+                None
+            }
+        }
+        other => other,
+    };
     let (bound, redeemed) = match &coupon {
         Some(c) => (
             bound_to_other_user(&state.pool, &c.id, &auth.user_id).await?,
@@ -938,6 +1057,7 @@ async fn validate_many(
     // owners (IN), redemptions (IN) — instead of 3 sequential
     // queries per code.
     let coupons = load_coupons(&state.pool, &codes).await?;
+    let coupons = retain_genuine_aff(&state.pool, coupons).await?;
     let coupon_ids: Vec<String> = coupons.iter().map(|c| c.id.clone()).collect();
     let owners = coupon_owners(&state.pool, &coupon_ids).await?;
     let redeemed = redeemed_coupon_ids(&state.pool, &auth.user_id, &coupon_ids).await?;
@@ -1961,5 +2081,128 @@ mod tests {
                 res.0.data.reason
             );
         }
+    }
+
+    #[tokio::test]
+    async fn aff_prefix_reserved_only_genuine_synced_coupon_validates() {
+        // P1 (2026-12-16): seller-minted AFF- lookalikes (any
+        // percent, uncapped) must not validate or list; only the
+        // genuine synced affiliate coupon within 5%/৳200 does.
+        let (pool, _dir) = test_pool().await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('u-aff', 'aff@t', 'x', 'Aff', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliates (id, user_id, name, email, channel, code, status) \
+             VALUES ('aff1', 'u-aff', 'Aff', 'aff@t', 'Influencer', \
+                     'NK-AF-ABC123', 'approved')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_coupon_settings (store_id, discount_percent) \
+             VALUES ('s1', 5)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // test_pool store s1 has slug 's'; p1 is ৳10,000 at s1.
+        let genuine = crate::routes::affiliate_plus::coupon_code("NK-AF-ABC123", "s");
+        sqlx::query(
+            "INSERT INTO product_coupons \
+                (id, store_id, code, kind, percent, off, min_spend, scope, \
+                 max_discount, active) VALUES \
+             ('c-aff-genuine', 's1', ?, 'percent', 5, 0, 0, 'store', 200, 1), \
+             ('c-aff-fake', 's1', 'AFF-SALE', 'percent', 100, 0, 0, 'store', NULL, 1), \
+             ('c-aff-fake2', 's1', 'aff-abc123-x', 'percent', 5, 0, 0, 'store', 200, 1)",
+        )
+        .bind(&genuine)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (state, auth) = test_state(pool.clone());
+        let items = vec![ValidateItem {
+            product_id: "p1".into(),
+            qty: 1,
+            variant_id: None,
+        }];
+        let validate = |code: String| {
+            let state = state.clone();
+            let auth = auth.clone();
+            let items = items.clone();
+            async move {
+                validate_coupon(
+                    State(state),
+                    auth,
+                    Json(ValidateRequest { code, items }),
+                )
+                .await
+                .unwrap()
+                .0
+                .data
+            }
+        };
+
+        // Genuine synced coupon: 5% of 10,000 capped at ৳200.
+        let res = validate(genuine.clone()).await;
+        assert!(res.valid, "genuine AFF must validate: {:?}", res.reason);
+        assert_eq!(res.discount, 200);
+        // Seller-minted lookalikes: indistinguishable from unknown,
+        // case-insensitively.
+        for fake in ["AFF-SALE", "aff-sale", "aff-abc123-x"] {
+            let res = validate(fake.to_string()).await;
+            assert!(!res.valid, "{fake} must not validate");
+            assert_eq!(res.discount, 0);
+            assert_eq!(res.reason.as_deref(), Some("coupon not found"));
+        }
+        // Wallet listing hides fakes, shows the genuine code.
+        let listed = list_coupons(State(state.clone()), auth.clone(), Query(vec![]))
+            .await
+            .unwrap()
+            .0
+            .data;
+        let codes: Vec<&str> = listed.iter().map(|c| c.code.as_str()).collect();
+        assert!(codes.contains(&genuine.as_str()), "{codes:?}");
+        assert!(!codes.iter().any(|c| c.eq_ignore_ascii_case("AFF-SALE")), "{codes:?}");
+        assert!(
+            !codes.iter().any(|c| c.eq_ignore_ascii_case("aff-abc123-x")),
+            "{codes:?}"
+        );
+
+        // Cap bypass by editing the synced row: percent past 5 or
+        // the ৳200 cap removed both fail closed.
+        sqlx::query("UPDATE product_coupons SET percent = 100 WHERE id = 'c-aff-genuine'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(!validate(genuine.clone()).await.valid);
+        sqlx::query(
+            "UPDATE product_coupons SET percent = 5, max_discount = NULL \
+             WHERE id = 'c-aff-genuine'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(!validate(genuine.clone()).await.valid);
+
+        // Seller disables the setting: genuine row no longer valid.
+        sqlx::query(
+            "UPDATE product_coupons SET max_discount = 200 WHERE id = 'c-aff-genuine'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE affiliate_coupon_settings SET discount_percent = 0 WHERE store_id = 's1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(!validate(genuine).await.valid);
     }
 }

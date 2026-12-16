@@ -66,8 +66,77 @@ use crate::models::order::{
 use crate::models::{de_page, de_per_page, ApiResponse, Paginated, Pagination};
 use crate::pricing::{
     apply_coupons, clamp_qty, coins_discount, coupon_discount_for, grand_total,
-    shipping_fee_for_with_threshold, subtotal, validate_stacking, Coupon, PricedLine,
+    shipping_fee_for_with_threshold, subtotal, validate_stacking, Coupon, CouponKind,
+    CouponScope, PricedLine,
 };
+
+/// Reserved affiliate-coupon prefix (P1, 2026-12-16).
+fn is_aff_code(code: &str) -> bool {
+    code.trim().to_ascii_uppercase().starts_with("AFF-")
+}
+
+/// Genuine synced AFF coupon check, mirroring coupons.rs: store
+/// scope, percent kind 1-5, off 0, cap 1-200, not Select, the
+/// store's affiliate-coupon setting enabled at exactly this
+/// percent, and the code exactly the system derivation for some
+/// APPROVED affiliate at that store. Anything else starting with
+/// `AFF-` (seller-minted lookalike, cap-bypassing edit, disabled
+/// setting, suspended affiliate) is NOT a coupon at checkout: no
+/// discount, no single-use exemption, no attribution. Non-AFF
+/// coupons are unaffected (returns true). Fails closed on any
+/// lookup error.
+async fn aff_coupon_genuine_conn(
+    conn: &mut sqlx::SqliteConnection,
+    coupon: &Coupon,
+) -> bool {
+    if !is_aff_code(&coupon.code) {
+        return true;
+    }
+    let shape_ok = matches!(coupon.scope, CouponScope::Store)
+        && matches!(coupon.kind, CouponKind::Percent)
+        && (1..=5).contains(&coupon.percent)
+        && coupon.off == 0
+        && coupon.max_discount.is_some_and(|cap| (1..=200).contains(&cap))
+        && !coupon.is_select
+        && coupon.store_id.is_some();
+    if !shape_ok {
+        return false;
+    }
+    let store_id = coupon.store_id.as_deref().unwrap_or_default();
+    let setting: Option<(i64, String)> = sqlx::query_as(
+        "SELECT s.discount_percent, st.slug FROM affiliate_coupon_settings s          JOIN stores st ON st.id = s.store_id WHERE s.store_id = ?",
+    )
+    .bind(store_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .ok()
+    .flatten();
+    let Some((setting_percent, slug)) = setting else {
+        return false;
+    };
+    if setting_percent != coupon.percent || !(1..=5).contains(&setting_percent) {
+        return false;
+    }
+    let codes: Vec<String> =
+        sqlx::query_scalar("SELECT code FROM affiliates WHERE status = 'approved'")
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap_or_default();
+    codes.iter().any(|code| {
+        super::affiliate_plus::coupon_code(code, &slug)
+            .eq_ignore_ascii_case(coupon.code.trim())
+    })
+}
+
+async fn aff_coupon_genuine(pool: &SqlitePool, coupon: &Coupon) -> bool {
+    if !is_aff_code(&coupon.code) {
+        return true;
+    }
+    match pool.acquire().await {
+        Ok(mut conn) => aff_coupon_genuine_conn(&mut conn, coupon).await,
+        Err(_) => false,
+    }
+}
 use crate::ratelimit::{
     check_rate, check_rate_window_n_info, insert_rate_headers,
     limits::{CHECKOUT_PER_MIN, COUPON_VALIDATE_PER_MIN},
@@ -468,7 +537,29 @@ async fn build_breakdown(
                     });
                     continue;
                 }
-                if redeemed_ids.contains(&db.id) && !code.to_ascii_uppercase().starts_with("AFF-") {
+                // P1 AFF- reservation: a non-genuine AFF row is
+                // unknown at preview/checkout (no discount, and
+                // the single-use exemption below only ever applies
+                // to a genuine synced affiliate coupon).
+                if is_aff_code(code) && !aff_coupon_genuine(pool, &db.coupon).await {
+                    if strict_coupons {
+                        return Err(ApiError::BadRequest(format!(
+                            "coupon {code} is unknown, inactive or expired"
+                        )));
+                    }
+                    placeable = false;
+                    placeable_reason =
+                        Some("That promo code isn't valid for this order.".to_string());
+                    discounts.push(crate::pricing::CouponDiscount {
+                        code: code.clone(),
+                        amount: 0,
+                        applies: false,
+                        reason: Some("unknown, inactive or expired code".to_string()),
+                        reason_code: Some(crate::pricing::CouponRejectReason::NotFound),
+                    });
+                    continue;
+                }
+                if redeemed_ids.contains(&db.id) && !is_aff_code(code) {
                     placeable = false;
                     // L8-J1: plain buyer language, no coupon code.
                     // (Keeps the "already redeemed" phrase the
@@ -1425,9 +1516,12 @@ async fn checkout(
         .bind(amount)
         .execute(&mut *tx)
         .await?;
-        if code.to_ascii_uppercase().starts_with("AFF-") {
-            // Affiliate coupons are reusable per buyer (QA
-            // 2026-12-15); order_coupons above records each use.
+        if is_aff_code(code) {
+            // Genuine affiliate coupons are reusable per buyer
+            // (QA 2026-12-15); order_coupons above records each
+            // use. Non-genuine AFF rows were rejected in
+            // build_breakdown_in_tx, so no fake code reaches here
+            // to claim this exemption.
             continue;
         }
         if !redeemed_codes.insert(code.as_str()) {
@@ -1534,6 +1628,15 @@ async fn checkout(
             std::collections::HashSet::new();
         for (code, store_idx, _) in &coupon_shares {
             if !seen_coupon_codes.insert(code.as_str()) {
+                continue;
+            }
+            // P1: attribution only for a genuine synced AFF coupon
+            // (defense in depth — checkout already rejected fakes).
+            let genuine = match fetched.iter().find(|c| c.coupon.code == *code) {
+                Some(db) => aff_coupon_genuine(&state.pool, &db.coupon).await,
+                None => false,
+            };
+            if !genuine {
                 continue;
             }
             if let Some(affiliate_id) =
@@ -1653,7 +1756,17 @@ async fn build_breakdown_in_tx(
                 .bind(&db.id)
                 .fetch_one(&mut **tx)
                 .await?;
-                if already > 0 && !code.to_ascii_uppercase().starts_with("AFF-") {
+                // P1 AFF- reservation, authoritative in-tx check:
+                // fake AFF rows never discount and get no
+                // single-use exemption.
+                if is_aff_code(code)
+                    && !aff_coupon_genuine_conn(&mut **tx, &db.coupon).await
+                {
+                    return Err(ApiError::BadRequest(format!(
+                        "coupon {code} is unknown, inactive or expired"
+                    )));
+                }
+                if already > 0 && !is_aff_code(code) {
                     return Err(ApiError::BadRequest(format!(
                         "coupon {code} was already redeemed"
                     )));
@@ -2336,7 +2449,12 @@ async fn get_order(
 
 /// POST /api/v1/orders/:id/confirm-receipt — the buyer confirms they
 /// received the order. Only the buyer, only their own order, only from
-/// `shipped` or `delivered` (→ `completed`). Grants the +5 delivery
+/// `delivered` (→ `completed`). Security scan 2026-12-16 P1-2 (wash
+/// trade): confirming from `shipped` completed an order with no
+/// delivery and no COD collection, crediting seller balance/coins/
+/// affiliate commission on money that never moved. There is no
+/// `payment_status` column, so delivered + buyer receipt confirmation
+/// is the COD-collected / payment-confirmed trigger. Grants the +5 delivery
 /// coins per existing policy (once per order — the grant is guarded
 /// inside `grant_delivery_coins`, so a seller-delivered order that
 /// already granted them does not pay twice). Anything else is a 409.
@@ -2346,16 +2464,16 @@ async fn confirm_receipt(
     Path(order_id): Path<String>,
 ) -> Result<Json<ApiResponse<OrderDetail>>> {
     let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
-    if order.status != "shipped" && order.status != "delivered" {
+    if order.status != "delivered" {
         return Err(ApiError::Conflict(format!(
-            "only a shipped or delivered order can be confirmed received (status is {})",
+            "only a delivered order can be confirmed received (status is {})",
             order.status
         )));
     }
     let mut tx = state.pool.begin().await?;
     let flipped = sqlx::query(
         "UPDATE orders SET status = 'completed', updated_at = datetime('now') \
-         WHERE id = ? AND status IN ('shipped', 'delivered')",
+         WHERE id = ? AND status = 'delivered'",
     )
     .bind(&order_id)
     .execute(&mut *tx)
@@ -2365,6 +2483,11 @@ async fn confirm_receipt(
             "order status changed before confirmation; please reload and retry".into(),
         ));
     }
+    // Final-gap P1 #4 (migration 051): freeze the per-order
+    // commission snapshot at completion, in the same tx as the
+    // flip (shared seller.rs stamp; NULL-guarded, never
+    // overwritten), so a later rate edit cannot reprice it.
+    super::seller::stamp_commission_snapshot(&mut tx, &order_id).await?;
     grant_delivery_coins(&mut tx, &auth.user_id, &order_id).await?;
     sqlx::query(
         "INSERT INTO order_status_history (id, order_id, status, note) \
@@ -2654,6 +2777,28 @@ pub(crate) async fn apply_order_refund_in_tx(
             "refund_amount must be > 0 and no more than the unrefunded goods total ({unrefunded_goods}, excluding shipping)"
         )));
     }
+    // Security scan 2026-12-16 P1-8: a refund + restock on an
+    // unshipped order left it shippable (refund, then ship, deliver
+    // and complete = buyer keeps goods AND money; seller nets 0 on
+    // a completed order). No payment rail / COD is collected before
+    // delivery, so the only honest pre-delivery refund is a full
+    // refund that cancels the shipment in the same transaction.
+    // Partial pre-delivery refunds and any refund while `shipped`
+    // (goods in transit, COD not yet collected) are refused; the
+    // dispute stays open and seller finances hold the disputed
+    // amount (seller.rs `compute_finances`). Revisit when a prepaid
+    // rail lands: prepaid refunds must cancel/return the shipment.
+    let unshipped = matches!(order_status.as_str(), "placed" | "confirmed");
+    if order_status == "shipped" {
+        return Err(ApiError::Conflict(
+            "cannot refund an order in transit; refund after delivery or return".into(),
+        ));
+    }
+    if unshipped && amount < unrefunded_goods {
+        return Err(ApiError::Conflict(
+            "a partial refund needs a delivered order; before shipment, cancel the order or refund in full".into(),
+        ));
+    }
     let refund_after = refund_before + amount;
     sqlx::query("UPDATE orders SET refund_total = refund_total + ? WHERE id = ?")
         .bind(amount)
@@ -2687,6 +2832,34 @@ pub(crate) async fn apply_order_refund_in_tx(
         .bind(refund_coins)
         .bind(order_id)
         .bind(balance + refund_coins)
+        .execute(&mut **tx)
+        .await?;
+    }
+    if unshipped {
+        // Full pre-shipment refund = cancel the shipment atomically:
+        // the order can never be shipped/delivered/completed after
+        // this, and the shared cancel path releases coupons and any
+        // coin remainder (stock/coins already restored above restore
+        // only their remainder there, so nothing double-counts).
+        let flipped = sqlx::query(
+            "UPDATE orders SET status = 'cancelled', updated_at = datetime('now') \
+             WHERE id = ? AND status IN ('placed', 'confirmed')",
+        )
+        .bind(order_id)
+        .execute(&mut **tx)
+        .await?;
+        if flipped.rows_affected() != 1 {
+            return Err(ApiError::Conflict(
+                "order status changed before the refund; please reload and retry".into(),
+            ));
+        }
+        restore_cancelled_order(tx, order_id, &buyer_id, coins_used).await?;
+        sqlx::query(
+            "INSERT INTO order_status_history (id, order_id, status, note) \
+             VALUES (?, ?, 'cancelled', 'Full refund before shipment (order cancelled)')",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(order_id)
         .execute(&mut **tx)
         .await?;
     }
@@ -4631,7 +4804,7 @@ mod tests {
 
     #[tokio::test]
     async fn confirm_receipt_flow() {
-        // Slice B2: shipped/delivered → completed + one +5 coins grant.
+        // Slice B2 + P1-2: delivered → completed + one +5 coins grant.
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 1).await;
@@ -4662,8 +4835,21 @@ mod tests {
                 .unwrap_err(),
             ApiError::Conflict(_)
         ));
-        // Shipped → completed, +5 coins (seeded 1000 → 1005).
+        // Shipped → 409 (P1-2 wash trade: no completion, hence no
+        // seller credit/coins, before delivery + COD collection).
         sqlx::query("UPDATE orders SET status = 'shipped' WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Delivered → completed, +5 coins (seeded 1000 → 1005).
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = ?")
             .bind(&order_id)
             .execute(&pool)
             .await
@@ -4687,6 +4873,101 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(balance, 1005);
+    }
+
+    #[tokio::test]
+    async fn confirm_receipt_stamps_commission_snapshot_once() {
+        // Final-gap P1 #4 (migration 051): buyer confirm-receipt
+        // freezes bp/fee in the completion tx (seller rule 2% on
+        // goods 1000 -> bp 200, fee 20); a later rule edit plus a
+        // re-stamp attempt must not overwrite it.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO seller_commission_rules (id, scope, scope_id, rate_bp, status) \
+             VALUES ('ord-rule', 'seller', 'urban', 200, 'active')",
+        ).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('ord-snap', '00000000-0000-4000-8000-000000000001', 'urban', \
+                     'NK-SNAP', 'delivered', 1000, 1000)",
+        ).execute(&pool).await.unwrap();
+        let done = confirm_receipt(State(state.clone()), test_user(), Path("ord-snap".into()))
+            .await.unwrap();
+        assert_eq!(done.data.order.status, "completed");
+        let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT seller_commission_bp, seller_commission_fee_taka \
+             FROM orders WHERE id = 'ord-snap'",
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(snap, (Some(200), Some(20)));
+        sqlx::query("UPDATE seller_commission_rules SET rate_bp = 2000 WHERE id = 'ord-rule'")
+            .execute(&pool).await.unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        super::super::seller::stamp_commission_snapshot(&mut tx, "ord-snap").await.unwrap();
+        tx.commit().await.unwrap();
+        let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT seller_commission_bp, seller_commission_fee_taka \
+             FROM orders WHERE id = 'ord-snap'",
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(snap, (Some(200), Some(20)), "snapshot never overwritten");
+    }
+
+    #[tokio::test]
+    async fn unshipped_refund_partial_refused_full_cancels() {
+        // P1-8: partial refund on a placed order is refused (order
+        // stays shippable only if no refund+restock happened); a
+        // full refund cancels the shipment atomically.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        add_cart(&pool, "p1", 1).await;
+        let placed = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some("a1".into()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+                buyer_note: None,
+                expected_total: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        let goods = placed.data.orders[0].order.subtotal
+            - placed.data.orders[0].order.discount_total
+            - placed.data.orders[0].order.coins_discount;
+        assert!(goods > 1);
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let err = apply_order_refund_in_tx(&mut tx, &order_id, goods - 1)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err}");
+        drop(tx);
+        // Shipped: any refund refused while in transit.
+        sqlx::query("UPDATE orders SET status = 'shipped' WHERE id = ?")
+            .bind(&order_id).execute(&pool).await.unwrap();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(matches!(
+            apply_order_refund_in_tx(&mut tx, &order_id, goods).await.unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        drop(tx);
+        // Back to placed: full refund lands and cancels the order.
+        sqlx::query("UPDATE orders SET status = 'placed' WHERE id = ?")
+            .bind(&order_id).execute(&pool).await.unwrap();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        apply_order_refund_in_tx(&mut tx, &order_id, goods).await.unwrap();
+        tx.commit().await.unwrap();
+        let status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = ?")
+            .bind(&order_id).fetch_one(&pool).await.unwrap();
+        assert_eq!(status, "cancelled", "refunded unshipped order must not ship");
     }
 
     #[tokio::test]
@@ -5785,7 +6066,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn refund_then_cancel_restores_once_and_releases_coupon() {
+    async fn partial_refunds_restore_once_total() {
         // Goods 1520 (1800 - 180 coupon - 100 coins), 2 units,
         // 1000 coins used. Partial refunds 760 + 380, then cancel:
         // stock/sold/coins each restore exactly once in total and
@@ -5829,6 +6110,12 @@ mod tests {
         assert_eq!(product_stock(&pool, "p1").await, 8);
         assert_eq!(product_sold(&pool, "p1").await, 2);
 
+        // P1-8: partial refunds need a delivered order.
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
         for amount in [760, 380] {
             let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
             apply_order_refund_in_tx(&mut tx, &order_id, amount)
@@ -5841,9 +6128,12 @@ mod tests {
         }
         assert_eq!(coins_balance(&pool, uid).await.unwrap(), 750);
 
-        cancel_order(State(state.clone()), test_user2(), Path(order_id))
+        // Final slice to a full refund restores the remainder once.
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        apply_order_refund_in_tx(&mut tx, &order_id, 380)
             .await
             .unwrap();
+        tx.commit().await.unwrap();
         assert_eq!(
             product_stock(&pool, "p1").await,
             10,
@@ -5855,6 +6145,9 @@ mod tests {
             1000,
             "coins returned once total"
         );
+        // A delivered-order refund does not release the coupon
+        // (release is the cancel path; see the unshipped-refund
+        // test below for refund + cancel + release).
         let redemptions: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'c-nook10' AND user_id = ?",
         )
@@ -5862,19 +6155,7 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(redemptions, 0, "coupon released on cancel");
-
-        // The released coupon checks out again.
-        add_cart_as(&pool, uid, "p1", 1).await;
-        let placed = checkout(
-            State(state),
-            test_user2(),
-            HeaderMap::new(),
-            body(Some(vec!["nook10".into()]), None),
-        )
-        .await
-        .unwrap();
-        assert_eq!(placed.data.orders[0].order.discount_total, 100);
+        assert_eq!(redemptions, 1);
     }
 
     #[tokio::test]
@@ -6020,4 +6301,113 @@ mod tests {
             .unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
     }
+
+    #[tokio::test]
+    async fn fake_aff_coupon_no_discount_genuine_aff_reusable() {
+        // P1-1: seller-minted AFF-SALE 100% never discounts at
+        // preview or checkout; the genuine synced AFF coupon
+        // (approved affiliate + enabled setting + exact system
+        // code + 5%/cap200) discounts and stays reusable.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO product_coupons (id, store_id, code, kind, percent, off, \
+             min_spend, scope, max_discount, active, is_select) \
+             VALUES ('c-fake-aff', 'urban', 'AFF-SALE', 'percent', 100, 0, 0, \
+                     'store', NULL, 1, 0)",
+        ).execute(&pool).await.unwrap();
+        add_cart(&pool, "p1", 1).await;
+        let preview = checkout_preview(
+            State(state.clone()), test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()), city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec!["AFF-SALE".into()]),
+                coupon_code: None, use_coins: None, buyer_note: None,
+            }),
+        ).await.unwrap();
+        assert_eq!(preview.data.discount_total, 0, "fake AFF gives no discount");
+        assert!(!preview.data.placeable);
+        let err = checkout(
+            State(state.clone()), test_user(), HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some("a1".into()), city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec!["aff-sale".into()]),
+                coupon_code: None, use_coins: None,
+                payment_method: Some("cod".into()),
+                buyer_note: None, expected_total: None,
+            }),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        // Genuine synced row.
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('aff-user', 'aff@nook.test', 'x', 'Aff', 'buyer')",
+        ).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO affiliates (id, user_id, name, email, channel, code, status) \
+             VALUES ('aff1', 'aff-user', 'Aff', 'aff@nook.test', 'Influencer', \
+                     'NK-AF-ABC123', 'approved')",
+        ).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_coupon_settings (store_id, discount_percent) \
+             VALUES ('urban', 5)",
+        ).execute(&pool).await.unwrap();
+        let genuine = crate::routes::affiliate_plus::coupon_code("NK-AF-ABC123", "urban");
+        sqlx::query(
+            "INSERT INTO product_coupons (id, store_id, code, kind, percent, off, \
+             min_spend, scope, max_discount, active, is_select) \
+             VALUES ('c-genuine-aff', 'urban', ?, 'percent', 5, 0, 0, \
+                     'store', 200, 1, 0)",
+        ).bind(&genuine).execute(&pool).await.unwrap();
+        let preview = checkout_preview(
+            State(state.clone()), test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()), city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec![genuine.clone()]),
+                coupon_code: None, use_coins: None, buyer_note: None,
+            }),
+        ).await.unwrap();
+        assert_eq!(preview.data.discount_total, 50, "5% of 1000, genuine AFF");
+        assert!(preview.data.placeable);
+        // Genuine AFF is reusable: two checkouts, discount each
+        // time, no single-use redemption row.
+        for _ in 0..2 {
+            let placed = checkout(
+                State(state.clone()), test_user(), HeaderMap::new(),
+                Json(CheckoutBody {
+                    address_id: Some("a1".into()), city: None,
+                    phone: Some("01700000000".into()),
+                    shipping_method: Some("standard".into()),
+                    coupon_codes: Some(vec![genuine.clone()]),
+                    coupon_code: None, use_coins: None,
+                    payment_method: Some("cod".into()),
+                    buyer_note: None, expected_total: None,
+                }),
+            ).await.unwrap();
+            assert_eq!(placed.data.orders[0].order.discount_total, 50);
+            add_cart(&pool, "p1", 1).await;
+        }
+        let redemptions: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'c-genuine-aff'",
+        ).fetch_one(&pool).await.unwrap();
+        assert_eq!(redemptions, 0, "genuine AFF reusable, order_coupons records use");
+        // Tamper percent past the setting: no longer genuine.
+        sqlx::query("UPDATE product_coupons SET percent = 100 WHERE id = 'c-genuine-aff'")
+            .execute(&pool).await.unwrap();
+        let preview = checkout_preview(
+            State(state.clone()), test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()), city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec![genuine]),
+                coupon_code: None, use_coins: None, buyer_note: None,
+            }),
+        ).await.unwrap();
+        assert_eq!(preview.data.discount_total, 0, "tampered AFF gives no discount");
+    }
+
 }

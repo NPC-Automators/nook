@@ -4864,7 +4864,9 @@ async fn review_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<Review> 
          COALESCE(r.reviewer_name, u.name, 'Anonymous') AS reviewer_name, \
          r.rating, r.title, r.body, r.helpful, r.created_at, \
          EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+          JOIN stores st ON st.id = o.store_id \
           WHERE o.user_id = r.user_id AND oi.product_id = r.product_id \
+          AND o.user_id IS NOT st.owner_user_id \
           AND o.status IN ('delivered', 'completed')) AS verified_purchase \
          FROM reviews r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = ?",
     )
@@ -4904,7 +4906,9 @@ async fn list_reviews(
          COALESCE(r.reviewer_name, u.name, 'Anonymous') AS reviewer_name, \
          r.rating, r.title, r.body, r.helpful, r.created_at, \
          EXISTS (SELECT 1 FROM orders o JOIN order_items oi ON oi.order_id = o.id \
+          JOIN stores st ON st.id = o.store_id \
           WHERE o.user_id = r.user_id AND oi.product_id = r.product_id \
+          AND o.user_id IS NOT st.owner_user_id \
           AND o.status IN ('delivered', 'completed')) AS verified_purchase \
          FROM reviews r LEFT JOIN users u ON u.id = r.user_id \
          WHERE r.product_id = ? AND r.hidden = 0 \
@@ -4976,8 +4980,13 @@ async fn create_review(
     // feedback cannot come from someone who never bought it. A merely
     // placed/shipped order does not qualify.
     let purchased: i64 = sqlx::query_scalar(
+        // Wash guard: own-store orders never qualify a review
+        // (seller + alt/self purchase minting verified reviews).
         "SELECT COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id = o.id \
-         WHERE o.user_id = ? AND oi.product_id = ? AND o.status IN ('delivered', 'completed')",
+         JOIN stores st ON st.id = o.store_id \
+         WHERE o.user_id = ? AND oi.product_id = ? \
+           AND o.user_id IS NOT st.owner_user_id \
+           AND o.status IN ('delivered', 'completed')",
     )
     .bind(&auth.user_id)
     .bind(&product_id)
@@ -5015,8 +5024,13 @@ async fn create_review(
     // rolling back.
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let purchased_now: i64 = sqlx::query_scalar(
+        // Wash guard: own-store orders never qualify a review
+        // (seller + alt/self purchase minting verified reviews).
         "SELECT COUNT(*) FROM orders o JOIN order_items oi ON oi.order_id = o.id \
-         WHERE o.user_id = ? AND oi.product_id = ? AND o.status IN ('delivered', 'completed')",
+         JOIN stores st ON st.id = o.store_id \
+         WHERE o.user_id = ? AND oi.product_id = ? \
+           AND o.user_id IS NOT st.owner_user_id \
+           AND o.status IN ('delivered', 'completed')",
     )
     .bind(&auth.user_id)
     .bind(&product_id)
@@ -9475,4 +9489,44 @@ mod tests {
         assert!(sugg("sh").await > 0);
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    #[tokio::test]
+    async fn own_store_order_never_qualifies_review_or_verified() {
+        // Wash: store owner buying own product (completed) cannot
+        // review it, and a legacy own-store review row does not
+        // read as verified_purchase.
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES ('u-owner', 'owner@t.test', 'x', 'Owner', 'seller')",
+        ).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE stores SET owner_user_id = 'u-owner' WHERE id = 'urban'")
+            .execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('o-own', 'u-owner', 'urban', 'NK-OWN', 'completed', 100, 100)",
+        ).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi-own', 'o-own', 'f9204', 'item', 100, 1, 100)",
+        ).execute(&pool).await.unwrap();
+        let st = state(pool.clone());
+        let owner = AuthUser {
+            user_id: "u-owner".into(), email: "owner@t.test".into(), role: "seller".into(),
+        };
+        let err = create_review(
+            State(st.clone()), Path("f9204".into()), owner,
+            Json(CreateReview { rating: 5, title: None, body: "Mine is great".into() }),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body) \
+             VALUES ('r-own', 'f9204', 'u-owner', 'Owner', 5, 't', 'b')",
+        ).execute(&pool).await.unwrap();
+        let row = review_row_or_404(&pool, "r-own").await.unwrap();
+        assert!(!row.verified_purchase, "own-store order is not verified purchase");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
 }

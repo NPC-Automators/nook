@@ -228,7 +228,11 @@ export async function refreshToken() {
    credential verdict may clear the session (the genuine session
    messages are "invalid token", "missing or malformed Authorization
    header", "user no longer exists"). */
-const CREDENTIAL_401_RE = /current password is incorrect/i;
+/* P1 wave 2: the payout-destination step-up 401s are credential
+   verdicts too ("current password is required to change the payout
+   destination", "set an account password first …") — the session is
+   still valid, so they must not clear the token or pop sign-in. */
+const CREDENTIAL_401_RE = /current password is incorrect|current password is required to change the payout|set an account password first/i;
 
 /* Friendly fallback for errors that carry no usable backend message
    (bare `http_<status>` codes / statusText). Real backend messages are
@@ -452,6 +456,8 @@ export async function api(path, opts = {}) {
   const invalidatesAuthMe =
     (path === AUTH_ME_PATH && method === "PATCH") ||
     path === "/api/v1/auth/change-password" ||
+    path === "/api/v1/auth/set-password" ||
+    path === "/api/v1/auth/email-verification/confirm" ||
     (path === "/api/v1/auth/account" && method === "DELETE");
   if (invalidatesAuthMe) {
     invalidateAuthMe();
@@ -645,9 +651,39 @@ export async function logout() {
   window.dispatchEvent(new CustomEvent("nook:auth-changed"));
 }
 
-/** GET /api/v1/auth/me -> the current user's profile. */
+/** GET /api/v1/auth/me -> the current user's profile (incl. email_verified). */
 export async function me() {
   return api("/api/v1/auth/me");
+}
+
+/**
+ * POST /api/v1/auth/email-verification/resend (signed-in) -> emails a
+ * fresh verify token to the account's own address.
+ * {ok, email_verified, email_sent}. authRequired:false — a failure
+ * here must surface in the verification form, never pop sign-in over it.
+ */
+export async function resendEmailVerification() {
+  return api("/api/v1/auth/email-verification/resend", {
+    method: "POST",
+    body: {},
+    auth: true,
+    authRequired: false,
+  });
+}
+
+/**
+ * POST /api/v1/auth/email-verification/confirm {email, token, new_password?}
+ * -> {ok, email_verified, claimed}. Works signed-out (claim tokens).
+ * authRequired:false is load-bearing: a bad/expired token answers 401,
+ * which must NOT clear a valid session or open the sign-in modal.
+ */
+export async function confirmEmailVerification({ email, token, newPassword }) {
+  return api("/api/v1/auth/email-verification/confirm", {
+    method: "POST",
+    body: { email, token, new_password: newPassword || undefined },
+    auth: false,
+    authRequired: false,
+  });
 }
 
 /** @returns {string} a fresh idempotency key for safe checkout retries. */
