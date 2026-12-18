@@ -163,6 +163,18 @@ const TEMPLATES: &[(&str, NotifTemplate)] = &[
             body_bn: None,
         },
     ),
+    // Fix-wave 2: disputes.rs confirm-goods-received emits this key
+    // (seller/admin confirms returned goods) but no template existed,
+    // so BN buyers got the stored English title.
+    (
+        "dispute_goods_received",
+        NotifTemplate {
+            title_en: "Seller received your returned goods for order {order_number}",
+            title_bn: "বিক্রেতা অর্ডার {order_number}-এর জন্য আপনার ফেরত পাঠানো পণ্য পেয়েছেন",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
     (
         "payout_requested",
         NotifTemplate {
@@ -644,6 +656,12 @@ mod tests {
                 None,
             ),
             (
+                "dispute_goods_received",
+                json!({"order_number": "NK-1001"}),
+                "Seller received your returned goods for order NK-1001",
+                None,
+            ),
+            (
                 "payout_requested",
                 json!({"amount": 5000, "method": "bKash"}),
                 "Payout requested: ৳5000 via bKash",
@@ -769,6 +787,12 @@ mod tests {
                 "dispute_counter_offer",
                 json!({"order_number": "NK-1001", "amount": 500}),
                 "বিক্রেতা অর্ডার NK-1001-এর বিরোধে ৳৫০০ রিফান্ডের প্রস্তাব দিয়েছেন",
+                None,
+            ),
+            (
+                "dispute_goods_received",
+                json!({"order_number": "NK-1001"}),
+                "বিক্রেতা অর্ডার NK-1001-এর জন্য আপনার ফেরত পাঠানো পণ্য পেয়েছেন",
                 None,
             ),
             (

@@ -92,20 +92,21 @@ const CREDIT_SQL: &str = "o.status = 'completed' AND o.user_id IS NOT s.owner_us
 fn commission_canonical_expr(bp: i64) -> String {
     let bp = bp.clamp(0, 5000);
     format!(
-        "COALESCE((SELECT SUM(oi.line_total * COALESCE(\
+        "COALESCE((SELECT MAX(CAST(ROUND(CAST({REMAINING_SQL} AS REAL) \
+            * SUM(CAST(oi.line_total AS REAL) * MIN(MAX(COALESCE(\
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
                 AND r.status = 'active'), \
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'category' AND r.scope_id = p.category \
-                AND r.status = 'active'), {bp}) \
-            * {REMAINING_SQL} / (10000 * MAX(o.subtotal, 1))) \
+                AND r.status = 'active'), {bp}), 0), 5000)) \
+            / (10000.0 * MAX(o.subtotal, 1))) AS INTEGER), 0) \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
          WHERE oi.order_id = o.id), \
-         {REMAINING_SQL} * COALESCE(\
+         MAX(CAST(ROUND(CAST({REMAINING_SQL} AS REAL) * MIN(MAX(COALESCE(\
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
-                AND r.status = 'active'), {bp}) / 10000)"
+                AND r.status = 'active'), {bp}), 0), 5000) / 10000.0) AS INTEGER), 0))"
     )
 }
 
@@ -130,8 +131,8 @@ fn commission_expr(bp: i64) -> String {
         "CASE WHEN o.seller_commission_fee_taka IS NOT NULL \
                    AND o.seller_commission_bp IS NOT NULL \
               THEN MIN(MAX(o.seller_commission_fee_taka, 0), \
-                       {REMAINING_SQL} \
-                       * MIN(MAX(o.seller_commission_bp, 0), 5000) / 10000) \
+                       CAST(ROUND(CAST({REMAINING_SQL} AS REAL) \
+                       * MIN(MAX(o.seller_commission_bp, 0), 5000) / 10000.0) AS INTEGER)) \
               WHEN o.seller_commission_fee_taka IS NOT NULL \
               THEN MAX(o.seller_commission_fee_taka, 0) \
               ELSE {} END",
@@ -2441,6 +2442,7 @@ const DISPUTE_COLS: &str = "d.id, d.order_id, d.user_id, d.store_id, d.type, \
     d.status, d.reason, d.evidence_urls, d.seller_reply, d.resolution, \
     d.resolution_note, d.refund_amount, d.resolved_at, d.response_due_at, \
     d.counter_offer_amount, d.counter_offer_status, d.escalated_at, \
+    d.return_state, d.goods_received_at, d.replacement_order_id, \
     d.created_at, d.updated_at, \
     (SELECT o.order_number FROM orders o WHERE o.id = d.order_id) AS order_number, \
     (SELECT o.total FROM orders o WHERE o.id = d.order_id) AS order_total, \
@@ -2466,6 +2468,9 @@ fn dispute_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "counter_offer_amount": oi(r, "counter_offer_amount")?,
         "counter_offer_status": os(r, "counter_offer_status")?,
         "escalated_at": os(r, "escalated_at")?,
+        "return_state": os(r, "return_state")?,
+        "goods_received_at": os(r, "goods_received_at")?,
+        "replacement_order_id": os(r, "replacement_order_id")?,
         "created_at": s(r, "created_at")?, "updated_at": os(r, "updated_at")?,
         "money_moved": false,
     }))
@@ -2625,7 +2630,10 @@ async fn patch_dispute(
         }
         let goods: i64 = order.try_get("goods")?;
         let already: i64 = order.try_get("refund_total").unwrap_or(0);
-        let cap = (goods - already).max(0);
+        // FIX-WAVE-2 P1: replacement goods recovered count too.
+        let replacement =
+            super::orders::replacement_value_goods(&mut *tx, &order_id).await?;
+        let cap = (goods - already - replacement).max(0);
         if amount > cap {
             return Err(ApiError::BadRequest(format!(
                 "refund_amount must be no more than the unrefunded goods total ({cap}, excluding shipping)"
@@ -7760,6 +7768,77 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn commission_expr_cumulative_rounding_and_overflow_fix_wave_2() {
+        // FIX-WAVE-2 P1 (5) admin duplicate: same cumulative
+        // rounding / overflow behaviour as seller.rs.
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        // order1: subtotal 1000. 100 small items x ৳10 at the
+        // global 5% must fee 50, not 0 (per-item truncation).
+        for i in 0..100 {
+            sqlx::query(
+                "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+                 VALUES (?, 'order1', NULL, 'Small', 10, 1, 10)",
+            )
+            .bind(format!("adm-item-{i}"))
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        let fee: i64 = sqlx::query_scalar(&format!(
+            "SELECT {} FROM orders o WHERE o.id = 'order1'",
+            commission_expr(500)
+        ))
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(fee, 50);
+        // Huge totals: no integer overflow, exact half at 50%.
+        let big: i64 = 1 << 42;
+        sqlx::query("UPDATE orders SET subtotal = ?, total = ? WHERE id = 'order1'")
+            .bind(big)
+            .bind(big)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM order_items WHERE order_id = 'order1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('adm-big-item', 'order1', NULL, 'Big', ?, 1, ?)",
+        )
+        .bind(big)
+        .bind(big)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let fee: i64 = sqlx::query_scalar(&format!(
+            "SELECT {} FROM orders o WHERE o.id = 'order1'",
+            commission_expr(5000)
+        ))
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(fee, big / 2);
+        // Dispute payload carries return state for the UI.
+        sqlx::query(
+            "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, \
+                    evidence_urls, resolution, return_state, replacement_order_id) \
+             VALUES ('adm-d1', 'order1', 'buyer1', 'store1', 'return', 'resolved', 'x', '[]', \
+                     'replace', 'replacement_created', 'repl-1')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let view = fetch_dispute(&state.pool, "adm-d1").await.unwrap();
+        assert_eq!(view["return_state"], "replacement_created");
+        assert_eq!(view["replacement_order_id"], "repl-1");
     }
 
     #[tokio::test]

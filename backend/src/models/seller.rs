@@ -467,6 +467,14 @@ pub struct RegisterResponse {
     pub user: UserView,
     pub store: StoreView,
     pub token: String,
+    /// Fix-wave-2: whether the account's email is already verified.
+    /// A brand-new password seller is NOT — KYC approval stays
+    /// blocked until the emailed token is confirmed.
+    pub email_verified: bool,
+    /// True when a verification-token email was accepted by the
+    /// mailer during this registration (false = already verified,
+    /// cooldown, or mailer outage — resend from the session).
+    pub email_verification_sent: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -800,10 +808,32 @@ const PROHIBITED_PHRASES: [&str; 14] = [
     "1 1 copy", "fake brand", "counterfeit", "replica", "porn",
     "pornographic", "erotic toy", "yaba", "heroin",
 ];
-const PROHIBITED_TOKENS: [&str; 10] = [
+const PROHIBITED_TOKENS: [&str; 12] = [
     "porno", "vibrator", "dildo", "cocaine", "methamphetamine",
     "ganja", "firearm", "ammunition", "xxx", "sexdoll",
+    // Concatenated spellings of the two-word phrases above.
+    "sextoy", "adulttoy",
 ];
+
+/// Conservative English plural stem for the prohibited gate
+/// (fix-wave-2): "replicas"→"replica", "copies"→"copy",
+/// "toys"→"toy", "vibrators"→"vibrator". Only a trailing plural
+/// marker is folded — substrings never match, so "sexy" /
+/// "photocopy" / "glass" still pass. Words ending in "ss"/"us"
+/// are not plurals here ("business", "status" stay whole).
+fn prohibited_stem(token: &str) -> String {
+    if token.len() > 4 && token.ends_with("ies") {
+        return format!("{}y", &token[..token.len() - 3]);
+    }
+    if token.len() > 3
+        && token.ends_with('s')
+        && !token.ends_with("ss")
+        && !token.ends_with("us")
+    {
+        return token[..token.len() - 1].to_string();
+    }
+    token.to_string()
+}
 const PROHIBITED_BN: [&str; 10] = [
     "যৌন খেলনা", "পর্ন", "নকল ব্র্যান্ড", "রেপ্লিকা", "ইয়াবা",
     "হেরোইন", "গাঁজা", "কোকেন", "সেক্স টয়", "অশ্লীল",
@@ -824,7 +854,14 @@ pub fn prohibited_listing_term(text: &str) -> Option<&'static str> {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
         .collect();
-    let mut joined = folded.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Fix-wave-2: stem plurals before matching, so "replicas",
+    // "sex toys", "adult toys", "first copies" cannot dodge the
+    // singular phrase/token lists.
+    let mut joined = folded
+        .split_whitespace()
+        .map(prohibited_stem)
+        .collect::<Vec<_>>()
+        .join(" ");
     // Negations are authenticity claims, not counterfeit offers:
     // "replica-free", "not a replica" must not trip the gate.
     for negation in ["replica free", "not a replica", "not replica", "no replica"] {
@@ -948,11 +985,39 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
     // (create/bulk/update) funnels the EFFECTIVE status through
     // this validation, so omitting `status` cannot dodge it.
     if req.status.as_deref() == Some("active") {
+        // Fix-wave-2: attribute keys/values and variant names are
+        // listing text too — a clean title with a "replicas"
+        // attribute or a "sex toys" variant must not publish.
+        fn collect_strings(value: &serde_json::Value, out: &mut Vec<String>) {
+            match value {
+                serde_json::Value::String(s) => out.push(s.clone()),
+                serde_json::Value::Array(rows) => {
+                    for row in rows {
+                        collect_strings(row, out);
+                    }
+                }
+                serde_json::Value::Object(map) => {
+                    for (k, v) in map {
+                        out.push(k.clone());
+                        collect_strings(v, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut extra: Vec<String> = Vec::new();
+        if let Some(attrs) = &req.attributes {
+            collect_strings(attrs, &mut extra);
+        }
+        if let Some(variants) = &req.variants {
+            extra.extend(variants.iter().map(|v| v.name.clone()));
+        }
         let haystack = format!(
-            "{} {} {}",
+            "{} {} {} {}",
             req.name,
             req.description.as_deref().unwrap_or(""),
-            req.brand.as_deref().unwrap_or("")
+            req.brand.as_deref().unwrap_or(""),
+            extra.join(" ")
         );
         if let Some(term) = prohibited_listing_term(&haystack) {
             return Err(ApiError::BadRequest(format!(
@@ -1459,6 +1524,15 @@ pub struct DisputeRow {
     /// back to a truncated order id when the order wasn't cached).
     #[serde(default)]
     pub order_number: Option<String>,
+    /// Return state (migration 055, FIX-WAVE-2): awaiting_goods |
+    /// goods_received | replacement_created — drives the seller
+    /// goods-received action.
+    #[serde(default)]
+    pub return_state: Option<String>,
+    #[serde(default)]
+    pub goods_received_at: Option<String>,
+    #[serde(default)]
+    pub replacement_order_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1849,6 +1923,14 @@ mod tests {
             "Replica Rolex watch",
             "Master-Copy sneakers",
             "sex toy for adults",
+            // Fix-wave-2 plurals / concatenated spellings.
+            "Replicas for sale",
+            "sex toys",
+            "Adult-Toys bundle",
+            "first copies",
+            "fake brands",
+            "vibrators",
+            "sextoy",
             "ইয়াবা ট্যাবলেট",
             "নকল ব্র্যান্ডের ব্যাগ",
             "রেপ্লিকা ঘড়ি",
@@ -1864,8 +1946,47 @@ mod tests {
             "সুতি পাঞ্জাবি",
             "Replica-free original kurta",
             "100% original, not a replica",
+            "not replicas, 100% original",
+            "Glass toys for kids",
+            "Business status planner",
         ] {
             assert!(prohibited_listing_term(ok).is_none(), "{ok}");
+        }
+        // Fix-wave-2: attributes + variant names are gated too.
+        let active = CreateProductRequest {
+            category: "women".into(), sub: None, name: "Kurta".into(),
+            description: None, price: 1000, original: None,
+            discount: None, stock: Some(5), brand: None, choice: None,
+            free_shipping: None, max_per_shopper: None, attributes: None,
+            variants: None, images: None, coupon: None,
+            status: Some("active".into()),
+        };
+        assert!(validate_product(&active).is_ok());
+        for bad in [
+            CreateProductRequest {
+                attributes: Some(serde_json::json!({"type": "replicas"})),
+                ..active.clone()
+            },
+            CreateProductRequest {
+                attributes: Some(serde_json::json!([
+                    {"key": "kind", "value": "sex toys"}
+                ])),
+                ..active.clone()
+            },
+            CreateProductRequest {
+                variants: Some(vec![VariantInput {
+                    name: "Adult toys pack".into(),
+                    price_delta: None, stock: Some(1),
+                }]),
+                ..active.clone()
+            },
+        ] {
+            assert!(validate_product(&bad).is_err(), "{bad:?}");
+            // Drafts may still hold the text while it is fixed.
+            let draft = CreateProductRequest {
+                status: Some("draft".into()), ..bad
+            };
+            assert!(validate_product(&draft).is_ok(), "{draft:?}");
         }
         // P1 #14: instant claim capped at 2x; deeper needs history.
         assert!(was_price_allowed(1000, 2000, None));

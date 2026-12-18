@@ -850,6 +850,26 @@ async fn register(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    // Fix-wave-2: a seller whose email is unverified (brand-new
+    // password account, or an unverified upgrade) gets the
+    // verification-token email NOW — previously no email was sent
+    // at seller registration, yet KYC approval was blocked until
+    // verified, and confirming then claim-detached the store.
+    // Confirming with the password they registered with is an
+    // owner verify (store/role kept); see
+    // routes::auth::confirm_email_verification. Best-effort like
+    // buyer registration: a mailer outage never fails the store
+    // creation — resend from the session. Already-verified
+    // (incl. grandfathered) upgrades are not emailed.
+    let email_verified = crate::auth::email_is_verified(&state.pool, &user_id)
+        .await
+        .unwrap_or(false);
+    let email_verification_sent = if email_verified {
+        false
+    } else {
+        crate::routes::auth::send_email_verification(&state.pool, &user_id, &email, "verify")
+            .await
+    };
     // Drafts for this e-mail are spent once registration succeeds.
     sqlx::query("DELETE FROM seller_drafts WHERE email = ?")
         .bind(&email)
@@ -883,6 +903,8 @@ async fn register(
         },
         store,
         token,
+        email_verified,
+        email_verification_sent,
     })))
 }
 
@@ -5579,6 +5601,9 @@ fn dispute_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<DisputeRow> {
         updated_at: row.try_get("updated_at")?,
         buyer_name: row.try_get("buyer_name").unwrap_or(None),
         order_number: row.try_get("order_number").unwrap_or(None),
+        return_state: row.try_get("return_state").unwrap_or(None),
+        goods_received_at: row.try_get("goods_received_at").unwrap_or(None),
+        replacement_order_id: row.try_get("replacement_order_id").unwrap_or(None),
     })
 }
 
@@ -5840,7 +5865,9 @@ async fn goods_unrefunded(pool: &SqlitePool, order_id: &str) -> Result<i64> {
     };
     let goods: i64 = row.try_get("goods")?;
     let refunded: i64 = row.try_get("refund_total").unwrap_or(0);
-    Ok((goods - refunded).max(0))
+    // FIX-WAVE-2 P1: replacement goods recovered count too.
+    let replacement = super::orders::replacement_value_goods(pool, order_id).await?;
+    Ok((goods - refunded - replacement).max(0))
 }
 
 async fn resolve_dispute(
@@ -5929,7 +5956,13 @@ async fn resolve_dispute(
     // cannot make this one over-refund past the cap.
     let goods: i64 = order.try_get("goods")?;
     let already_refunded_total: i64 = order.try_get("refund_total").unwrap_or(0);
-    let unrefunded_goods = (goods - already_refunded_total).max(0);
+    // FIX-WAVE-2 P1: a prior replacement already recovered its
+    // goods value — the refundable remainder excludes it, so
+    // the default refund after a replace is 0/rejected, never
+    // a second full recovery.
+    let replacement_value =
+        super::orders::replacement_value_goods(&mut *tx, &current.order_id).await?;
+    let unrefunded_goods = (goods - already_refunded_total - replacement_value).max(0);
     let refund_amount = if req.resolution == "refund" {
         let amount = req.refund_amount.unwrap_or(unrefunded_goods);
         if amount <= 0 || amount > unrefunded_goods {
@@ -5972,15 +6005,13 @@ async fn resolve_dispute(
         // refund_total, so refund-then-replace cannot double-count
         // the refunded slice.
         //
-        // Residual, documented not faked: a replace records no
-        // refund, so refund_total does not move, and a LATER cancel
-        // or dispute refund on this order would restore the same
-        // units again (those paths key their remainder off
-        // refund_total). Guarding that needs dedicated
-        // stock-restored accounting (a column/migration); bumping
-        // refund_total here instead would falsify the money —
-        // finances would subtract a refund never paid and the
-        // refund cap would block a later legitimate refund.
+        // FIX-WAVE-2 P1: a replace records no cash refund
+        // (refund_total does not move, finances stay honest),
+        // but the replacement order's goods value now counts
+        // against every later refund cap
+        // (orders::replacement_value_goods), and restock is
+        // capped by restocked+pending units — so a later
+        // dispute refund cannot double-recover.
         super::orders::restore_order_stock(&mut tx, &current.order_id).await?;
     }
     // "reject" restores nothing and returns no coins.
@@ -6258,24 +6289,30 @@ const REMAINING_GOODS_SQL: &str =
 /// charged on the refund-reversed remaining goods total, with
 /// the category share scaled by line_total/subtotal. Orders
 /// without items fall back to seller/global.
+/// FIX-WAVE-2 P1: cumulative rounding like affiliate
+/// commissions — exact per-item fractions summed in REAL and
+/// rounded ONCE (old integer division truncated every item,
+/// many-small-item orders paid ~0 fee); REAL maths also
+/// cannot integer-overflow on large line totals.
 fn commission_canonical_sql(bp: i64) -> String {
     let bp = bp.clamp(0, 5000);
     let remaining = REMAINING_GOODS_SQL;
     format!(
-        "COALESCE((SELECT SUM(oi.line_total * COALESCE(\
+        "COALESCE((SELECT MAX(CAST(ROUND(CAST({remaining} AS REAL) \
+            * SUM(CAST(oi.line_total AS REAL) * MIN(MAX(COALESCE(\
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
                 AND r.status = 'active'), \
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'category' AND r.scope_id = p.category \
-                AND r.status = 'active'), {bp}) \
-            * {remaining} / (10000 * MAX(o.subtotal, 1))) \
+                AND r.status = 'active'), {bp}), 0), 5000)) \
+            / (10000.0 * MAX(o.subtotal, 1))) AS INTEGER), 0) \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
          WHERE oi.order_id = o.id), \
-         {remaining} * COALESCE(\
+         MAX(CAST(ROUND(CAST({remaining} AS REAL) * MIN(MAX(COALESCE(\
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
-                AND r.status = 'active'), {bp}) / 10000)"
+                AND r.status = 'active'), {bp}), 0), 5000) / 10000.0) AS INTEGER), 0))"
     )
 }
 
@@ -6304,8 +6341,8 @@ fn commission_fee_sql(bp: i64) -> String {
         "CASE WHEN o.seller_commission_fee_taka IS NOT NULL \
                    AND o.seller_commission_bp IS NOT NULL \
               THEN MIN(MAX(o.seller_commission_fee_taka, 0), \
-                       {REMAINING_GOODS_SQL} \
-                       * MIN(MAX(o.seller_commission_bp, 0), 5000) / 10000) \
+                       CAST(ROUND(CAST({REMAINING_GOODS_SQL} AS REAL) \
+                       * MIN(MAX(o.seller_commission_bp, 0), 5000) / 10000.0) AS INTEGER)) \
               WHEN o.seller_commission_fee_taka IS NOT NULL \
               THEN MAX(o.seller_commission_fee_taka, 0) \
               ELSE {} END",
@@ -6323,20 +6360,20 @@ fn commission_fee_sql(bp: i64) -> String {
 fn commission_blended_bp_sql(bp: i64) -> String {
     let bp = bp.clamp(0, 5000);
     format!(
-        "COALESCE((SELECT (SUM(oi.line_total * COALESCE(\
+        "COALESCE((SELECT CAST((SUM(CAST(oi.line_total AS REAL) * MIN(MAX(COALESCE(\
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
                 AND r.status = 'active'), \
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'category' AND r.scope_id = p.category \
-                AND r.status = 'active'), {bp})) \
-            + MAX(o.subtotal, 1) - 1) / MAX(o.subtotal, 1) \
+                AND r.status = 'active'), {bp}), 0), 5000)) \
+            + MAX(o.subtotal, 1) - 1) / MAX(o.subtotal, 1) AS INTEGER) \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
          WHERE oi.order_id = o.id), \
-         COALESCE(\
+         MIN(MAX(COALESCE(\
             (SELECT r.rate_bp FROM seller_commission_rules r \
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
-                AND r.status = 'active'), {bp}))"
+                AND r.status = 'active'), {bp}), 0), 5000))"
     )
 }
 
@@ -7863,8 +7900,9 @@ mod tests {
     #[tokio::test]
     async fn finances_floored_after_refund_following_full_withdrawal() {
         // FIX2-B1 (L2-D N1, live Demo Store repro): completed order
-        // goods ৳650 → net ৳618; withdraw the full ৳618; then a ৳100
-        // refund lands. Net drops to ৳523 but the available balance
+        // goods ৳650 → fee ৳33 (5% = 32.5, cumulative rounding
+        // FIX-WAVE-2) → net ৳617; withdraw the full ৳617; then a
+        // ৳100 refund lands. Net drops to ৳522 but the available balance
         // must stay ≥ 0 (it used to read −95). A legacy over-refund
         // (refund_total = full order total incl. shipping) must floor
         // the net at 0, not go negative.
@@ -7899,7 +7937,7 @@ mod tests {
             State(state.clone()),
             seller.clone(),
             Json(WithdrawRequest {
-                amount: 618,
+                amount: 617,
                 method: Some("bKash".into()),
             }),
         )
@@ -7914,7 +7952,7 @@ mod tests {
         let fin = get_finances(State(state.clone()), seller.clone())
             .await
             .unwrap();
-        assert_eq!(fin.data.net_revenue, 523);
+        assert_eq!(fin.data.net_revenue, 522);
         assert_eq!(fin.data.available_balance, 0);
         // Legacy over-refund (full total incl. shipping): net floors.
         sqlx::query("UPDATE orders SET refund_total = 710 WHERE id = ?")
@@ -15246,6 +15284,242 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replace_then_refund_capped_and_99pct_replace_guard_fix_wave_2() {
+        // FIX-WAVE-2 P1 (2): replacement goods count against
+        // the refund cap; a 99% partial refund then replace on
+        // a 1-unit line is refused (cash + full replacement).
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "rtr@nook.test", "rtr-store").await;
+        let buyer_id = make_buyer(&pool, "rtr-buyer@nook.test").await;
+        let seller = auth(&seller_id, "rtr@nook.test", "seller");
+        let product_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, sold) \
+             VALUES (?, ?, 'women', 'RTR Scarf', 500, 500, 10, 2)",
+        )
+        .bind(&product_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mk_item = |order_id: String| {
+            let pool = pool.clone();
+            let product_id = product_id.clone();
+            async move {
+                sqlx::query(
+                    "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+                     VALUES (?, ?, ?, 'RTR Scarf', 500, 1, 500)",
+                )
+                .bind(Uuid::new_v4().to_string())
+                .bind(&order_id)
+                .bind(&product_id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        };
+
+        // Order A: replace first (goods 500), then a second
+        // dispute refund must be capped at 0.
+        let order_a = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        mk_item(order_a.clone()).await;
+        let d1 = make_dispute(&pool, &order_a, &buyer_id, &store_id).await;
+        let resolved = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d1),
+            Json(DisputeResolveRequest {
+                resolution: "replace".into(),
+                note: None,
+                refund_amount: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resolved.data.return_state.as_deref(), Some("replacement_created"));
+        assert!(resolved.data.replacement_order_id.is_some());
+        let d2 = make_dispute(&pool, &order_a, &buyer_id, &store_id).await;
+        // Explicit ৳1 and default-amount refunds both refused.
+        for amount in [Some(1), None] {
+            let err = resolve_dispute(
+                State(state.clone()),
+                seller.clone(),
+                Path(d2.clone()),
+                Json(DisputeResolveRequest {
+                    resolution: "refund".into(),
+                    note: None,
+                    refund_amount: amount,
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::BadRequest(_)), "{amount:?}: {err:?}");
+        }
+        // Counter-offer is capped the same way.
+        let err = counter_offer_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d2.clone()),
+            Json(CounterOfferRequest { amount: 1 }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let refund_total: i64 =
+            sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
+                .bind(&order_a)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(refund_total, 0, "no cash refund after full replacement");
+
+        // Order B: 99% refund (495/500), then replace refused.
+        let order_b = make_order(&pool, &buyer_id, &store_id, "delivered").await;
+        mk_item(order_b.clone()).await;
+        let d3 = make_dispute(&pool, &order_b, &buyer_id, &store_id).await;
+        resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d3),
+            Json(DisputeResolveRequest {
+                resolution: "refund".into(),
+                note: None,
+                refund_amount: Some(495),
+            }),
+        )
+        .await
+        .unwrap();
+        let d4 = make_dispute(&pool, &order_b, &buyer_id, &store_id).await;
+        let err = resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d4.clone()),
+            Json(DisputeResolveRequest {
+                resolution: "replace".into(),
+                note: None,
+                refund_amount: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        let (replacements, d4_status): (i64, String) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM orders WHERE replacement_of_order_id = ?), \
+                    (SELECT status FROM disputes WHERE id = ?)",
+        )
+        .bind(&order_b)
+        .bind(&d4)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(replacements, 0, "99% refunded line must not also replace");
+        assert_eq!(d4_status, "open", "refused replace rolls the resolution back");
+        // The remaining ৳5 cash refund still works.
+        resolve_dispute(
+            State(state.clone()),
+            seller.clone(),
+            Path(d4),
+            Json(DisputeResolveRequest {
+                resolution: "refund".into(),
+                note: None,
+                refund_amount: Some(5),
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn commission_cumulative_rounding_and_overflow_fix_wave_2() {
+        // FIX-WAVE-2 P1 (5): many small items — per-item integer
+        // truncation paid 0; cumulative rounding pays the real
+        // 5%. Huge line totals must not integer-overflow.
+        let (pool, _test_dir) = test_pool().await;
+        let (seller_id, store_id) = make_seller(&pool, "cum@nook.test", "cum-store").await;
+        let _ = seller_id;
+        let buyer_id = make_buyer(&pool, "cum-buyer@nook.test").await;
+        // 100 items x ৳10, subtotal/goods 1000, global 5% -> 50.
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('cum-o1', ?, ?, 'NK-CUM1', 'completed', 1000, 1000)",
+        )
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for i in 0..100 {
+            sqlx::query(
+                "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+                 VALUES (?, 'cum-o1', NULL, 'Small', 10, 1, 10)",
+            )
+            .bind(format!("cum-item-{i}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let fee: i64 = sqlx::query_scalar(&format!(
+            "SELECT {} FROM orders o WHERE o.id = 'cum-o1'",
+            commission_fee_sql(500)
+        ))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(fee, 50, "cumulative rounding: 100 x ৳10 at 5% = ৳50, not 0");
+        // Overflow: subtotal 2^42, one line, 50% -> 2^41 exactly.
+        let big: i64 = 1 << 42;
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
+             VALUES ('cum-big', ?, ?, 'NK-CUMB', 'completed', ?, ?)",
+        )
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .bind(big)
+        .bind(big)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('cum-big-item', 'cum-big', NULL, 'Big', ?, 1, ?)",
+        )
+        .bind(big)
+        .bind(big)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let fee: i64 = sqlx::query_scalar(&format!(
+            "SELECT {} FROM orders o WHERE o.id = 'cum-big'",
+            commission_fee_sql(5000)
+        ))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(fee, big / 2, "huge line total must not overflow");
+        // Snapshot cap rounding: remaining 999 at 5% -> 50 (was
+        // truncated to 49).
+        sqlx::query(
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, \
+                    seller_commission_bp, seller_commission_fee_taka) \
+             VALUES ('cum-snap', ?, ?, 'NK-CUMS', 'completed', 999, 999, 500, 50)",
+        )
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let fee: i64 = sqlx::query_scalar(&format!(
+            "SELECT {} FROM orders o WHERE o.id = 'cum-snap'",
+            commission_fee_sql(500)
+        ))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(fee, 50, "snapshot cap rounds, never truncates below the fee");
+    }
+
+    #[tokio::test]
     async fn commission_snapshot_freezes_fee_at_completion() {
         // Final-gap P1 #4 (migration 051): completion stamps
         // bp/fee once; a later seller-rule AND global rate edit
@@ -15350,6 +15624,15 @@ mod tests {
         let verified = crate::auth::email_is_verified(&pool, &reg.data.user.id)
             .await.unwrap();
         assert!(!verified, "brand-new seller must start unverified");
+        assert!(!reg.data.email_verified);
+        // Fix-wave-2: registration issues the verification-token
+        // email (mailer unconfigured in tests; the token row is
+        // still issued, exactly like buyer registration).
+        let verify_tokens: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM email_verification_tokens \
+             WHERE user_id = ? AND purpose = 'verify' AND used_at IS NULL",
+        ).bind(&reg.data.user.id).fetch_one(&pool).await.unwrap();
+        assert_eq!(verify_tokens, 1, "seller register must email a verify token");
         // Admin approving KYC is blocked by the email gate, even
         // with the missing-documents override.
         let (admin_id, _) = make_seller(&pool, "gate-admin@nook.test", "gate-admin-store").await;
@@ -15445,6 +15728,22 @@ mod tests {
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         replica.status = Some("draft".into());
         create_product(State(state.clone()), a.clone(), Json(replica)).await.unwrap();
+        // Fix-wave-2: plurals and attribute/variant text cannot
+        // publish either.
+        let mut replicas = base.clone();
+        replicas.name = "Replicas bundle".into();
+        assert!(create_product(State(state.clone()), a.clone(), Json(replicas))
+            .await.is_err());
+        let mut attr = base.clone();
+        attr.attributes = Some(serde_json::json!({"type": "sex toys"}));
+        assert!(create_product(State(state.clone()), a.clone(), Json(attr))
+            .await.is_err());
+        let mut variant = base.clone();
+        variant.variants = Some(vec![VariantInput {
+            name: "Adult toys pack".into(), price_delta: None, stock: Some(1),
+        }]);
+        assert!(create_product(State(state.clone()), a.clone(), Json(variant))
+            .await.is_err());
         // Deleting A's product leaves a manually-shared reference
         // row (pre-guard data) intact and does not error.
         let _ = delete_product(State(state.clone()), a.clone(), Path(created.data.id.clone()))

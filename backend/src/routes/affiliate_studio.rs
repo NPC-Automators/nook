@@ -548,6 +548,12 @@ async fn put_storefront(
         .chars()
         .take(1000)
         .collect();
+    // Missing `published` preserves the shop's current state:
+    // a title/bio edit must not silently re-publish an
+    // unpublished shop (it used to default to true). A present
+    // non-boolean is a 400, not a silent publish either.
+    let published = opt_bool(&b, "published")?
+        .unwrap_or_else(|| cur["published"].as_bool().unwrap_or(false));
     let cover_url = s(&b, "cover_url").filter(|u| {
         u.len() <= 500
             && !u.starts_with("//")
@@ -555,10 +561,10 @@ async fn put_storefront(
     });
     sqlx::query("INSERT INTO affiliate_storefronts(affiliate_id,slug,title,bio,cover_url,published,updated_at) VALUES(?,?,?,?,?,?,datetime('now')) ON CONFLICT(affiliate_id) DO UPDATE SET slug=excluded.slug,title=excluded.title,bio=excluded.bio,cover_url=excluded.cover_url,published=excluded.published,updated_at=datetime('now')")
  .bind(&id).bind(&slug).bind(&title).bind(&bio)
- .bind(&cover_url).bind(if b.get("published").and_then(|x|x.as_bool()).unwrap_or(true){1}else{0}).execute(&st.pool).await
+ .bind(&cover_url).bind(if published{1}else{0}).execute(&st.pool).await
  .map_err(|e|if e.to_string().contains("UNIQUE"){ApiError::Conflict("slug already used".into())}else{e.into()})?;
     Ok(ok(
-        serde_json::json!({"slug":slug,"path":format!("/shop/{slug}")}),
+        serde_json::json!({"slug":slug,"path":format!("/shop/{slug}"),"published":published}),
     ))
 }
 async fn public_shop(State(st): State<AppState>, Path(slug): Path<String>) -> Result<J> {
@@ -1846,16 +1852,256 @@ async fn admin_studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
   "disputes":rows_json(&disputes,&["id","affiliate_id","order_id","reason","status","admin_reply"])}),
     ))
 }
+/// Audit one admin studio mutation in BOTH trails, inside the
+/// mutation's own transaction so the change and its audit rows
+/// can never diverge (same convention as affiliate.rs admin
+/// mutations): `admin_audit_log` (platform trail, no FKs) and
+/// `affiliate_audit_logs` (affiliate trail; `affiliate_id` only
+/// when a real affiliate row is the subject, else NULL).
+/// `detail` carries before/after values, never secrets and never
+/// free-text bodies (notes/replies/terms) — those live on their
+/// own rows; the detail records that they changed.
+#[allow(clippy::too_many_arguments)]
+async fn studio_admin_audit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    actor: &str,
+    affiliate_id: Option<&str>,
+    action: &str,
+    target_type: &str,
+    target_id: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    reason: Option<&str>,
+    detail: serde_json::Value,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO admin_audit_log \
+         (id, actor_user_id, action, target_type, target_id, \
+          before_status, after_status, reason) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(actor)
+    .bind(action)
+    .bind(target_type)
+    .bind(target_id)
+    .bind(before)
+    .bind(after)
+    .bind(reason)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO affiliate_audit_logs \
+            (id, actor_user_id, affiliate_id, action, entity, entity_id, detail) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(actor)
+    .bind(affiliate_id)
+    .bind(action)
+    .bind(target_type)
+    .bind(target_id)
+    .bind(detail.to_string())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+/// Optional boolean field: absent/null = not supplied (caller
+/// preserves the current value — a missing `eligible`/`published`
+/// must never silently default to true), a present non-boolean
+/// is a 400 instead of being silently ignored.
+fn opt_bool(b: &serde_json::Value, k: &str) -> Result<Option<bool>> {
+    match b.get(k) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => v
+            .as_bool()
+            .map(Some)
+            .ok_or_else(|| ApiError::BadRequest(format!("{k} must be a boolean"))),
+    }
+}
+/// Present-vs-absent string field for PATCH semantics:
+/// `None` = absent (preserve), `Some(None)` = present
+/// null/empty (clear), `Some(Some(s))` = set. A present
+/// non-string is a 400.
+fn patch_string(b: &serde_json::Value, k: &str) -> Result<Option<Option<String>>> {
+    match b.get(k) {
+        None => Ok(None),
+        Some(serde_json::Value::Null) => Ok(Some(None)),
+        Some(v) => match v.as_str() {
+            Some(s) => {
+                let s = s.trim().to_string();
+                Ok(Some(if s.is_empty() { None } else { Some(s) }))
+            }
+            None => Err(ApiError::BadRequest(format!("{k} must be a string"))),
+        },
+    }
+}
+/// Optional enum field: absent/null = not supplied, a present
+/// value must be one of `allowed` (a bogus status used to fall
+/// through to the DB CHECK constraint and surface as a 500).
+fn opt_enum(
+    b: &serde_json::Value,
+    k: &str,
+    allowed: &[&str],
+) -> Result<Option<String>> {
+    match b.get(k) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => match v.as_str().map(str::trim) {
+            Some(s) if allowed.contains(&s) => Ok(Some(s.to_string())),
+            _ => Err(ApiError::BadRequest(format!(
+                "{k} must be one of: {}",
+                allowed.join(", ")
+            ))),
+        },
+    }
+}
+/// Marketing-material URL: rendered as an <a href> in the
+/// affiliate studio, so only http(s) URLs with a real host or
+/// root-relative paths are accepted — `javascript:`/`data:`/
+/// protocol-relative `//host` links are refused at write time.
+fn validate_material_url(url: &str) -> Result<()> {
+    let bad = || {
+        ApiError::BadRequest(
+            "url must be an http(s) URL or a root-relative path".into(),
+        )
+    };
+    if url.len() > 2048
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+    {
+        return Err(bad());
+    }
+    if let Some(rest) = url.strip_prefix('/') {
+        // Single leading slash only; "//host" is protocol-relative.
+        return if rest.starts_with('/') {
+            Err(bad())
+        } else {
+            Ok(())
+        };
+    }
+    let lower = url.to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .ok_or_else(bad)?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty()
+        || authority.contains('@')
+        || !authority
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']'))
+    {
+        return Err(bad());
+    }
+    Ok(())
+}
+/// Existence check inside the mutation tx: a note/KYC request/
+/// fraud case for a nonexistent affiliate is a 404, not an FK
+/// violation surfacing as a 500 (or a false `saved:true`).
+async fn require_affiliate_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    affiliate_id: &str,
+) -> Result<()> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliates WHERE id=?")
+        .bind(affiliate_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    if n == 0 {
+        return Err(ApiError::NotFound(format!(
+            "affiliate {affiliate_id} not found"
+        )));
+    }
+    Ok(())
+}
 async fn admin_eligibility(
     State(st): State<AppState>,
     auth: AuthUser,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
-    sqlx::query("INSERT INTO affiliate_eligibility(scope,scope_id,eligible,note,updated_at) VALUES(?,?,?,?,datetime('now')) ON CONFLICT(scope,scope_id) DO UPDATE SET eligible=excluded.eligible,note=excluded.note,updated_at=datetime('now')")
- .bind(s(&b,"scope").unwrap_or("product".into())).bind(s(&b,"scope_id").ok_or_else(||ApiError::BadRequest("scope_id required".into()))?)
- .bind(if b.get("eligible").and_then(|x|x.as_bool()).unwrap_or(true){1}else{0}).bind(s(&b,"note")).execute(&st.pool).await?;
-    Ok(ok(serde_json::json!({"saved":true})))
+    let scope = opt_enum(&b, "scope", &["product", "category"])?.ok_or_else(|| {
+        ApiError::BadRequest("scope is required (product or category)".into())
+    })?;
+    let scope_id = s(&b, "scope_id")
+        .ok_or_else(|| ApiError::BadRequest("scope_id required".into()))?;
+    let eligible_in = opt_bool(&b, "eligible")?;
+    let note_patch = patch_string(&b, "note")?;
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // The target must exist: an eligibility row for a typo'd id
+    // blocks/allows nothing yet used to answer saved:true.
+    let exists: i64 = if scope == "product" {
+        sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE id=? AND deleted=0")
+            .bind(&scope_id)
+            .fetch_one(&mut *tx)
+            .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT (EXISTS(SELECT 1 FROM categories WHERE id=?)) \
+                  + (EXISTS(SELECT 1 FROM products WHERE category=?))",
+        )
+        .bind(&scope_id)
+        .bind(&scope_id)
+        .fetch_one(&mut *tx)
+        .await?
+    };
+    if exists == 0 {
+        return Err(ApiError::NotFound(format!("{scope} {scope_id} not found")));
+    }
+    let before = sqlx::query(
+        "SELECT eligible, note FROM affiliate_eligibility WHERE scope=? AND scope_id=?",
+    )
+    .bind(&scope)
+    .bind(&scope_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let before_eligible: Option<bool> = match &before {
+        Some(r) => Some(r.try_get::<i64, _>("eligible")? == 1),
+        None => None,
+    };
+    // Missing `eligible` preserves the current value; on a new
+    // row it is required — never default to true and silently
+    // unblock a product/category.
+    let eligible = match eligible_in {
+        Some(v) => v,
+        None => before_eligible.ok_or_else(|| {
+            ApiError::BadRequest(
+                "eligible is required when creating an eligibility rule".into(),
+            )
+        })?,
+    };
+    let note: Option<String> = match note_patch {
+        None => match &before {
+            Some(r) => r.try_get("note")?,
+            None => None,
+        },
+        Some(v) => v,
+    };
+    let done = sqlx::query("INSERT INTO affiliate_eligibility(scope,scope_id,eligible,note,updated_at) VALUES(?,?,?,?,datetime('now')) ON CONFLICT(scope,scope_id) DO UPDATE SET eligible=excluded.eligible,note=excluded.note,updated_at=datetime('now')")
+        .bind(&scope).bind(&scope_id)
+        .bind(if eligible { 1 } else { 0 }).bind(&note)
+        .execute(&mut *tx).await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::Internal("eligibility update wrote no row".into()));
+    }
+    let label = |v: bool| if v { "eligible" } else { "ineligible" };
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        None,
+        "affiliate_eligibility.updated",
+        "affiliate_eligibility",
+        &format!("{scope}:{scope_id}"),
+        before_eligible.map(label),
+        Some(label(eligible)),
+        None,
+        serde_json::json!({"scope":scope,"scope_id":scope_id,
+            "eligible_before":before_eligible,"eligible":eligible,
+            "note_present":note.is_some()}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ok(serde_json::json!({"saved":true,"eligible":eligible})))
 }
 async fn admin_note(
     State(st): State<AppState>,
@@ -1863,10 +2109,32 @@ async fn admin_note(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
+    let affiliate_id = s(&b, "affiliate_id")
+        .ok_or_else(|| ApiError::BadRequest("affiliate_id required".into()))?;
+    let note =
+        s(&b, "note").ok_or_else(|| ApiError::BadRequest("note required".into()))?;
+    let tag = s(&b, "tag");
+    let id = Uuid::new_v4().to_string();
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
+    require_affiliate_tx(&mut tx, &affiliate_id).await?;
     sqlx::query("INSERT INTO affiliate_admin_notes(id,affiliate_id,admin_user_id,note,tag) VALUES(?,?,?,?,?)")
- .bind(Uuid::new_v4().to_string()).bind(s(&b,"affiliate_id").ok_or_else(||ApiError::BadRequest("affiliate_id required".into()))?)
- .bind(&auth.user_id).bind(s(&b,"note").ok_or_else(||ApiError::BadRequest("note required".into()))?).bind(s(&b,"tag")).execute(&st.pool).await?;
-    Ok(ok(serde_json::json!({"saved":true})))
+        .bind(&id).bind(&affiliate_id).bind(&auth.user_id)
+        .bind(&note).bind(&tag).execute(&mut *tx).await?;
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        Some(&affiliate_id),
+        "affiliate_note.created",
+        "affiliate_admin_note",
+        &id,
+        None,
+        None,
+        None,
+        serde_json::json!({"affiliate_id":affiliate_id,"tag":tag}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ok(serde_json::json!({"saved":true,"id":id})))
 }
 async fn admin_adjustment(
     State(st): State<AppState>,
@@ -1874,14 +2142,29 @@ async fn admin_adjustment(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
-    let kind = s(&b, "kind").unwrap_or("adjust".into());
-    if !matches!(kind.as_str(), "adjust" | "freeze" | "unfreeze") {
-        return Err(ApiError::BadRequest("bad kind".into()));
-    }
+    let kind = opt_enum(&b, "kind", &["adjust", "freeze", "unfreeze"])?.ok_or_else(|| {
+        ApiError::BadRequest("kind is required (adjust, freeze or unfreeze)".into())
+    })?;
     let commission_id = s(&b, "commission_id")
         .ok_or_else(|| ApiError::BadRequest("commission_id required".into()))?;
-    let amount = b.get("amount_taka").and_then(|x| x.as_i64()).unwrap_or(0);
+    // A missing/non-integer amount must not coerce to 0: for
+    // `freeze`, 0 means "freeze everything".
+    let amount = match b.get("amount_taka") {
+        None | Some(serde_json::Value::Null) if kind == "unfreeze" => 0,
+        None | Some(serde_json::Value::Null) => {
+            return Err(ApiError::BadRequest("amount_taka required".into()))
+        }
+        Some(v) => v.as_i64().ok_or_else(|| {
+            ApiError::BadRequest("amount_taka must be an integer".into())
+        })?,
+    };
     let reason = s(&b, "reason").ok_or_else(|| ApiError::BadRequest("reason required".into()))?;
+    // BEGIN IMMEDIATE: the existence/status/bounds recheck and
+    // the insert are one serialised unit. Two concurrent
+    // adjustments can no longer both pass the bounds check
+    // against the same pre-adjustment effective amount, and a
+    // commission paid/reversed/rejected in between is seen.
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
     // The commission must exist (no orphan adjustments) and the
     // amount must stay inside the money it touches: an `adjust`
     // may not drive the effective commission below zero or above
@@ -1891,7 +2174,7 @@ async fn admin_adjustment(
     // effective formula the balance reads use (snapshot + prior
     // signed adjustments).
     let row = sqlx::query(
-        "SELECT c.amount_taka, \
+        "SELECT c.affiliate_id, c.amount_taka, c.status, \
                 COALESCE((SELECT SUM(adj.amount_taka) \
                             FROM affiliate_commission_adjustments adj \
                            WHERE adj.commission_id = c.id \
@@ -1899,9 +2182,22 @@ async fn admin_adjustment(
          FROM affiliate_commissions c WHERE c.id = ?",
     )
     .bind(&commission_id)
-    .fetch_optional(&st.pool)
+    .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(|| ApiError::NotFound("commission not found".into()))?;
+    let affiliate_id: String = row.try_get("affiliate_id")?;
+    let status: String = row.try_get("status")?;
+    // Status-blind adjustments used to land on paid/reversed/
+    // rejected commissions, where the effective-amount reads
+    // ignore them (rejected/reversed) or the money already left
+    // (paid) — a silent no-op or an unpayable clawback. Reject
+    // with a clear error; only pending/approved can be adjusted.
+    if !matches!(status.as_str(), "pending" | "approved") {
+        return Err(ApiError::Conflict(format!(
+            "commission is {status}; adjustments are only allowed while a \
+             commission is pending or approved"
+        )));
+    }
     let snapshot: i64 = row.try_get("amount_taka")?;
     let prior: i64 = row.try_get("prior_adjust")?;
     let effective = snapshot + prior;
@@ -1918,14 +2214,33 @@ async fn admin_adjustment(
     };
     if !valid {
         return Err(ApiError::BadRequest(format!(
-            "amount_taka {amount} is out of bounds for a {kind} on a commission              worth {effective} taka"
+            "amount_taka {amount} is out of bounds for a {kind} on a commission \
+             worth {effective} taka"
         )));
     }
+    let id = Uuid::new_v4().to_string();
     sqlx::query("INSERT INTO affiliate_commission_adjustments(id,commission_id,admin_user_id,kind,amount_taka,reason) VALUES(?,?,?,?,?,?)")
- .bind(Uuid::new_v4().to_string()).bind(&commission_id)
- .bind(&auth.user_id).bind(&kind).bind(amount)
- .bind(&reason).execute(&st.pool).await?;
-    Ok(ok(serde_json::json!({"saved":true,"kind":kind})))
+        .bind(&id).bind(&commission_id)
+        .bind(&auth.user_id).bind(&kind).bind(amount)
+        .bind(&reason).execute(&mut *tx).await?;
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        Some(&affiliate_id),
+        "affiliate_commission_adjustment.created",
+        "affiliate_commission_adjustment",
+        &id,
+        Some(&status),
+        Some(&status),
+        Some(&reason),
+        serde_json::json!({"commission_id":commission_id,"kind":kind,
+            "amount_taka":amount,"effective_before_taka":effective,
+            "commission_status":status}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ok(serde_json::json!({"saved":true,"id":id,"kind":kind,
+        "effective_taka":effective + if kind == "adjust" { amount } else { 0 }})))
 }
 async fn admin_kyc_request(
     State(st): State<AppState>,
@@ -1933,19 +2248,36 @@ async fn admin_kyc_request(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
+    let affiliate_id = s(&b, "affiliate_id")
+        .ok_or_else(|| ApiError::BadRequest("affiliate_id required".into()))?;
+    let document_kind = s(&b, "document_kind").unwrap_or("extra_document".into());
+    let id = Uuid::new_v4().to_string();
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
+    require_affiliate_tx(&mut tx, &affiliate_id).await?;
     sqlx::query(
         "INSERT INTO affiliate_kyc_requests(id,affiliate_id,document_kind,note) VALUES(?,?,?,?)",
     )
-    .bind(Uuid::new_v4().to_string())
-    .bind(
-        s(&b, "affiliate_id")
-            .ok_or_else(|| ApiError::BadRequest("affiliate_id required".into()))?,
-    )
-    .bind(s(&b, "document_kind").unwrap_or("extra_document".into()))
+    .bind(&id)
+    .bind(&affiliate_id)
+    .bind(&document_kind)
     .bind(s(&b, "note"))
-    .execute(&st.pool)
+    .execute(&mut *tx)
     .await?;
-    Ok(ok(serde_json::json!({"saved":true})))
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        Some(&affiliate_id),
+        "affiliate_kyc_request.created",
+        "affiliate_kyc_request",
+        &id,
+        None,
+        Some("requested"),
+        None,
+        serde_json::json!({"affiliate_id":affiliate_id,"document_kind":document_kind}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ok(serde_json::json!({"saved":true,"id":id})))
 }
 async fn admin_material(
     State(st): State<AppState>,
@@ -1953,14 +2285,43 @@ async fn admin_material(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
+    let title = s(&b, "title").ok_or_else(|| ApiError::BadRequest("title required".into()))?;
+    let kind = s(&b, "kind").unwrap_or("banner".into());
+    if kind.len() > 40
+        || !kind
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err(ApiError::BadRequest(
+            "kind must be a short slug (letters, digits, - or _)".into(),
+        ));
+    }
+    let url = s(&b, "url").ok_or_else(|| ApiError::BadRequest("url required".into()))?;
+    validate_material_url(&url)?;
+    let id = Uuid::new_v4().to_string();
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("INSERT INTO affiliate_marketing_materials(id,title,kind,url) VALUES(?,?,?,?)")
-        .bind(Uuid::new_v4().to_string())
-        .bind(s(&b, "title").ok_or_else(|| ApiError::BadRequest("title required".into()))?)
-        .bind(s(&b, "kind").unwrap_or("banner".into()))
-        .bind(s(&b, "url").ok_or_else(|| ApiError::BadRequest("url required".into()))?)
-        .execute(&st.pool)
+        .bind(&id)
+        .bind(&title)
+        .bind(&kind)
+        .bind(&url)
+        .execute(&mut *tx)
         .await?;
-    Ok(ok(serde_json::json!({"saved":true})))
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        None,
+        "affiliate_marketing_material.created",
+        "affiliate_marketing_material",
+        &id,
+        None,
+        None,
+        None,
+        serde_json::json!({"title":title,"kind":kind,"url":url}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ok(serde_json::json!({"saved":true,"id":id})))
 }
 async fn admin_controls(
     State(st): State<AppState>,
@@ -1968,25 +2329,76 @@ async fn admin_controls(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
+    let enabled_in = opt_bool(&b, "enabled")?;
+    let approval_in = opt_enum(&b, "approval_mode", &["manual", "auto"])?;
+    // Absent = preserve, null = clear the cap, integer >= 0 =
+    // set. A non-integer used to coerce to NULL and silently
+    // clear the withdrawal cap; a negative was clamped to 0.
+    let max_patch: Option<Option<i64>> = match b.get("max_withdrawal_taka") {
+        None => None,
+        Some(serde_json::Value::Null) => Some(None),
+        Some(v) => match v.as_i64() {
+            Some(n) if n >= 0 => Some(Some(n)),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "max_withdrawal_taka must be a non-negative integer or null".into(),
+                ))
+            }
+        },
+    };
+    let terms_patch = patch_string(&b, "terms_text")?;
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
     let cur = sqlx::query(
         "SELECT enabled,approval_mode,max_withdrawal_taka,terms_text FROM affiliate_program_controls WHERE id=1",
     )
-    .fetch_one(&st.pool)
-    .await?;
-    let approval_mode = s(&b, "approval_mode").unwrap_or_else(|| {
-        cur.try_get::<String, _>("approval_mode")
-            .unwrap_or("manual".into())
-    });
-    if !matches!(approval_mode.as_str(), "manual" | "auto") {
-        return Err(ApiError::BadRequest(
-            "approval_mode must be manual or auto".into(),
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("affiliate program controls not found".into()))?;
+    let before_enabled = cur.try_get::<i64, _>("enabled")? == 1;
+    let before_mode: String = cur.try_get("approval_mode")?;
+    let before_max: Option<i64> = cur.try_get("max_withdrawal_taka")?;
+    let enabled = enabled_in.unwrap_or(before_enabled);
+    let approval_mode = approval_in.unwrap_or_else(|| before_mode.clone());
+    let max_withdrawal = match max_patch {
+        None => before_max,
+        Some(v) => v,
+    };
+    let terms_text = match terms_patch {
+        None => cur.try_get::<String, _>("terms_text")?,
+        Some(v) => v.unwrap_or_default(),
+    };
+    let done = sqlx::query("UPDATE affiliate_program_controls SET enabled=?,approval_mode=?,max_withdrawal_taka=?,terms_text=?,updated_at=datetime('now') WHERE id=1")
+        .bind(if enabled { 1 } else { 0 })
+        .bind(&approval_mode)
+        .bind(max_withdrawal)
+        .bind(&terms_text)
+        .execute(&mut *tx).await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(
+            "affiliate program controls not found".into(),
         ));
     }
-    sqlx::query("UPDATE affiliate_program_controls SET enabled=?,approval_mode=?,max_withdrawal_taka=?,terms_text=?,updated_at=datetime('now') WHERE id=1")
- .bind(match b.get("enabled").and_then(|x|x.as_bool()){Some(v)=>if v{1}else{0},None=>cur.try_get::<i64,_>("enabled").unwrap_or(1)})
- .bind(&approval_mode)
- .bind(match b.get("max_withdrawal_taka"){Some(v)=>v.as_i64().map(|n|n.max(0)),None=>cur.try_get::<Option<i64>,_>("max_withdrawal_taka").unwrap_or(None)})
- .bind(s(&b,"terms_text").unwrap_or_else(||cur.try_get::<String,_>("terms_text").unwrap_or_default())).execute(&st.pool).await?;
+    let label = |on: bool, mode: &str| {
+        format!("{}:{mode}", if on { "enabled" } else { "disabled" })
+    };
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        None,
+        "affiliate_program_controls.updated",
+        "affiliate_program_controls",
+        "1",
+        Some(&label(before_enabled, &before_mode)),
+        Some(&label(enabled, &approval_mode)),
+        None,
+        serde_json::json!({"enabled_before":before_enabled,"enabled":enabled,
+            "approval_mode_before":before_mode,"approval_mode":approval_mode,
+            "max_withdrawal_taka_before":before_max,
+            "max_withdrawal_taka":max_withdrawal,
+            "terms_text_len":terms_text.len()}),
+    )
+    .await?;
+    tx.commit().await?;
     Ok(ok(serde_json::json!({"saved":true})))
 }
 async fn admin_campaign_controls(
@@ -1996,9 +2408,74 @@ async fn admin_campaign_controls(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
-    sqlx::query("UPDATE affiliate_campaigns SET budget_taka=COALESCE(?,budget_taka),eligibility=COALESCE(?,eligibility),paused=COALESCE(?,paused),updated_at=datetime('now') WHERE id=?")
- .bind(b.get("budget_taka").and_then(|x|x.as_i64())).bind(s(&b,"eligibility"))
- .bind(b.get("paused").and_then(|x|x.as_bool()).map(|x|if x{1}else{0})).bind(&id).execute(&st.pool).await?;
+    // Absent = preserve, null = clear budget, integer >= 0 =
+    // set (a negative budget used to be stored as-is).
+    let budget_patch: Option<Option<i64>> = match b.get("budget_taka") {
+        None => None,
+        Some(serde_json::Value::Null) => Some(None),
+        Some(v) => match v.as_i64() {
+            Some(n) if n >= 0 => Some(Some(n)),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "budget_taka must be a non-negative integer or null".into(),
+                ))
+            }
+        },
+    };
+    let eligibility_patch = match patch_string(&b, "eligibility")? {
+        None => None,
+        Some(Some(v)) => Some(v),
+        Some(None) => {
+            return Err(ApiError::BadRequest("eligibility must not be empty".into()))
+        }
+    };
+    let paused_in = opt_bool(&b, "paused")?;
+    if budget_patch.is_none() && eligibility_patch.is_none() && paused_in.is_none() {
+        return Err(ApiError::BadRequest(
+            "no changes supplied (budget_taka, eligibility or paused)".into(),
+        ));
+    }
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let before = sqlx::query(
+        "SELECT budget_taka,eligibility,paused,status FROM affiliate_campaigns WHERE id=?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("campaign {id} not found")))?;
+    let before_budget: Option<i64> = before.try_get("budget_taka")?;
+    let before_eligibility: String = before.try_get("eligibility")?;
+    let before_paused = before.try_get::<i64, _>("paused")? == 1;
+    let status: String = before.try_get("status")?;
+    let budget = match budget_patch {
+        None => before_budget,
+        Some(v) => v,
+    };
+    let eligibility = eligibility_patch.unwrap_or_else(|| before_eligibility.clone());
+    let paused = paused_in.unwrap_or(before_paused);
+    let done = sqlx::query("UPDATE affiliate_campaigns SET budget_taka=?,eligibility=?,paused=?,updated_at=datetime('now') WHERE id=?")
+        .bind(budget).bind(&eligibility)
+        .bind(if paused { 1 } else { 0 }).bind(&id)
+        .execute(&mut *tx).await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(format!("campaign {id} not found")));
+    }
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        None,
+        "affiliate_campaign_controls.updated",
+        "affiliate_campaign",
+        &id,
+        Some(&status),
+        Some(&status),
+        None,
+        serde_json::json!({"budget_taka_before":before_budget,"budget_taka":budget,
+            "eligibility_before":before_eligibility,"eligibility":eligibility,
+            "paused_before":before_paused,"paused":paused}),
+    )
+    .await?;
+    tx.commit().await?;
     Ok(ok(serde_json::json!({"saved":true})))
 }
 async fn admin_fraud_case(
@@ -2007,18 +2484,41 @@ async fn admin_fraud_case(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
+    let affiliate_id = s(&b, "affiliate_id");
+    let signal =
+        s(&b, "signal").ok_or_else(|| ApiError::BadRequest("signal required".into()))?;
+    let assignee = s(&b, "assignee");
     let id = Uuid::new_v4().to_string();
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(aid) = &affiliate_id {
+        require_affiliate_tx(&mut tx, aid).await?;
+    }
     sqlx::query(
         "INSERT INTO affiliate_fraud_cases(id,affiliate_id,signal,assignee,note) VALUES(?,?,?,?,?)",
     )
     .bind(&id)
-    .bind(s(&b, "affiliate_id"))
-    .bind(s(&b, "signal").ok_or_else(|| ApiError::BadRequest("signal required".into()))?)
-    .bind(s(&b, "assignee"))
+    .bind(&affiliate_id)
+    .bind(&signal)
+    .bind(&assignee)
     .bind(s(&b, "note"))
-    .execute(&st.pool)
+    .execute(&mut *tx)
     .await?;
-    Ok(ok(serde_json::json!({"id":id})))
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        affiliate_id.as_deref(),
+        "affiliate_fraud_case.created",
+        "affiliate_fraud_case",
+        &id,
+        None,
+        Some("open"),
+        None,
+        serde_json::json!({"affiliate_id":affiliate_id,"signal":signal,
+            "assignee":assignee}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ok(serde_json::json!({"saved":true,"id":id})))
 }
 async fn admin_fraud_case_patch(
     State(st): State<AppState>,
@@ -2027,8 +2527,54 @@ async fn admin_fraud_case_patch(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
-    sqlx::query("UPDATE affiliate_fraud_cases SET status=COALESCE(?,status),assignee=COALESCE(?,assignee),note=COALESCE(?,note),updated_at=datetime('now') WHERE id=?")
- .bind(s(&b,"status")).bind(s(&b,"assignee")).bind(s(&b,"note")).bind(&id).execute(&st.pool).await?;
+    let status_in = opt_enum(&b, "status", &["open", "reviewing", "resolved"])?;
+    let assignee_patch = patch_string(&b, "assignee")?;
+    let note_patch = patch_string(&b, "note")?;
+    if status_in.is_none() && assignee_patch.is_none() && note_patch.is_none() {
+        return Err(ApiError::BadRequest(
+            "no changes supplied (status, assignee or note)".into(),
+        ));
+    }
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let before = sqlx::query(
+        "SELECT affiliate_id,status,assignee,note FROM affiliate_fraud_cases WHERE id=?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("fraud case {id} not found")))?;
+    let affiliate_id: Option<String> = before.try_get("affiliate_id")?;
+    let before_status: String = before.try_get("status")?;
+    let status = status_in.unwrap_or_else(|| before_status.clone());
+    let assignee: Option<String> = match assignee_patch {
+        None => before.try_get("assignee")?,
+        Some(v) => v,
+    };
+    let note: Option<String> = match note_patch {
+        None => before.try_get("note")?,
+        Some(v) => v,
+    };
+    let done = sqlx::query("UPDATE affiliate_fraud_cases SET status=?,assignee=?,note=?,updated_at=datetime('now') WHERE id=?")
+        .bind(&status).bind(&assignee).bind(&note).bind(&id)
+        .execute(&mut *tx).await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(format!("fraud case {id} not found")));
+    }
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        affiliate_id.as_deref(),
+        "affiliate_fraud_case.updated",
+        "affiliate_fraud_case",
+        &id,
+        Some(&before_status),
+        Some(&status),
+        None,
+        serde_json::json!({"status_before":before_status,"status":status,
+            "assignee":assignee,"note_present":note.is_some()}),
+    )
+    .await?;
+    tx.commit().await?;
     Ok(ok(serde_json::json!({"saved":true})))
 }
 async fn admin_dispute(
@@ -2038,8 +2584,49 @@ async fn admin_dispute(
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
     admin(&auth)?;
-    sqlx::query("UPDATE affiliate_disputes SET status=COALESCE(?,status),admin_reply=COALESCE(?,admin_reply),updated_at=datetime('now') WHERE id=?")
- .bind(s(&b,"status")).bind(s(&b,"admin_reply")).bind(&id).execute(&st.pool).await?;
+    let status_in = opt_enum(&b, "status", &["open", "answered", "closed"])?;
+    let reply_patch = patch_string(&b, "admin_reply")?;
+    if status_in.is_none() && reply_patch.is_none() {
+        return Err(ApiError::BadRequest(
+            "no changes supplied (status or admin_reply)".into(),
+        ));
+    }
+    let mut tx = st.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let before = sqlx::query(
+        "SELECT affiliate_id,status,admin_reply FROM affiliate_disputes WHERE id=?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound(format!("dispute {id} not found")))?;
+    let affiliate_id: String = before.try_get("affiliate_id")?;
+    let before_status: String = before.try_get("status")?;
+    let status = status_in.unwrap_or_else(|| before_status.clone());
+    let admin_reply: Option<String> = match reply_patch {
+        None => before.try_get("admin_reply")?,
+        Some(v) => v,
+    };
+    let done = sqlx::query("UPDATE affiliate_disputes SET status=?,admin_reply=?,updated_at=datetime('now') WHERE id=?")
+        .bind(&status).bind(&admin_reply).bind(&id)
+        .execute(&mut *tx).await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::NotFound(format!("dispute {id} not found")));
+    }
+    studio_admin_audit(
+        &mut tx,
+        &auth.user_id,
+        Some(&affiliate_id),
+        "affiliate_dispute.updated",
+        "affiliate_dispute",
+        &id,
+        Some(&before_status),
+        Some(&status),
+        None,
+        serde_json::json!({"status_before":before_status,"status":status,
+            "admin_reply_present":admin_reply.is_some()}),
+    )
+    .await?;
+    tx.commit().await?;
     Ok(ok(serde_json::json!({"saved":true})))
 }
 #[cfg(test)]
@@ -2601,6 +3188,410 @@ mod tests {
         adj(serde_json::json!({"commission_id": "swcom", "kind": "unfreeze", "amount_taka": 0, "reason": "r"}))
             .await
             .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    /// FIX-WAVE-2: every admin studio mutation is audited in
+    /// both trails, missing targets are 404 (not saved:true),
+    /// status/scope/kind enums and field types are validated,
+    /// missing eligible/published never default to true,
+    /// material URLs are scheme-checked, and adjustments are
+    /// status-gated + serialised.
+    #[tokio::test]
+    async fn admin_studio_mutations_audited_validated_no_false_success() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target")
+            .join(format!("aff-adm-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pool = connect_and_migrate(&format!("sqlite://{}/t.db?mode=rwc", dir.display()))
+            .await
+            .unwrap();
+        for (id, role) in [
+            ("adm-aff", "buyer"),
+            ("adm-admin", "admin"),
+            ("adm-seller", "seller"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users(id,email,password_hash,name,role) VALUES(?,?,'x','T',?)",
+            )
+            .bind(id)
+            .bind(format!("{id}@t.test"))
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO user_email_verification(user_id,email,verified_at,method) VALUES(?,?,datetime('now'),'password')")
+                .bind(id).bind(format!("{id}@t.test")).execute(&pool).await.unwrap();
+        }
+        sqlx::query("INSERT INTO stores(id,owner_user_id,name,slug,status) VALUES('adm-st','adm-seller','Shop','admshop','active')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT OR IGNORE INTO categories(id,name) VALUES('beauty','Beauty')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO products(id,store_id,category,name,price,original,rating,sold,stock,status) VALUES('adm-p1','adm-st','beauty','Cream',1000,1200,4.5,100,10,'active')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO affiliates(id,user_id,name,email,channel,code,status) VALUES('adm-a1','adm-aff','Rahim','adm-aff@t.test','x','NK-AF-ADM111','approved')").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO affiliate_campaigns(id,name,status) VALUES('adm-camp','Eid','active')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO affiliate_disputes(id,affiliate_id,reason) VALUES('adm-disp','adm-a1','missing commission')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (cid, status) in [
+            ("adm-com-pending", "pending"),
+            ("adm-com-paid", "paid"),
+            ("adm-com-reversed", "reversed"),
+            ("adm-com-rejected", "rejected"),
+            ("adm-com-race", "approved"),
+        ] {
+            sqlx::query(
+                "INSERT INTO affiliate_commissions(id,affiliate_id,order_ref,product_name,amount_taka,status) VALUES(?,'adm-a1','NK-1','Cream',100,?)",
+            )
+            .bind(cid)
+            .bind(status)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let st = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test".into(),
+        };
+        let adm = || auth("adm-admin", "admin");
+
+        // Eligibility: missing eligible on create = 400 (no
+        // default-true), bad scope = 400, unknown target = 404.
+        assert!(matches!(
+            admin_eligibility(State(st.clone()), adm(), Json(serde_json::json!({"scope":"product","scope_id":"adm-p1"}))).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        assert!(matches!(
+            admin_eligibility(State(st.clone()), adm(), Json(serde_json::json!({"scope":"seller","scope_id":"adm-p1","eligible":false}))).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        assert!(matches!(
+            admin_eligibility(State(st.clone()), adm(), Json(serde_json::json!({"scope":"product","scope_id":"nope","eligible":false}))).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        admin_eligibility(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"scope":"product","scope_id":"adm-p1","eligible":false})),
+        )
+        .await
+        .unwrap();
+        // Note-only update preserves eligible=false.
+        admin_eligibility(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"scope":"product","scope_id":"adm-p1","note":"blocked"})),
+        )
+        .await
+        .unwrap();
+        let eligible: i64 = sqlx::query_scalar(
+            "SELECT eligible FROM affiliate_eligibility WHERE scope='product' AND scope_id='adm-p1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(eligible, 0, "missing eligible must not flip back to true");
+
+        // Storefront: unpublish, then a title-only PUT stays
+        // unpublished; a non-boolean published is a 400.
+        put_storefront(
+            State(st.clone()),
+            auth("adm-aff", "buyer"),
+            Json(serde_json::json!({"title":"Rahim Shop","published":false})),
+        )
+        .await
+        .unwrap();
+        put_storefront(
+            State(st.clone()),
+            auth("adm-aff", "buyer"),
+            Json(serde_json::json!({"title":"Rahim Shop 2"})),
+        )
+        .await
+        .unwrap();
+        let published: i64 = sqlx::query_scalar(
+            "SELECT published FROM affiliate_storefronts WHERE affiliate_id='adm-a1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(published, 0, "missing published must not re-publish");
+        assert!(put_storefront(
+            State(st.clone()),
+            auth("adm-aff", "buyer"),
+            Json(serde_json::json!({"published":"yes"})),
+        )
+        .await
+        .is_err());
+
+        // Note / KYC request / fraud case: unknown affiliate
+        // is 404, not an FK 500 or saved:true.
+        assert!(matches!(
+            admin_note(State(st.clone()), adm(), Json(serde_json::json!({"affiliate_id":"nope","note":"x"}))).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        admin_note(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"affiliate_id":"adm-a1","note":"watch","tag":"vip"})),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            admin_kyc_request(State(st.clone()), adm(), Json(serde_json::json!({"affiliate_id":"nope"}))).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        admin_kyc_request(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"affiliate_id":"adm-a1","document_kind":"nid"})),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            admin_fraud_case(State(st.clone()), adm(), Json(serde_json::json!({"affiliate_id":"nope","signal":"wash"}))).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        let fraud = admin_fraud_case(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"affiliate_id":"adm-a1","signal":"wash"})),
+        )
+        .await
+        .unwrap()
+        .0;
+        let fraud_id = serde_json::to_value(fraud).unwrap()["data"]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        // Material URL scheme validation.
+        for bad_url in [
+            "javascript:alert(1)",
+            "data:text/html;base64,x",
+            "//evil.example/x",
+            "ftp://example.com/x",
+            "https://",
+            "https://user:pass@example.com/x",
+        ] {
+            assert!(
+                matches!(
+                    admin_material(State(st.clone()), adm(), Json(serde_json::json!({"title":"t","url":bad_url}))).await.unwrap_err(),
+                    ApiError::BadRequest(_)
+                ),
+                "accepted {bad_url}"
+            );
+        }
+        admin_material(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"title":"Banner","url":"https://example.com/b.png"})),
+        )
+        .await
+        .unwrap();
+        admin_material(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"title":"Internal","url":"/assets/b.png"})),
+        )
+        .await
+        .unwrap();
+
+        // Controls: bad types/enums are 400 and change nothing;
+        // a non-integer max must not clear the cap.
+        admin_controls(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"enabled":true,"approval_mode":"manual","max_withdrawal_taka":5000})),
+        )
+        .await
+        .unwrap();
+        for bad in [
+            serde_json::json!({"enabled":"yes"}),
+            serde_json::json!({"approval_mode":"sometimes"}),
+            serde_json::json!({"max_withdrawal_taka":"abc"}),
+            serde_json::json!({"max_withdrawal_taka":-1}),
+        ] {
+            assert!(admin_controls(State(st.clone()), adm(), Json(bad))
+                .await
+                .is_err());
+        }
+        let max_w: Option<i64> = sqlx::query_scalar(
+            "SELECT max_withdrawal_taka FROM affiliate_program_controls WHERE id=1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(max_w, Some(5000));
+
+        // Campaign PATCH: unknown id 404, empty patch 400,
+        // negative budget 400, valid pause works.
+        assert!(matches!(
+            admin_campaign_controls(State(st.clone()), adm(), Path("nope".into()), Json(serde_json::json!({"paused":true}))).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        assert!(admin_campaign_controls(
+            State(st.clone()),
+            adm(),
+            Path("adm-camp".into()),
+            Json(serde_json::json!({})),
+        )
+        .await
+        .is_err());
+        assert!(admin_campaign_controls(
+            State(st.clone()),
+            adm(),
+            Path("adm-camp".into()),
+            Json(serde_json::json!({"budget_taka":-5})),
+        )
+        .await
+        .is_err());
+        admin_campaign_controls(
+            State(st.clone()),
+            adm(),
+            Path("adm-camp".into()),
+            Json(serde_json::json!({"paused":true,"budget_taka":10000})),
+        )
+        .await
+        .unwrap();
+
+        // Fraud/dispute PATCH: unknown id 404, bogus status
+        // 400 (not a DB CHECK 500), valid transitions work.
+        assert!(matches!(
+            admin_fraud_case_patch(State(st.clone()), adm(), Path("nope".into()), Json(serde_json::json!({"status":"resolved"}))).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        assert!(matches!(
+            admin_fraud_case_patch(State(st.clone()), adm(), Path(fraud_id.clone()), Json(serde_json::json!({"status":"bogus"}))).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        admin_fraud_case_patch(
+            State(st.clone()),
+            adm(),
+            Path(fraud_id),
+            Json(serde_json::json!({"status":"resolved"})),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            admin_dispute(State(st.clone()), adm(), Path("nope".into()), Json(serde_json::json!({"status":"closed"}))).await.unwrap_err(),
+            ApiError::NotFound(_)
+        ));
+        assert!(matches!(
+            admin_dispute(State(st.clone()), adm(), Path("adm-disp".into()), Json(serde_json::json!({"status":"bogus"}))).await.unwrap_err(),
+            ApiError::BadRequest(_)
+        ));
+        admin_dispute(
+            State(st.clone()),
+            adm(),
+            Path("adm-disp".into()),
+            Json(serde_json::json!({"status":"answered","admin_reply":"checked"})),
+        )
+        .await
+        .unwrap();
+
+        // Adjustment status gate: paid/reversed/rejected are
+        // rejected with a clear conflict, for every kind;
+        // freeze without an amount is a 400 (0 = freeze all).
+        for cid in ["adm-com-paid", "adm-com-reversed", "adm-com-rejected"] {
+            for kind in ["adjust", "freeze", "unfreeze"] {
+                let err = admin_adjustment(
+                    State(st.clone()),
+                    adm(),
+                    Json(serde_json::json!({"commission_id":cid,"kind":kind,"amount_taka":if kind=="unfreeze"{0}else{-10},"reason":"r"})),
+                )
+                .await
+                .unwrap_err();
+                assert!(matches!(err, ApiError::Conflict(_)), "{cid} {kind}: {err:?}");
+            }
+        }
+        assert!(admin_adjustment(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"commission_id":"adm-com-pending","kind":"freeze","reason":"r"})),
+        )
+        .await
+        .is_err());
+        admin_adjustment(
+            State(st.clone()),
+            adm(),
+            Json(serde_json::json!({"commission_id":"adm-com-pending","kind":"adjust","amount_taka":-10,"reason":"r"})),
+        )
+        .await
+        .unwrap();
+        let orphan: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM affiliate_commission_adjustments WHERE commission_id IN ('adm-com-paid','adm-com-reversed','adm-com-rejected')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(orphan, 0);
+
+        // Adjustment race: two concurrent -60 adjustments on a
+        // 100-taka commission — exactly one lands.
+        let (r1, r2) = tokio::join!(
+            admin_adjustment(
+                State(st.clone()),
+                adm(),
+                Json(serde_json::json!({"commission_id":"adm-com-race","kind":"adjust","amount_taka":-60,"reason":"race"})),
+            ),
+            admin_adjustment(
+                State(st.clone()),
+                adm(),
+                Json(serde_json::json!({"commission_id":"adm-com-race","kind":"adjust","amount_taka":-60,"reason":"race"})),
+            )
+        );
+        assert_eq!(
+            [r1.is_ok(), r2.is_ok()].iter().filter(|x| **x).count(),
+            1,
+            "exactly one racing adjustment may land"
+        );
+        let race_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM affiliate_commission_adjustments WHERE commission_id='adm-com-race'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(race_rows, 1);
+
+        // Audit: every admin studio mutation above wrote both
+        // trails, attributed to the admin actor.
+        let actions: Vec<String> =
+            sqlx::query_scalar("SELECT action FROM admin_audit_log WHERE actor_user_id='adm-admin'")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        for expected in [
+            "affiliate_eligibility.updated",
+            "affiliate_note.created",
+            "affiliate_kyc_request.created",
+            "affiliate_marketing_material.created",
+            "affiliate_program_controls.updated",
+            "affiliate_campaign_controls.updated",
+            "affiliate_fraud_case.created",
+            "affiliate_fraud_case.updated",
+            "affiliate_dispute.updated",
+            "affiliate_commission_adjustment.created",
+        ] {
+            assert!(
+                actions.iter().any(|a| a == expected),
+                "missing {expected} in {actions:?}"
+            );
+        }
+        let aff_actions: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM affiliate_audit_logs WHERE actor_user_id='adm-admin'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            aff_actions.len(),
+            actions.len(),
+            "both audit trails must carry every mutation"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

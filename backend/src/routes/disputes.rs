@@ -1010,19 +1010,44 @@ async fn goods_received(
     let order_id: String = row.try_get("order_id")?;
     let buyer_id: String = row.try_get("buyer_id")?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // FIX-WAVE-2 P1 state check, re-read in-tx: only a dispute
+    // actually awaiting returned goods (refund) or with a
+    // replacement created may confirm receipt. Before, ANY
+    // dispute (open, rejected, already received) could restock
+    // the order's pending units and flip its own state.
+    let return_state: Option<String> =
+        sqlx::query_scalar("SELECT return_state FROM disputes WHERE id = ?")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+    if !matches!(
+        return_state.as_deref(),
+        Some("awaiting_goods") | Some("replacement_created")
+    ) {
+        return Err(ApiError::Conflict(
+            "no returned goods are awaiting receipt for this dispute".into(),
+        ));
+    }
     let restocked = super::orders::receive_returned_goods(&mut tx, &order_id).await?;
     if restocked == 0 {
         return Err(ApiError::Conflict(
             "no returned goods are awaiting receipt for this dispute".into(),
         ));
     }
+    // Receipt is order-level (all pending units restock), so
+    // every dispute on this order awaiting goods / with a
+    // replacement clears together — none is left stuck in
+    // awaiting_goods with a button that can only 409.
+    // replacement_order_id is kept for the record.
     sqlx::query(
         "UPDATE disputes SET return_state = 'goods_received', \
                 goods_received_at = datetime('now'), \
                 updated_at = datetime('now') \
-         WHERE id = ?",
+         WHERE order_id = ? \
+           AND return_state IN ('awaiting_goods', 'replacement_created')",
     )
-    .bind(&id)
+    .bind(&order_id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -2027,6 +2052,118 @@ mod tests {
         .unwrap();
         assert_eq!(status, "resolved");
         assert_eq!(messages, 0, "rejected reply must not store a message");
+    }
+
+    #[tokio::test]
+    async fn goods_received_state_check_and_second_partial_reset_fix_wave_2() {
+        // FIX-WAVE-2 P1 (3): goods-received only from
+        // awaiting_goods/replacement_created; a second partial
+        // return after receipt re-arms awaiting_goods.
+        let (pool, _dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        sqlx::query("UPDATE orders SET status = 'delivered', sold_counted = 1 WHERE id = 'o1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, sold) \
+             VALUES ('p1', 's1', 'women', 'Scarf', 50, 50, 8, 2)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
+             VALUES ('oi1', 'o1', 'p1', 'Scarf', 50, 2, 100)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let seller = AuthUser {
+            user_id: "u1".into(),
+            email: "s@t".into(),
+            role: "seller".into(),
+        };
+        let refund_via_offer = |amount: i64| {
+            let pool = pool.clone();
+            let state = state.clone();
+            async move {
+                let view = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+                sqlx::query(
+                    "UPDATE disputes SET counter_offer_amount = ?, counter_offer_by = 'seller', \
+                     counter_offer_status = 'pending' WHERE id = ?",
+                )
+                .bind(amount)
+                .bind(&view.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+                accept_counter_offer(State(state), buyer_auth(), Path(view.id.clone()))
+                    .await
+                    .unwrap();
+                view.id
+            }
+        };
+        // Partial 50: 1 unit pending, dispute awaiting_goods.
+        let d1 = refund_via_offer(50).await;
+        let rs: Option<String> =
+            sqlx::query_scalar("SELECT return_state FROM disputes WHERE id = ?")
+                .bind(&d1)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(rs.as_deref(), Some("awaiting_goods"));
+        // An OPEN dispute on the same order cannot confirm
+        // receipt / restock the pending unit.
+        let open = create_dispute_row(&pool, "u1", &req("o1")).await.unwrap();
+        let err = goods_received(State(state.clone()), seller.clone(), Path(open.id.clone()))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = 'p1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 8, "open dispute must not restock");
+        sqlx::query("UPDATE disputes SET status = 'closed' WHERE id = ?")
+            .bind(&open.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // The awaiting dispute confirms: restock 1, state flips.
+        let received = goods_received(State(state.clone()), seller.clone(), Path(d1.clone()))
+            .await
+            .unwrap();
+        assert_eq!(received.data["restocked_units"], 1);
+        // Repeat confirmation: state check 409s.
+        assert!(matches!(
+            goods_received(State(state.clone()), seller.clone(), Path(d1.clone()))
+                .await
+                .unwrap_err(),
+            ApiError::Conflict(_)
+        ));
+        // Second partial return (remaining 50): new dispute
+        // re-arms awaiting_goods with goods_received_at cleared,
+        // and its goods-received restocks the last unit.
+        let d2 = refund_via_offer(50).await;
+        let (rs, received_at): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT return_state, goods_received_at FROM disputes WHERE id = ?",
+        )
+        .bind(&d2)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rs.as_deref(), Some("awaiting_goods"));
+        assert!(received_at.is_none());
+        let received = goods_received(State(state.clone()), seller.clone(), Path(d2))
+            .await
+            .unwrap();
+        assert_eq!(received.data["restocked_units"], 1);
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = 'p1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10);
     }
 
     #[tokio::test]

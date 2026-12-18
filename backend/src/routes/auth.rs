@@ -641,7 +641,7 @@ async fn create_email_verification_token(
 /// Best-effort: returns whether the mailer accepted it; callers
 /// never fail the primary flow (register) on a mailer outage — the
 /// user can resend from their session.
-async fn send_email_verification(
+pub(crate) async fn send_email_verification(
     pool: &sqlx::SqlitePool,
     user_id: &str,
     email: &str,
@@ -654,11 +654,11 @@ async fn send_email_verification(
     };
     let text = if purpose == "claim" {
         format!(
-            "Someone tried to create a Nook account with this email, but an              unverified account already uses it.\n\n             If this email is yours, claim the account with this token: {token}\n\n             Claiming removes any Facebook sign-in and password set before              verification, and asks you to set your own password. The token              expires in 24 hours and can be used once. If you did not do              this, ignore this email.\n"
+            "Someone tried to create a Nook account with this email, but an              unverified account already uses it.\n\n             If this email is yours, confirm with this token: {token}\n\n             Enter the password you registered with to verify and keep              your account and store. Entering a different password claims              the account instead: it removes any Facebook sign-in, store              and password set before verification. The token              expires in 24 hours and can be used once. If you did not do              this, ignore this email.\n"
         )
     } else {
         format!(
-            "Verify your email for your Nook account with this token: {token}\n\n             It expires in 24 hours and can be used once. Confirming it              asks you to set your password and removes any sign-in set              before verification. Seller, affiliate and money-benefit              features need a verified email. If you did not create a              Nook account, ignore this email.\n"
+            "Verify your email for your Nook account with this token: {token}\n\n             It expires in 24 hours and can be used once. Confirm with              the password you registered with to verify and keep your              account and store; entering a different password claims the              account and removes any sign-in and store set before              verification. Seller, affiliate and money-benefit              features need a verified email. If you did not create a              Nook account, ignore this email.\n"
         )
     };
     match crate::admin_otp::send_email(email, "Verify your Nook email", &text).await {
@@ -748,9 +748,15 @@ async fn revoke_preclaim_access_conn(
     // destination, and free the slug so the verified owner can
     // re-register it (the orphan-store permanent conflict, P1#2).
     // The row/products/orders survive for audit; nobody owns it.
+    // Fix-wave-2 orphan residual: rep_id / tax_number / phone are
+    // duplicate-identity keys at seller registration — leaving them
+    // on the detached store blocked the verified owner from
+    // re-registering with their own ID/tax/phone. Clear them with
+    // the payout destination.
     sqlx::query(
         "UPDATE stores SET owner_user_id = NULL, status = 'suspended', \
                 payout_method = NULL, payout_account = NULL, \
+                rep_id = NULL, tax_number = NULL, phone = NULL, \
                 slug = slug || '-preclaim-' || substr(id, 1, 8) \
          WHERE owner_user_id = ?",
     )
@@ -1670,9 +1676,14 @@ pub async fn resend_email_verification(
 pub struct EmailVerificationConfirm {
     pub email: String,
     pub token: String,
-    /// Required for a `claim` token (the claimant sets their own
-    /// password as pre-claim credentials are revoked); optional
-    /// for a plain `verify` token.
+    /// On an UNVERIFIED account this decides verify-vs-claim
+    /// (fix-wave-2): the account's CURRENT password proves the
+    /// registrant is confirming their own inbox — plain verify, no
+    /// cleanup, store/roles/session kept. A DIFFERENT password is
+    /// a claim: pre-claim credentials/store are revoked and this
+    /// becomes the account password. Required while unverified;
+    /// optional once verified (supplying a different one then
+    /// resets the password).
     #[serde(default)]
     pub new_password: Option<String>,
 }
@@ -1684,6 +1695,11 @@ pub struct EmailVerificationConfirmResponse {
     /// True when this was a claim: pre-claim identities/password/
     /// sessions were revoked and the new password now applies.
     pub claimed: bool,
+    /// True when the password was (re)set and every prior session
+    /// was revoked — the client must drop its token and sign in
+    /// again. False for an owner verify (current password): the
+    /// session, store and roles all survive.
+    pub password_changed: bool,
 }
 
 /// POST /email-verification/confirm {email, token, new_password?}.
@@ -1692,13 +1708,18 @@ pub struct EmailVerificationConfirmResponse {
 /// - Account ALREADY verified (incl. grandfathered): mark verified;
 ///   identities/password stay unless a new password was supplied.
 /// - Account UNVERIFIED (either token purpose — scan 2026-12-18
-///   P1#1): confirming is a CLAIM. A `verify` token is issued to a
-///   possibly-squatter session (register/resend), so letting the
-///   inbox owner's confirm merely mark the account verified left
+///   P1#1, refined fix-wave-2): a `verify` token is issued to a
+///   possibly-squatter session (register/resend), so the token
+///   ALONE must never merely mark the account verified — that left
 ///   the squatter's password/identity alive and closed the claim
-///   window forever. Revoke pre-claim identities, portal roles,
-///   store/payout and sessions, reset primary role to buyer, and
-///   set the claimant's new password (required).
+///   window forever. The supplied password decides: matching the
+///   current hash proves the registrant owns both inbox and
+///   account, so it is a plain OWNER VERIFY (no cleanup — a new
+///   seller keeps their store/role/session and KYC can proceed).
+///   A different password is a CLAIM: revoke pre-claim identities,
+///   portal roles, store/payout and sessions, reset primary role
+///   to buyer, and set the claimant's new password. A password is
+///   required either way while unverified.
 /// Unknown email / bad / expired / used token: one neutral 401.
 pub async fn confirm_email_verification(
     State(state): State<AppState>,
@@ -1716,11 +1737,12 @@ pub async fn confirm_email_verification(
     }
     const BAD_TOKEN: &str = "invalid or expired verification token";
     ensure_auth_security_schema(&state.pool).await?;
-    let user_id: Option<String> = sqlx::query_scalar("SELECT id FROM users WHERE email = ?")
-        .bind(&email)
-        .fetch_optional(&state.pool)
-        .await?;
-    let Some(user_id) = user_id else {
+    let user_row: Option<(String, String)> =
+        sqlx::query_as("SELECT id, password_hash FROM users WHERE email = ?")
+            .bind(&email)
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some((user_id, current_hash)) = user_row else {
         let _ = verify_password_async(req.token.clone(), dummy_password_hash().to_string()).await;
         record_reset_attempt(ip_str.as_deref(), &email, "email-verify-confirm");
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
@@ -1755,18 +1777,32 @@ pub async fn confirm_email_verification(
         record_reset_attempt(ip_str.as_deref(), &email, "email-verify-confirm");
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
     };
-    // P1#1: purpose alone must not decide — any confirm against an
-    // unverified account is a claim, `verify` tokens included.
+    // P1#1 + fix-wave-2: purpose alone must not decide. Token +
+    // current password = owner verify (the seller who just
+    // registered keeps their store); token + a different password
+    // on an unverified account = claim with full cleanup, `verify`
+    // tokens included — a squatter-triggered resend token in the
+    // real owner's inbox still cannot bless the squatter, because
+    // the owner does not know the squatter's password and any
+    // password they choose claims instead. Social-only accounts
+    // have no current password to match (dummy verify inside
+    // `verify_stored_password`), so they claim — or set a password
+    // first from their session, then owner-verify with it.
     let was_verified = email_is_verified(&state.pool, &user_id).await?;
-    let claimed = purpose == "claim" || !was_verified;
+    let owner_proof = match req.new_password.as_deref() {
+        Some(pw) => verify_stored_password(pw.to_string(), current_hash).await?,
+        None => false,
+    };
+    let claimed = (purpose == "claim" || !was_verified) && !owner_proof;
     if claimed && req.new_password.is_none() {
         return Err(ApiError::BadRequest(
-            "new_password is required to claim this account".into(),
+            "new_password is required: enter your current password to verify, or set a new password to claim this account".into(),
         ));
     }
+    // Owner verify keeps the existing hash/session — no rehash.
     let new_hash = match req.new_password.as_deref() {
-        Some(pw) => Some(hash_password_async(pw.to_string()).await?),
-        None => None,
+        Some(pw) if !owner_proof => Some(hash_password_async(pw.to_string()).await?),
+        _ => None,
     };
     // Atomic single-use claim of the token first (same pattern as
     // password-reset confirm): only the winning tx mutates.
@@ -1787,6 +1823,7 @@ pub async fn confirm_email_verification(
     // new_password requirement above already ran on the pre-tx
     // state; supplying one here still just sets that password.)
     let claimed = claimed && !email_is_verified_conn(&mut tx, &user_id).await?;
+    let password_changed = claimed || new_hash.is_some();
     if claimed {
         // Revoke first (this also deletes the just-used token row
         // and every other outstanding token), then set the
@@ -1809,6 +1846,12 @@ pub async fn confirm_email_verification(
         .execute(&mut *tx)
         .await?;
         revoke_outstanding_tokens_conn(&mut tx, &user_id).await?;
+    } else {
+        // Owner verify (or bare verify once verified): password,
+        // roles, store and live sessions stay; outstanding
+        // verify/claim/reset tokens die so none can be replayed
+        // against the now-verified account.
+        revoke_outstanding_tokens_conn(&mut tx, &user_id).await?;
     }
     set_email_verification_conn(
         &mut tx,
@@ -1824,6 +1867,7 @@ pub async fn confirm_email_verification(
         ok: true,
         email_verified: true,
         claimed,
+        password_changed,
     })))
 }
 
@@ -2232,11 +2276,37 @@ pub async fn delete_account(
         .bind(&auth.user_id)
         .execute(&mut *tx)
         .await?;
+    // Fix-wave-2 (mirrors delete_product's P1 #12 guard): a local
+    // file is removed ONLY when zero other LIVE references remain
+    // after this account's rows are gone. A shared /uploads/ URL
+    // (pre-guard rows, another store's product image/thumbnail)
+    // must survive this account's deletion. Counted inside the
+    // write tx so no new reference can commit mid-check.
+    let mut removable_files: Vec<String> = Vec::new();
+    for url in &local_files {
+        if !url.starts_with("/uploads/") || removable_files.contains(url) {
+            continue;
+        }
+        let refs: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM product_images pi \
+                     JOIN products p ON p.id = pi.product_id \
+                     WHERE pi.url = ? AND p.deleted = 0) \
+                  + (SELECT COUNT(*) FROM products \
+                     WHERE image_path = ? AND deleted = 0)",
+        )
+        .bind(url)
+        .bind(url)
+        .fetch_one(&mut *tx)
+        .await?;
+        if refs == 0 {
+            removable_files.push(url.clone());
+        }
+    }
     tx.commit().await?;
     // Loop 14: remove the seller's files from disk now that their rows
     // are gone. Best-effort — a missing file or a failed removal never
     // fails the deletion (see the doc comment above).
-    for url in &local_files {
+    for url in &removable_files {
         remove_local_upload(url);
     }
     for store_id in &store_ids {
@@ -5192,6 +5262,102 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn delete_account_keeps_shared_image_file() {
+        // Fix-wave-2: account delete must only remove local files
+        // with zero other live references — a shared /uploads/ URL
+        // still used by another store's product survives; a solo
+        // file is removed.
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "delimg@nook.test", TEST_PASSWORD, "DelImg").await;
+        let other_id = Uuid::new_v4().to_string();
+        let hash = hash_password(TEST_PASSWORD).unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, ?, ?, 'seller')",
+        )
+        .bind(&other_id)
+        .bind("delimg-other@nook.test")
+        .bind(&hash)
+        .bind("Other")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        for (store_id, owner, slug) in [
+            ("store-delimg", created.user.id.as_str(), "delimg-store"),
+            ("store-delimg-other", other_id.as_str(), "delimg-other-store"),
+        ] {
+            sqlx::query(
+                "INSERT INTO stores (id, owner_user_id, name, slug, status) VALUES (?, ?, ?, ?, 'active')",
+            )
+            .bind(store_id)
+            .bind(owner)
+            .bind(slug)
+            .bind(slug)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO categories (id, name, parent_id) VALUES ('dept-delimg', 'Dept', NULL)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let shared_name = format!("shared-{}.png", Uuid::new_v4());
+        let solo_name = format!("solo-{}.png", Uuid::new_v4());
+        let shared_url = format!("/uploads/{shared_name}");
+        let solo_url = format!("/uploads/{solo_name}");
+        std::fs::create_dir_all(crate::uploads::UPLOAD_DIR).unwrap();
+        let shared_path = std::path::Path::new(crate::uploads::UPLOAD_DIR).join(&shared_name);
+        let solo_path = std::path::Path::new(crate::uploads::UPLOAD_DIR).join(&solo_name);
+        std::fs::write(&shared_path, b"x").unwrap();
+        std::fs::write(&solo_path, b"x").unwrap();
+        // Deleting seller's product: shared thumbnail + solo image.
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, image_path) \
+             VALUES ('prod-delimg', 'store-delimg', 'dept-delimg', 'Mine', 100, 100, 1, ?)",
+        )
+        .bind(&shared_url)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_images (id, product_id, url, position) VALUES ('img-solo', 'prod-delimg', ?, 0)",
+        )
+        .bind(&solo_url)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        // Other store's live product references the shared file.
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, image_path) \
+             VALUES ('prod-delimg-other', 'store-delimg-other', 'dept-delimg', 'Theirs', 100, 100, 1, ?)",
+        )
+        .bind(&shared_url)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "seller".into(),
+        };
+        let Json(res) = delete_account(
+            auth,
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(res.data.deleted && res.data.store_deleted);
+        assert!(shared_path.exists(), "shared file must survive");
+        assert!(!solo_path.exists(), "solo file must be removed");
+        std::fs::remove_file(&shared_path).ok();
+    }
+
+    #[tokio::test]
     async fn delete_account_restores_stock_for_open_orders() {
         // FX4 (full scan P0-9 / W20-F1; helper by FX3): deleting a
         // buyer account used to hard-delete their open orders without
@@ -7313,8 +7479,8 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO stores (id, owner_user_id, name, slug, status, payout_method, payout_account) \
-             VALUES ('store-preclaim', ?, 'Squat Store', 'squat-store', 'active', 'bkash', '01700000000')",
+            "INSERT INTO stores (id, owner_user_id, name, slug, status, payout_method, payout_account, rep_id, tax_number, phone) \
+             VALUES ('store-preclaim', ?, 'Squat Store', 'squat-store', 'active', 'bkash', '01700000000', 'REP-1', 'TAX-1', '01700000000')",
         )
         .bind(&squat.id)
         .execute(&state.pool)
@@ -7386,6 +7552,17 @@ mod tests {
             .unwrap();
         assert!(owner.is_none() && status == "suspended" && payout.is_none());
         assert_ne!(slug, "squat-store", "slug must be freed for the owner");
+        // Fix-wave-2 orphan residual: duplicate-identity keys are
+        // cleared so the owner can re-register with their own
+        // rep_id / tax number / phone.
+        let (rep_id, tax_number, phone): (Option<String>, Option<String>, Option<String>) =
+            sqlx::query_as(
+                "SELECT rep_id, tax_number, phone FROM stores WHERE id = 'store-preclaim'",
+            )
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert!(rep_id.is_none() && tax_number.is_none() && phone.is_none());
         let aff_status: String =
             sqlx::query_scalar("SELECT status FROM affiliates WHERE id = 'aff-preclaim'")
                 .fetch_one(&state.pool)
@@ -7410,6 +7587,114 @@ mod tests {
         )
         .await
         .is_ok());
+    }
+
+
+    #[tokio::test]
+    async fn owner_verify_with_current_password_keeps_store_and_session() {
+        // Fix-wave-2: a new password seller confirming the emailed
+        // token with the password they registered with is an OWNER
+        // VERIFY — no claim cleanup, store/role/session survive,
+        // and the email gate opens (KYC approval unblocked).
+        let (state, _dir) = test_state().await;
+        let created =
+            register_user(&state, "ownerverify@nook.test", TEST_PASSWORD, "Seller").await;
+        assert!(!email_is_verified(&state.pool, &created.user.id).await.unwrap());
+        sqlx::query("UPDATE users SET role = 'seller' WHERE id = ?")
+            .bind(&created.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, 'seller')")
+            .bind(&created.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status, payout_account, rep_id) \
+             VALUES ('store-owner', ?, 'Owner Store', 'owner-store', 'active', '01700000000', 'REP-9')",
+        )
+        .bind(&created.user.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let version_before: i64 =
+            sqlx::query_scalar("SELECT token_version FROM users WHERE id = ?")
+                .bind(&created.user.id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ?")
+            .bind(&created.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let raw = create_email_verification_token(&state.pool, &created.user.id, "verify")
+            .await
+            .unwrap()
+            .expect("verify token issued");
+        // No password at all while unverified: still refused (the
+        // token alone must not bless a possible squatter).
+        let err = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "ownerverify@nook.test".into(),
+                token: raw.clone(),
+                new_password: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        // Current password: owner verify.
+        let out = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "ownerverify@nook.test".into(),
+                token: raw,
+                new_password: Some(TEST_PASSWORD.into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(out.0.data.email_verified);
+        assert!(!out.0.data.claimed, "owner verify must not claim");
+        assert!(!out.0.data.password_changed, "session must survive");
+        crate::auth::require_email_verified(&state.pool, &created.user.id)
+            .await
+            .unwrap();
+        let (owner, status, payout, rep_id): (
+            Option<String>,
+            String,
+            Option<String>,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT owner_user_id, status, payout_account, rep_id FROM stores WHERE id = 'store-owner'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(owner.as_deref(), Some(created.user.id.as_str()));
+        assert_eq!(status, "active");
+        assert!(payout.is_some() && rep_id.is_some(), "store untouched");
+        let (role, version_after): (String, i64) =
+            sqlx::query_as("SELECT role, token_version FROM users WHERE id = ?")
+                .bind(&created.user.id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(role, "seller");
+        assert_eq!(version_after, version_before, "no session revocation");
+        let seller_roles: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_roles WHERE user_id = ? AND role = 'seller'",
+        )
+        .bind(&created.user.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(seller_roles, 1);
     }
 
     #[tokio::test]

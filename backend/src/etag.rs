@@ -72,7 +72,7 @@ use crate::error::ApiError;
 /// Cache-Control for catalogue JSON: revalidate before reuse.
 const API_CACHE_CONTROL: &str = "no-cache";
 /// Cache-Control for uploads (matches the FE proxy's policy).
-const UPLOAD_CACHE_CONTROL: &str = "public, max-age=3600, must-revalidate";
+const UPLOAD_CACHE_CONTROL: &str = "public, max-age=31536000, immutable";
 
 /// Which validator policy (if any) applies to a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

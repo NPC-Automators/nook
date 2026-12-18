@@ -1076,178 +1076,6 @@ async fn allocate_order_number(
 }
 
 
-/// Scope cookie affiliate attribution to the PROMOTED store(s)
-/// only (P1 sitewide credit): a link promoting store A / a
-/// product in store A / a category must not earn on every other
-/// store in a multi-store checkout. Resolves the same
-/// attribution precedence as `affiliate::resolve_attribution`
-/// (visitor attribution, then ref click, then ref link code,
-/// then bare affiliate code) purely to find the promoted scope;
-/// `attribute_checkout` still resolves who gets credit. A bare
-/// affiliate code (shop link) promotes only the stores of that
-/// affiliate's saved/collection products present in this
-/// checkout. Unresolvable scope = no orders passed (fail closed
-/// on commission, never on the order itself).
-async fn promoted_order_ids(
-    pool: &SqlitePool,
-    cookie_header: Option<&str>,
-    created: &[OrderDetail],
-) -> Vec<String> {
-    use super::affiliate::{cookie_value, visitor_hash, REF_COOKIE, VISITOR_COOKIE};
-    let mut link_id: Option<String> = None;
-    let mut affiliate_id: Option<String> = None;
-    if let Some(visitor) = cookie_value(cookie_header, VISITOR_COOKIE)
-        .filter(|v| v.len() <= 64)
-        .map(|v| visitor_hash(&v))
-    {
-        if let Ok(Some(row)) = sqlx::query(
-            "SELECT affiliate_id, link_id FROM affiliate_attributions \
-             WHERE visitor_hash = ? AND expires_at > datetime('now')",
-        )
-        .bind(&visitor)
-        .fetch_optional(pool)
-        .await
-        {
-            affiliate_id = row.try_get("affiliate_id").ok();
-            link_id = row.try_get("link_id").ok().flatten();
-        }
-    }
-    if affiliate_id.is_none() {
-        if let Some(ref_value) = cookie_value(cookie_header, REF_COOKIE) {
-            let window_days: i64 = sqlx::query_scalar(
-                "SELECT attribution_window_days FROM affiliate_settings WHERE id = 1",
-            )
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(30);
-            if let Ok(Some(row)) = sqlx::query(
-                "SELECT affiliate_id, link_id FROM affiliate_clicks \
-                 WHERE id = ? AND is_valid = 1 \
-                   AND created_at >= datetime('now', ?)",
-            )
-            .bind(&ref_value)
-            .bind(format!("-{} days", window_days.max(1)))
-            .fetch_optional(pool)
-            .await
-            {
-                affiliate_id = row.try_get("affiliate_id").ok();
-                link_id = row.try_get("link_id").ok();
-            } else if let Ok(Some(row)) = sqlx::query(
-                "SELECT id, affiliate_id FROM affiliate_links \
-                 WHERE code = ? AND status = 'active' AND archived = 0",
-            )
-            .bind(ref_value.to_ascii_uppercase())
-            .fetch_optional(pool)
-            .await
-            {
-                link_id = row.try_get("id").ok();
-                affiliate_id = row.try_get("affiliate_id").ok();
-            } else if let Ok(Some(id)) = sqlx::query_scalar::<_, String>(
-                "SELECT id FROM affiliates WHERE code = ? AND status = 'approved'",
-            )
-            .bind(ref_value.to_ascii_uppercase())
-            .fetch_optional(pool)
-            .await
-            {
-                affiliate_id = Some(id);
-            }
-        }
-    }
-    let Some(affiliate_id) = affiliate_id else {
-        return Vec::new();
-    };
-    let mut promoted_stores: Vec<String> = Vec::new();
-    if let Some(link_id) = &link_id {
-        if let Ok(Some(row)) = sqlx::query(
-            "SELECT l.store_id, l.category_id, p.store_id AS product_store_id \
-             FROM affiliate_links l \
-             LEFT JOIN products p ON p.id = l.product_id WHERE l.id = ?",
-        )
-        .bind(link_id)
-        .fetch_optional(pool)
-        .await
-        {
-            for col in ["store_id", "product_store_id"] {
-                if let Ok(Some(sid)) = row.try_get::<Option<String>, _>(col) {
-                    if !promoted_stores.contains(&sid) {
-                        promoted_stores.push(sid);
-                    }
-                }
-            }
-            if promoted_stores.is_empty() {
-                if let Ok(Some(category_id)) =
-                    row.try_get::<Option<String>, _>("category_id")
-                {
-                    // Category link: only stores whose ordered
-                    // items are in the promoted category.
-                    for order in created {
-                        let Some(store_id) = &order.order.store_id else {
-                            continue;
-                        };
-                        for item in &order.items {
-                            let Some(pid) = &item.product_id else { continue };
-                            let cat: Option<String> = sqlx::query_scalar(
-                                "SELECT category FROM products WHERE id = ?",
-                            )
-                            .bind(pid)
-                            .fetch_optional(pool)
-                            .await
-                            .ok()
-                            .flatten();
-                            if cat.as_deref() == Some(category_id.as_str())
-                                && !promoted_stores.contains(store_id)
-                            {
-                                promoted_stores.push(store_id.clone());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        // Bare affiliate code / shop: promoted = stores of the
-        // affiliate's saved or collection products in this cart.
-        let product_ids: Vec<String> = created
-            .iter()
-            .flat_map(|o| o.items.iter().filter_map(|i| i.product_id.clone()))
-            .collect();
-        for pid in &product_ids {
-            let store_id: Option<String> = sqlx::query_scalar(
-                "SELECT p.store_id FROM products p WHERE p.id = ? AND (\
-                   EXISTS (SELECT 1 FROM affiliate_saved_products sp \
-                           WHERE sp.affiliate_id = ? AND sp.product_id = p.id) \
-                   OR EXISTS (SELECT 1 FROM affiliate_collection_items ci \
-                              JOIN affiliate_collections c ON c.id = ci.collection_id \
-                              WHERE c.affiliate_id = ? AND ci.product_id = p.id))",
-            )
-            .bind(pid)
-            .bind(&affiliate_id)
-            .bind(&affiliate_id)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten();
-            if let Some(sid) = store_id {
-                if !promoted_stores.contains(&sid) {
-                    promoted_stores.push(sid);
-                }
-            }
-        }
-    }
-    created
-        .iter()
-        .filter(|o| {
-            o.order
-                .store_id
-                .as_ref()
-                .is_some_and(|sid| promoted_stores.contains(sid))
-        })
-        .map(|o| o.order.id.clone())
-        .collect()
-}
-
 async fn checkout(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -1894,7 +1722,14 @@ async fn checkout(
         }
     }
 
-    // 8. Coins spend ledger entry (only on the first order's id for traceability).
+    // 8. Coins spend ledger entries, ONE PER ORDER (FIX-WAVE-2
+    // P1 multi-store coin laundering): the old single 'redeem'
+    // row sat on the first order only, so a refund/cancel of
+    // the 2nd+ store's order found no redeem lot for that
+    // order_id and refunded coins as a fresh NON-EXPIRING lot.
+    // Per-order rows (each order's coins_used, summing to
+    // coins_spent) let redeem_lot_earliest_expiry inherit the
+    // funding lots' expiry for every store's order.
     if breakdown.coins_spent > 0 {
         // B5-20: re-check the balance inside the tx immediately before
         // the spend insert — a concurrent spend that landed after the
@@ -1906,18 +1741,45 @@ async fn checkout(
         if fresh_balance < breakdown.coins_spent {
             return Err(ApiError::Conflict("insufficient coins balance".into()));
         }
-        let balance_after = fresh_balance - breakdown.coins_spent;
-        sqlx::query(
-            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
-             VALUES (?, ?, ?, 'redeem', ?, ?)",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .bind(&auth.user_id)
-        .bind(-breakdown.coins_spent)
-        .bind(first_order_id.clone())
-        .bind(balance_after)
-        .execute(&mut *tx)
-        .await?;
+        let mut balance_after = fresh_balance;
+        let mut recorded = 0i64;
+        for detail in &created {
+            let coins_here = detail.order.coins_used;
+            if coins_here <= 0 {
+                continue;
+            }
+            balance_after -= coins_here;
+            recorded += coins_here;
+            sqlx::query(
+                "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
+                 VALUES (?, ?, ?, 'redeem', ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&auth.user_id)
+            .bind(-coins_here)
+            .bind(&detail.order.id)
+            .bind(balance_after)
+            .execute(&mut *tx)
+            .await?;
+        }
+        // Defensive remainder (per-order coins_used sums to
+        // coins_spent by construction): never lose spend from
+        // the ledger if the split ever drifts.
+        let remainder = breakdown.coins_spent - recorded;
+        if remainder != 0 {
+            balance_after -= remainder;
+            sqlx::query(
+                "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
+                 VALUES (?, ?, ?, 'redeem', ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&auth.user_id)
+            .bind(-remainder)
+            .bind(first_order_id.clone())
+            .bind(balance_after)
+            .execute(&mut *tx)
+            .await?;
+        }
     }
 
     // 9. Clear only the ORDERED lines from the cart. Unavailable
@@ -1957,8 +1819,15 @@ async fn checkout(
             .get(axum::http::header::COOKIE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        // P1 sitewide credit: only the promoted store(s) earn.
-        let ids = promoted_order_ids(&state.pool, cookie.as_deref(), &created).await;
+        // FIX-WAVE-2 P1: pass ALL created orders; the ONE scope
+        // gate is affiliate::attribute_order (store/product link
+        // -> promoted store only, category link -> orders with
+        // that category, general link -> sitewide). The old
+        // promoted_order_ids pre-filter diverged from
+        // resolve_attribution: general links earned nothing and
+        // a newer REF-cookie click (last-click steal) was scoped
+        // by the stale visitor row.
+        let ids: Vec<String> = created.iter().map(|o| o.order.id.clone()).collect();
         if let Err(e) = super::affiliate::attribute_checkout(
             &state.pool,
             &auth.user_id,
@@ -3284,6 +3153,58 @@ pub(crate) async fn receive_returned_goods(
     Ok(total)
 }
 
+/// Goods-taka value of a replacement whose list subtotal is
+/// `replacement_subtotal`, scaled by the original order's
+/// goods/subtotal ratio (discounts/coins excluded the same way
+/// the refund cap excludes them), rounded, capped at goods.
+fn replacement_value_scaled(replacement_subtotal: i64, goods: i64, subtotal: i64) -> i64 {
+    if replacement_subtotal <= 0 || goods <= 0 {
+        return 0;
+    }
+    if subtotal <= 0 {
+        return replacement_subtotal.min(goods);
+    }
+    let v = (replacement_subtotal as i128 * goods as i128 + (subtotal as i128) / 2)
+        / subtotal as i128;
+    (v as i64).min(goods).max(0)
+}
+
+/// FIX-WAVE-2 P1 (replace-then-refund double recovery): the
+/// goods value already recovered via live replacement order(s)
+/// for `order_id`. A replacement records no cash refund, so
+/// `refund_total` alone left the full goods total refundable
+/// on a second dispute — buyer kept replacement goods AND
+/// cash. The replacement order itself is the record (its
+/// subtotal, goods-scaled); every refund cap subtracts this.
+/// Cancelled replacements recovered nothing and do not count.
+pub(crate) async fn replacement_value_goods<'e, E>(
+    executor: E,
+    order_id: &str,
+) -> Result<i64>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let row = sqlx::query(
+        "SELECT o.subtotal AS subtotal, \
+                MAX(o.subtotal - o.discount_total - o.coins_discount, 0) AS goods, \
+                COALESCE((SELECT SUM(r.subtotal) FROM orders r \
+                          WHERE r.replacement_of_order_id = o.id \
+                            AND r.status <> 'cancelled'), 0) AS repl_subtotal \
+         FROM orders o WHERE o.id = ?",
+    )
+    .bind(order_id)
+    .fetch_optional(executor)
+    .await?;
+    Ok(match row {
+        Some(r) => replacement_value_scaled(
+            r.try_get::<i64, _>("repl_subtotal").unwrap_or(0),
+            r.try_get::<i64, _>("goods").unwrap_or(0),
+            r.try_get::<i64, _>("subtotal").unwrap_or(0),
+        ),
+        None => 0,
+    })
+}
+
 /// Create the replacement order for a delivered/completed order
 /// whose dispute resolved as `replace`: a real `placed` order
 /// (total 0, linked via `replacement_of_order_id`, stock
@@ -3352,6 +3273,28 @@ async fn create_replacement_order(
         return Err(ApiError::Conflict(
             "nothing left to replace on this order (already refunded or returned)".into(),
         ));
+    }
+    // FIX-WAVE-2 P1 (99% partial then replace): unit flooring
+    // left a whole unit replaceable after a 99% cash refund on
+    // a 1-unit line (restored_qty floors to 0) — cash + full
+    // replacement = double recovery. The replacement's goods
+    // value must fit the UNREFUNDED remainder (1 taka rounding
+    // tolerance); otherwise the seller refunds the remainder
+    // in cash instead of replacing.
+    {
+        let plan_subtotal: i64 = plan
+            .iter()
+            .map(|(_, _, _, _, price, units)| price * units)
+            .sum();
+        let orig_subtotal: i64 = orig.try_get("subtotal").unwrap_or(0);
+        let value = replacement_value_scaled(plan_subtotal, goods, orig_subtotal);
+        let remainder = (goods - refund_total).max(0);
+        if value > remainder + 1 {
+            return Err(ApiError::Conflict(format!(
+                "cannot replace: ৳{refund_total} of the ৳{goods} goods total was already refunded, \
+                 so a ৳{value} replacement would exceed the ৳{remainder} remaining — refund the remainder instead"
+            )));
+        }
     }
     for (pid, name, _, variant_id, _, units) in &plan {
         if let Some(pid) = pid {
@@ -3575,7 +3518,10 @@ pub(crate) async fn apply_order_refund_in_tx(
     let coins_used: i64 = order.try_get("coins_used")?;
     let refund_before: i64 = order.try_get("refund_total").unwrap_or(0);
     let goods: i64 = order.try_get("goods")?;
-    let unrefunded_goods = (goods - refund_before).max(0);
+    // FIX-WAVE-2 P1: replacement goods already recovered count
+    // against the cap (replace-then-refund double recovery).
+    let replacement_value = replacement_value_goods(&mut **tx, order_id).await?;
+    let unrefunded_goods = (goods - refund_before - replacement_value).max(0);
     if amount <= 0 || amount > unrefunded_goods {
         return Err(ApiError::BadRequest(format!(
             "refund_amount must be > 0 and no more than the unrefunded goods total ({unrefunded_goods}, excluding shipping)"
@@ -3640,11 +3586,19 @@ pub(crate) async fn apply_order_refund_in_tx(
     restore_order_stock_fraction(tx, order_id, refund_before, refund_after, goods, mode)
         .await?;
     if mode == RestockMode::PendingGoods {
+        // FIX-WAVE-2 P1: (re)arm awaiting_goods on the dispute
+        // this refund just resolved — including a SECOND partial
+        // return after an earlier goods-received, whose state
+        // must reset (goods_received_at cleared) so the
+        // goods-received action shows again for the new units.
         sqlx::query(
             "UPDATE disputes SET return_state = 'awaiting_goods', \
+                    goods_received_at = NULL, \
                     updated_at = datetime('now') \
-             WHERE order_id = ? AND status = 'resolved' \
-               AND resolution = 'refund' AND return_state IS NULL",
+             WHERE id = (SELECT id FROM disputes \
+                         WHERE order_id = ? AND status = 'resolved' \
+                           AND resolution = 'refund' \
+                         ORDER BY resolved_at DESC, rowid DESC LIMIT 1)",
         )
         .bind(order_id)
         .execute(&mut **tx)
@@ -4420,6 +4374,326 @@ mod tests {
         .await
         .unwrap();
         placed.data.orders[0].order.id.clone()
+    }
+
+    /// Seed two approved, KYC-approved, email-verified affiliates
+    /// at 10% for the FIX-WAVE-2 attribution tests.
+    async fn seed_affiliates(pool: &SqlitePool) {
+        for (user, aff, code, nid) in [
+            ("aff-u1", "aff1", "NK-AF-ONE", "1111111111"),
+            ("aff-u2", "aff2", "NK-AF-TWO", "2222222222"),
+        ] {
+            sqlx::query(
+                "INSERT INTO users (id, email, password_hash, name, role) \
+                 VALUES (?, ?, 'x', 'Aff', 'buyer')",
+            )
+            .bind(user)
+            .bind(format!("{user}@t.test"))
+            .execute(pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+                 VALUES (?, ?, datetime('now'), 'password')",
+            )
+            .bind(user)
+            .bind(format!("{user}@t.test"))
+            .execute(pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO affiliates (id, user_id, name, email, channel, code, status, commission_rate) \
+                 VALUES (?, ?, 'Aff', ?, 'Influencer', ?, 'approved', 10)",
+            )
+            .bind(aff)
+            .bind(user)
+            .bind(format!("{user}@t.test"))
+            .bind(code)
+            .execute(pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO affiliate_kyc (affiliate_id, full_name, nid_number, phone, \
+                    payment_kind, payment_account, status) \
+                 VALUES (?, 'Aff Test', ?, '01700000000', 'bkash', '01700000000', 'approved')",
+            )
+            .bind(aff)
+            .bind(nid)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    /// Dedicated buyer per FIX-WAVE-2 checkout test: the
+    /// checkout rate limiter is process-global keyed by user
+    /// id, and the shared test_user bucket 429s in parallel
+    /// full-suite runs.
+    async fn seed_checkout_buyer(pool: &SqlitePool, tag: &str) -> (AuthUser, String) {
+        let user_id = format!("fw2-buyer-{tag}");
+        let address_id = format!("fw2-addr-{tag}");
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) \
+             VALUES (?, ?, 'x', 'FW2 Buyer', 'buyer')",
+        )
+        .bind(&user_id)
+        .bind(format!("{user_id}@t.test"))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO addresses (id, user_id, recipient, phone, address_line, city, is_default) \
+             VALUES (?, ?, 'FW2 Buyer', '01700000000', '1 Test Road', 'Dhaka', 1)",
+        )
+        .bind(&address_id)
+        .bind(&user_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        (
+            AuthUser {
+                user_id: user_id.clone(),
+                email: format!("{user_id}@t.test"),
+                role: "buyer".to_string(),
+            },
+            address_id,
+        )
+    }
+
+    fn checkout_body(address_id: &str) -> CheckoutBody {
+        CheckoutBody {
+            address_id: Some(address_id.into()),
+            city: None,
+            phone: Some("01700000000".into()),
+            shipping_method: Some("standard".into()),
+            coupon_codes: None,
+            coupon_code: None,
+            use_coins: None,
+            payment_method: Some("cod".into()),
+            buyer_note: None,
+            expected_total: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn general_affiliate_link_earns_across_stores_fix_wave_2() {
+        // FIX-WAVE-2 P1 (1): the promoted_order_ids pre-filter
+        // scoped a GENERAL link (no store/product/category) to
+        // zero orders, so it earned nothing. All orders now go
+        // to attribute_checkout and the attribute_order gate
+        // (general = sitewide) decides: both stores earn.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        seed_affiliates(&pool).await;
+        sqlx::query(
+            "INSERT INTO affiliate_links (id, affiliate_id, product_id, code, status) \
+             VALUES ('link-gen', 'aff1', NULL, 'GENLINK1', 'active')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let vh = crate::routes::affiliate::visitor_hash("visitor-gen");
+        sqlx::query(
+            "INSERT INTO affiliate_clicks (id, link_id, affiliate_id, visitor_hash, is_valid) \
+             VALUES ('click-gen', 'link-gen', 'aff1', ?, 1)",
+        )
+        .bind(&vh)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_attributions \
+                (id, visitor_hash, affiliate_id, link_id, click_id, expires_at) \
+             VALUES ('attr-gen', ?, 'aff1', 'link-gen', 'click-gen', datetime('now', '+30 days'))",
+        )
+        .bind(&vh)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (buyer, address_id) = seed_checkout_buyer(&pool, "gen").await;
+        add_cart_as(&pool, &buyer.user_id, "p1", 1).await;
+        add_cart_as(&pool, &buyer.user_id, "p2", 1).await;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            "nook_aff_visitor=visitor-gen; nook_aff_ref=click-gen"
+                .parse()
+                .unwrap(),
+        );
+        let placed = checkout(
+            State(state.clone()),
+            buyer,
+            headers,
+            Json(checkout_body(&address_id)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 2);
+        let commissions: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT affiliate_id, amount_taka FROM affiliate_commissions ORDER BY amount_taka DESC",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        // 10% of 1000 (urban) + 10% of 500 (forma).
+        assert_eq!(
+            commissions,
+            vec![("aff1".to_string(), 100), ("aff1".to_string(), 50)],
+            "general link must earn on every store in the checkout"
+        );
+    }
+
+    #[tokio::test]
+    async fn last_click_steal_scopes_by_newer_click_fix_wave_2() {
+        // FIX-WAVE-2 P1 (1): visitor row = aff1's product link
+        // (urban only); REF cookie carries aff2's NEWER general
+        // click. Last-click wins in resolve_attribution, and
+        // scope must follow the NEWER click (general = both
+        // stores for aff2), not the stale visitor row (which
+        // scoped to urban and paid aff2 nothing / aff1's scope).
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        seed_affiliates(&pool).await;
+        sqlx::query(
+            "INSERT INTO affiliate_links (id, affiliate_id, product_id, code, status) \
+             VALUES ('link-prod', 'aff1', 'p1', 'PRODLINK1', 'active'), \
+                    ('link-gen2', 'aff2', NULL, 'GENLINK2', 'active')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let vh = crate::routes::affiliate::visitor_hash("visitor-steal");
+        sqlx::query(
+            "INSERT INTO affiliate_clicks (id, link_id, affiliate_id, product_id, visitor_hash, is_valid, created_at) \
+             VALUES ('click-old', 'link-prod', 'aff1', 'p1', ?, 1, datetime('now', '-1 hour')), \
+                    ('click-new', 'link-gen2', 'aff2', NULL, ?, 1, datetime('now'))",
+        )
+        .bind(&vh)
+        .bind(&vh)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliate_attributions \
+                (id, visitor_hash, affiliate_id, link_id, click_id, expires_at, updated_at) \
+             VALUES ('attr-steal', ?, 'aff1', 'link-prod', 'click-old', \
+                     datetime('now', '+30 days'), datetime('now', '-1 hour'))",
+        )
+        .bind(&vh)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (buyer, address_id) = seed_checkout_buyer(&pool, "steal").await;
+        add_cart_as(&pool, &buyer.user_id, "p1", 1).await;
+        add_cart_as(&pool, &buyer.user_id, "p2", 1).await;
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            axum::http::header::COOKIE,
+            "nook_aff_visitor=visitor-steal; nook_aff_ref=click-new"
+                .parse()
+                .unwrap(),
+        );
+        let placed = checkout(
+            State(state.clone()),
+            buyer,
+            headers,
+            Json(checkout_body(&address_id)),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 2);
+        let commissions: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT affiliate_id, amount_taka FROM affiliate_commissions ORDER BY amount_taka DESC",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            commissions,
+            vec![("aff2".to_string(), 100), ("aff2".to_string(), 50)],
+            "newer general click steals both stores; stale product-link affiliate earns nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn multi_store_coin_redeem_recorded_per_order_fix_wave_2() {
+        // FIX-WAVE-2 P1 (4): redeem lot per order. Cancelling
+        // the 2nd store's order must refund coins inheriting
+        // the funding lot's expiry, not a fresh non-expiring lot.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let (buyer, address_id) = seed_checkout_buyer(&pool, "coins").await;
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, balance_after, expires_at) \
+             VALUES ('fw2-lot', ?, 1000, 'checkin', 1000, datetime('now', '+10 days'))",
+        )
+        .bind(&buyer.user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let lot_expiry: String =
+            sqlx::query_scalar("SELECT expires_at FROM coins_ledger WHERE id = 'fw2-lot'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        add_cart_as(&pool, &buyer.user_id, "p1", 1).await;
+        add_cart_as(&pool, &buyer.user_id, "p2", 1).await;
+        let mut body = checkout_body(&address_id);
+        body.use_coins = Some(true);
+        let placed = checkout(
+            State(state.clone()),
+            buyer.clone(),
+            HeaderMap::new(),
+            Json(body),
+        )
+        .await
+        .unwrap();
+        assert_eq!(placed.data.orders.len(), 2);
+        // One redeem row per order, summing to the spend.
+        let redeems: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT order_id, -delta FROM coins_ledger WHERE reason = 'redeem' ORDER BY delta",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(redeems.len(), 2, "one redeem row per store order: {redeems:?}");
+        let order_ids: Vec<&str> = placed
+            .data
+            .orders
+            .iter()
+            .map(|o| o.order.id.as_str())
+            .collect();
+        for (oid, _) in &redeems {
+            assert!(order_ids.contains(&oid.as_str()), "redeem row for {oid}");
+        }
+        assert_eq!(redeems.iter().map(|r| r.1).sum::<i64>(), 1000);
+        // Cancel the forma (2nd store) order: refunded coins
+        // inherit the lot expiry.
+        let forma = placed
+            .data
+            .orders
+            .iter()
+            .find(|o| o.order.store_id.as_deref() == Some("forma"))
+            .unwrap();
+        let forma_coins = forma.order.coins_used;
+        assert!(forma_coins > 0);
+        cancel_order(State(state.clone()), buyer, Path(forma.order.id.clone()))
+        .await
+        .unwrap();
+        let refund: (i64, Option<String>) = sqlx::query_as(
+            "SELECT delta, expires_at FROM coins_ledger \
+             WHERE order_id = ? AND reason = 'refund'",
+        )
+        .bind(&forma.order.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(refund.0, forma_coins);
+        assert_eq!(
+            refund.1.as_deref(),
+            Some(lot_expiry.as_str()),
+            "2nd-store coin refund must inherit lot expiry (no laundering)"
+        );
     }
 
     #[tokio::test]

@@ -140,6 +140,23 @@ function upstreamNoStoreCacheControl(upstream) {
     );
   return hasNoStore ? value : null;
 }
+// Fix-wave 2: upload filenames are server-minted UUIDs and the
+// backend stamps them `public, max-age=31536000, immutable`
+// (uploads.rs serve_upload). The /uploads proxy used to overwrite
+// that with its own hour-long policy, so repeat views revalidated
+// full-size originals. Forward an upstream `immutable` value
+// verbatim (uploads only — callers elsewhere keep their policy).
+function upstreamImmutableCacheControl(upstream) {
+  const value = upstream.headers.get("cache-control");
+  if (!value) return null;
+  const hasImmutable = value
+    .split(",")
+    .some(
+      (directive) =>
+        directive.trim().toLowerCase().split("=")[0].trim() === "immutable",
+    );
+  return hasImmutable ? value : null;
+}
 // Council Loop 39 round 2 (BE residual): the backend answers all
 // six probe spellings with JSON + `Cache-Control: no-store`, but
 // this proxy only forwarded exact `/health`, so `/health/`,
@@ -878,14 +895,19 @@ async function proxyUpload(request, response, path) {
   const headers = {
     ...baseHeaders,
     // Loop 28 round 2: forward an upstream `no-store` verbatim
-    // (see upstreamNoStoreCacheControl); public uploads keep the
-    // hour-long public policy. Authorization is not forwarded
-    // upstream here, so an authorized request is stamped locally.
+    // (see upstreamNoStoreCacheControl). Fix-wave 2: likewise
+    // forward the backend's `immutable` upload policy verbatim —
+    // never overwrite it with the hour-long fallback, which now
+    // applies only when the backend sent neither. Authorization
+    // is not forwarded upstream here, so an authorized request
+    // is stamped `no-store` locally and never gets the public
+    // immutable policy.
     "Cache-Control":
       upstreamNoStoreCacheControl(upstream) ??
       (request.headers.authorization
         ? "no-store"
-        : "public, max-age=3600, must-revalidate"),
+        : upstreamImmutableCacheControl(upstream) ??
+          "public, max-age=3600, must-revalidate"),
   };
   // Loop 28: don't invent Content-Type/Content-Length on a 304.
   const uploadContentType = upstream.headers.get("content-type");
