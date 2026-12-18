@@ -472,6 +472,19 @@ pub mod limits {
     /// `/uploads/*` are NOT counted (watchdog probes and product
     /// images must never be throttled).
     pub const READ_GETS_PER_MIN: u32 = 600;
+    /// Admin + affiliate-studio/plus writes per session (or IP
+    /// when no bearer token) per minute (2026-12-18 scan,
+    /// Backend API: write rate-limit gaps in studio/plus; admin
+    /// writes had no cap at all — a compromised/stuck admin
+    /// client could loop mutations and hold SQLite's single
+    /// writer). 120/min = 2/s sustained is far above human
+    /// admin-console use (each action is a deliberate form
+    /// submit) and above studio bulk actions (one call per
+    /// batch). Enforced in [`read_rate_limit`] middleware by
+    /// path prefix, keyed on the bearer-token hash like coupon
+    /// validate (raw token never stored), IP as fallback.
+    /// Broadcast/backup carry stricter in-handler hourly caps.
+    pub const ADMIN_WRITE_PER_MIN: u32 = 120;
 }
 
 /// Parameterized GET routes, as templates (Loop 16, E8 P3 / BE-7).
@@ -1081,6 +1094,44 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
     let is_read = matches!(*req.method(), Method::GET | Method::HEAD)
         && req.uri().path().starts_with("/api/v1");
     if !is_read {
+        // 2026-12-18 scan (Backend API write rate-limit gaps):
+        // admin mutations and affiliate studio/plus writes had
+        // no universal cap (only scattered in-handler checks).
+        // Cap every non-read under /api/v1/admin/ plus the
+        // studio/plus write surface under /api/v1/affiliate/
+        // (partner/storefront/collections/links/preferences/
+        // simulator/social/...). Other affiliate writes already
+        // carry in-handler caps at or below this rate, so the
+        // shared ceiling only binds abuse loops. Keyed per
+        // session (token hash) so one admin cannot starve
+        // another behind the same proxy IP; IP fallback for
+        // unauthenticated probes (handler still 401s). No IP
+        // and no token (tests only) fails open like reads.
+        let path = req.uri().path();
+        // Partner API + click events keep their own handler caps
+        // (partner global 1200/min is a deliberate higher
+        // ceiling); everything else studio/plus is capped here.
+        let capped_write = path.starts_with("/api/v1/admin/")
+            || (path.starts_with("/api/v1/affiliate/")
+                && !path.starts_with("/api/v1/affiliate/partner/")
+                && path != "/api/v1/affiliate/events");
+        if capped_write {
+            let key = match auth_bucket_id(&req) {
+                Some(token) => Some(format!("admin-write:tok:{token:016x}")),
+                None => peer_ip(&req).map(|ip| format!("admin-write:ip:{ip}")),
+            };
+            if let Some(key) = key {
+                let limit = limits::ADMIN_WRITE_PER_MIN;
+                let check =
+                    lock_limiter().check_info(&key, limit, Duration::from_secs(60));
+                if !check.allowed {
+                    return rate_limited_response(limit, &check);
+                }
+                let mut res = next.run(req).await;
+                insert_rate_headers(&mut res, limit, &check);
+                return res;
+            }
+        }
         return next.run(req).await;
     }
     let Some(ip) = req

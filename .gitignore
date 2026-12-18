@@ -1,0 +1,63 @@
+# Nook root .gitignore (scan 2026-12-18 P1 #18).
+# This repo was briefly public once. Secrets, databases, uploads/KYC,
+# logs, scan output and build artifacts must never be one
+# `git add -A` away from commit.
+
+# --- Secrets / credentials / env ---
+.live-env
+.live-*
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*deploy-key*
+*secret*
+*credentials*
+systemd/
+
+# --- Databases / backups ---
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.bak
+backups/
+**/backups/
+
+# --- Uploads / KYC / runtime data ---
+uploads/
+backend/uploads/
+**/uploads/kyc/
+nook-live-runtime/
+
+# --- Logs / scan / local state ---
+*.log
+.live-watchdog.log
+.live-watchdog.lock
+scan/
+artifacts/
+scripts/.populate-demo-catalog-state.json
+*.pid
+
+# --- Build artifacts / dependencies ---
+node_modules/
+target/
+backend/target/
+dist/
+build/
+coverage/
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

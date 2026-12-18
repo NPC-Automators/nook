@@ -45,6 +45,9 @@ pub fn router() -> Router<AppState> {
 pub struct CartLineRow {
     pub product_id: String,
     pub store_id: String,
+    /// Store owner, for the checkout self-buy block (wash-order
+    /// farm: a seller buying their own store's products).
+    pub store_owner_user_id: Option<String>,
     pub store_name: String,
     pub product_name: String,
     pub image_path: Option<String>,
@@ -78,12 +81,17 @@ impl CartLineRow {
     /// variant's price delta on top (a bundle unit is the base product's
     /// price; the variant delta still applies).
     pub fn unit_price(&self) -> i64 {
+        // Bundle + negative variant delta must never price below
+        // zero (buyer scan: bundle unit 100 + delta -150 charged
+        // -50/unit, i.e. the store paid the buyer). Saturating add
+        // also keeps a corrupt huge delta from overflowing.
         effective_unit_price(self.price, self.bundle_qty, self.bundle_unit, self.qty)
-            + self.price_delta
+            .saturating_add(self.price_delta)
+            .max(0)
     }
 
     pub fn line_total(&self) -> i64 {
-        self.unit_price() * self.qty
+        self.unit_price().saturating_mul(self.qty.max(0))
     }
 
     pub fn priced_line(&self) -> PricedLine {
@@ -135,11 +143,14 @@ where
                 p.image_path, p.price, p.bundle_qty, p.bundle_unit,
                 p.stock, p.max_per_shopper, p.free_shipping, p.choice,
                 p.deleted, p.status, s.status AS store_status,
+                s.owner_user_id AS store_owner_user_id,
+                v.id AS variant_row_id,
                 v.name AS variant_name, v.price_delta, v.stock AS variant_stock
          FROM carts c
          LEFT JOIN products p ON p.id = c.product_id
          LEFT JOIN stores s ON s.id = p.store_id
-         LEFT JOIN product_variants v ON v.id = c.variant_id
+         LEFT JOIN product_variants v
+           ON v.id = c.variant_id AND v.product_id = c.product_id
          WHERE c.user_id = ?
          ORDER BY s.name, p.name",
     )
@@ -162,6 +173,14 @@ where
             Some("product was removed by the seller".to_string())
         } else if status.as_deref() != Some("active") {
             Some("product is no longer available".to_string())
+        } else if variant_id.is_some()
+            && r.try_get::<Option<String>, _>("variant_row_id")?.is_none()
+        {
+            // Deleted (or re-parented) variant: the line used to
+            // silently become a no-variant line at base price with
+            // no variant stock guard, so checkout sold a variant
+            // the seller had removed. Surface it as unavailable.
+            Some("the selected variant is no longer available".to_string())
         } else if store_status.as_deref() == Some("suspended") {
             // A suspended store must not sell even when the buyer
             // reaches checkout with the product already in the cart
@@ -183,6 +202,7 @@ where
         out.push(CartLineRow {
             product_id,
             store_id: store_id.unwrap_or_default(),
+            store_owner_user_id: r.try_get("store_owner_user_id")?,
             store_name: r
                 .try_get::<Option<String>, _>("store_name")?
                 .unwrap_or_default(),
@@ -338,6 +358,162 @@ where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
     Ok(coins_lots(executor, user_id).await?.1)
+}
+
+/// Replay lots like [`coins_lots`], tracking which lots a spend
+/// consumed. Returns the earliest expiry among the lots consumed
+/// by (a) the `redeem` row for `order_id` when `order_id` is
+/// given, or (b) a hypothetical spend of `amount` right now.
+/// `None` means every consumed lot was non-expiring (or nothing
+/// was consumed). This is the anti-laundering cap: coins refunded
+/// from a cancelled order, and coupons exchanged from coins,
+/// inherit the expiry of the coins that funded them instead of
+/// becoming non-expiring / fresh-30-day value (spend coins the
+/// day before they expire, cancel, keep them forever).
+async fn consumed_lot_earliest_expiry<'e, E>(
+    executor: E,
+    user_id: &str,
+    order_id: Option<&str>,
+    amount: i64,
+) -> std::result::Result<Option<String>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let rows = sqlx::query(
+        "SELECT delta, reason, order_id, datetime(at) AS at_norm, expires_at, \
+                datetime(expires_at) AS expires_norm, \
+                datetime('now') AS now_norm \
+         FROM coins_ledger WHERE user_id = ? ORDER BY at ASC, rowid ASC",
+    )
+    .bind(user_id)
+    .fetch_all(executor)
+    .await?;
+    // (remaining, expires_norm, has_expiry)
+    let mut lots: Vec<(i64, Option<String>, bool)> = Vec::new();
+    let mut deficit: i64 = 0;
+    let mut found: Option<Option<String>> = None;
+    let mut now_norm = String::new();
+    for r in &rows {
+        if let Some(n) = r.try_get::<Option<String>, _>("now_norm")? {
+            now_norm = n;
+        }
+        let delta: i64 = r.try_get("delta")?;
+        if delta > 0 {
+            let repay = deficit.min(delta);
+            deficit -= repay;
+            let rest = delta - repay;
+            if rest > 0 {
+                let has_expiry = r.try_get::<Option<String>, _>("expires_at")?.is_some();
+                lots.push((rest, r.try_get("expires_norm")?, has_expiry));
+            }
+        } else if delta < 0 {
+            let mut spend = -delta;
+            let at: Option<String> = r.try_get("at_norm")?;
+            let mut order: Vec<usize> = (0..lots.len())
+                .filter(|&i| lots[i].0 > 0)
+                .filter(|&i| match (&lots[i].1, lots[i].2, &at) {
+                    (Some(exp), _, Some(at)) => exp > at,
+                    (Some(_), _, None) => true,
+                    (None, true, _) => false,
+                    (None, false, _) => true,
+                })
+                .collect();
+            order.sort_by(|&a, &b| {
+                let key = |i: usize| (lots[i].1.is_none(), lots[i].1.clone(), i);
+                key(a).cmp(&key(b))
+            });
+            let is_target = order_id.is_some_and(|oid| {
+                r.try_get::<String, _>("reason").ok().as_deref() == Some("redeem")
+                    && r.try_get::<Option<String>, _>("order_id").ok().flatten().as_deref()
+                        == Some(oid)
+            });
+            let mut earliest: Option<String> = None;
+            for i in order {
+                if spend == 0 {
+                    break;
+                }
+                let take = lots[i].0.min(spend);
+                if take > 0 {
+                    if let Some(exp) = &lots[i].1 {
+                        if earliest.as_deref().map_or(true, |e| exp.as_str() < e) {
+                            earliest = Some(exp.clone());
+                        }
+                    }
+                }
+                lots[i].0 -= take;
+                spend -= take;
+            }
+            deficit += spend;
+            if is_target && found.is_none() {
+                found = Some(earliest);
+            }
+        }
+    }
+    if let Some(f) = found {
+        return Ok(f);
+    }
+    if order_id.is_some() || amount <= 0 {
+        return Ok(None);
+    }
+    // Hypothetical spend now: earliest-expiring SPENDABLE lots
+    // first (expired unspent lots cannot fund a spend today),
+    // same order a real spend would consume them.
+    let mut order: Vec<usize> = (0..lots.len())
+        .filter(|&i| lots[i].0 > 0)
+        .filter(|&i| match (&lots[i].1, lots[i].2) {
+            (Some(exp), _) => exp.as_str() > now_norm.as_str(),
+            (None, true) => false,
+            (None, false) => true,
+        })
+        .collect();
+    order.sort_by(|&a, &b| {
+        let key = |i: usize| (lots[i].1.is_none(), lots[i].1.clone(), i);
+        key(a).cmp(&key(b))
+    });
+    let mut spend = amount;
+    let mut earliest: Option<String> = None;
+    for i in order {
+        if spend == 0 {
+            break;
+        }
+        let take = lots[i].0.min(spend);
+        if take > 0 {
+            if let Some(exp) = &lots[i].1 {
+                if earliest.as_deref().map_or(true, |e| exp.as_str() < e) {
+                    earliest = Some(exp.clone());
+                }
+            }
+        }
+        spend -= take;
+    }
+    Ok(earliest)
+}
+
+/// Earliest expiry of the coin lots that funded the checkout
+/// `redeem` for this order — the expiry refunded coins inherit.
+pub(crate) async fn redeem_lot_earliest_expiry<'e, E>(
+    executor: E,
+    user_id: &str,
+    order_id: &str,
+) -> std::result::Result<Option<String>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    consumed_lot_earliest_expiry(executor, user_id, Some(order_id), 0).await
+}
+
+/// Earliest expiry of the lots a spend of `amount` coins right
+/// now would consume — the expiry an exchanged coupon inherits
+/// (capped by the coupon's own validity in the caller).
+pub(crate) async fn spend_lot_earliest_expiry<'e, E>(
+    executor: E,
+    user_id: &str,
+    amount: i64,
+) -> std::result::Result<Option<String>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    consumed_lot_earliest_expiry(executor, user_id, None, amount).await
 }
 
 /// Owners of user-bound coupons (migration 007 `user_coupons`): maps
@@ -718,6 +894,31 @@ async fn effective_line_cap(
     Ok(Some(cap - prior - other_lines))
 }
 
+/// Shared product-stock allowance for THIS line: variant lines of
+/// the same product draw from one product stock pool, so the other
+/// lines' quantities already in the cart consume it. Without this,
+/// two variant lines could each promise the full product stock and
+/// checkout then failed the whole cart (variant stock trap).
+async fn shared_stock_allowance(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    user_id: &str,
+    product_id: &str,
+    variant_id: Option<&str>,
+    product_stock: i64,
+) -> Result<i64> {
+    let other_lines: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(qty), 0) FROM carts \
+         WHERE user_id = ? AND product_id = ? \
+           AND NOT (variant_id IS ?)",
+    )
+    .bind(user_id)
+    .bind(product_id)
+    .bind(variant_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok((product_stock - other_lines).max(0))
+}
+
 /// The add-to-cart transaction: merge with the existing line for the
 /// same (product, variant), then clamp (scan bug #7). Returns the clamp
 /// notice, if the merge was clamped down. Runs inside
@@ -773,6 +974,18 @@ async fn add_to_cart_tx(
         let variant_stock: i64 = variant.try_get("stock")?;
         avail_stock = variant_stock.min(stock);
     }
+    // Other variant lines of this product already hold part of
+    // the shared product stock (see shared_stock_allowance).
+    avail_stock = avail_stock.min(
+        shared_stock_allowance(
+            &mut tx,
+            &auth.user_id,
+            &body.product_id,
+            body.variant_id.as_deref(),
+            stock,
+        )
+        .await?,
+    );
     // Merge with the existing line, then clamp (scan bug #7).
     // NOTE: `variant_id` is nullable, and SQLite treats NULLs as distinct
     // in a PK, so upsert-by-conflict is unreliable here — select first.
@@ -952,16 +1165,23 @@ async fn find_cart_line(
     // (backend phase, audit P2-1): the clamp is min(variant, product).
     let product_stock: i64 = r.try_get("stock")?;
     let stock: i64 = if let Some(v) = variant_id {
-        let vrow = sqlx::query("SELECT stock FROM product_variants WHERE id = ?")
-            .bind(v)
-            .fetch_optional(&mut **tx)
-            .await?;
+        let vrow = sqlx::query(
+            "SELECT stock FROM product_variants WHERE id = ? AND product_id = ?",
+        )
+        .bind(v)
+        .bind(product_id)
+        .fetch_optional(&mut **tx)
+        .await?;
         match vrow {
             Some(vr) => {
                 let variant_stock: i64 = vr.try_get("stock")?;
                 variant_stock.min(product_stock)
             }
-            None => product_stock,
+            // Deleted variant: no stock promise at all (the line
+            // reads unavailable in load_cart_lines; an update must
+            // not resurrect it at product stock). Qty-0 delete
+            // still works — it never reaches the clamp.
+            None => 0,
         }
     } else {
         product_stock
@@ -1030,6 +1250,23 @@ async fn update_cart_item_tx(
         body.variant_id.as_deref(),
     )
     .await?;
+    // Shared product pool: other variant lines hold part of it.
+    let product_stock: i64 =
+        sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+            .bind(product_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or(stock);
+    let stock = stock.min(
+        shared_stock_allowance(
+            &mut tx,
+            &auth.user_id,
+            product_id,
+            body.variant_id.as_deref(),
+            product_stock,
+        )
+        .await?,
+    );
     // FIX2-B1 (L2-D N2): same clamp notice as the add path; a qty-0
     // delete carries no clamp.
     let mut clamp = None;

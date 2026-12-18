@@ -96,10 +96,10 @@
     window.addEventListener("beforeunload", onBeforeUnload);
 
     function tabsHTML() {
-      return '<div class="affm-tabs" role="tablist" aria-label="' + esc(t("Account", "অ্যাকাউন্ট")) + '">' +
+      return '<div class="affm-tabs" role="group" aria-label="' + esc(t("Account", "অ্যাকাউন্ট")) + '">' +
         SUBS.map(function (s) {
-          return '<button type="button" role="tab" class="affm-tab" data-affm-sub="' + s +
-            '" aria-selected="' + (s === sub) + '">' + esc(subLabel(s)) + "</button>";
+          return '<button type="button" class="affm-tab" data-affm-sub="' + s +
+            '" aria-pressed="' + (s === sub) + '">' + esc(subLabel(s)) + "</button>";
         }).join("") + "</div>";
     }
 
@@ -224,9 +224,9 @@
       var html = '<section class="affm-card" aria-labelledby="affm-notif-h">' +
         '<div class="affm-row-between"><h3 id="affm-notif-h">' + esc(t("Notifications", "বিজ্ঞপ্তি")) + "</h3>" +
         '<div class="affm-row"><div class="affm-tabs" role="group" aria-label="' + esc(t("Filter", "ফিল্টার")) + '">' +
-          '<button type="button" class="affm-tab" data-affm-notif-filter="all" aria-selected="' + (notif.filter === "all") + '">' +
+          '<button type="button" class="affm-tab" data-affm-notif-filter="all" aria-pressed="' + (notif.filter === "all") + '">' +
             esc(t("All", "সব")) + "</button>" +
-          '<button type="button" class="affm-tab" data-affm-notif-filter="unread" aria-selected="' + (notif.filter === "unread") + '">' +
+          '<button type="button" class="affm-tab" data-affm-notif-filter="unread" aria-pressed="' + (notif.filter === "unread") + '">' +
             esc(t("Unread", "অপঠিত")) + "</button></div>" +
           '<button type="button" class="affm-btn affm-btn-quiet affm-btn-small" data-affm-read-all ' +
             (notif.busy ? "disabled" : "") + ">" + esc(t("Mark all read", "সব পঠিত করুন")) + "</button></div></div>";

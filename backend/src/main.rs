@@ -203,6 +203,7 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/admin/ipr-reports", "GET,HEAD"),
     ("/api/v1/admin/ipr-reports/:id", "PATCH"),
     ("/api/v1/admin/notifications/broadcast", "POST"),
+    ("/api/v1/admin/notifications/purge", "POST"),
     ("/api/v1/admin/notifications/recent", "GET,HEAD"),
     ("/api/v1/admin/orders", "GET,HEAD"),
     ("/api/v1/admin/orders/:id", "GET,HEAD"),
@@ -212,6 +213,7 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/admin/overview", "GET,HEAD"),
     ("/api/v1/admin/products", "GET,HEAD"),
     ("/api/v1/admin/products/:id", "GET,HEAD"),
+    ("/api/v1/admin/products/:id/choice", "PATCH"),
     ("/api/v1/admin/products/:id/status", "PATCH"),
     ("/api/v1/admin/reviews", "GET,HEAD"),
     ("/api/v1/admin/reviews/:id", "PATCH,DELETE"),
@@ -1769,7 +1771,8 @@ fn build_router(state: AppState, config: &Config) -> Router {
 ///    pending (or the applied set cannot be determined), takes an
 ///    automatic pre-migration snapshot via `VACUUM INTO` to
 ///    `<db>.pre-migration-<UTC timestamp>-v<max pending>.bak` beside
-///    the DB, keeping the newest 5. Snapshot failure aborts startup
+///    the DB, keeping the oldest plus the newest 4 (pruned only
+///    after a successful migration — P1 #17). Snapshot failure aborts startup
 ///    BEFORE any migration runs (fail safe); a missing/empty DB file
 ///    is a fresh install and needs no snapshot.
 ///
@@ -1806,12 +1809,50 @@ fn snapshot_prefix(db_path: &std::path::Path) -> String {
     )
 }
 
-/// Which snapshot file names to delete so only the newest `keep`
-/// (by embedded timestamp, i.e. lexicographic) survive.
+/// Which snapshot file names to delete so the OLDEST snapshot
+/// (the original pre-migration rollback point) plus the newest
+/// `keep - 1` (by embedded timestamp, i.e. lexicographic)
+/// survive. Scan P1 #17: pruning to newest-5 after EVERY
+/// snapshot meant five failed restarts (each snapshotting the
+/// same unmigrated DB) deleted the original rollback snapshot.
+/// Keeping the oldest forever + pruning only after a SUCCESSFUL
+/// migration (see `prune_migration_snapshots`, called from
+/// `main` after `connect_and_migrate` returns Ok) closes both
+/// halves: failed restarts never prune at all, and even a long
+/// run of successful migrations never deletes the first
+/// rollback point.
 fn snapshots_to_prune(mut names: Vec<String>, keep: usize) -> Vec<String> {
+    if keep == 0 || names.len() <= keep {
+        return Vec::new();
+    }
     names.sort();
-    let excess = names.len().saturating_sub(keep);
-    names.into_iter().take(excess).collect()
+    // Keep names[0] (oldest) and the newest keep-1; prune the
+    // middle excess.
+    let excess = names.len() - keep;
+    names.into_iter().skip(1).take(excess).collect()
+}
+
+/// Delete excess pre-migration snapshots beside `db_path`.
+/// ONLY called after migrations have applied successfully —
+/// never from the snapshot path itself, so a boot loop against
+/// a failing migration cannot prune away the rollback snapshot
+/// it keeps re-taking (P1 #17).
+fn prune_migration_snapshots(db_path: &std::path::Path) {
+    let prefix = snapshot_prefix(db_path);
+    let Some(dir) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let names: Vec<String> = entries
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(&prefix) && n.ends_with(".bak"))
+        .collect();
+    for name in snapshots_to_prune(names, MIGRATION_SNAPSHOTS_KEPT) {
+        let _ = std::fs::remove_file(dir.join(&name));
+    }
 }
 
 async fn vacuum_into(pool: &sqlx::SqlitePool, dest: &std::path::Path) -> anyhow::Result<()> {
@@ -1938,20 +1979,11 @@ async fn snapshot_if_pending(
         dest.display(),
         pending
     );
-    // Prune to the newest MIGRATION_SNAPSHOTS_KEPT snapshots.
-    let prefix = snapshot_prefix(db_path);
-    if let Some(dir) = db_path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            let names: Vec<String> = entries
-                .flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .filter(|n| n.starts_with(&prefix) && n.ends_with(".bak"))
-                .collect();
-            for name in snapshots_to_prune(names, MIGRATION_SNAPSHOTS_KEPT) {
-                let _ = std::fs::remove_file(dir.join(&name));
-            }
-        }
-    }
+    // NO pruning here (P1 #17): this runs BEFORE the migration
+    // whose success is not yet known, and a failing migration
+    // restart-loop would snapshot + prune repeatedly until the
+    // original rollback snapshot was gone. Pruning happens in
+    // `main` after `connect_and_migrate` succeeds.
     Ok(())
 }
 
@@ -1985,6 +2017,12 @@ async fn main() -> anyhow::Result<()> {
     };
     if let Some(marker) = &migrating_marker {
         let _ = std::fs::remove_file(marker);
+    }
+    // Migrations applied successfully: NOW it is safe to prune
+    // excess pre-migration snapshots (P1 #17 — never prune on
+    // the snapshot/failure path; oldest snapshot always kept).
+    if let Some(db_path) = sqlite_db_path(&config.database_url) {
+        prune_migration_snapshots(&db_path);
     }
     // Affiliate webhook delivery worker (2026-12-16): drains the
     // queued deliveries with backoff; see affiliate_studio.
@@ -2063,15 +2101,18 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_prune_keeps_newest() {
+    fn snapshot_prune_keeps_oldest_and_newest() {
+        // P1 #17: the oldest (original rollback) snapshot is
+        // never pruned; only the middle excess goes.
         let names: Vec<String> = (1..=7)
             .map(|i| format!("nook.db.pre-migration-2026121{i}-000000-v49.bak"))
             .collect();
         let pruned = snapshots_to_prune(names, 5);
         assert_eq!(pruned.len(), 2);
-        assert!(pruned[0].contains("20261211"));
-        assert!(pruned[1].contains("20261212"));
+        assert!(pruned[0].contains("20261212"), "{pruned:?}");
+        assert!(pruned[1].contains("20261213"), "{pruned:?}");
         assert!(snapshots_to_prune(vec!["a".into()], 5).is_empty());
+        assert!(snapshots_to_prune(vec!["a".into(), "b".into()], 0).is_empty());
     }
 
     /// P1 #17: pending migrations on an existing DB produce a

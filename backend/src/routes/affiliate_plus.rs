@@ -119,12 +119,32 @@ pub fn coupon_code(affiliate_code: &str, store_slug: &str) -> String {
 /// at a store whose seller enabled a discount. Percent is the
 /// seller's setting, already capped at 5 by the table CHECK.
 async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
+    // One transaction: deactivate-stale + re-create must not leave
+    // a half-synced store visible at checkout (DB P2).
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let result = sync_store_coupons_tx(&mut tx, store_id).await;
+    match result {
+        Ok(()) => {
+            tx.commit().await?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = tx.rollback().await;
+            Err(e)
+        }
+    }
+}
+
+async fn sync_store_coupons_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    store_id: &str,
+) -> Result<()> {
     let setting = sqlx::query(
         "SELECT s.discount_percent, st.slug FROM affiliate_coupon_settings s \
          JOIN stores st ON st.id = s.store_id WHERE s.store_id = ?",
     )
     .bind(store_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut **tx)
     .await?;
     let Some(setting) = setting else {
         return Ok(());
@@ -136,7 +156,7 @@ async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
             "UPDATE product_coupons SET active = 0 WHERE store_id = ? AND code LIKE 'AFF-%'",
         )
         .bind(store_id)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
         return Ok(());
     }
@@ -144,13 +164,13 @@ async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
     // format) before re-creating current ones.
     sqlx::query("UPDATE product_coupons SET active = 0 WHERE store_id = ? AND code LIKE 'AFF-%'")
         .bind(store_id)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
     let affiliates = sqlx::query(
         "SELECT a.code FROM affiliates a JOIN users u ON u.id = a.user_id \
          WHERE a.status = 'approved' AND u.suspended_at IS NULL",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut **tx)
     .await?;
     for a in affiliates {
         let code: String = a.try_get("code")?;
@@ -165,9 +185,79 @@ async fn sync_store_coupons(pool: &SqlitePool, store_id: &str) -> Result<()> {
         .bind(store_id)
         .bind(&ccode)
         .bind(percent)
-        .execute(pool)
+        .execute(&mut **tx)
         .await?;
     }
+    Ok(())
+}
+
+/// Sync ONE affiliate's AFF coupons across every enabled store
+/// (P1 #9): approval creates/activates their codes at once (the
+/// codes the dashboard shows must work at checkout), and leaving
+/// approved (suspend/reject/pending, or user suspended)
+/// deactivates them in the same call. Called from admin
+/// status changes + bulk approve (affiliate.rs) and self-healed
+/// on the affiliate's own plus read, so a status change made
+/// through any other path still converges.
+pub(crate) async fn sync_affiliate_coupons(
+    pool: &SqlitePool,
+    affiliate_id: &str,
+) -> Result<()> {
+    let row = sqlx::query(
+        "SELECT a.code, a.status, u.suspended_at \
+         FROM affiliates a JOIN users u ON u.id = a.user_id \
+         WHERE a.id = ?",
+    )
+    .bind(affiliate_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Ok(());
+    };
+    let code: String = row.try_get("code")?;
+    let status: String = row.try_get("status")?;
+    let suspended = row
+        .try_get::<Option<String>, _>("suspended_at")?
+        .is_some();
+    let stores = sqlx::query(
+        "SELECT s.store_id, s.discount_percent, st.slug \
+         FROM affiliate_coupon_settings s \
+         JOIN stores st ON st.id = s.store_id \
+         WHERE s.discount_percent BETWEEN 1 AND 5",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    for st in &stores {
+        let store_id: String = st.try_get("store_id")?;
+        let percent: i64 = st.try_get("discount_percent")?;
+        let slug: String = st.try_get("slug")?;
+        let ccode = coupon_code(&code, &slug);
+        if status == "approved" && !suspended {
+            sqlx::query(
+                "INSERT INTO product_coupons \
+                 (id, store_id, code, kind, percent, off, min_spend, scope, max_discount, active) \
+                 VALUES (?, ?, ?, 'percent', ?, 0, 0, 'store', 200, 1) \
+                 ON CONFLICT(code) DO UPDATE SET percent = excluded.percent, kind = 'percent', off = 0, min_spend = 0, scope = 'store', max_discount = 200, active = 1 WHERE product_coupons.store_id = excluded.store_id",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&store_id)
+            .bind(&ccode)
+            .bind(percent)
+            .execute(&mut *tx)
+            .await?;
+        } else {
+            sqlx::query(
+                "UPDATE product_coupons SET active = 0 \
+                 WHERE store_id = ? AND UPPER(code) = ?",
+            )
+            .bind(&store_id)
+            .bind(ccode.to_ascii_uppercase())
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -226,6 +316,10 @@ async fn affiliate_plus(
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     let pool = &state.pool;
     let (affiliate_id, code, status) = require_affiliate(pool, &auth.user_id).await?;
+    // Self-heal coupon sync (P1 #9): codes shown below must exist
+    // and be active at checkout; a suspended affiliate's codes
+    // deactivate even if the status change bypassed affiliate.rs.
+    let _ = sync_affiliate_coupons(pool, &affiliate_id).await;
 
     // Confirmation rate: of the orders attributed to this
     // affiliate, how many got confirmed (confirmed/shipped/

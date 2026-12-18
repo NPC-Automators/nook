@@ -169,7 +169,7 @@
   color: #19191F;
   padding: 4px clamp(8px, 1vw, 18px);
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 /* FX6 (full-scan D03-M1): the sticky header is 161px @390 / 114px @1280
    and never shrank on scroll. storefront.js already toggles
@@ -197,7 +197,7 @@ body:not(.nav-at-top) .market-nav { max-height: 0; min-height: 0; padding-top: 0
   white-space: nowrap;
   border-radius: 6px;
 }
-.market-nav :is(a,button):hover { color: var(--ax-red); }
+.market-nav :is(a,button):hover { color: var(--red-text); }
 .market-nav .all-categories-btn {
   width: 251px;
   height: 44px;
@@ -253,7 +253,7 @@ body:not(.nav-at-top) .market-nav { max-height: 0; min-height: 0; padding-top: 0
   min-width: 170px;
   /* D1-12: 560px clipped the last item mid-row (content 584px). */
   max-height: min(80vh, 600px);
-  scrollbar-width: thin;
+  scrollbar-width: none;
   overflow-y: auto;
   background: #fff;
   border: 1px solid #EAEAEA;
@@ -340,17 +340,14 @@ dialog.market-drawer[open] {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #66666F transparent;
+  scrollbar-width: none;
   list-style: none;
   margin: 0;
   padding: 4px 0;
 }
-.mega-list::-webkit-scrollbar { width: 4px; }
 /* D1-03: bottom fade so the clipped mid-row department reads as
    "scroll for more", not a cut-off panel. */
 .mega-list { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
-.mega-list::-webkit-scrollbar-thumb { background: #66666F; border-radius: 4px; }
 .mega-row {
   display: flex;
   align-items: center;
@@ -402,7 +399,7 @@ dialog.market-drawer[open] {
   font-size: 14px;
   color: #19191F;
 }
-.mega-all:hover { color: var(--ax-red); }
+.mega-all:hover { color: var(--red-text); }
 .mega-all .glyph { width: 15px; height: 15px; }
 .mega-flyout {
   flex: 1;
@@ -431,7 +428,7 @@ dialog.market-drawer[open] {
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
-  color: var(--ax-red);
+  color: var(--red-text);
   font-size: 13px;
   font-weight: 750;
   white-space: nowrap;
@@ -476,7 +473,7 @@ dialog.market-drawer[open] {
 }
 .mega-tile-img .glyph { width: 24px; height: 24px; color: #66666F; }
 .mega-tile:hover .mega-tile-img { background: #EAEAEA; }
-.mega-tile:hover span:last-child { color: var(--ax-red); }
+.mega-tile:hover span:last-child { color: var(--red-text); }
 .mega-brand-tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -559,11 +556,11 @@ dialog.market-drawer[open] {
   line-height: 1.3;
   color: #19191F;
 }
-.mega-pick:hover .mega-pick-name { color: var(--ax-red); }
+.mega-pick:hover .mega-pick-name { color: var(--red-text); }
 .mega-pick-price {
   display: block;
   margin-top: 2px;
-  color: var(--ax-red);
+  color: var(--red-text);
   font-weight: 800;
   font-size: 13px;
 }
@@ -734,7 +731,7 @@ dialog.market-drawer[open] {
   object-fit: contain;
   mix-blend-mode: multiply;
 }
-.department-tile a:hover { color: var(--ax-red); text-decoration: underline; }
+.department-tile a:hover { color: var(--red-text); text-decoration: underline; }
 .department-more { color: var(--store-link); font-size: 12px; font-weight: 730; }
 
 .catalogue { padding-bottom: 18px; }
@@ -776,7 +773,7 @@ body.search-view .listing-rating, .store-grid .listing-rating { font-size: 11px;
 body.search-view .listing-seller, .store-grid .listing-seller { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 body.search-view .product-bottom, .store-grid .product-bottom { justify-content: start; align-items: baseline; flex-wrap: wrap; gap: 5px; }
 body.search-view .product-bottom .money, .store-grid .product-bottom .money { color: var(--ink); font-size: 20px; line-height: 1; }
-body.search-view .product-bottom .money.sale, .store-grid .product-bottom .money.sale { color: var(--ax-red); }
+body.search-view .product-bottom .money.sale, .store-grid .product-bottom .money.sale { color: var(--red-text); }
 /* L23-F1 (P2-2): "Check availability" on out-of-stock cards was 29px
    tall — min-height:44px + taller padding makes it a full target. */
 .result-action {
@@ -1000,7 +997,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   background: #fff;
   color: #19191F;
 }
-.market-search .search-image:hover { background: #fff; color: var(--ax-red); }
+.market-search .search-image:hover { background: #fff; color: var(--red-text); }
 .search-image svg { width: 20px; height: 20px; }
 .search-suggest {
   position: absolute;
@@ -1043,7 +1040,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
    centring the label with ~180px dead space left of it. Label only. */
 .search-suggest button span:not(.glyph) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .search-suggest button .glyph { flex: none; }
-.search-suggest button small { color: var(--ax-red); font-weight: 800; }
+.search-suggest button small { color: var(--red-text); font-weight: 800; }
 .flag-bd {
   flex: none;
   width: 22px;
@@ -1116,8 +1113,8 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .account-menu a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Plain-text links align with the icon links' labels. */
 .account-menu a:not(:has(.glyph)) { padding-left: 38px; }
-.account-menu a:hover { background: #F8F8F9; color: var(--ax-red); }
-.account-menu a:hover .glyph { color: var(--ax-red); }
+.account-menu a:hover { background: #F8F8F9; color: var(--red-text); }
+.account-menu a:hover .glyph { color: var(--red-text); }
 /* FX6 (full-scan D10-M4): at 390px the account wrap sits mid-header
    (right edge ~262px), so the absolute right:0 menu started at x=-28
    and every icon was sliced at the viewport's left edge. On small
@@ -1165,7 +1162,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   text-align: center;
   cursor: pointer;
 }
-.account-register:hover { color: var(--ax-red); }
+.account-register:hover { color: var(--red-text); }
 /* Signed-in-only entries (My Favorite Stores, Sign out) stay hidden
    until the wrap carries .authed; the auth block hides then. */
 /* T1 (Loop 17 P2): .account-authed-only { display:none } lost to
@@ -1192,7 +1189,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   cursor: pointer;
 }
 .market-account-wrap.authed .account-signout { display: block; }
-.account-signout:hover { background: #F8F8F9; color: var(--ax-red); }
+.account-signout:hover { background: #F8F8F9; color: var(--red-text); }
 /* Header hover panels (app download H-08, language/currency H-09):
    same geometry family as the account menu. */
 .market-app-wrap,
@@ -1229,7 +1226,7 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 .language-panel .lp-section { padding: 14px 0; border-bottom: 1px solid #F1E7E2; }
 .language-panel .lp-section:last-of-type { border-bottom: 0; }
 .language-panel .lp-row { display: flex; align-items: center; gap: 12px; }
-.language-panel .lp-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; background: #FEF3EE; color: #F45116; display: flex; align-items: center; justify-content: center; }
+.language-panel .lp-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; background: #FEF3EE; color: var(--red-text); display: flex; align-items: center; justify-content: center; }
 .language-panel .lp-icon svg { display: block; }
 .language-panel .lp-label { font-size: 14px; font-weight: 600; color: #1C1C1C; }
 .language-panel .lp-value { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: #1C1C1C; white-space: nowrap; }
@@ -1310,11 +1307,11 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
 }
 /* D1-03: brand cloud clipped mid-row at the panel bottom — cap it
    with its own thin scroll instead of overflowing the menu. */
-.mega-brands { border-top: 1px solid #EAEAEA; padding: 12px 16px; max-height: 176px; overflow-y: auto; scrollbar-width: thin; }
+.mega-brands { border-top: 1px solid #EAEAEA; padding: 12px 16px; max-height: 176px; overflow-y: auto; scrollbar-width: none; }
 .mega-brands h4 { font-size: 13px; font-weight: 800; margin: 0 0 8px; color: #19191F; }
 .mega-brand-list { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .mega-brand-list a { font-size: 13px; color: #66666F; padding: 2px 0; }
-.mega-brand-list a:hover { color: var(--ax-red); }
+.mega-brand-list a:hover { color: var(--red-text); }
 .choice-badge {
   background: #FFE3D4;
   color: #19191F;
@@ -1385,7 +1382,7 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
   color: #19191F;
 }
 .store-sorts button:hover { border-color: #19191F; }
-.store-sorts button[aria-pressed="true"] { color: var(--ax-red); font-weight: 800; }
+.store-sorts button[aria-pressed="true"] { color: var(--red-text); font-weight: 800; }
 .store-count { margin: 0 0 0 auto; color: #66666F; font-size: 12px; }
 .store-grid {
   display: grid;
@@ -1586,7 +1583,7 @@ section.store-bar h1 { font-size: clamp(20px, 2.2vw, 28px); letter-spacing: -.02
     height: 22px;
   }
   .mobile-bottom-nav a[aria-current="page"] {
-    color: var(--red);
+    color: var(--red-text);
   }
   .bottom-nav-badge {
     position: absolute;
@@ -2243,7 +2240,7 @@ html[lang="bn"] .floating-rail::before {
 /* 1 — Cart, the primary action: red, always. */
 .floating-rail [data-panel="cart"] {
   position: relative;
-  color: var(--ax-red);
+  color: var(--red-text);
 }
 .floating-rail [data-panel="cart"]:hover {
   color: #E8490B;
@@ -2697,11 +2694,11 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
   border-radius: 6px;
 }
 .utility-item:hover,
-.utility-right a:hover { color: var(--red); }
+.utility-right a:hover { color: var(--red-text); }
 .utility-item svg { width: 14px; height: 14px; }
 .utility-div { width: 1px; height: 14px; background: #E5C9B8; margin: 0 4px; flex: none; }
 .utility-caret { font-size: 11px; line-height: 1; color: var(--muted); }
-.utility-seller { color: var(--red); font-weight: 800; }
+.utility-seller { color: var(--red-text); font-weight: 800; }
 .utility-seller svg { width: 15px; height: 15px; }
 
 /* Home main row: logo / search / (empty language wrap) / Account /

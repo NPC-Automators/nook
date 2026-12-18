@@ -161,16 +161,97 @@ fn rows_json(rows: &[sqlx::sqlite::SqliteRow], cols: &[&str]) -> Vec<serde_json:
         })
         .collect()
 }
-async fn product_json(pool: &SqlitePool, ids: Option<&[String]>) -> Result<Vec<serde_json::Value>> {
-    let rows=sqlx::query("SELECT p.id,p.name,p.price,p.original,p.discount,p.rating,p.sold,p.stock,p.category,p.image_path,st.name store_name,(SELECT rate_percent FROM affiliate_commission_rules WHERE status='active' AND ((scope='product' AND scope_id=p.id) OR (scope='category' AND scope_id=p.category) OR (scope='seller' AND scope_id=p.store_id) OR scope='global') ORDER BY CASE scope WHEN 'product' THEN 0 WHEN 'category' THEN 1 WHEN 'seller' THEN 2 ELSE 3 END LIMIT 1) rate_percent FROM products p JOIN stores st ON st.id=p.store_id WHERE p.deleted=0 AND p.status='active' AND NOT EXISTS(SELECT 1 FROM affiliate_eligibility e WHERE e.eligible=0 AND ((e.scope='product' AND e.scope_id=p.id) OR (e.scope='category' AND e.scope_id=p.category))) ORDER BY p.sold DESC,p.rating DESC LIMIT 200").fetch_all(pool).await?;
+/// CSV cell with formula-injection guard (same rule as
+/// affiliate.rs export_earnings_csv): a cell whose first non-space/
+/// tab character is one of = + - @ (or a leading tab/CR/LF) is
+/// apostrophe-prefixed so a spreadsheet opens it as text, never a
+/// formula. CR/LF inside a cell become spaces. `quote_always`
+/// preserves the statement export's quoted-everything shape; bulk
+/// links keep plain cells unless quoting is actually needed.
+fn csv_cell(v: &str, quote_always: bool) -> String {
+    let v = v.replace(['\r', '\n'], " ");
+    let trimmed = v.trim_start_matches([' ', '\t']);
+    let v = if trimmed.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
+        format!("'{v}")
+    } else {
+        v
+    };
+    if quote_always || v.contains([',', '"']) {
+        format!("\"{}\"", v.replace('"', "\"\""))
+    } else {
+        v
+    }
+}
+
+/// Catalogue/shop products. With `ids` (a shop's collections)
+/// the query is scoped to exactly those ids — the old version
+/// fetched the global top-200 by sold and filtered in memory,
+/// silently dropping shop products beyond rank 200. Without
+/// ids it pages the eligible catalogue (`limit`/`offset`) and
+/// returns the full total so callers can paginate honestly.
+async fn product_json(
+    pool: &SqlitePool,
+    ids: Option<&[String]>,
+    limit: i64,
+    offset: i64,
+) -> Result<(Vec<serde_json::Value>, i64)> {
+    let limit = limit.clamp(1, 1000);
+    let offset = offset.max(0);
+    let cols = "p.id,p.name,p.price,p.original,p.discount,p.rating,p.sold,p.stock,p.category,p.image_path,st.name store_name,(SELECT rate_percent FROM affiliate_commission_rules WHERE status='active' AND ((scope='product' AND scope_id=p.id) OR (scope='category' AND scope_id=p.category) OR (scope='seller' AND scope_id=p.store_id) OR scope='global') ORDER BY CASE scope WHEN 'product' THEN 0 WHEN 'category' THEN 1 WHEN 'seller' THEN 2 ELSE 3 END LIMIT 1) rate_percent";
+    let base_where = "p.deleted=0 AND p.status='active' AND NOT EXISTS(SELECT 1 FROM affiliate_eligibility e WHERE e.eligible=0 AND ((e.scope='product' AND e.scope_id=p.id) OR (e.scope='category' AND e.scope_id=p.category)))";
+    let (rows, total) = match ids {
+        Some(ids) => {
+            // Dedupe, cap at a sane shop size, bind every id.
+            let mut uniq: Vec<&String> = Vec::new();
+            for id in ids {
+                if !uniq.contains(&id) {
+                    uniq.push(id);
+                }
+                if uniq.len() >= 1000 {
+                    break;
+                }
+            }
+            if uniq.is_empty() {
+                return Ok((vec![], 0));
+            }
+            let marks = uniq.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+            let count_sql = format!(
+                "SELECT COUNT(*) FROM products p JOIN stores st ON st.id=p.store_id WHERE {base_where} AND p.id IN ({marks})"
+            );
+            let mut q = sqlx::query_scalar::<_, i64>(&count_sql);
+            for id in &uniq {
+                q = q.bind(*id);
+            }
+            let total: i64 = q.fetch_one(pool).await?;
+            let sql = format!(
+                "SELECT {cols} FROM products p JOIN stores st ON st.id=p.store_id WHERE {base_where} AND p.id IN ({marks}) ORDER BY p.sold DESC,p.rating DESC LIMIT ? OFFSET ?"
+            );
+            let mut q = sqlx::query(&sql);
+            for id in &uniq {
+                q = q.bind(*id);
+            }
+            let rows = q.bind(limit).bind(offset).fetch_all(pool).await?;
+            (rows, total)
+        }
+        None => {
+            let total: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*) FROM products p JOIN stores st ON st.id=p.store_id WHERE {base_where}"
+            ))
+            .fetch_one(pool)
+            .await?;
+            let rows = sqlx::query(&format!(
+                "SELECT {cols} FROM products p JOIN stores st ON st.id=p.store_id WHERE {base_where} ORDER BY p.sold DESC,p.rating DESC LIMIT ? OFFSET ?"
+            ))
+            .bind(limit)
+            .bind(offset)
+            .fetch_all(pool)
+            .await?;
+            (rows, total)
+        }
+    };
     let mut out = vec![];
     for r in rows {
         let id: String = r.try_get("id")?;
-        if let Some(ids) = ids {
-            if !ids.contains(&id) {
-                continue;
-            }
-        }
         let price: i64 = r.try_get("price")?;
         let rate: Option<f64> = r.try_get("rate_percent").unwrap_or(None);
         let stock: i64 = r.try_get("stock")?;
@@ -193,7 +274,20 @@ async fn product_json(pool: &SqlitePool, ids: Option<&[String]>) -> Result<Vec<s
             .partial_cmp(&a["opportunity_score"].as_f64())
             .unwrap()
     });
-    Ok(out)
+    Ok((out, total))
+}
+fn page_params(q: &HashMap<String, String>) -> (i64, i64) {
+    let page = q
+        .get("page")
+        .and_then(|x| x.parse::<i64>().ok())
+        .unwrap_or(1)
+        .clamp(1, 100_000);
+    let per_page = q
+        .get("per_page")
+        .and_then(|x| x.parse::<i64>().ok())
+        .unwrap_or(200)
+        .clamp(1, 500);
+    (per_page, (page - 1) * per_page)
 }
 async fn ensure_storefront(
     pool: &SqlitePool,
@@ -214,7 +308,11 @@ async fn ensure_storefront(
    "published":r.try_get::<i64,_>("published")?==1,"path":format!("/shop/{}",r.try_get::<String,_>("slug")?)}),
         );
     }
-    let base = slugify(name);
+    let base = slugify(name)
+        .split('-')
+        .filter(|t| !RESERVED_SLUG_TOKENS.contains(t))
+        .collect::<Vec<_>>()
+        .join("-");
     let slug = if base.is_empty() {
         slugify(code)
     } else {
@@ -273,7 +371,7 @@ async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
             .fetch_all(pool)
             .await?;
     let recent:Vec<String>=sqlx::query_scalar("SELECT product_id FROM affiliate_recent_products WHERE affiliate_id=? ORDER BY viewed_at DESC LIMIT 20").bind(&id).fetch_all(pool).await?;
-    let products = product_json(pool, None).await?;
+    let (products, products_total) = product_json(pool, None, 200, 0).await?;
     let health=sqlx::query("SELECT l.id,l.code,l.sub_id,l.folder,l.tag,l.archived,l.price_snapshot,l.stock_snapshot,p.id product_id,p.name product_name,p.price,p.stock,p.status,p.deleted FROM affiliate_links l LEFT JOIN products p ON p.id=l.product_id WHERE l.affiliate_id=? AND l.product_id IS NOT NULL ORDER BY l.created_at DESC LIMIT 200").bind(&id).fetch_all(pool).await?;
     let mut alerts = vec![];
     for r in &health {
@@ -298,7 +396,7 @@ async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
    "suggestions":products.iter().filter(|p|p["stock"].as_i64().unwrap_or(0)>0).take(3).cloned().collect::<Vec<_>>() }));
         }
     }
-    let sub=sqlx::query("WITH subs AS (SELECT DISTINCT COALESCE(NULLIF(sub_id,''),'no-sub-id') AS sub_id FROM affiliate_links WHERE affiliate_id=?) SELECT s.sub_id, (SELECT COUNT(*) FROM affiliate_clicks c JOIN affiliate_links l ON l.id=c.link_id WHERE l.affiliate_id=? AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id AND c.is_valid=1) clicks, (SELECT COUNT(*) FROM affiliate_conversions cv JOIN affiliate_links l ON l.id=cv.link_id WHERE l.affiliate_id=? AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id) orders, (SELECT COALESCE(SUM(cv.order_total_taka),0) FROM affiliate_conversions cv JOIN affiliate_links l ON l.id=cv.link_id WHERE l.affiliate_id=? AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id) sales FROM subs s ORDER BY clicks DESC").bind(&id).bind(&id).bind(&id).bind(&id).fetch_all(pool).await?;
+    let sub=sqlx::query("WITH subs AS (SELECT DISTINCT COALESCE(NULLIF(sub_id,''),'no-sub-id') AS sub_id FROM affiliate_links WHERE affiliate_id=?) SELECT s.sub_id, (SELECT COUNT(*) FROM affiliate_clicks c JOIN affiliate_links l ON l.id=c.link_id WHERE l.affiliate_id=? AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id AND c.is_valid=1) clicks, (SELECT COUNT(*) FROM affiliate_conversions cv JOIN affiliate_links l ON l.id=cv.link_id WHERE l.affiliate_id=? AND cv.status<>'reversed' AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id) orders, (SELECT COALESCE(SUM(cv.order_total_taka),0) FROM affiliate_conversions cv JOIN affiliate_links l ON l.id=cv.link_id WHERE l.affiliate_id=? AND cv.status<>'reversed' AND COALESCE(NULLIF(l.sub_id,''),'no-sub-id')=s.sub_id) sales FROM subs s ORDER BY clicks DESC").bind(&id).bind(&id).bind(&id).bind(&id).fetch_all(pool).await?;
     let links=sqlx::query("SELECT id,code,product_id,label,sub_id,folder,tag,archived,status,clicks FROM affiliate_links WHERE affiliate_id=? ORDER BY archived,created_at DESC LIMIT 500").bind(&id).fetch_all(pool).await?;
     let prefs = sqlx::query("SELECT * FROM affiliate_preferences WHERE affiliate_id=?")
         .bind(&id)
@@ -309,7 +407,7 @@ async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
             .ok()
             .flatten()
     });
-    let month:i64=sqlx::query_scalar("SELECT COALESCE(SUM(amount_taka),0) FROM affiliate_commissions WHERE affiliate_id=? AND status IN('pending','approved','paid') AND created_at>=datetime('now','start of month')").bind(&id).fetch_one(pool).await?;
+    let month:i64=sqlx::query_scalar(&format!("SELECT COALESCE(SUM({}),0) FROM affiliate_commissions c WHERE c.affiliate_id=? AND c.status IN('pending','approved','paid') AND c.created_at>=datetime('now','start of month')", crate::routes::affiliate::commission_effective_expr("c"))).bind(&id).fetch_one(pool).await?;
     let clicks:i64=sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_clicks WHERE affiliate_id=? AND is_valid=1 AND created_at>=datetime('now','-30 days')").bind(&id).fetch_one(pool).await?;
     let orders:i64=sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_conversions WHERE affiliate_id=? AND created_at>=datetime('now','-30 days')").bind(&id).fetch_one(pool).await?;
     let has_link: i64 =
@@ -338,6 +436,7 @@ async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
     Ok(ok(serde_json::json!({"storefront":shop,
   "collections":rows_json(&cols,&["id","name","sort_order","product_ids"]),
   "saved_product_ids":saved,"recent_product_ids":recent,"products":products,
+  "products_total":products_total,"products_page":1,"products_per_page":200,
   "opportunity_top10":products.iter().take(10).cloned().collect::<Vec<_>>(),
   "link_health_alerts":alerts,"sub_id_report":rows_json(&sub,&["sub_id","clicks","orders","sales"]),
   "links":rows_json(&links,&["id","code","product_id","label","sub_id","folder","tag","archived","status","clicks"]),
@@ -362,6 +461,63 @@ async fn studio(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
   "profile_complete_percent":profile.iter().sum::<i64>()*100/4,
   "api_guide":"Partner API: Bearer token diye /partner/products, /partner/links, /partner/orders. Webhook order/commission event HMAC signature shoho pathay, fail hole retry kore."})))
 }
+/// Reserved / brand slug tokens: a shop slug may not claim to
+/// BE Nook, a payment brand, a competitor, or a platform route.
+const RESERVED_SLUG_TOKENS: &[&str] = &[
+    "nook", "nookmarket", "official", "admin", "support", "help",
+    "daraz", "bkash", "nagad", "rocket", "npcautomators", "npc",
+    "affiliate", "seller", "checkout", "login", "register",
+    "account", "orders", "cart", "shop", "store", "verified",
+    "ceo", "mahin", "gatiflow", "alibaba", "aliexpress", "amazon",
+    "facebook", "google", "payment", "refund", "delivery",
+];
+fn slug_normalised(slug: &str) -> String {
+    slug.chars().filter(|c| *c != '-').collect()
+}
+/// Reject reserved/brand slugs and lookalikes of existing shop
+/// or store slugs (normalised edit distance <= 1, or a
+/// prefix-extension within 2 chars — `rahim-shop` vs
+/// `rahim-shops` / `rahimshop`). Own current slug is exempt.
+async fn slug_guard(pool: &SqlitePool, slug: &str, own_affiliate_id: &str) -> Result<()> {
+    let tokens: Vec<&str> = slug.split('-').filter(|t| !t.is_empty()).collect();
+    let norm = slug_normalised(slug);
+    if RESERVED_SLUG_TOKENS.contains(&norm.as_str())
+        || tokens.iter().any(|t| RESERVED_SLUG_TOKENS.contains(t))
+    {
+        return Err(ApiError::BadRequest(
+            "this slug is reserved; choose a name that is clearly your own shop".into(),
+        ));
+    }
+    let lo = (slug.len() as i64 - 3).max(1);
+    let hi = slug.len() as i64 + 3;
+    let existing = sqlx::query(
+        "SELECT slug FROM affiliate_storefronts \
+          WHERE affiliate_id <> ? AND length(slug) BETWEEN ? AND ? \
+         UNION \
+         SELECT slug FROM stores WHERE length(slug) BETWEEN ? AND ?",
+    )
+    .bind(own_affiliate_id)
+    .bind(lo)
+    .bind(hi)
+    .bind(lo)
+    .bind(hi)
+    .fetch_all(pool)
+    .await?;
+    for row in &existing {
+        let other: String = row.try_get("slug")?;
+        let other_norm = slug_normalised(&other.to_lowercase());
+        if other_norm == norm
+            || levenshtein(&norm, &other_norm) <= 1
+            || (norm.starts_with(&other_norm) && norm.len() - other_norm.len() <= 2)
+            || (other_norm.starts_with(&norm) && other_norm.len() - norm.len() <= 2)
+        {
+            return Err(ApiError::Conflict(
+                "this slug is too similar to an existing shop; choose a distinct name".into(),
+            ));
+        }
+    }
+    Ok(())
+}
 async fn put_storefront(
     State(st): State<AppState>,
     auth: AuthUser,
@@ -376,6 +532,11 @@ async fn put_storefront(
     }
     if slug.len() > 80 {
         return Err(ApiError::BadRequest("slug too long (max 80)".into()));
+    }
+    // Existing slug stays editable (bio/title) even if it would
+    // fail today's guard; only a NEW slug is guarded.
+    if slug != cur["slug"].as_str().unwrap_or("") {
+        slug_guard(&st.pool, &slug, &id).await?;
     }
     let title: String = s(&b, "title")
         .unwrap_or(name.clone())
@@ -419,13 +580,45 @@ async fn public_shop(State(st): State<AppState>, Path(slug): Path<String>) -> Re
         .fetch_all(&st.pool)
         .await?;
     }
-    let mut products = product_json(&st.pool, Some(&ids)).await?;
+    let (mut products, _products_total) = product_json(&st.pool, Some(&ids), 1000, 0).await?;
+    // Tracked-link codes (cookie-stuffing fix): only a click through
+    // /api/v1/affiliate/track/<code> earns, so expose this affiliate's
+    // own active, unarchived link code per product (earliest wins).
+    // No link for a product = null; the shop then links plainly and
+    // earns nothing rather than carrying a bare ?ref= code.
+    let link_rows = sqlx::query(
+        "SELECT product_id, code FROM affiliate_links \
+         WHERE affiliate_id=? AND product_id IS NOT NULL \
+           AND status='active' AND COALESCE(archived,0)=0 \
+         ORDER BY created_at, rowid",
+    )
+    .bind(&aid)
+    .fetch_all(&st.pool)
+    .await?;
+    let mut link_codes: HashMap<String, String> = HashMap::new();
+    for r in &link_rows {
+        if let (Ok(pid), Ok(code)) = (
+            r.try_get::<String, _>("product_id"),
+            r.try_get::<String, _>("code"),
+        ) {
+            link_codes.entry(pid).or_insert(code);
+        }
+    }
     for prod in &mut products {
         if let Some(obj) = prod.as_object_mut() {
             obj.remove("rate_percent");
             obj.remove("commission_taka");
             obj.remove("rate_is_demo");
             obj.remove("opportunity_score");
+            let code = obj
+                .get("id")
+                .and_then(|v| v.as_str())
+                .and_then(|pid| link_codes.get(pid));
+            obj.insert(
+                "link_code".to_string(),
+                code.map(|c| serde_json::Value::String(c.clone()))
+                    .unwrap_or(serde_json::Value::Null),
+            );
         }
     }
     Ok(ok(
@@ -550,7 +743,8 @@ async fn studio_products(
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<J> {
     let _ = aff(&st.pool, &auth.user_id).await?;
-    let mut ps = product_json(&st.pool, None).await?;
+    let (per_page, offset) = page_params(&q);
+    let (mut ps, products_total) = product_json(&st.pool, None, per_page, offset).await?;
     let query = q.get("q").cloned().unwrap_or_default().to_lowercase();
     let suggestions: Vec<String> = ps
         .iter()
@@ -601,7 +795,9 @@ async fn studio_products(
         .cloned()
         .collect();
     Ok(ok(
-        serde_json::json!({"products":ps,"suggestions":suggestions,"compare":compared}),
+        serde_json::json!({"products":ps,"suggestions":suggestions,"compare":compared,
+            "total":products_total,"per_page":per_page,
+            "page":offset / per_page + 1}),
     ))
 }
 fn levenshtein(a: &str, b: &str) -> usize {
@@ -646,12 +842,21 @@ async fn make_link(
     // create-link endpoint. Existing links keep working.
     crate::routes::affiliate::require_program_enabled(pool, "creating a new link").await?;
     let p = sqlx::query(
-        "SELECT price,stock FROM products WHERE id=? AND deleted=0 AND status='active'",
+        "SELECT price,stock,category FROM products WHERE id=? AND deleted=0 AND status='active'",
     )
     .bind(pid)
     .fetch_optional(pool)
     .await?
     .ok_or_else(|| ApiError::NotFound(format!("product {pid} not found")))?;
+    // P1 #11: ineligible product/category cannot be promoted.
+    let category: Option<String> = p.try_get("category").ok().flatten();
+    if !crate::routes::affiliate::product_eligible(pool, Some(pid), category.as_deref())
+        .await?
+    {
+        return Err(ApiError::Forbidden(
+            "this product is not eligible for affiliate promotion".into(),
+        ));
+    }
     for _ in 0..5 {
         let id = Uuid::new_v4().to_string();
         let code = new_code();
@@ -695,8 +900,8 @@ async fn bulk_links(
         .map(|l| {
             format!(
                 "{},{}\n",
-                l["product_id"].as_str().unwrap_or(""),
-                l["path"].as_str().unwrap_or("")
+                csv_cell(l["product_id"].as_str().unwrap_or(""), false),
+                csv_cell(l["path"].as_str().unwrap_or(""), false)
             )
         })
         .collect::<String>();
@@ -833,8 +1038,17 @@ async fn simulator(
     ))
 }
 async fn statement_data(pool: &SqlitePool, id: &str) -> Result<serde_json::Value> {
-    let rows=sqlx::query("SELECT id,order_ref,product_name,amount_taka,status,created_at FROM affiliate_commissions WHERE affiliate_id=? ORDER BY created_at DESC LIMIT 500").bind(id).fetch_all(pool).await?;
-    let total:i64=sqlx::query_scalar("SELECT COALESCE(SUM(amount_taka),0) FROM affiliate_commissions WHERE affiliate_id=? AND status IN('pending','approved','paid')").bind(id).fetch_one(pool).await?;
+    // Freeze/adjust-effective amounts, same formula as the
+    // balance (affiliate.rs commission_effective_expr):
+    // amount + signed adjustments - frozen withholding), so the
+    // statement rows, its total, the dashboard and the partner
+    // stats all agree. Rejected/reversed rows stay raw.
+    let eff = format!(
+        "CASE WHEN c.status IN ('pending','approved','paid') THEN {} ELSE c.amount_taka END",
+        crate::routes::affiliate::commission_effective_expr("c")
+    );
+    let rows=sqlx::query(&format!("SELECT c.id,c.order_ref,c.product_name,{eff} AS amount_taka,c.status,c.created_at FROM affiliate_commissions c WHERE c.affiliate_id=? ORDER BY c.created_at DESC LIMIT 500")).bind(id).fetch_all(pool).await?;
+    let total:i64=sqlx::query_scalar(&format!("SELECT COALESCE(SUM({eff}),0) FROM affiliate_commissions c WHERE c.affiliate_id=? AND c.status IN('pending','approved','paid')")).bind(id).fetch_one(pool).await?;
     Ok(
         serde_json::json!({"total_taka":total,"rows":rows_json(&rows,&["id","order_ref","product_name","amount_taka","status","created_at"]),
   "print_note":"Browser print theke PDF save korun."}),
@@ -847,25 +1061,16 @@ async fn statement(State(st): State<AppState>, auth: AuthUser) -> Result<J> {
 async fn statement_csv(State(st): State<AppState>, auth: AuthUser) -> Result<Response> {
     let (id, _, _) = aff(&st.pool, &auth.user_id).await?;
     let d = statement_data(&st.pool, &id).await?;
-    fn csv_cell(v: &str) -> String {
-        let v = v.replace(['\r', '\n'], " ");
-        let v = if v.starts_with(['=', '+', '-', '@', '\t']) {
-            format!("'{v}")
-        } else {
-            v
-        };
-        format!("\"{}\"", v.replace('"', "\"\""))
-    }
     let mut csv = "id,order_ref,product,amount_taka,status,created_at\n".to_string();
     for r in d["rows"].as_array().unwrap() {
         csv += &format!(
             "{},{},{},{},{},{}\n",
-            csv_cell(r["id"].as_str().unwrap_or("")),
-            csv_cell(r["order_ref"].as_str().unwrap_or("")),
-            csv_cell(r["product_name"].as_str().unwrap_or("")),
+            csv_cell(r["id"].as_str().unwrap_or(""), true),
+            csv_cell(r["order_ref"].as_str().unwrap_or(""), true),
+            csv_cell(r["product_name"].as_str().unwrap_or(""), true),
             r["amount_taka"],
-            csv_cell(r["status"].as_str().unwrap_or("")),
-            csv_cell(r["created_at"].as_str().unwrap_or(""))
+            csv_cell(r["status"].as_str().unwrap_or(""), true),
+            csv_cell(r["created_at"].as_str().unwrap_or(""), true)
         );
     }
     Ok((
@@ -888,7 +1093,12 @@ async fn statement_csv(State(st): State<AppState>, auth: AuthUser) -> Result<Res
 // queued in affiliate_webhook_deliveries and POSTed as JSON with:
 //   X-Nook-Event:     order | commission | test
 //   X-Nook-Delivery:  delivery id (receiver-side dedupe key)
+//   X-Nook-Timestamp: unix seconds at send time (replay window)
+//   X-Nook-Signature-V2: sha256=<hex HMAC-SHA256(secret,
+//                        "{timestamp}.{raw body}")> — verify this
+//                        and reject stale timestamps
 //   X-Nook-Signature: sha256=<hex HMAC-SHA256(secret, raw body)>
+//                        (legacy, kept one release for migration)
 // The secret is returned exactly once, at creation, and never by
 // any list/read endpoint. Delivery: 5s timeout, no redirects,
 // up to 5 attempts with exponential backoff (1m, 2m, 4m, 8m);
@@ -1230,11 +1440,25 @@ async fn deliver_webhook(pool: &SqlitePool, delivery_id: &str) {
         }
         let secret: String = row.try_get("secret").map_err(|e| e.to_string())?;
         let event: String = row.try_get("event").map_err(|e| e.to_string())?;
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
         let resp = client
             .post(&url)
             .header(header::CONTENT_TYPE, "application/json")
             .header("x-nook-event", &event)
             .header("x-nook-delivery", delivery_id)
+            .header("x-nook-timestamp", timestamp.to_string())
+            .header(
+                "x-nook-signature-v2",
+                format!(
+                    "sha256={}",
+                    webhook_signature(&secret, &format!("{timestamp}.{payload}"))
+                ),
+            )
+            // Legacy raw-body signature, kept one release so existing
+            // receivers keep verifying while they migrate to V2.
             .header(
                 "x-nook-signature",
                 format!("sha256={}", webhook_signature(&secret, &payload)),
@@ -1409,7 +1633,7 @@ async fn create_webhook(
     });
     Ok(ok(
         serde_json::json!({"id":wid,"url":url,"events":events.join(","),"secret":secret,
-         "signature_header":"X-Nook-Signature: sha256=<hex HMAC-SHA256(secret, raw body)>",
+         "signature_header":"X-Nook-Signature-V2: sha256=<hex HMAC-SHA256(secret, \"{X-Nook-Timestamp}.{raw body}\")> (legacy X-Nook-Signature over raw body kept one release)",
          "note":"Secret save korun, abar dekhano hobe na. Test delivery pathano hocche; fail hole queue theke retry hobe."}),
     ))
 }
@@ -1536,7 +1760,7 @@ async fn revoke_login(
     sqlx::query("UPDATE affiliate_login_history SET revoked_at=datetime('now') WHERE id=? AND affiliate_id=?").bind(&id).bind(&aid).execute(&st.pool).await?;
     Ok(ok(serde_json::json!({"revoked":true})))
 }
-async fn partner_aff(pool: &SqlitePool, h: &HeaderMap) -> Result<String> {
+async fn partner_aff(pool: &SqlitePool, h: &HeaderMap, write: bool) -> Result<String> {
     let token = h
         .get(header::AUTHORIZATION)
         .and_then(|x| x.to_str().ok())
@@ -1550,8 +1774,14 @@ async fn partner_aff(pool: &SqlitePool, h: &HeaderMap) -> Result<String> {
     check_rate("affiliate-partner-api-global", "all", 1200)?;
     // Shared resolver: SHA-256 hash, 90-day expiry, affiliate
     // approved, user not suspended, last_used_at stamped.
-    let (_token_id, affiliate_id) =
+    let (_token_id, affiliate_id, scope) =
         crate::routes::affiliate::resolve_partner_token(pool, token.trim()).await?;
+    // P1 #10: read_only tokens cannot write (create links).
+    if write && scope != "read_write" {
+        return Err(ApiError::Forbidden(
+            "this partner token is read_only; mint a read_write token to create links".into(),
+        ));
+    }
     Ok(affiliate_id)
 }
 async fn partner_products(
@@ -1559,19 +1789,23 @@ async fn partner_products(
     h: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<J> {
-    let _ = partner_aff(&st.pool, &h).await?;
-    let mut ps = product_json(&st.pool, None).await?;
+    let _ = partner_aff(&st.pool, &h, false).await?;
+    let (per_page, offset) = page_params(&q);
+    let (mut ps, products_total) = product_json(&st.pool, None, per_page, offset).await?;
     if q.get("hot").map(|x| x == "1").unwrap_or(false) {
         ps.truncate(10)
     }
-    Ok(ok(serde_json::json!({"products":ps})))
+    Ok(ok(
+        serde_json::json!({"products":ps,"total":products_total,
+            "per_page":per_page,"page":offset / per_page + 1}),
+    ))
 }
 async fn partner_create_link(
     State(st): State<AppState>,
     h: HeaderMap,
     Json(b): Json<serde_json::Value>,
 ) -> Result<J> {
-    let aid = partner_aff(&st.pool, &h).await?;
+    let aid = partner_aff(&st.pool, &h, true).await?;
     let pid =
         s(&b, "product_id").ok_or_else(|| ApiError::BadRequest("product_id required".into()))?;
     Ok(ok(make_link(
@@ -1585,7 +1819,7 @@ async fn partner_create_link(
     .await?))
 }
 async fn partner_orders(State(st): State<AppState>, h: HeaderMap) -> Result<J> {
-    let aid = partner_aff(&st.pool, &h).await?;
+    let aid = partner_aff(&st.pool, &h, false).await?;
     let rows=sqlx::query("SELECT order_id,order_total_taka,status,created_at FROM affiliate_conversions WHERE affiliate_id=? ORDER BY created_at DESC LIMIT 100").bind(&aid).fetch_all(&st.pool).await?;
     Ok(ok(
         serde_json::json!({"orders":rows_json(&rows,&["order_id","order_total_taka","status","created_at"])}),
@@ -1842,6 +2076,8 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+            sqlx::query("INSERT INTO user_email_verification(user_id,email,verified_at,method) VALUES(?,?,datetime('now'),'password')")
+                .bind(id).bind(format!("{id}@t.test")).execute(&pool).await.unwrap();
         }
         sqlx::query("INSERT INTO stores(id,owner_user_id,name,slug,status) VALUES('st1','seller1','Shop','shop','active')").execute(&pool).await.unwrap();
         sqlx::query("INSERT OR IGNORE INTO categories(id,name) VALUES('beauty','Beauty')")
@@ -1978,6 +2214,8 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+            sqlx::query("INSERT INTO user_email_verification(user_id,email,verified_at,method) VALUES(?,?,datetime('now'),'password')")
+                .bind(id).bind(format!("{id}@t.test")).execute(&pool).await.unwrap();
         }
         sqlx::query("INSERT INTO stores(id,owner_user_id,name,slug,status) VALUES('st1','seller1','Shop','shop','active')").execute(&pool).await.unwrap();
         sqlx::query("INSERT OR IGNORE INTO categories(id,name) VALUES('beauty','Beauty')")
@@ -2188,6 +2426,8 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+            sqlx::query("INSERT INTO user_email_verification(user_id,email,verified_at,method) VALUES(?,?,datetime('now'),'password')")
+                .bind(id).bind(format!("{id}@t.test")).execute(&pool).await.unwrap();
         }
         sqlx::query("INSERT INTO stores(id,owner_user_id,name,slug,status) VALUES('swst','swsell','Shop','swshop','active')").execute(&pool).await.unwrap();
         sqlx::query("INSERT OR IGNORE INTO categories(id,name) VALUES('beauty','Beauty')")

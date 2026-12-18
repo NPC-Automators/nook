@@ -14,16 +14,41 @@
 <meta name="twitter:description" content="Affiliate shop on Nook Market — hand-picked products for buyers in Bangladesh. Prices are shown in taka (BDT).">
 <meta name="twitter:image" content="https://nook.npcautomators.com/icons/og-image.png">
 <title>Affiliate Shop — Nook</title><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/market-assets/market.css"></head>
-<body><main class="wrap" id="shop"><p>Loading...</p><noscript><p>This affiliate shop needs JavaScript to load its products. Browse <a href="/commerce.html?view=affiliate">Nook Market affiliate programme</a> instead.</p></noscript></main><script>
+<body>
+<a class="skip" href="#shop" id="shop-skip">Skip to content</a>
+<main class="shop-wrap" id="shop" tabindex="-1"><p class="shop-status" role="status">Loading…</p><noscript><p>This affiliate shop needs JavaScript to load its products. Browse <a href="/commerce.html?view=affiliate">Nook Market affiliate programme</a> instead.</p></noscript></main>
+<style>
+.shop-wrap{max-width:1100px;margin:0 auto;padding:24px 16px 48px;font-family:Jakarta,system-ui,sans-serif;color:var(--ink)}
+.shop-wrap h1{font-size:28px;margin:8px 0}
+.shop-bio{color:var(--muted);max-width:65ch}
+.shop-cover{width:100%;max-height:320px;object-fit:cover;border-radius:16px}
+.shop-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;margin-top:20px}
+.shop-card{border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;background:#fff}
+.shop-card img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;background:var(--tile)}
+.shop-card h2{font-size:15px;margin:0;line-height:1.35}
+.shop-price{font-size:18px;font-weight:800;color:var(--red-text);margin:0}
+.shop-meta{color:var(--muted);font-size:13px;margin:0}
+.shop-buy{margin-top:auto;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;border-radius:999px;background:linear-gradient(135deg,#FF641F,#F45116);color:#fff;font-weight:800;text-decoration:none}
+.shop-status{color:var(--muted)}
+.shop-empty{border:1px dashed var(--line);border-radius:14px;padding:28px;text-align:center;color:var(--muted)}
+</style>
+<script>
 const slug=location.pathname.split('/').filter(Boolean).pop();
+const bn=(()=>{try{return localStorage.getItem('nook-market-store-language')==='bn'}catch(e){return false}})();
+document.documentElement.lang=bn?'bn':'en';
+const T=(en,b)=>bn?b:en;
+const digits=v=>bn?String(v).replace(/[0-9]/g,d=>'০১২৩৪৫৬৭৮৯'[d]):String(v);
+document.getElementById('shop-skip').textContent=T('Skip to content','মূল বিষয়ে যান');
 const pslug=p=>{const s=String(p.name||'product').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80).replace(/-+$/,'')||'product';return '/product/'+s+'-'+encodeURIComponent(p.id)};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-fetch('/api/v1/public/affiliate-shop/'+encodeURIComponent(slug)).then(r=>r.json()).then(j=>{const d=j.data;
+fetch('/api/v1/public/affiliate-shop/'+encodeURIComponent(slug)).then(r=>{if(!r.ok)throw new Error('not found');return r.json()}).then(j=>{const d=j.data;
 document.title=d.title+' — Nook';var md=document.querySelector('meta[name="description"]');if(md&&d.bio)md.setAttribute('content',d.bio);var cn=document.querySelector('link[rel="canonical"]');if(cn)cn.setAttribute('href',location.origin+'/shop/'+encodeURIComponent(d.slug||slug));
-document.getElementById('shop').innerHTML='<h1>'+esc(d.title)+'</h1><p>'+esc(d.bio)+'</p>'+
-(d.cover_url?'<img alt="'+esc(d.title)+'" src="'+esc(d.cover_url)+'" style="width:100%;max-height:320px;object-fit:cover;border-radius:16px">':'')+
-'<div class="grid">'+d.products.map(p=>'<article class="card">'+(p.image_path?'<img alt="'+esc(p.name)+'" loading="lazy" src="'+esc(p.image_path)+'">':'')+
-'<h3>'+esc(p.name)+'</h3><p class="price">৳'+p.price+'</p><p>Stock '+p.stock+' · Rating '+p.rating+'</p>'+
-'<a class="btn" href="'+pslug(p)+'?ref='+encodeURIComponent(d.affiliate_code)+'">Kintun</a></article>').join('')+'</div>';
-}).catch(()=>document.getElementById('shop').innerHTML='<h1>Shop paoa jay nai</h1>');
+const products=Array.isArray(d.products)?d.products:[];
+document.getElementById('shop').innerHTML='<h1>'+esc(d.title)+'</h1>'+(d.bio?'<p class="shop-bio">'+esc(d.bio)+'</p>':'')+
+(d.cover_url?'<img class="shop-cover" alt="'+esc(d.title)+'" src="'+esc(d.cover_url)+'">':'')+
+(products.length?'<div class="shop-grid">'+products.map(p=>'<article class="shop-card">'+(p.image_path?'<img alt="'+esc(p.name)+'" loading="lazy" src="'+esc(p.image_path)+'">':'')+
+'<h2>'+esc(p.name)+'</h2><p class="shop-price">৳'+digits(Number(p.price).toLocaleString('en-BD'))+'</p><p class="shop-meta">'+T('Stock','স্টক')+' '+digits(p.stock)+' · '+T('Rating','রেটিং')+' '+digits(p.rating)+'</p>'+
+'<a class="shop-buy" href="'+(p.link_code?'/api/v1/affiliate/track/'+encodeURIComponent(p.link_code):pslug(p))+'">'+T('Buy now','এখনই কিনুন')+'</a></article>').join('')+'</div>'
+:'<p class="shop-empty">'+T('No products in this shop yet.','এই দোকানে এখনো কোনো পণ্য নেই।')+'</p>');
+}).catch(()=>{document.getElementById('shop').innerHTML='<h1>'+T('Shop not found','দোকানটি পাওয়া যায়নি')+'</h1><p class="shop-status">'+T('This affiliate shop may have moved or closed.','এই অ্যাফিলিয়েট দোকানটি সরে গেছে বা বন্ধ হয়ে গেছে।')+' <a href="/">'+T('Back to Nook Market','নুক মার্কেটে ফিরুন')+'</a></p>'});
 </script></body></html>

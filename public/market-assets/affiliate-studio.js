@@ -15,18 +15,24 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   };
+  var inflight = {};
   function api(p, o) {
     o = o || {};
-    return fetch(p, {
+    var method = o.method || "GET";
+    var key = method === "GET" ? null : method + " " + p + " " + JSON.stringify(o.body || {});
+    if (key && inflight[key]) return inflight[key];
+    var promise = fetch(p, {
       method: o.method || "GET",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token() },
       body: o.body ? JSON.stringify(o.body) : undefined,
     }).then(function (r) {
       return r.json().then(function (j) {
-        if (!r.ok) throw new Error(j.error || "failed");
+        if (!r.ok) { var m = (j && j.error && (j.error.message || j.error)) || "failed"; throw new Error(typeof m === "string" ? m : "failed"); }
         return j.data;
       });
     });
+    if (key) { inflight[key] = promise; promise.then(function () { delete inflight[key]; }, function () { delete inflight[key]; }); }
+    return promise;
   }
   // Inline success/error feedback next to the control that was used.
   function fb(anchor, msg, ok) {

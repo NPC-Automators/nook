@@ -21,10 +21,10 @@
 //! Dhaka day returns 409 with the standard `{"error": {...}}` envelope.
 //!
 //! # Delivery grant
-//! Confirm-delivery grants +5 (`DELIVERY_AMOUNT`). The trigger is the
-//! seller marking an order `delivered` — see
-//! [`grant_delivery_coins`], called from the seller status endpoint
-//! (FX-B4). It is once per order, guarded by an existing-grant check.
+//! Confirm-delivery grants +5 (`DELIVERY_AMOUNT`). The trigger is
+//! the buyer confirming receipt (order `completed`) — a seller
+//! marking `delivered` alone is seller-attested and grants
+//! nothing. Once per order, guarded by an existing-grant check.
 //!
 //! # Review grant
 //! A submitted product review grants +5 (`REVIEW_AMOUNT`), once per
@@ -51,7 +51,10 @@ use crate::models::{de_limit, de_page, de_per_page_opt, ApiResponse, Paginated, 
 use crate::ratelimit::{check_rate, limits::COIN_EXCHANGE_PER_MIN};
 use crate::state::AppState;
 
-use super::cart::{coins_balance as spendable_balance, expired_coins as expired_coins_sum};
+use super::cart::{
+    coins_balance as spendable_balance, expired_coins as expired_coins_sum,
+    spend_lot_earliest_expiry,
+};
 
 /// Daily check-in grant (frontend rule): +20 coins.
 pub const CHECKIN_AMOUNT: i64 = 20;
@@ -268,16 +271,14 @@ pub(crate) async fn grant_delivery_coins(
     if !crate::auth::email_is_verified_conn(&mut **tx, user_id).await? {
         return Ok(false);
     }
-    // Security scan 2026-12-16 P1-2 (wash trade): no delivery coins
-    // unless the order really reached delivered/completed AND the
-    // buyer is not the store owner (self-purchase earns nothing).
-    // Both callers flip the status in this same transaction first
-    // (seller delivered / buyer confirm-receipt), so the in-tx read
-    // sees the new status.
+    // No delivery coins on seller-attested delivery: only a
+    // completed order (buyer confirm-receipt = COD collected)
+    // grants, and never for a self-purchase. The seller-delivered
+    // caller therefore no-ops; confirm-receipt grants.
     let eligible: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM orders o LEFT JOIN stores s ON s.id = o.store_id \
          WHERE o.id = ? AND o.user_id = ? \
-           AND o.status IN ('delivered', 'completed') \
+           AND o.status = 'completed' \
            AND (s.owner_user_id IS NULL OR s.owner_user_id <> o.user_id)",
     )
     .bind(order_id)
@@ -334,7 +335,7 @@ pub(crate) async fn grant_review_coins(
         return Ok(false);
     }
     // Security scan 2026-12-16 P1-2 (wash trade): review coins only
-    // for a verified purchase — a delivered/completed order by the
+    // for a verified purchase — a completed order by the
     // author containing the reviewed product, from a store the
     // author does not own. A review with no such order (or of the
     // author's own product) still posts; it just earns no coins.
@@ -345,7 +346,7 @@ pub(crate) async fn grant_review_coins(
          JOIN order_items oi ON oi.product_id = r.product_id \
          JOIN orders o ON o.id = oi.order_id \
          WHERE r.id = ? AND r.user_id = ? AND o.user_id = ? \
-           AND o.status IN ('delivered', 'completed') \
+           AND o.status = 'completed' \
            AND (s.owner_user_id IS NULL OR s.owner_user_id <> ?)",
     )
     .bind(review_id)
@@ -593,6 +594,21 @@ async fn do_exchange_once(
             "could not issue an exchange coupon".into(),
         )));
     }
+    // Coupons OFF (owner decision, migration 055): coin-exchange
+    // must not mint an active coupon while OFF. Checked inside
+    // the tx after the write-first insert; rollback un-mints it
+    // and no coins move.
+    let coupons_on: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM platform_settings WHERE key = 'coupons_enabled'",
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if !matches!(coupons_on.as_deref(), Some("1") | Some("true")) {
+        tx.rollback().await?;
+        return Ok(ExchangeAttempt::Rejected(ApiError::Conflict(
+            "coupons are currently off; coin exchange is unavailable".into(),
+        )));
+    }
     let current = spendable_balance(&mut *tx, user_id).await?;
     if current < coins {
         tx.rollback().await?;
@@ -600,6 +616,26 @@ async fn do_exchange_once(
             "insufficient coins balance (have {current}, need {coins})"
         ))));
     }
+    // Anti-laundering: the coupon inherits the earliest expiry
+    // of the coin lots funding it, capped at the normal 30 days
+    // — exchanging coins that expire tomorrow must not mint a
+    // fresh 30-day coupon.
+    let lot_expiry = spend_lot_earliest_expiry(&mut *tx, user_id, coins).await?;
+    let coupon_expires_at = match lot_expiry {
+        Some(exp) if exp < coupon_expires_at => exp,
+        _ => coupon_expires_at,
+    };
+    if coupon_expires_at <= Utc::now().format("%Y-%m-%d %H:%M:%S").to_string() {
+        tx.rollback().await?;
+        return Ok(ExchangeAttempt::Rejected(ApiError::Conflict(
+            "these coins have expired".into(),
+        )));
+    }
+    sqlx::query("UPDATE product_coupons SET expires_at = ? WHERE id = ?")
+        .bind(&coupon_expires_at)
+        .bind(&coupon_id)
+        .execute(&mut *tx)
+        .await?;
     let new_balance = current - coins;
     // Spend leg: reason 'redeem' (the ledger's CHECK allows
     // checkin/order/delivery/redeem/refund/bonus); the exchange itself
@@ -693,8 +729,27 @@ mod tests {
         let pool = connect_and_migrate(&url)
             .await
             .expect("migrations must run");
+        // Coupon tests run with coupons ON; production default
+        // is OFF (migration 055), covered by its own test.
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value) VALUES ('coupons_enabled', '1') \
+             ON CONFLICT(key) DO UPDATE SET value = '1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u1','a@t','x','A','buyer')")
             .execute(&pool).await.unwrap();
+        // Earn/claim gates require a proven inbox for post-cutoff
+        // accounts (P1-15); the fixture buyer is verified. The
+        // unverified path has its own test flipping this row.
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+             VALUES ('u1', 'a@t', datetime('now'), 'email_token')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         (pool, TestDir(dir))
     }
 
@@ -1125,8 +1180,8 @@ mod tests {
         let (pool, _dir) = test_pool().await;
         seed_coins(&pool, 100).await;
         sqlx::query(
-            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
-             VALUES ('u1', 'a@t', NULL, 'password')",
+            "UPDATE user_email_verification SET verified_at = NULL, method = 'password' \
+             WHERE user_id = 'u1'",
         )
         .execute(&pool)
         .await
@@ -1196,4 +1251,27 @@ mod tests {
         );
         assert!(parsed < now + Duration::days(30 * months + 40));
     }
+    #[tokio::test]
+    async fn exchange_blocked_while_coupons_off() {
+        let (pool, _dir) = test_pool().await;
+        seed_coins(&pool, 500).await;
+        sqlx::query(
+            "UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let err = do_exchange(&pool, "u1", 100).await.unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        // No coupon minted, no coins spent. (Migration 012 seeds
+        // the two expired hero coupons, so count only EXCH- rows.)
+        let coupons: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE code LIKE 'EXCH-%'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(coupons, 0);
+        assert_eq!(balance(&pool, "u1").await.unwrap(), 500);
+    }
+
 }

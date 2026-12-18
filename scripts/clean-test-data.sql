@@ -2,7 +2,12 @@
 -- Removes every row created by smoke-test accounts (email LIKE
 -- 'smoke-%@nook.test') and their stores/products/orders, in dependency
 -- order. Leaves categories (302) and migrations untouched.
--- Usage: sqlite3 backend/nook.db < scripts/clean-test-data.sql
+-- Usage (ISOLATED COPY ONLY — never the live DB):
+--   cp <db-copy> /tmp/nook-clean-test.db
+--   sqlite3 /tmp/nook-clean-test.db < scripts/clean-test-data.sql
+-- Scan 2026-12-18 (Ops): the old usage line pointed straight at
+-- backend/nook.db; this file DELETEs rows (incl. a full
+-- order_number_counters reset), so it must never be run live.
 -- Then delete any files under backend/uploads/ (test uploads only).
 DELETE FROM dispute_messages WHERE dispute_id IN (SELECT id FROM disputes WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'smoke-%@nook.test'));
 DELETE FROM disputes WHERE user_id IN (SELECT id FROM users WHERE email LIKE 'smoke-%@nook.test');

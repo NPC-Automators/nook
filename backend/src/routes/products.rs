@@ -3643,6 +3643,9 @@ async fn get_product(
     let product_stock = summary.stock;
     for v in &mut variants {
         v.stock = v.stock.min(product_stock);
+        // A negative delta larger than the price must not serve a
+        // negative variant price (checkout floors unit price at 0).
+        v.price_delta = v.price_delta.max(-summary.price.max(0));
     }
     let attributes = sqlx::query_as::<_, crate::models::product::ProductAttribute>(
         "SELECT key, value FROM product_attributes WHERE product_id = ? ORDER BY key",
@@ -3674,18 +3677,26 @@ async fn get_product(
         rating: store_row.try_get("rating")?,
         followers: store_row.try_get("followers")?,
     };
-    // Coupons applicable to this product: its own product-scope coupons,
-    // its store's store-scope coupons, and sitewide ones (active, unexpired).
+    // Coupons applicable to this product: its own product-scope and
+    // its store's store-scope coupons (active, unexpired). AFF
+    // affiliate codes and user-bound coin coupons are never public
+    // PDP coupons, and sitewide platform coupons list only while
+    // coupons are ON (owner decision: OFF, migration 055).
+    let platform_coupons_on = super::orders::coupons_enabled(&state.pool).await;
     let coupons: Vec<ProductCoupon> = sqlx::query_as(
         "SELECT id, code, kind, percent, off, min_spend, scope, max_discount, expires_at \
          FROM product_coupons WHERE active = 1 \
          AND (expires_at IS NULL OR expires_at > datetime('now')) \
+         AND UPPER(code) NOT LIKE 'AFF-%' \
+         AND NOT EXISTS (SELECT 1 FROM user_coupons uc \
+                         WHERE uc.coupon_id = product_coupons.id) \
          AND ((scope = 'product' AND product_id = ?) \
            OR (scope = 'store' AND store_id = ?) \
-           OR scope = 'sitewide') ORDER BY code",
+           OR (scope = 'sitewide' AND ? = 1)) ORDER BY code",
     )
     .bind(&id)
     .bind(&summary.store_id)
+    .bind(i64::from(platform_coupons_on))
     .fetch_all(&state.pool)
     .await?;
     let summary_review = review_summary(&state.pool, &id).await?;
@@ -4957,6 +4968,21 @@ fn validate_review_text(title: Option<&str>, body: Option<&str>) -> Result<()> {
     Ok(())
 }
 
+/// Best-effort stored store-rating recompute after a review
+/// create/edit commits (slice_b4 owns the rating rule; the product
+/// rating is already recomputed in-transaction).
+async fn recompute_store_rating_for_product(pool: &sqlx::SqlitePool, product_id: &str) {
+    if let Ok(Some(store_id)) = sqlx::query_scalar::<_, String>(
+        "SELECT store_id FROM products WHERE id = ?",
+    )
+    .bind(product_id)
+    .fetch_optional(pool)
+    .await
+    {
+        let _ = super::slice_b4::recompute_store_rating(pool, &store_id).await;
+    }
+}
+
 async fn create_review(
     State(state): State<AppState>,
     Path(product_id): Path<String>,
@@ -5074,6 +5100,7 @@ async fn create_review(
     // together — a posted review is visible on tiles immediately.
     recompute_product_rating(&mut tx, &product_id).await?;
     tx.commit().await?;
+    recompute_store_rating_for_product(&state.pool, &product_id).await;
     let review = review_row_or_404(&state.pool, &id).await?;
     Ok((StatusCode::CREATED, Json(ApiResponse::new(review))))
 }
@@ -5137,6 +5164,7 @@ async fn update_review(
     .await?;
     recompute_product_rating(&mut tx, &review.product_id).await?;
     tx.commit().await?;
+    recompute_store_rating_for_product(&state.pool, &review.product_id).await;
     Ok(Json(ApiResponse::new(
         review_row_or_404(&state.pool, &id).await?,
     )))
@@ -5209,6 +5237,10 @@ mod tests {
 
     async fn fixture(pool: &sqlx::SqlitePool) {
         sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u-buyer', 'b@t.test', 'x', 'Buyer One', 'buyer')")
+            .execute(pool).await.unwrap();
+        // Review-coin grants require a proven inbox for
+        // post-cutoff accounts (P1-15); the fixture buyer is verified.
+        sqlx::query("INSERT INTO user_email_verification (user_id, email, verified_at, method) VALUES ('u-buyer', 'b@t.test', datetime('now'), 'email_token')")
             .execute(pool).await.unwrap();
         sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u-other', 'o@t.test', 'x', 'Other One', 'buyer')")
             .execute(pool).await.unwrap();
@@ -9259,6 +9291,14 @@ mod tests {
         sqlx::query(
             "INSERT INTO users (id, email, password_hash, name, role) \
              VALUES ('u-parallel-review', 'p@t.test', 'x', 'Parallel Buyer', 'buyer')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Verified inbox, or the review-coin grant is skipped (P1-15).
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+             VALUES ('u-parallel-review', 'p@t.test', datetime('now'), 'email_token')",
         )
         .execute(&pool)
         .await

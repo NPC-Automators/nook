@@ -937,16 +937,33 @@ async function holdUnselectedLines(onlyKeys = null) {
   const held = heldCartLines();
   for (const line of allCartLines()) {
     if (keep.has(cartLineKey(line))) continue;
-    try {
-      await c.store.removeFromCart(line.product_id, line.variant_id ?? undefined);
+    /* Scan 2026-12-18 P1 #13: persist the held entry BEFORE removing
+       the line from the server cart. The stash used to be written only
+       after the whole loop, so a failure (or tab close) mid-loop lost
+       every already-removed line forever. On a removal failure the
+       just-added entry is rolled back (the line is still in the cart,
+       so restoring it later would duplicate qty) and persisted again. */
+    const existing = held.find((h) => h.product_id === line.product_id && (h.variant_id ?? "") === (line.variant_id ?? ""));
+    if (!existing) {
       /* L20 FIX-FE2: remember WHY the line is held. Checkout-selected
          (onlyKeys null) holds lines the buyer deselected — they stay
          deselected after restore. Buy Now / Buy-from-store (onlyKeys
          set) force-hold lines the buyer never deselected — restore
          re-selects those, as before. */
-      if (!held.some((h) => h.product_id === line.product_id && (h.variant_id ?? "") === (line.variant_id ?? "")))
-        held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty, deselected: onlyKeys === null });
-    } catch (e) { notify(t("Couldn't set aside " + (line.product_name || "an item") + ": " + apiErrorMessage(e), "আলাদা রাখা যায়নি " + (line.product_name || "একটি পণ্য") + ": " + apiErrorMessage(e))); return false; }
+      held.push({ product_id: line.product_id, variant_id: line.variant_id ?? null, qty: line.qty, deselected: onlyKeys === null });
+      write("held-cart-lines", held);
+    }
+    try {
+      await c.store.removeFromCart(line.product_id, line.variant_id ?? undefined);
+    } catch (e) {
+      if (!existing) {
+        const i = held.findIndex((h) => h.product_id === line.product_id && (h.variant_id ?? "") === (line.variant_id ?? ""));
+        if (i >= 0) held.splice(i, 1);
+        write("held-cart-lines", held);
+      }
+      notify(t("Couldn't set aside " + (line.product_name || "an item") + ": " + apiErrorMessage(e), "আলাদা রাখা যায়নি " + (line.product_name || "একটি পণ্য") + ": " + apiErrorMessage(e)));
+      return false;
+    }
   }
   write("held-cart-lines", held);
   try { const fresh = await c.store.getCart(); syncLocalCart(fresh); serverCart = fresh; } catch { /* cart refreshes on next paint */ }
@@ -958,7 +975,8 @@ async function restoreHeldLines() {
   const c = await loadCommerce();
   const remaining = [];
   heldRestoreFailed = 0;
-  for (const h of held) {
+  for (let hi = 0; hi < held.length; hi++) {
+    const h = held[hi];
     try {
       await c.store.addToCart(h.product_id, h.qty, h.variant_id ?? undefined);
       /* L20 FIX-FE2: restore the selection state the line had when
@@ -969,6 +987,9 @@ async function restoreHeldLines() {
       const key = `${h.product_id}|${h.variant_id ?? ""}`;
       cartSelectionKnown.add(key);
       if (h.deselected) cartSelection.delete(key); else cartSelection.add(key);
+      /* Persist progress per line: a tab close mid-restore must not
+         re-add already-restored lines (qty would double) next visit. */
+      write("held-cart-lines", [...remaining, ...held.slice(hi + 1)]);
     }
     catch { remaining.push(h); heldRestoreFailed++; }
   }
@@ -2484,7 +2505,7 @@ function richCard(entry, priority = false) {
   const rawTagline = stripProvenance(entry.description ?? "").split(". ")[0];
   const norm = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const tagline = rawTagline && norm(rawTagline).startsWith(norm(entry.name).slice(0, 24)) ? "" : rawTagline;
-  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, priority ? 'fetchpriority="high"' : 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="ad-label">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}${available(entry) ? `<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="${t(`Add ${esc(entry.name)} to cart`, `${esc(entry.name)} কার্টে যোগ করুন`)}">${ico("shopping-cart-simple")}</button>` : `<span class="ad-label">${local("Out of stock")}</span>`}<span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a><p class="rich-tagline"${tagline ? "" : ' aria-hidden="true"'}>${tagline ? esc(tagline) : "&nbsp;"}</p><p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span>${showStruck(entry, entry.price) ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">${t(`-${entry.discount}%`, `-${bnDigits(entry.discount)}%`)}</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}`, `সাশ্রয় ${cash(save)}`)}</p>` : `<p class="save-line" aria-hidden="true">&nbsp;</p>`}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${local("Free shipping on orders of ৳1,500 or more")}</p>` : `<p class="muted">${deliveryLine()}</p>`}</div></article>`;
+  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, priority ? 'fetchpriority="high"' : 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="promo-tag">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}${available(entry) ? `<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="${t(`Add ${esc(entry.name)} to cart`, `${esc(entry.name)} কার্টে যোগ করুন`)}">${ico("shopping-cart-simple")}</button>` : `<span class="promo-tag">${local("Out of stock")}</span>`}<span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a><p class="rich-tagline"${tagline ? "" : ' aria-hidden="true"'}>${tagline ? esc(tagline) : "&nbsp;"}</p><p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span>${showStruck(entry, entry.price) ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">${t(`-${entry.discount}%`, `-${bnDigits(entry.discount)}%`)}</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}`, `সাশ্রয় ${cash(save)}`)}</p>` : `<p class="save-line" aria-hidden="true">&nbsp;</p>`}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${local("Free shipping on orders of ৳1,500 or more")}</p>` : `<p class="muted">${deliveryLine()}</p>`}</div></article>`;
 }
 /* Council L7 (S-FE-2, E3-P2-2): the server's protection note is a
    fixed English sentence ("Protection starts once the order is
@@ -3736,7 +3757,7 @@ function pdpMobileGallery(entry, galleryImages) {
   const shown = Math.max(0, Math.min(galleryIndex, galleryImages.length - 1));
   return `<div class="pdp-gallery-mobile" aria-label="${local("Product gallery")}">
     <div class="pdp-swipe" id="pdp-swipe">${galleryImages.map((src, i) => `<button type="button" class="pdp-slide" data-do="gallery-slide" data-value="${i}" aria-label="${t(`Product image ${i + 1} of ${galleryImages.length} — ${esc(entry.name)}`, `পণ্যের ছবি ${bnDigits(i + 1)} / ${bnDigits(galleryImages.length)} — ${esc(entry.name)}`)}"><img src="${esc(src)}" alt="${i === 0 ? esc(entry.name) : ""}" width="800" height="800" data-nook-hero="1"${i === 0 && pdpHeroMobile() ? ' fetchpriority="high"' : ' loading="lazy" decoding="async" fetchpriority="low"'}></button>`).join("")}</div>
-    <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="tablist" aria-label="${local("Choose image")}">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" role="tab" aria-label="${t(`Show image ${i + 1}`, `ছবি ${bnDigits(i + 1)} দেখান`)}" aria-selected="${i === shown}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">${t(`${shown + 1} / ${galleryImages.length}`, `${bnDigits(shown + 1)} / ${bnDigits(galleryImages.length)}`)}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">${local("Enlarge")}</button></div>
+    <div class="pdp-gallery-foot"><div class="pdp-gallery-dots" role="group" aria-label="${local("Choose image")}">${galleryImages.map((_, i) => `<button type="button" class="pdp-dot" data-do="gallery-dot" data-value="${i}" aria-label="${t(`Show image ${i + 1}`, `ছবি ${bnDigits(i + 1)} দেখান`)}" aria-pressed="${i === shown}"></button>`).join("")}</div><span class="pdp-gallery-count" id="pdp-gallery-count" aria-live="polite">${t(`${shown + 1} / ${galleryImages.length}`, `${bnDigits(shown + 1)} / ${bnDigits(galleryImages.length)}`)}</span><button type="button" class="quiet pdp-gallery-zoom" data-do="zoom">${local("Enlarge")}</button></div>
   </div>`;
 }
 /* PK-H (#15): sticky buy bar — price + Add to cart / Buy now. It
@@ -5104,7 +5125,7 @@ async function wholesaleCategoryPage() {
     crumb(["Wholesale", url("wholesale")], aeLabel) +
     wholesaleNavHTML(here, deptId) +
     `<h1 class="search-title">${esc(local(aeLabel))}</h1>` +
-    `<div class="wholesale-tabs-wrap"><div class="section-tabs wholesale-tabs" role="tablist"><button type="button" data-do="wholesale-tab" data-value="recommended" aria-pressed="${tab === "recommended"}" class="${tab === "recommended" ? "active" : ""}">${local("Recommended")}</button><button type="button" data-do="wholesale-tab" data-value="brands" aria-pressed="${tab === "brands"}" class="${tab === "brands" ? "active" : ""}">${local("Shop By Brand")}</button></div>` +
+    `<div class="wholesale-tabs-wrap"><div class="section-tabs wholesale-tabs" role="group"><button type="button" data-do="wholesale-tab" data-value="recommended" aria-pressed="${tab === "recommended"}" class="${tab === "recommended" ? "active" : ""}">${local("Recommended")}</button><button type="button" data-do="wholesale-tab" data-value="brands" aria-pressed="${tab === "brands"}" class="${tab === "brands" ? "active" : ""}">${local("Shop By Brand")}</button></div>` +
     `<div class="tile-row-wrap" id="wholesale-row-recommended"${tab === "brands" ? ` hidden` : ""}><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="-1" aria-label="${local("Scroll subcategories left")}" disabled>‹</button><div class="tile-row" role="navigation" aria-label="${local("Subcategories")}">${orderedSubs(deptId, subs).map((child) => `<a class="tile-row-tile" href="${url("search", { department: deptId, sub: child })}">${subTileThumb(deptId, child, "tile-thumb")}<span>${esc(local(child))}</span></a>`).join("")}</div><button type="button" class="tile-arrow" data-do="tile-scroll" data-value="1" aria-label="${local("Scroll subcategories right")}">›</button></div>` +
     `<div class="brand-row" id="wholesale-row-brands"${tab === "recommended" ? ` hidden` : ""}>${brands.length ? brands.map((b) => `<a class="brand-row-tile" href="${url("search", { department: deptId, brand: b })}" aria-label="${esc(b)}"><span class="brand-thumb" aria-hidden="true">${esc(brandInitials(b))}</span></a>`).join("") : `<p class="muted">${local("No brands for this category yet.")}</p>`}</div></div>` +
     `<div class="search-layout">${/* L24 W1 (W4-1): narrow-screen Filters toggle — same collapse as
@@ -7975,7 +7996,7 @@ function similarPanelHTML() {
     return "";
   };
   return `<div class="similar-wrap"><button type="button" class="qv-close" data-do="modal-close" aria-label="${local("Close similar items")}">×</button>
-  <div class="similar-tabs" role="tablist"><button type="button" data-do="similar-tab" data-value="same" aria-pressed="${sim.tab === "same"}">Same items</button><button type="button" data-do="similar-tab" data-value="similar" aria-pressed="${sim.tab === "similar"}">Similar items</button></div>
+  <div class="similar-tabs" role="group"><button type="button" data-do="similar-tab" data-value="same" aria-pressed="${sim.tab === "same"}">Same items</button><button type="button" data-do="similar-tab" data-value="similar" aria-pressed="${sim.tab === "similar"}">Similar items</button></div>
   <div class="similar-sort" role="group" aria-label="${local("Sort similar items")}">${[["best", "Best matches"], ["popular", "Popular"], ["price", "Price"]].map(([v, l]) => `<button type="button" data-do="similar-sort" data-value="${v}" aria-pressed="${sim.sort === v}">${local(l)}</button>`).join("")}</div>
   <div class="similar-grid">${sorted.length ? sorted.map((x) => `<article class="similar-card"><a href="${url("product", { id: x.id })}"><span class="similar-thumb">${productImage(x, x.name, 'loading="lazy" decoding="async" fetchpriority="low"')}</span>${badgeFor(x) ? `<span class="similar-badge">${esc(badgeFor(x))}</span>` : ""}<h3>${esc(x.name)}</h3><p class="rich-meta"><span class="stars">${stars(ratingFor(x))}</span> ${local(ratingLabel(x))} · ${soldLabel(salesFor(x))}</p><p class="rich-price"><span class="money${showStruck(x, x.price) ? " sale" : ""}">${cash(x.price)}</span>${showStruck(x, x.price) ? ` <s>${cash(x.original)}</s>` : ""}</p></a></article>`).join("") : `<p class="muted">${sim.tab === "same" ? "No other sellers offer this exact item on Nook yet." : "No similar items found."}</p>`}</div></div>`;
 }
@@ -10349,8 +10370,23 @@ document.addEventListener("submit", async (event) => {
          THIS cart — a retry of the same attempt replays (same key),
          a changed cart mints a new key (see suite-data.js). */
       const cartSignature = entries.map(([k, q]) => `${k}:${q}`).sort().join("|");
-      placed = await c.store.doCheckout({ address_id: addrId, phone: String(value.phone || "").trim() || undefined, city: value.city || undefined, shipping_method: shipOption, coupon_codes: appliedCoupons, use_coins: useCoins, payment_method: paymentMethod }, cartSignature);
-    } catch (e) { notify(apiErrorMessage(e)); return; }
+      /* Scan 2026-12-18: send expected_total (the previewed total the
+         buyer consented to) — the backend 409s on any drift instead of
+         silently charging a different total. */
+      const expectedTotal = Number.isFinite(pvNow?.total) ? pvNow.total : undefined;
+      placed = await c.store.doCheckout({ address_id: addrId, phone: String(value.phone || "").trim() || undefined, city: value.city || undefined, shipping_method: shipOption, coupon_codes: appliedCoupons, use_coins: useCoins, payment_method: paymentMethod, expected_total: expectedTotal }, cartSignature);
+    } catch (e) {
+      if (apiErrorStatus(e) === 409 && /total changed/i.test(apiErrorMessage(e))) {
+        /* Price drifted since preview: re-price and let the buyer
+           review the new total before placing again. */
+        lastPreviewKey = ""; lastPreviewErrorKey = "";
+        notify(t("The total changed since the price breakdown was shown — review the updated total and place the order again.", "মূল্যের বিবরণ দেখানোর পর মোট বদলে গেছে — হালনাগাদ মোট দেখে আবার অর্ডার দিন।"));
+        await fetchCheckoutPreviews().catch(() => {});
+        paint();
+        return;
+      }
+      notify(apiErrorMessage(e)); return;
+    }
     /* FX1: the attempt is confirmed — drop its idempotency key so a
        later, different checkout never replays this order. */
     if (typeof c.store.clearCheckoutKey === "function") c.store.clearCheckoutKey();

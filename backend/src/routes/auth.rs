@@ -389,6 +389,12 @@ impl AttemptGuard {
             tracker.record_failure(key);
         }
     }
+    /// Success clears the FIRST reserved key's budget (the
+    /// account-scoped key: email, email+IP pair, or pwd-action user).
+    fn succeed_first(mut self) {
+        let clear_key = self.keys.first().cloned().unwrap_or_default();
+        self.succeed(&clear_key);
+    }
     fn succeed(mut self, clear_key: &str) {
         self.settled = true;
         let mut tracker = lock_tracker();
@@ -426,7 +432,18 @@ fn reserve_attempts(keys: Vec<String>) -> Result<AttemptGuard> {
 }
 
 fn reserve_auth_attempt(ip: Option<&str>, email: &str) -> Result<AttemptGuard> {
-    let mut keys = vec![auth_key("email", email)];
+    // Lockout-DoS mitigation (scan 2026-12-18): the account budget is
+    // keyed by email+IP PAIR, not email alone, so an attacker burning
+    // 5 wrong passwords from their own IP no longer locks the victim
+    // out from the victim's IP for 15 minutes (repeatable forever).
+    // The per-IP key still caps guessing from any one address across
+    // accounts; distributed guessing is bounded per source IP (the
+    // accepted trade-off vs. victim lockout — no CAPTCHA exists yet).
+    // No IP (internal/test callers): fall back to the email key.
+    let mut keys = vec![match ip {
+        Some(ip) => auth_key("email-ip", &format!("{email}|{ip}")),
+        None => auth_key("email", email),
+    }];
     if let Some(ip) = ip {
         keys.push(auth_key("ip", ip));
     }
@@ -641,7 +658,7 @@ async fn send_email_verification(
         )
     } else {
         format!(
-            "Verify your email for your Nook account with this token: {token}\n\n             It expires in 24 hours and can be used once. Seller, affiliate              and money-benefit features need a verified email. If you did              not create a Nook account, ignore this email.\n"
+            "Verify your email for your Nook account with this token: {token}\n\n             It expires in 24 hours and can be used once. Confirming it              asks you to set your password and removes any sign-in set              before verification. Seller, affiliate and money-benefit              features need a verified email. If you did not create a              Nook account, ignore this email.\n"
         )
     };
     match crate::admin_otp::send_email(email, "Verify your Nook email", &text).await {
@@ -653,6 +670,26 @@ async fn send_email_verification(
     }
 }
 
+/// Delete every outstanding password-reset + email-verification
+/// token for the user (caller's transaction). Used whenever the
+/// password is (re)set, so a previously emailed token can never
+/// outlive the credential change it predates.
+async fn revoke_outstanding_tokens_conn(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: &str,
+) -> Result<()> {
+    ensure_auth_security_schema_conn(conn).await?;
+    sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// Claim cleanup inside the caller's transaction: every credential
 /// that existed before inbox ownership was proven dies — social
 /// identities (the Facebook pre-hijack), outstanding verification
@@ -661,14 +698,22 @@ async fn send_email_verification(
 /// (or resets it to the social-only marker on a Google claim),
 /// resets the primary role and bumps `token_version` so live
 /// squatter sessions die too. Account row/data stay with the
-/// verified owner; a store/affiliate record created pre-claim is
-/// NOT deleted here (cross-file data decision) but its portal role
-/// is revoked until the owner re-activates as a verified user.
+/// verified owner. Scan 2026-12-18: the cleanup must not leave the
+/// squatter's store/payout/granted-admin behind either — a pre-claim
+/// store is detached + suspended with payout cleared and its slug
+/// freed (row kept for audit/orders, owner can re-register), a
+/// pre-claim affiliate is suspended with partner tokens revoked, a
+/// `granted` admin override for the email is deleted (`revoked`
+/// stays — it is protective), and seller drafts are dropped.
 async fn revoke_preclaim_access_conn(
     conn: &mut sqlx::SqliteConnection,
     user_id: &str,
 ) -> Result<()> {
     ensure_auth_security_schema_conn(conn).await?;
+    let email: Option<String> = sqlx::query_scalar("SELECT email FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(&mut *conn)
+        .await?;
     sqlx::query("DELETE FROM user_identities WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *conn)
@@ -677,6 +722,53 @@ async fn revoke_preclaim_access_conn(
         .bind(user_id)
         .execute(&mut *conn)
         .await?;
+    sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    if let Some(email) = email.as_deref() {
+        // Granted-admin must not survive a claim; a revoked override
+        // is kept (deleting it could resurrect allowlist admin).
+        sqlx::query(
+            "DELETE FROM admin_access_overrides \
+             WHERE lower(email) = lower(?) AND state = 'granted'",
+        )
+        .bind(email)
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query(
+            "DELETE FROM seller_drafts WHERE user_id = ? OR lower(email) = lower(?)",
+        )
+        .bind(user_id)
+        .bind(email)
+        .execute(&mut *conn)
+        .await?;
+    }
+    // Detach + suspend any pre-claim store, clear its payout
+    // destination, and free the slug so the verified owner can
+    // re-register it (the orphan-store permanent conflict, P1#2).
+    // The row/products/orders survive for audit; nobody owns it.
+    sqlx::query(
+        "UPDATE stores SET owner_user_id = NULL, status = 'suspended', \
+                payout_method = NULL, payout_account = NULL, \
+                slug = slug || '-preclaim-' || substr(id, 1, 8) \
+         WHERE owner_user_id = ?",
+    )
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE affiliates SET status = 'suspended' WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "UPDATE affiliate_api_tokens SET revoked_at = datetime('now') \
+         WHERE revoked_at IS NULL \
+           AND affiliate_id IN (SELECT id FROM affiliates WHERE user_id = ?)",
+    )
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query(
         "DELETE FROM user_roles WHERE user_id = ? AND role IN ('admin', 'seller', 'affiliate')",
     )
@@ -797,7 +889,7 @@ pub async fn register(
     match register_inner(&state, req, &email).await {
         Ok(ok) => {
             mark_password_set(&state.pool, &ok.1 .data.user.id).await;
-            guard.succeed(&auth_key("email", &email));
+            guard.succeed_first();
             Ok(ok)
         }
         Err(err) => {
@@ -993,7 +1085,7 @@ pub async fn login(
             "admin sign-in requires Google and the emailed OTP code".into(),
         ));
     }
-    guard.succeed(&auth_key("email", &email));
+    guard.succeed_first();
     // Password proven: a legacy social-only heuristic match (see
     // is_social_only_user) must not survive a real password login.
     mark_password_set(&state.pool, &row.id).await;
@@ -1167,17 +1259,24 @@ pub async fn change_password(
         ));
     }
     let new_hash = hash_password_async(req.new_password.clone()).await?;
+    // Scan 2026-12-18: a password change must also revoke every
+    // outstanding reset/verify token — otherwise a token emailed
+    // before the change (possibly to a squatter-triggered inbox
+    // flow) still resets the account afterwards.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
     )
     .bind(&new_hash)
     .bind(&auth.user_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    revoke_outstanding_tokens_conn(&mut tx, &auth.user_id).await?;
+    tx.commit().await?;
     // A successful change proves the password, so the failure budget
     // for this account resets.
     mark_password_set(&state.pool, &auth.user_id).await;
-    guard.succeed(&auth_key("pwd-action-user", &auth.user_id));
+    guard.succeed_first();
     Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
 }
 
@@ -1204,13 +1303,16 @@ pub async fn set_password(
         ));
     }
     let new_hash = hash_password_async(req.new_password.clone()).await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?",
     )
     .bind(&new_hash)
     .bind(&auth.user_id)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
+    revoke_outstanding_tokens_conn(&mut tx, &auth.user_id).await?;
+    tx.commit().await?;
     mark_password_set(&state.pool, &auth.user_id).await;
     Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
 }
@@ -1283,10 +1385,10 @@ pub struct PasswordResetResponse {
     /// `crate::admin_otp::send_email` (Resend/SMTP, same sender as
     /// admin OTP); only its hash is stored.
     pub expires_in_secs: i64,
-    /// True ONLY when the mailer accepted the email for a real
-    /// account (logical scan 2026-12-14: reset was dead despite a
-    /// working mailer). False for unknown email / unconfigured /
-    /// failed send — reported honestly, never faked.
+    /// Always `false` (scan 2026-12-18): reporting whether the
+    /// mailer accepted an email for a real account was an
+    /// account-enumeration oracle. Kept in the shape for API
+    /// compatibility; `email_delivery` is likewise constant.
     pub email_sent: bool,
     pub email_delivery: String,
 }
@@ -1327,8 +1429,8 @@ async fn request_password_reset_core<F, Fut>(
     send: F,
 ) -> Result<Json<ApiResponse<PasswordResetResponse>>>
 where
-    F: FnOnce(String, String) -> Fut,
-    Fut: std::future::Future<Output = std::result::Result<(), &'static str>>,
+    F: FnOnce(String, String) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
 {
     let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
     let email = normalize_email(&req.email);
@@ -1372,8 +1474,10 @@ where
     }
     // Deliver the raw token by email to the account's own address
     // (the stored email, which is the normalized request email).
-    // email_sent is true only when the mailer accepted it.
-    let mut email_sent = false;
+    // Scan 2026-12-18 enumeration oracle: the send runs in the
+    // background and the response is byte-identical whether or not
+    // the account exists / the mailer accepted it — neither the
+    // body nor mailer latency may reveal account existence.
     if user_id.is_some() {
         let text = format!(
             "Someone requested a password reset for your Nook account.\n\n\
@@ -1381,23 +1485,18 @@ where
              It expires in 1 hour and can be used once. If you did not \
              request this, ignore this email — your password is unchanged.\n"
         );
-        match send(email.clone(), text).await {
-            Ok(()) => email_sent = true,
-            Err(category) => {
+        tokio::spawn(async move {
+            if let Err(category) = send(email, text).await {
                 eprintln!("password_reset send failed category={category}");
             }
-        }
+        });
     }
     Ok(Json(ApiResponse::new(PasswordResetResponse {
         message: "if an account exists for this email, a password reset email has been sent"
             .into(),
         expires_in_secs: RESET_TOKEN_TTL_SECS,
-        email_sent,
-        email_delivery: if email_sent {
-            "sent".into()
-        } else {
-            "not_sent".into()
-        },
+        email_sent: false,
+        email_delivery: "queued_if_account_exists".into(),
     })))
 }
 
@@ -1516,6 +1615,9 @@ pub async fn confirm_password_reset(
         .execute(&mut *tx)
         .await?;
     }
+    // The reset consumed one token; every other outstanding
+    // reset/verify token dies with the password change.
+    revoke_outstanding_tokens_conn(&mut tx, &user.id).await?;
     tx.commit().await?;
     mark_password_set(&state.pool, &user.id).await;
     clear_reset_attempts(&email, "confirm");
@@ -1587,12 +1689,15 @@ pub struct EmailVerificationConfirmResponse {
 /// POST /email-verification/confirm {email, token, new_password?}.
 /// The token (emailed to the account's inbox, Argon2-hashed at
 /// rest, single-use, 24h) proves inbox ownership:
-/// - `verify` token: mark verified; identities/password stay (the
-///   signed-in owner verifying their own account, incl. a
-///   legitimate Facebook-first user keeping Facebook sign-in).
-/// - `claim` token: the account was unverified and someone else
-///   may hold its credentials — revoke pre-claim identities,
-///   portal roles and sessions, reset primary role to buyer, and
+/// - Account ALREADY verified (incl. grandfathered): mark verified;
+///   identities/password stay unless a new password was supplied.
+/// - Account UNVERIFIED (either token purpose — scan 2026-12-18
+///   P1#1): confirming is a CLAIM. A `verify` token is issued to a
+///   possibly-squatter session (register/resend), so letting the
+///   inbox owner's confirm merely mark the account verified left
+///   the squatter's password/identity alive and closed the claim
+///   window forever. Revoke pre-claim identities, portal roles,
+///   store/payout and sessions, reset primary role to buyer, and
 ///   set the claimant's new password (required).
 /// Unknown email / bad / expired / used token: one neutral 401.
 pub async fn confirm_email_verification(
@@ -1650,7 +1755,10 @@ pub async fn confirm_email_verification(
         record_reset_attempt(ip_str.as_deref(), &email, "email-verify-confirm");
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
     };
-    let claimed = purpose == "claim";
+    // P1#1: purpose alone must not decide — any confirm against an
+    // unverified account is a claim, `verify` tokens included.
+    let was_verified = email_is_verified(&state.pool, &user_id).await?;
+    let claimed = purpose == "claim" || !was_verified;
     if claimed && req.new_password.is_none() {
         return Err(ApiError::BadRequest(
             "new_password is required to claim this account".into(),
@@ -1673,6 +1781,12 @@ pub async fn confirm_email_verification(
         record_reset_attempt(ip_str.as_deref(), &email, "email-verify-confirm");
         return Err(ApiError::Unauthorized(BAD_TOKEN.into()));
     }
+    // Re-check inside the write tx: if a concurrent Google claim
+    // verified the account first, this confirm is a plain verify —
+    // never re-revoke the just-claimed owner's credentials. (The
+    // new_password requirement above already ran on the pre-tx
+    // state; supplying one here still just sets that password.)
+    let claimed = claimed && !email_is_verified_conn(&mut tx, &user_id).await?;
     if claimed {
         // Revoke first (this also deletes the just-used token row
         // and every other outstanding token), then set the
@@ -1694,6 +1808,7 @@ pub async fn confirm_email_verification(
         .bind(&user_id)
         .execute(&mut *tx)
         .await?;
+        revoke_outstanding_tokens_conn(&mut tx, &user_id).await?;
     }
     set_email_verification_conn(
         &mut tx,
@@ -2227,7 +2342,17 @@ fn oauth_config(provider: OAuthProvider) -> Option<OAuthConfig> {
 
 /// Stateless CSRF `state`: an HS256 JWT (HMAC over the payload with the
 /// existing JWT secret) carrying provider + random nonce + 10-minute
-/// expiry. No server-side session storage needed.
+/// expiry. Scan 2026-12-18 (login CSRF): the nonce is ALSO set as an
+/// HttpOnly cookie by the start endpoint and required to match on
+/// callback, binding the flow to the browser that started it — a
+/// signed state alone could be minted by an attacker and replayed
+/// into a victim's browser. The cookie is scoped to the parent
+/// domain because portal starts (admin-nook/affiliate-nook) call
+/// back on nook.npcautomators.com; SameSite=Lax still sends it on
+/// the provider's top-level GET redirect. The Node proxy forwards
+/// Set-Cookie on 3xx and Cookie upstream (server.mjs), verified
+/// before relying on this.
+const OAUTH_NONCE_COOKIE: &str = "nook_oauth_nonce";
 #[derive(Debug, Serialize, Deserialize)]
 struct OAuthStateClaims {
     provider: String,
@@ -2249,11 +2374,12 @@ fn sign_oauth_state(
     secret: &str,
     now: i64,
     return_to: Option<&str>,
+    nonce: &str,
 ) -> Result<String> {
     let claims = OAuthStateClaims {
         provider: provider.as_str().to_string(),
         return_to: return_to.map(str::to_string),
-        nonce: Uuid::new_v4().to_string(),
+        nonce: nonce.to_string(),
         exp: (now + OAUTH_STATE_TTL_SECS) as usize,
         iat: now as usize,
         iss: crate::auth::TOKEN_ISSUER.to_string(),
@@ -2272,7 +2398,7 @@ fn verify_oauth_state(
     state: &str,
     secret: &str,
     now: i64,
-) -> std::result::Result<Option<String>, ()> {
+) -> std::result::Result<(Option<String>, String), ()> {
     let mut validation = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::HS256);
     validation.set_issuer(&[crate::auth::TOKEN_ISSUER]);
     validation.set_audience(&[OAUTH_STATE_AUDIENCE]);
@@ -2291,7 +2417,30 @@ fn verify_oauth_state(
     if claims.provider != provider.as_str() || (claims.exp as i64) <= now {
         return Err(());
     }
-    Ok(claims.return_to)
+    Ok((claims.return_to, claims.nonce))
+}
+
+/// The nonce cookie value from a callback request, if present.
+fn oauth_nonce_cookie(headers: &HeaderMap) -> Option<String> {
+    let raw = headers.get(axum::http::header::COOKIE)?.to_str().ok()?;
+    raw.split(';').find_map(|pair| {
+        let (name, value) = pair.trim().split_once('=')?;
+        (name == OAUTH_NONCE_COOKIE).then(|| value.to_string())
+    })
+}
+
+/// Constant-time equality for the nonce check (lengths are public:
+/// both sides are UUIDs when well-formed).
+fn nonce_matches(expected: &str, presented: Option<&str>) -> bool {
+    let Some(presented) = presented else { return false };
+    if expected.len() != presented.len() {
+        return false;
+    }
+    expected
+        .bytes()
+        .zip(presented.bytes())
+        .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+        == 0
 }
 
 /// Fixed post-login origin for a verified state's return target.
@@ -2376,8 +2525,24 @@ fn oauth_start_response(
         )
             .into_response();
     };
-    match sign_oauth_state(provider, secret, now, return_to) {
-        Ok(state) => redirect_302(oauth_authorize_url(provider, &cfg, &state)),
+    let nonce = Uuid::new_v4().to_string();
+    match sign_oauth_state(provider, secret, now, return_to, &nonce) {
+        Ok(state) => axum::response::Response::builder()
+            .status(StatusCode::FOUND)
+            .header(
+                axum::http::header::LOCATION,
+                oauth_authorize_url(provider, &cfg, &state),
+            )
+            .header(
+                axum::http::header::SET_COOKIE,
+                format!(
+                    "{OAUTH_NONCE_COOKIE}={nonce}; Domain=.npcautomators.com; \
+                     Path=/api/v1/auth; Max-Age={OAUTH_STATE_TTL_SECS}; \
+                     HttpOnly; Secure; SameSite=Lax"
+                ),
+            )
+            .body(axum::body::Body::empty())
+            .expect("static redirect response"),
         Err(_) => auth_error_redirect("server_error"),
     }
 }
@@ -3028,6 +3193,7 @@ async fn oauth_callback(
     provider: OAuthProvider,
     state: AppState,
     query: OAuthCallbackQuery,
+    headers: HeaderMap,
 ) -> axum::response::Response {
     if query.error.is_some() {
         // User declined consent (or provider-side error): no details.
@@ -3043,15 +3209,20 @@ async fn oauth_callback(
     let (Some(code), Some(state_token)) = (query.code.as_deref(), query.state.as_deref()) else {
         return auth_error_redirect("invalid_request");
     };
-    let return_to = match verify_oauth_state(
+    let (return_to, nonce) = match verify_oauth_state(
         provider,
         state_token,
         &state.jwt_secret,
         chrono::Utc::now().timestamp(),
     ) {
-        Ok(return_to) => return_to,
+        Ok(pair) => pair,
         Err(()) => return auth_error_redirect("invalid_state"),
     };
+    // Browser binding (login CSRF): the callback must present the
+    // nonce cookie the start endpoint set in THIS browser.
+    if !nonce_matches(&nonce, oauth_nonce_cookie(&headers).as_deref()) {
+        return auth_error_redirect("invalid_state");
+    }
     let origin = oauth_return_origin(return_to.as_deref());
     let profile = match fetch_social_profile(provider, &cfg, code).await {
         Ok(profile) => profile,
@@ -3128,13 +3299,21 @@ async fn oauth_callback(
         let mailer = SmtpOtpMailer::new(cfg);
         let now = chrono::Utc::now().timestamp();
         // Code goes to this admin's OWN verified Google email.
-        if issue_admin_otp(&state, &mailer, &user.id, &profile.email, now)
-            .await
-            .is_err()
-        {
-            return redirect_302(
-                "https://admin-nook.npcautomators.com/#auth_error=otp_send_failed".to_string(),
-            );
+        // A cooldown refusal means a code was issued <60s ago and
+        // is still live (issue checks run before invalidation):
+        // proceed to the pending challenge so the admin can enter
+        // that code instead of dead-ending. Every other failure
+        // (mailer down, cumulative lockout, issue cap) stays
+        // fail-closed with no pending token.
+        match issue_admin_otp(&state, &mailer, &user.id, &profile.email, now).await {
+            Ok(()) => {}
+            Err(ApiError::TooManyRequests(msg, _)) if msg == "otp resend cooldown" => {}
+            Err(_) => {
+                return redirect_302(
+                    "https://admin-nook.npcautomators.com/#auth_error=otp_send_failed"
+                        .to_string(),
+                );
+            }
         }
         return match sign_admin_otp_pending(&state, &user, now) {
             Ok(pending) => redirect_302(format!(
@@ -3155,15 +3334,17 @@ async fn oauth_callback(
 pub async fn google_callback(
     State(state): State<AppState>,
     axum::extract::Query(query): axum::extract::Query<OAuthCallbackQuery>,
+    headers: HeaderMap,
 ) -> axum::response::Response {
-    oauth_callback(OAuthProvider::Google, state, query).await
+    oauth_callback(OAuthProvider::Google, state, query, headers).await
 }
 
 pub async fn facebook_callback(
     State(state): State<AppState>,
     axum::extract::Query(query): axum::extract::Query<OAuthCallbackQuery>,
+    headers: HeaderMap,
 ) -> axum::response::Response {
-    oauth_callback(OAuthProvider::Facebook, state, query).await
+    oauth_callback(OAuthProvider::Facebook, state, query, headers).await
 }
 
 // ---------------------------------------------------------------------------
@@ -3240,6 +3421,34 @@ fn generate_otp_code() -> String {
     format!("{:06}", u32::from_le_bytes(bytes) % 1_000_000)
 }
 
+/// Cumulative OTP lockout (scan 2026-12-18): wrong-code attempts
+/// are summed across ALL codes issued in a rolling hour, so a
+/// fresh Google login no longer resets the guessing budget.
+/// 15 failures/hour = three fully burned codes; guessing a
+/// 6-digit code at that rate is negligible, and a legitimate
+/// admin who mistypes is locked for at most the window remainder.
+const OTP_CUMULATIVE_MAX_FAILURES: i64 = 15;
+const OTP_CUMULATIVE_WINDOW_SECS: i64 = 3600;
+/// Codes issued per user per rolling hour (fresh logins + resends):
+/// bounds mail-quota burn from repeated Google logins.
+const OTP_MAX_ISSUES_PER_WINDOW: i64 = 20;
+
+async fn otp_cumulative_failures_conn(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: &str,
+    now: i64,
+) -> Result<i64> {
+    let failures: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(failed_attempts), 0) FROM admin_login_otps \
+         WHERE user_id = ? AND created_at > ?",
+    )
+    .bind(user_id)
+    .bind(now - OTP_CUMULATIVE_WINDOW_SECS)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(failures)
+}
+
 /// Issue a fresh code for `user_id` and email it to `recipient`
 /// — always the logging-in admin's own verified email, derived
 /// server-side (verified Google profile at login, pending-token
@@ -3255,13 +3464,15 @@ async fn issue_admin_otp(
     recipient: &str,
     now: i64,
 ) -> Result<()> {
-    issue_admin_otp_inner(state, mailer, user_id, recipient, now, false).await
+    issue_admin_otp_inner(state, mailer, user_id, recipient, now, true).await
 }
 
-/// `enforce_cooldown` (resend path): the cooldown check and the
-/// new row land in ONE BEGIN IMMEDIATE transaction, so concurrent
-/// resends cannot both pass the check and spam codes (logical
-/// scan 2026-12-14 resend race).
+/// `enforce_cooldown`: the cooldown/cumulative checks and the new
+/// row land in ONE BEGIN IMMEDIATE transaction, so concurrent
+/// issues cannot both pass the checks and spam codes (logical scan
+/// 2026-12-14 resend race). Enforced on EVERY issue since the
+/// 2026-12-18 scan — a fresh Google login previously bypassed the
+/// cooldown, reset the attempt budget, and burned a mail send.
 async fn issue_admin_otp_inner(
     state: &AppState,
     mailer: &dyn OtpMailer,
@@ -3279,6 +3490,31 @@ async fn issue_admin_otp_inner(
     let id = Uuid::new_v4().to_string();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if enforce_cooldown {
+        // Cumulative lockout + hourly issue cap, checked before the
+        // previous code is invalidated so a refused issue leaves
+        // the live code untouched.
+        if otp_cumulative_failures_conn(&mut tx, user_id, now).await?
+            >= OTP_CUMULATIVE_MAX_FAILURES
+        {
+            return Err(ApiError::TooManyRequests(
+                "otp locked after too many failed attempts".into(),
+                OTP_CUMULATIVE_WINDOW_SECS as u64,
+            ));
+        }
+        let issued_in_window: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_login_otps \
+             WHERE user_id = ? AND created_at > ?",
+        )
+        .bind(user_id)
+        .bind(now - OTP_CUMULATIVE_WINDOW_SECS)
+        .fetch_one(&mut *tx)
+        .await?;
+        if issued_in_window >= OTP_MAX_ISSUES_PER_WINDOW {
+            return Err(ApiError::TooManyRequests(
+                "otp issue limit reached".into(),
+                OTP_CUMULATIVE_WINDOW_SECS as u64,
+            ));
+        }
         let last_created: Option<i64> =
             sqlx::query_scalar("SELECT MAX(created_at) FROM admin_login_otps WHERE user_id = ?")
                 .bind(user_id)
@@ -3368,6 +3604,30 @@ async fn verify_admin_otp_code(
             (expires_at - now).max(1) as u64,
         ));
     }
+    // Cumulative budget across codes (scan 2026-12-18): even a
+    // fresh code with attempts=0 is dead once the rolling-hour
+    // failure sum is spent. Consume it so it cannot be retried
+    // when the window slides (a new login issues a new code).
+    {
+        let mut conn = state.pool.acquire().await?;
+        if otp_cumulative_failures_conn(&mut conn, user_id, now).await?
+            >= OTP_CUMULATIVE_MAX_FAILURES
+        {
+            drop(conn);
+            let _ = sqlx::query(
+                "UPDATE admin_login_otps SET consumed_at = ? \
+                 WHERE id = ? AND consumed_at IS NULL",
+            )
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+            return Err(ApiError::TooManyRequests(
+                "otp locked after too many failed attempts".into(),
+                OTP_CUMULATIVE_WINDOW_SECS as u64,
+            ));
+        }
+    }
     // Atomically claim one attempt BEFORE verifying (logical scan
     // 2026-12-14): the old read-check-verify-write let concurrent
     // guesses all pass with attempts < 5. Only OTP_MAX_ATTEMPTS
@@ -3388,6 +3648,12 @@ async fn verify_admin_otp_code(
         ));
     }
     if !verify_password_async(code.to_string(), code_hash).await? {
+        let _ = sqlx::query(
+            "UPDATE admin_login_otps SET failed_attempts = failed_attempts + 1 WHERE id = ?",
+        )
+        .bind(&id)
+        .execute(&state.pool)
+        .await;
         if attempts + 1 >= OTP_MAX_ATTEMPTS {
             let _ = sqlx::query(
                 "UPDATE admin_login_otps SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
@@ -4969,9 +5235,12 @@ mod tests {
         .execute(&state.pool)
         .await
         .unwrap();
+        // Legacy order: sold was counted at placement, so
+        // sold_counted = 1 (migration 055 backfill for pre-existing
+        // non-cancelled orders) and the restore must decrement it.
         sqlx::query(
-            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
-             VALUES ('ord-delstock', ?, 'store-delstock', 'NK-DELSTOCK-1', 'placed', 200, 200)",
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, sold_counted) \
+             VALUES ('ord-delstock', ?, 'store-delstock', 'NK-DELSTOCK-1', 'placed', 200, 200, 1)",
         )
         .bind(&created.user.id)
         .execute(&state.pool)
@@ -5483,7 +5752,7 @@ mod tests {
     fn oauth_state_sign_verify_roundtrip() {
         let secret = "test-secret-at-least-32-chars-long!!";
         let now = 1_700_000_000;
-        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None).unwrap();
+        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
         assert!(verify_oauth_state(OAuthProvider::Google, &state, secret, now).is_ok());
         assert!(verify_oauth_state(
             OAuthProvider::Google,
@@ -5498,7 +5767,7 @@ mod tests {
     fn oauth_state_rejects_expired_tampered_wrong_provider_and_wrong_secret() {
         let secret = "test-secret-at-least-32-chars-long!!";
         let now = 1_700_000_000;
-        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None).unwrap();
+        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
         // Expired (at and past the 10-minute boundary).
         assert!(verify_oauth_state(
             OAuthProvider::Google,
@@ -5602,6 +5871,17 @@ mod tests {
         assert!(location.contains("scope=openid%20email%20profile"));
         assert!(location.contains("state="));
         assert!(!location.contains("super-secret-value"));
+        // Browser-bound state: nonce cookie is set HttpOnly.
+        let cookie = resp
+            .headers()
+            .get(axum::http::header::SET_COOKIE)
+            .expect("oauth start must set the nonce cookie")
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert!(cookie.starts_with("nook_oauth_nonce="), "{cookie}");
+        assert!(cookie.contains("HttpOnly"), "{cookie}");
+        assert!(cookie.contains("SameSite=Lax"), "{cookie}");
     }
 
     #[tokio::test]
@@ -5869,9 +6149,11 @@ mod tests {
     fn oauth_state_return_to_admin_roundtrip() {
         let secret = "test-secret-at-least-32-chars-long!!";
         let now = 1_700_000_000;
-        let state = sign_oauth_state(OAuthProvider::Google, secret, now, Some("admin")).unwrap();
+        let state = sign_oauth_state(OAuthProvider::Google, secret, now, Some("admin"), "test-nonce").unwrap();
         assert_eq!(
-            verify_oauth_state(OAuthProvider::Google, &state, secret, now).unwrap(),
+            verify_oauth_state(OAuthProvider::Google, &state, secret, now)
+                .unwrap()
+                .0,
             Some("admin".to_string())
         );
         assert_eq!(
@@ -5888,9 +6170,11 @@ mod tests {
             FRONTEND_ORIGIN
         );
         assert_eq!(oauth_return_origin(None), FRONTEND_ORIGIN);
-        let plain = sign_oauth_state(OAuthProvider::Google, secret, now, None).unwrap();
+        let plain = sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
         assert_eq!(
-            verify_oauth_state(OAuthProvider::Google, &plain, secret, now).unwrap(),
+            verify_oauth_state(OAuthProvider::Google, &plain, secret, now)
+                .unwrap()
+                .0,
             None
         );
     }
@@ -6360,10 +6644,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn password_reset_email_sent_flag_is_honest() {
+    async fn password_reset_response_is_not_an_enumeration_oracle() {
         let (state, _dir) = test_state().await;
         register_user(&state, "mailreset@nook.test", TEST_PASSWORD, "Mail").await;
-        // Success: flag true, token only in the email body, and it works.
+        // Known account: response is the constant neutral shape
+        // (scan 2026-12-18 — email_sent was an enumeration oracle);
+        // the token goes only in the email body, and it works.
         let captured: std::sync::Arc<Mutex<Vec<(String, String)>>> =
             std::sync::Arc::new(Mutex::new(Vec::new()));
         let cap = captured.clone();
@@ -6383,8 +6669,15 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(body.data.email_sent);
-        assert_eq!(body.data.email_delivery, "sent");
+        assert!(!body.data.email_sent);
+        assert_eq!(body.data.email_delivery, "queued_if_account_exists");
+        // Send runs in the background now; wait for capture.
+        for _ in 0..100 {
+            if !captured.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
         let sent = captured.lock().unwrap().clone();
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0].0, "mailreset@nook.test");
@@ -6410,7 +6703,7 @@ mod tests {
         .await
         .unwrap();
         assert!(ok.data.ok);
-        // Unknown email: flag false, sender never called.
+        // Unknown email: identical shape, sender never called.
         let Json(body) = request_password_reset_core(
             &state,
             None,
@@ -6422,7 +6715,8 @@ mod tests {
         .await
         .unwrap();
         assert!(!body.data.email_sent);
-        // Mailer failure: flag false, honestly.
+        assert_eq!(body.data.email_delivery, "queued_if_account_exists");
+        // Mailer failure: same neutral shape (no oracle either way).
         let Json(body) = request_password_reset_core(
             &state,
             None,
@@ -6434,7 +6728,7 @@ mod tests {
         .await
         .unwrap();
         assert!(!body.data.email_sent);
-        assert_eq!(body.data.email_delivery, "not_sent");
+        assert_eq!(body.data.email_delivery, "queued_if_account_exists");
     }
 
     #[tokio::test]
@@ -6936,7 +7230,9 @@ mod tests {
                 .await
                 .is_err()
         );
-        // Verify-token confirm opens the gate, keeps the password.
+        // Verify-token confirm on an UNVERIFIED account is a claim
+        // (scan 2026-12-18 P1#1): new password required, pre-claim
+        // credentials revoked, gate opens for the claimant.
         sqlx::query("DELETE FROM email_verification_tokens WHERE user_id = ?")
             .bind(&created.user.id)
             .execute(&state.pool)
@@ -6952,12 +7248,12 @@ mod tests {
             Json(EmailVerificationConfirm {
                 email: "gate@nook.test".into(),
                 token: raw,
-                new_password: None,
+                new_password: Some(TEST_NEW_PASSWORD.into()),
             }),
         )
         .await
         .unwrap();
-        assert!(!out.0.data.claimed && out.0.data.email_verified);
+        assert!(out.0.data.claimed && out.0.data.email_verified);
         crate::auth::require_email_verified(&state.pool, &created.user.id)
             .await
             .unwrap();
@@ -6966,7 +7262,7 @@ mod tests {
             None,
             Json(LoginRequest {
                 email: "gate@nook.test".into(),
-                password: TEST_PASSWORD.into(),
+                password: TEST_NEW_PASSWORD.into(),
             }),
         )
         .await
@@ -6999,6 +7295,161 @@ mod tests {
             .await
             .unwrap();
         assert!(!email_is_verified(&state.pool, &future.user.id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn verify_token_confirm_on_unverified_is_claim_and_cleans_up() {
+        // Scan 2026-12-18 P1#1: squatter (Facebook) triggers a
+        // `verify` token; the inbox owner confirming it must CLAIM —
+        // squatter identity/store/payout/granted-admin must not
+        // survive, and the slug must be freed for re-registration.
+        let (state, _dir) = test_state().await;
+        let squat = find_or_create_social_user(
+            &state,
+            OAuthProvider::Facebook,
+            &fb_profile("verifyclaim@nook.test", "fb-squatter-verify"),
+            &[],
+        )
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO stores (id, owner_user_id, name, slug, status, payout_method, payout_account) \
+             VALUES ('store-preclaim', ?, 'Squat Store', 'squat-store', 'active', 'bkash', '01700000000')",
+        )
+        .bind(&squat.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO affiliates (id, user_id, name, email, channel, code, status) \
+             VALUES ('aff-preclaim', ?, 'Squat', 'verifyclaim@nook.test', 'yt', 'SQUATCODE', 'approved')",
+        )
+        .bind(&squat.id)
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO admin_access_overrides (email, state) VALUES ('verifyclaim@nook.test', 'granted')",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, 'seller')")
+            .bind(&squat.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let raw = create_email_verification_token(&state.pool, &squat.id, "verify")
+            .await
+            .unwrap()
+            .expect("verify token issued");
+        // No new password: refused (a bare verify would keep the
+        // squatter's credentials alive).
+        let err = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "verifyclaim@nook.test".into(),
+                token: raw.clone(),
+                new_password: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let out = confirm_email_verification(
+            state_arg(&state),
+            None,
+            Json(EmailVerificationConfirm {
+                email: "verifyclaim@nook.test".into(),
+                token: raw,
+                new_password: Some(TEST_NEW_PASSWORD.into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(out.0.data.claimed && out.0.data.email_verified);
+        let fb_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_identities WHERE user_id = ? AND provider = 'facebook'",
+        )
+        .bind(&squat.id)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(fb_rows, 0, "FB identity must not survive a verify-confirm claim");
+        let (owner, status, payout, slug): (Option<String>, String, Option<String>, String) =
+            sqlx::query_as(
+                "SELECT owner_user_id, status, payout_account, slug FROM stores WHERE id = 'store-preclaim'",
+            )
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+        assert!(owner.is_none() && status == "suspended" && payout.is_none());
+        assert_ne!(slug, "squat-store", "slug must be freed for the owner");
+        let aff_status: String =
+            sqlx::query_scalar("SELECT status FROM affiliates WHERE id = 'aff-preclaim'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(aff_status, "suspended");
+        let granted: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_access_overrides WHERE email = 'verifyclaim@nook.test' AND state = 'granted'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(granted, 0, "granted-admin must not survive a claim");
+        // Owner signs in with the password they just set.
+        assert!(login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "verifyclaim@nook.test".into(),
+                password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .is_ok());
+    }
+
+    #[tokio::test]
+    async fn admin_otp_cumulative_lockout_across_fresh_logins() {
+        // Scan 2026-12-18: three burned codes (15 wrong attempts)
+        // inside an hour lock further issues — a fresh Google login
+        // must not reset the budget.
+        let (state, _dir) = test_state().await;
+        let admin = otp_admin_user(&state).await;
+        let allow = vec!["namikazeminato11318@gmail.com".to_string()];
+        let now = chrono::Utc::now().timestamp();
+        for round in 0..3i64 {
+            let issued_at = now + round * 100;
+            let mailer = MockMailer::default();
+            issue_admin_otp(&state, &mailer, &admin.id, &admin.email, issued_at)
+                .await
+                .unwrap();
+            let code = mailer.sent.lock().unwrap()[0].1.clone();
+            let wrong = if code == "000000" { "111111" } else { "000000" };
+            let pending = sign_admin_otp_pending(&state, &admin, issued_at).unwrap();
+            for i in 0..OTP_MAX_ATTEMPTS {
+                let _ = admin_otp_verify_core(
+                    &state,
+                    &pending,
+                    wrong,
+                    &allow,
+                    issued_at + 1 + i,
+                )
+                .await;
+            }
+        }
+        let mailer = MockMailer::default();
+        let err = issue_admin_otp(&state, &mailer, &admin.id, &admin.email, now + 400)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ApiError::TooManyRequests(..)),
+            "cumulative lockout must refuse a fresh code: {err:?}"
+        );
+        assert!(mailer.sent.lock().unwrap().is_empty(), "no mail burned while locked");
     }
 
     #[tokio::test]

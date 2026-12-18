@@ -17,9 +17,15 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   };
+  var inflight = {};
   function api(path, opts) {
     opts = opts || {};
-    return fetch(path, {
+    /* Double-submit guard: an identical mutation already in flight is
+       shared, not re-sent. */
+    var method = opts.method || "GET";
+    var key = method === "GET" ? null : method + " " + path + " " + JSON.stringify(opts.body || {});
+    if (key && inflight[key]) return inflight[key];
+    var promise = fetch(path, {
       method: opts.method || "GET",
       headers: {
         "Content-Type": "application/json",
@@ -28,10 +34,12 @@
       body: opts.body ? JSON.stringify(opts.body) : undefined,
     }).then(function (r) {
       return r.json().then(function (j) {
-        if (!r.ok) throw new Error((j && j.error) || "request failed");
+        if (!r.ok) { var m = (j && j.error && (j.error.message || j.error)) || "request failed"; throw new Error(typeof m === "string" ? m : "request failed"); }
         return j.data;
       });
     });
+    if (key) { inflight[key] = promise; promise.then(function () { delete inflight[key]; }, function () { delete inflight[key]; }); }
+    return promise;
   }
   function fb(anchor, msg, ok) {
     if (!anchor || !anchor.parentNode) return;

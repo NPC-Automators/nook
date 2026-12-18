@@ -60,8 +60,12 @@ pub struct AddWishlistRequest {
 
 async fn product_exists(pool: &SqlitePool, product_id: &str) -> Result<bool> {
     // B5-11: soft-deleted / draft products are not saveable.
+    // Suspended-store products are not saveable either (mirrors
+    // cart/catalogue: a suspended seller must not sell).
     let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM products WHERE id = ? AND deleted = 0 AND status = 'active'",
+        "SELECT COUNT(*) FROM products p JOIN stores s ON s.id = p.store_id \
+         WHERE p.id = ? AND p.deleted = 0 AND p.status = 'active' \
+           AND s.status <> 'suspended'",
     )
     .bind(product_id)
     .fetch_one(pool)
@@ -182,7 +186,9 @@ async fn fetch_wishlist_page(
 ) -> Result<Paginated<WishlistItem>> {
     let total: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM wishlists w JOIN products p ON p.id = w.product_id
-         WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active'",
+         JOIN stores s ON s.id = p.store_id
+         WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active'
+           AND s.status <> 'suspended'",
     )
     .bind(user_id)
     .fetch_one(pool)
@@ -191,7 +197,9 @@ async fn fetch_wishlist_page(
         "SELECT p.id, p.store_id, p.category, p.name, p.price, p.original, \
          p.discount, p.rating, p.image_path, p.choice, p.free_shipping, p.stock \
          FROM wishlists w JOIN products p ON p.id = w.product_id \
+         JOIN stores s ON s.id = p.store_id \
          WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active' \
+           AND s.status <> 'suspended' \
          ORDER BY w.created_at DESC, w.rowid DESC LIMIT ? OFFSET ?",
     )
     .bind(user_id)
