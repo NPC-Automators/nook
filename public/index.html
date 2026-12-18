@@ -155,6 +155,7 @@
     <link rel="stylesheet" href="/market-assets/suite.css" />
     <link rel="stylesheet" href="/market-assets/storefront.css" />
     <link rel="stylesheet" href="/market-assets/auth-modal.css" />
+    <link rel="stylesheet" href="/market-assets/home-redesign.css" />
     <!-- Loop 41 FE-1 r2 (FE-4 handoff): favicon unified on
          /favicon.ico (file exists now; was inline data-SVG from
          the D1 console port) + apple-touch-icon, matching
@@ -186,7 +187,7 @@
       window.addEventListener("focus", gateWelcomeTitle);
     </script>
   </head>
-  <body>
+  <body class="rd-home">
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled to browse the catalogue — please enable it and reload.</p></noscript>
     <a class="skip" href="#main">Skip to products</a>
     <header id="suite-header"></header>
@@ -197,79 +198,41 @@
              More to love (5-col grid, 3-group filters). The old black
              hero, SuperBuyer banner, floating rail, left tab and
              free-shipping strips are gone — the reference has none. -->
-        <div class="hero-row" id="hero-row">
-          <section class="sale-hero" id="sale-hero" aria-label="Big Sale" data-i18n-aria="Big Sale">
-            <div class="sale-hero-inner">
-              <h1 class="sale-hero-headline" id="page-title"><span class="hero-line-1" data-i18n="Big Sale,">Big Sale,</span><span class="hero-line-2" data-i18n="daily deals">daily deals</span></h1>
-              <p class="sale-hero-sub" data-i18n="Shop more. Save more.">Shop more. Save more.</p>
-              <a class="sale-hero-cta" href="/?department=deals#catalogue"><span data-i18n="Shop Now">Shop Now</span> <span aria-hidden="true">→</span></a>
+        <div class="rd-hero" id="hero-row">
+          <section class="rd-hero-main" aria-label="Where Bangladesh Trades">
+            <img class="rd-hero-img" src="/market-assets/home-redesign/hero.webp" alt="" fetchpriority="high">
+            <div class="rd-hero-copy">
+              <span class="rd-chip">🇧🇩 <span data-i18n="Bangladesh's Trusted Marketplace">Bangladesh's Trusted Marketplace</span></span>
+              <h1 id="page-title"><span data-i18n="Where Bangladesh">Where Bangladesh</span><br><span data-i18n="Trades">Trades</span><span class="rd-dot">.</span></h1>
+              <p class="rd-hero-sub" data-i18n="Quality products from verified sellers, delivered across the country at prices you'll love.">Quality products from verified sellers, delivered across the country at prices you'll love.</p>
+              <a class="rd-btn" href="/?department=deals#catalogue"><span data-i18n="Shop SuperDeals">Shop SuperDeals</span> →</a><a class="rd-btn-ghost" href="/commerce.html?view=categories" data-i18n="Explore Categories">Explore Categories</a>
+              <div class="rd-trust">
+                <span><i>৳</i><span><b data-i18n="COD available">COD available</b><span data-i18n="Cash on Delivery">Cash on Delivery</span></span></span>
+                <span><i>↺</i><span><b data-i18n="Easy returns">Easy returns</b><span data-i18n="7-day returns">7-day returns</span></span></span>
+                <span><i>✓</i><span><b data-i18n="Verified sellers">Verified sellers</b><span data-i18n="Quality checked">Quality checked</span></span></span>
+              </div>
             </div>
-            <a class="sale-hero-photo" id="sale-hero-photo" href="/?department=deals#catalogue" aria-label="Top deal" data-i18n-aria="Top deal"></a>
-            <script>
-              /* Council Loop 20 (FIX-FE1): BN shoppers heard the static
-                 English "Top deal" aria-label until market.js loaded
-                 and renderHeroProducts set "সেরা ডিল: <name>". Localize
-                 at parse time, before first paint (same pattern as the
-                 welcome-card script below; the BN string mirrors
-                 store-language.js). data-i18n-aria keeps it correct on
-                 language switch; renderHeroProducts still appends the
-                 product name once the catalogue lands. EN unchanged. */
-              try {
-                if (localStorage.getItem("nook-market-store-language") === "bn")
-                  document.getElementById("sale-hero-photo").setAttribute("aria-label", "সেরা ডিল");
-              } catch (e) {}
-            </script>
-            <div class="hero-controls"><span class="hero-dots" id="hero-dots" role="group" aria-label="Sale banners" data-i18n-aria="Sale banners"></span></div>
+            <div class="rd-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
           </section>
-          <aside class="hero-rail" aria-label="Welcome" data-i18n-aria="Welcome">
-            <div class="welcome-card" id="welcome-card">
-              <h2 id="welcome-title" data-i18n="Welcome back!">Welcome back!</h2>
-              <p id="welcome-sub" data-i18n="Sign in to get the best deals and offers.">Sign in to get the best deals and offers.</p>
-              <button type="button" class="solid welcome-signin" id="welcome-signin" data-i18n="Sign In">Sign In</button>
-              <button type="button" class="welcome-register" id="welcome-register" data-i18n="Create Account">Create Account</button>
-            </div>
-            <script>
-              /* Loop 11 round 2 (R4 authed home CLS 0.00745): settle the
-                 welcome card at parse time, before it can paint. The
-                 static markup is the guest card (206px @390); a signed-in
-                 shopper's card is 181px, and market.js only swapped it
-                 after the catalogue fetch, shoving freeship/deals up
-                 seconds after first paint. market.js renderWelcomeCard()
-                 re-applies the same state from the dictionary at boot;
-                 the two BN strings below mirror store-language.js. */
-              try {
-                if (localStorage.getItem("nook-token")) {
-                  var bn = localStorage.getItem("nook-market-store-language") === "bn";
-                  var signin = document.getElementById("welcome-signin");
-                  var sub = document.getElementById("welcome-sub");
-                  signin.dataset.i18n = "My Account";
-                  signin.textContent = bn ? "আমার অ্যাকাউন্ট" : "My Account";
-                  sub.dataset.i18n = "You're signed in — your orders, coins and wishlist are saved.";
-                  sub.textContent = bn
-                    ? "আপনি সাইন ইন করেছেন — আপনার অর্ডার, কয়েন ও উইশলিস্ট সংরক্ষিত আছে।"
-                    : sub.dataset.i18n;
-                  document.getElementById("welcome-register").hidden = true;
-                }
-              } catch (e) {}
-            </script>
-            <button type="button" class="freeship-card" id="freeship-card">
-              <span class="freeship-icon" data-icon="package" aria-hidden="true"></span>
-              <span class="freeship-copy"><strong data-i18n="Free shipping">Free shipping</strong><span data-i18n="On orders of ৳1,500 or more">On orders of ৳1,500 or more</span></span>
-              <span class="freeship-more" aria-hidden="true">›</span>
-            </button>
-          </aside>
+          <div class="rd-tiles">
+            <a class="rd-tile" href="/?department=fashion#catalogue"><img src="/market-assets/home-redesign/tile-fashion.webp" alt=""><span class="rd-tile-copy"><h3 data-i18n="Fashion">Fashion</h3><p data-i18n="New season styles">New season styles</p><span class="rd-arrow">→</span></span></a>
+            <a class="rd-tile" href="/?department=electronics#catalogue"><img src="/market-assets/home-redesign/tile-electronics.webp" alt=""><span class="rd-tile-copy"><h3 data-i18n="Electronics">Electronics</h3><p data-i18n="Gadgets &amp; more">Gadgets &amp; more</p><span class="rd-arrow">→</span></span></a>
+            <a class="rd-tile" href="/?department=home-living#catalogue"><img src="/market-assets/home-redesign/tile-home.webp" alt=""><span class="rd-tile-copy"><h3 data-i18n="Home &amp; Living">Home &amp; Living</h3><p data-i18n="Make it yours">Make it yours</p><span class="rd-arrow">→</span></span></a>
+            <a class="rd-tile" href="/?department=beauty-health#catalogue"><img src="/market-assets/home-redesign/tile-beauty.webp" alt=""><span class="rd-tile-copy"><h3 data-i18n="Beauty">Beauty</h3><p data-i18n="Glow essentials">Glow essentials</p><span class="rd-arrow">→</span></span></a>
+          </div>
         </div>
         <section id="deals" class="deals" aria-labelledby="deals-title">
-          <div class="section-head">
-            <h2 id="deals-title">Today’s Deals</h2>
-            <a class="text-button view-all" href="/?department=deals#catalogue"><span data-i18n="View all">View all</span> →</a>
+          <div class="rd-sec-head">
+            <span class="rd-flame" aria-hidden="true">🔥</span><h2 id="deals-title">SuperDeals</h2>
+            <span class="rd-ends"><span data-i18n="Ends in">Ends in</span><span class="rd-count" id="rd-h">12<small>Hrs</small></span>:<span class="rd-count" id="rd-m">45<small>Min</small></span>:<span class="rd-count" id="rd-s">08<small>Sec</small></span></span>
+            <a class="rd-viewall" href="/?department=deals#catalogue"><span data-i18n="View all">View all</span> →</a>
           </div>
           <div class="deals-row" id="deals-row"></div>
         </section>
         <section id="shop-by-category" class="shop-by-category" aria-labelledby="category-title">
           <div class="section-head">
-            <h2 id="category-title" data-i18n="Shop by Category">Shop by Category</h2>
-            <a class="text-button view-all" href="/commerce.html?view=categories"><span data-i18n="View all">View all</span> →</a>
+            <h2 id="category-title" data-i18n="Shop by category">Shop by category</h2>
+            <a class="rd-viewall" href="/commerce.html?view=categories"><span data-i18n="View all categories">View all categories</span> →</a>
           </div>
           <div class="category-cards" id="category-cards"></div>
         </section>
@@ -281,7 +244,7 @@
         >
           <div class="section-head catalogue-head">
             <div>
-              <h2 id="catalogue-title">More to love</h2>
+              <h2 id="catalogue-title">Just for you</h2><p class="rd-jfy-sub" data-i18n="Recommended based on your browsing">Recommended based on your browsing</p>
               <p id="result-count" role="status"></p>
             </div>
             <a class="text-button view-all" id="catalogue-view-all" href="/?feed=best#catalogue"><span data-i18n="View all">View all</span> →</a>
@@ -356,51 +319,36 @@
     <footer class="site-footer" id="site-footer">
       <div class="footer-main">
         <div class="footer-brand">
-          <a href="/" class="market-logo footer-logo" aria-label="Nook Market home" data-i18n-aria="Nook Market home">nook<span>.</span></a>
-          <p class="footer-tagline" data-i18n="Shop Smarter. Live Better.">Shop Smarter. Live Better.</p>
-          <!-- No published app yet: badges are honest "coming soon" text,
-               not store links. -->
-          <p class="footer-app-badges"><span class="app-badge" data-i18n="App Store — coming soon">App Store — coming soon</span><span class="app-badge" data-i18n="Google Play — coming soon">Google Play — coming soon</span></p>
+          <a href="/" class="market-logo footer-logo" aria-label="Nook Market home">nook<span>.</span></a>
+          <p class="footer-tagline" data-i18n="Affordable. Verified. Delivered.">Affordable. Verified. Delivered.</p>
+          <p class="rd-social" aria-hidden="true">f&nbsp;&nbsp;◎&nbsp;&nbsp;▶&nbsp;&nbsp;♪</p>
         </div>
-        <nav aria-label="Customer Service" data-i18n-aria="Customer Service">
-          <h3 data-i18n="Customer Service">Customer Service</h3>
-          <a href="/commerce.html?view=help" data-i18n="Help Center">Help Center</a>
-          <a href="/commerce.html?view=orders" data-i18n="Track Order">Track Order</a>
-          <a href="/commerce.html?view=returns-policy" data-i18n="Return & Refund">Return &amp; Refund</a>
+        <nav aria-label="Shop"><h3 data-i18n="Shop">Shop</h3>
+          <a href="/commerce.html?view=categories" data-i18n="All Categories">All Categories</a>
+          <a href="/?department=deals#catalogue">SuperDeals</a>
+          <a href="/?choice=1#catalogue" data-i18n="Nook Choice">Nook Choice</a>
+          <a href="/#catalogue" data-i18n="New Arrivals">New Arrivals</a>
+          <a href="/?feed=best#catalogue" data-i18n="Best Sellers">Best Sellers</a>
+        </nav>
+        <nav aria-label="Customer Care"><h3 data-i18n="Customer Care">Customer Care</h3>
+          <a href="/commerce.html?view=help" data-i18n="Help Centre">Help Centre</a>
+          <a href="/commerce.html?view=orders" data-i18n="Track Your Order">Track Your Order</a>
+          <a href="/commerce.html?view=returns-policy" data-i18n="Returns &amp; Refunds">Returns &amp; Refunds</a>
+          <a href="/shipping.html" data-i18n="Shipping Info">Shipping Info</a>
           <a href="/commerce.html?view=contact" data-i18n="Contact Us">Contact Us</a>
         </nav>
-        <nav aria-label="About Nook" data-i18n-aria="About Nook">
-          <h3 data-i18n="About Nook">About Nook</h3>
-          <!-- Loop 41 FE-1 (E1 P3-5): no about page/view exists, so
-               "About Us" -> #footer-seo promised a page it is not.
-               Honest label naming the actual target heading below. -->
-          <a href="#footer-seo" data-i18n="What is Nook Market?">What is Nook Market?</a>
-          <!-- Careers / Press / Blog have no pages yet: plain text, never
-               a dead link. -->
+        <nav aria-label="About Nook"><h3 data-i18n="About Nook">About Nook</h3>
+          <a href="#footer-seo" data-i18n="About Us">About Us</a>
           <span data-i18n="Careers">Careers</span>
+          <a href="/commerce.html?view=seller" data-i18n="Sell on Nook">Sell on Nook</a>
           <span data-i18n="Press">Press</span>
-          <span data-i18n="Blog">Blog</span>
+          <span><a href="/terms.html" data-i18n="Terms">Terms</a> &amp; <a href="/privacy.html" data-i18n="Privacy">Privacy</a></span>
         </nav>
-        <nav aria-label="Policies" data-i18n-aria="Policies">
-          <h3 data-i18n="Policies">Policies</h3>
-          <a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a>
-          <a href="/terms.html" data-i18n="Terms of Service">Terms of Service</a>
-          <a href="/seller-terms.html" data-i18n="Seller Terms">Seller Terms</a>
-          <a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a>
-          <!-- Loop 41 FE-1 (E1 P3-5): "Return Policy" here duplicated
-               Customer Service "Return & Refund" (identical href);
-               one home-footer return link, target returns-policy. -->
-        </nav>
-        <div class="footer-newsletter">
-          <h3 data-i18n="Stay Connected">Stay Connected</h3>
-          <p data-i18n="Get the latest deals and updates.">Get the latest deals and updates.</p>
-          <form id="newsletter-form" novalidate>
-            <label class="sr-only" for="newsletter-email" data-i18n="Your email address">Your email address</label>
-            <input id="newsletter-email" type="email" name="email" required placeholder="Your email address" data-i18n-placeholder="Your email address" aria-describedby="newsletter-note" />
-            <button type="submit" aria-label="Subscribe" data-i18n-aria="Subscribe">→</button>
-          </form>
+        <div class="footer-pay-col"><h3 data-i18n="We accept">We accept</h3>
+          <p class="rd-pay"><span class="bk">bKash</span><span class="ng">Nagad</span><span class="vs">VISA</span><span class="mc">●●</span><span class="cod">COD</span></p>
+          <p class="footer-tagline" data-i18n="Secure payments across Bangladesh">Secure payments across Bangladesh</p>
+          <form id="newsletter-form" novalidate hidden><input id="newsletter-email" type="email"><button type="submit">→</button></form>
           <p class="newsletter-note" id="newsletter-note" role="status" hidden></p>
-          <!-- No social profiles exist yet: no social icons are shown. -->
         </div>
       </div>
       <div class="footer-seo" id="footer-seo">

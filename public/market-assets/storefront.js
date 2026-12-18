@@ -181,6 +181,7 @@ function searchPlaceholderFor(input, term) {
 }
 function applySearchPlaceholder(input) {
   if (!input || input.value) return;
+  if (document.body.classList.contains("rd-home")) { input.placeholder = t("Search for products, brands and more...", "পণ্য, ব্র্যান্ড আরও খুঁজুন..."); return; }
   const terms = trendingPlaceholderTerms();
   input.placeholder = searchPlaceholderFor(input, terms[searchPlaceholderAt % terms.length]);
 }
@@ -401,14 +402,18 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   const homeNavHTML = `
     <nav class="market-nav home-nav" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span><span class="nav-caret">⌄</span></button>
-      <a href="/?department=deals#catalogue">${label("Today's Deals")}</a>
-      <a href="${homeUrl("electronics")}">${label("Electronics")}</a>
+      <a class="nav-super" href="/?department=deals#catalogue">🔥 ${label("SuperDeals")}</a>
+      <a href="/?choice=1#catalogue">${label("Nook Choice")} <span aria-hidden="true">✔</span></a>
       <a href="${homeUrl("fashion")}">${label("Fashion")}</a>
+      <a href="${homeUrl("electronics")}">${label("Electronics")}</a>
       <a href="${homeUrl("home-living")}">${label("Home & Living")}</a>
-      <a href="${homeUrl("beauty-health")}">${label("Beauty & Health")}</a>
-      <a href="${homeUrl("sports")}">${label("Sports")}</a>
-      <a href="${homeUrl("toys")}">${label("Toys & Games")}</a>
-      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
+      <a href="${homeUrl("beauty-health")}">${label("Beauty")}</a>
+      <a href="${homeUrl("grocery")}">${label("Groceries")}</a>
+      <a href="${homeUrl("sports")}">${label("Sports & Fitness")}</a>
+      <span class="nav-spacer"></span>
+      <a href="${url("seller")}" class="nav-sell" data-seller-cta>▣ <span data-seller-cta-full>${isSeller ? t("Seller", "সেলার") : label("Sell on Nook")}</span> →</a>
+      <a class="nav-help" href="${url("help")}">${label("Help")}</a>
+      <a class="nav-help" href="${url("orders")}">${label("Track Order")}</a>
       <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`;
   /* Search-bar restore (2026-12-08, user order): the 2026-12-06 homepage
@@ -426,9 +431,9 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           ${departments.map(([key, name], index) => `<option value="${key}" ${key === department ? "selected" : ""}>${esc(departmentLabel(name, index))}</option>`).join("")}
         </select>
         <label class="sr-only" for="search">${label("Search products")}</label>
-        <input id="search" type="search" name="q" placeholder="${esc(t(`Search: ${trendingPlaceholderTerms()[0]}`, `খুঁজুন: ${trendingPlaceholderTerms()[0]}`))}" maxlength="140" autocomplete="off" role="combobox" aria-controls="search-suggest" aria-expanded="false" aria-autocomplete="list">
+        <input id="search" type="search" name="q" placeholder="${esc(t("Search for products, brands and more...", "পণ্য, ব্র্যান্ড আরও খুঁজুন..."))}" maxlength="140" autocomplete="off" role="combobox" aria-controls="search-suggest" aria-expanded="false" aria-autocomplete="list">
         <button type="button" class="search-image" data-header="image-search" aria-label="${t("Search by image", "ছবি দিয়ে খুঁজুন")}">${cameraSvg}</button>
-        <button type="submit" aria-label="${label("Search")}">${icon("magnifying-glass")}</button>
+        ${homeHeader ? `<button type="button" class="search-deliver" data-header="delivery">◎<span><small>${label("Deliver to")}</small><strong data-delivery-label>${esc(label(deliveryCity()))}</strong></span>⌄</button>` : ""}<button type="submit" aria-label="${label("Search")}">${icon("magnifying-glass")}${homeHeader ? `<span class="search-submit-text">${label("Search")}</span>` : ""}</button>
         <div class="search-suggest" id="search-suggest" role="listbox" aria-label="${label("Search suggestions")}" hidden></div>
         <div class="search-image-panel" id="search-image-panel" hidden>
           <div class="search-image-panel-head"><h2>${t("Search by image", "ছবি দিয়ে খুঁজুন")}</h2><button type="button" data-image-panel="close" aria-label="${label("Close")}">×</button></div>
@@ -477,8 +482,9 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
           <button type="button" class="solid language-save" data-language="save">${t("Save", "সংরক্ষণ করুন")}</button>
         </div>
       </div>
+      ${homeHeader ? `<div class="rd-lang" role="group" aria-label="Language"><button type="button" data-language="en" aria-pressed="${storeLanguage() === "en"}">EN</button><span>|</span><button type="button" data-language="bn" aria-pressed="${storeLanguage() === "bn"}">BN</button><span aria-hidden="true">◎</span></div>` : ""}
       <div class="market-account-wrap${loggedIn ? " authed" : ""}">
-        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false" aria-label="${label("Account")}">${userSvg}<span class="account-avatar" data-account-avatar hidden aria-hidden="true"></span>${homeHeader ? `<span data-account-label>${label("Account")}</span>` : `<span data-account-text><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
+        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false" aria-label="${label("Account")}">${userSvg}<span class="account-avatar" data-account-avatar hidden aria-hidden="true"></span>${homeHeader ? `<span data-account-label>${label("Account")}<small>${loggedIn ? label("Welcome back") : t("Hello, Sign in", "হ্যালো, সাইন ইন")}</small></span>` : `<span data-account-text><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
         <div class="account-menu" hidden>
           <div class="account-auth">
             <button type="button" class="account-signin" data-account="sign-in">${label("Sign in")}</button>
@@ -514,7 +520,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         </div>
       </div>
       <a class="market-header-action market-wishlist" href="${url("account", { tab: "saved" })}" aria-label="${label("Wish List")}">${icon("heart")}${homeHeader ? `<span>${label("Wishlist")}</span>` : ""}</a>
-      ${homeHeader ? "" : `<a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>`}
+      ${homeHeader ? `<a class="market-header-action market-orders-rd" href="${url("orders")}">${icon("package")}<span>${label("Orders")}<small>${t("Track & returns", "ট্র্যাক ও রিটার্ন")}</small></span></a>` : `<a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>`}
       ${homeHeader
         ? `<button type="button" class="market-header-action market-cart" id="cart-button" data-panel="cart" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></button>`
         : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></a>`}
@@ -981,6 +987,7 @@ export function bindStorefrontHeader(container, onDelivery) {
         return;
       }
       pickedLanguage = langBtn.dataset.language;
+      if (langBtn.closest(".rd-lang") && pickedLanguage !== storeLanguage()) { updateLanguage(pickedLanguage); location.reload(); return; }
       container.querySelectorAll("[data-language]").forEach((other) => {
         if (other.dataset.language !== "save")
           other.setAttribute("aria-pressed", String(other.dataset.language === pickedLanguage));
