@@ -80,7 +80,7 @@
 .affm-tab{min-height:38px;padding:8px 14px;border-radius:999px;border:1px solid var(--affm-line);
   background:var(--affm-surface);color:var(--affm-ink);font:inherit;font-size:13px;
   font-weight:700;cursor:pointer}
-.affm-tab[aria-selected="true"]{background:var(--affm-red);border-color:var(--affm-red);color:#fff}
+.affm-tab[aria-pressed="true"]{background:var(--affm-red);border-color:var(--affm-red);color:#fff}
 .affm-kv{display:grid;gap:0}
 .affm-kv>div{display:grid;grid-template-columns:minmax(120px,38fr) minmax(0,62fr);gap:12px;
   padding:10px 0;border-top:1px solid var(--affm-line);font-size:14px}

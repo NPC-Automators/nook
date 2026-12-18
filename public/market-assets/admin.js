@@ -110,10 +110,28 @@ const BADGE_KIND = {
   rejected: "danger", suspended: "danger", banned: "danger", cancelled: "danger", canceled: "danger",
   failed: "danger", disputed: "danger", refunded: "neutral", closed: "neutral", inactive: "neutral", draft: "neutral",
 };
+const BADGE_BN = {
+  approved: "অনুমোদিত", active: "সক্রিয়", completed: "সম্পন্ন", delivered: "ডেলিভারি হয়েছে",
+  paid: "পরিশোধিত", success: "সফল", verified: "যাচাই করা", resolved: "মীমাংসিত",
+  published: "প্রকাশিত", live: "চালু", pending: "অপেক্ষমাণ", under_review: "রিভিউ চলছে",
+  processing: "প্রক্রিয়াধীন", awaiting: "অপেক্ষায়", open: "খোলা", shipped: "পাঠানো হয়েছে",
+  in_transit: "পথে আছে", info: "তথ্য", admin: "অ্যাডমিন", seller: "বিক্রেতা", buyer: "ক্রেতা",
+  affiliate: "অ্যাফিলিয়েট", rejected: "প্রত্যাখ্যাত", suspended: "স্থগিত", banned: "নিষিদ্ধ",
+  cancelled: "বাতিল", canceled: "বাতিল", failed: "ব্যর্থ", disputed: "বিরোধপূর্ণ",
+  refunded: "ফেরত দেওয়া", closed: "বন্ধ", inactive: "নিষ্ক্রিয়", draft: "ড্রাফট",
+  placed: "দেওয়া হয়েছে", confirmed: "নিশ্চিত", returned: "ফেরত এসেছে",
+  requested: "অনুরোধ করা", escalated: "বাড়ানো হয়েছে", action_taken: "ব্যবস্থা নেওয়া হয়েছে",
+  received: "গৃহীত", unpaid: "অপরিশোধিত", frozen: "স্থগিত রাখা", adjusted: "সমন্বিত",
+  reversed: "উল্টানো", available: "উপলব্ধ", unavailable: "অনুপলব্ধ", eligible: "যোগ্য",
+  ineligible: "অযোগ্য", paused: "বিরত", ended: "শেষ", expired: "মেয়াদ শেষ",
+};
 function badge(status) {
   const s = String(status ?? "—");
-  const kind = BADGE_KIND[s.toLowerCase().replace(/[\s-]/g, "_")] || "neutral";
-  return `<span class="adm-badge is-${kind}">${esc(s.replace(/_/g, " "))}</span>`;
+  const key = s.toLowerCase().replace(/[\s-]/g, "_");
+  const kind = BADGE_KIND[key] || "neutral";
+  /* Scan 2026-12-18 i18n: badges were raw English in BN mode. */
+  const label = lang() === "bn" && BADGE_BN[key] ? BADGE_BN[key] : s.replace(/_/g, " ");
+  return `<span class="adm-badge is-${kind}">${esc(label)}</span>`;
 }
 
 /* ---------------- icons (inline outline SVG, one family) ---------------- */
@@ -1307,10 +1325,10 @@ registry.set("users/kyc", async (container, params) => {
       subtitle: L("Seller identity review queue. Decisions are recorded with an audit log on the server.", "বিক্রেতার পরিচয় রিভিউয়ের সারি। সিদ্ধান্ত সার্ভারে অডিট লগসহ রেকর্ড হয়।"),
     })}
     <div class="adm-panel"><div class="adm-panel-body" style="display:grid;gap:14px">
-      <div class="adm-tabs" role="tablist" aria-label="KYC status">
+      <div class="adm-tabs" role="group" aria-label="${esc(L("KYC status", "KYC অবস্থা"))}">
         ${[["pending", "Pending", "অপেক্ষমাণ"], ["under_review", "Under review", "রিভিউ চলছে"],
            ["approved", "Approved", "অনুমোদিত"], ["rejected", "Rejected", "প্রত্যাখ্যাত"], ["", "All", "সব"]]
-          .map(([v, en, bn]) => `<button type="button" role="tab" class="adm-tab ${v === status ? "is-active" : ""}" data-kyc-status="${v}">${esc(L(en, bn))}</button>`).join("")}
+          .map(([v, en, bn]) => `<button type="button" aria-pressed="${v === status}" class="adm-tab ${v === status ? "is-active" : ""}" data-kyc-status="${v}">${esc(L(en, bn))}</button>`).join("")}
       </div>
       <div id="adm-kyc-body">${skeleton()}</div>
     </div></div></div>`;

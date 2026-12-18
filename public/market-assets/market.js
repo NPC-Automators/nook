@@ -1126,7 +1126,7 @@ function cleanCardHTML(item) {
       <div class="product-visual">
         <button class="product-photo" type="button" data-product="${item.id}" aria-label="${t(`View ${esc(item.name)}`, `${esc(item.name)} দেখুন`)}">${photo(item)}</button>
         ${item.discount || item.choice || stock === 0 ? `<span class="card-badges">${item.discount ? `<span class="offer">−${displayNumber(item.discount)}%</span>` : ""}${item.choice ? `<span class="choice-badge">${local("Nook Choice")}</span>` : ""}${stock === 0 ? `<span class="oos-badge">${local("Out of stock")}</span>` : ""}</span>` : ""}
-        ${isPromotedLocal(item) ? `<span class="ad-label">${t("Ad", "বিজ্ঞাপন")}</span>` : ""}
+        ${isPromotedLocal(item) ? `<span class="promo-tag">${t("Ad", "বিজ্ঞাপন")}</span>` : ""}
         <button class="icon-button save" type="button" data-save="${item.id}" aria-label="${t(`Save ${esc(item.name)}`, `${esc(item.name)} পছন্দের তালিকায় রাখুন`)}">${visual("heart")}</button>
         <span class="card-hover"><button type="button" class="preview-btn" data-preview="${item.id}">${local("See preview")}</button></span>
       </div>
@@ -2980,7 +2980,14 @@ async function initCatalog() {
      Nothing here invents data — before hydration the badges/tiles
      are simply absent, and a failed hydration leaves honest empty
      states. */
-  const catalogBg = ensureCatalog();
+  /* Scan 2026-12-18 perf: lazy catalogue start — the default view is a
+     server-side query, so the full-catalogue download waits for idle
+     (bounded concurrency + page cap in suite-data ensureCatalog). */
+  const catalogBg = new Promise((resolve) => {
+    const start = () => ensureCatalog().then(resolve, resolve);
+    if (typeof requestIdleCallback === "function") requestIdleCallback(start, { timeout: 2000 });
+    else setTimeout(start, 300);
+  });
   void fetchCouponsEarly(); /* Loop 13 FE-1: parallel with hydration */
   const deptsBg = refreshDepartments();
   await render();

@@ -39,8 +39,9 @@
          lands and restores it if a gate re-renders, so the page
          never carries two h1s. Proper fix belongs in affiliate.js
          gateHTML() (FE-2 file) — remove this shim then. -->
+    <a class="skip" href="#af-root">Skip to content</a>
     <h1 class="sr-only" id="af-static-h1">Affiliate Dashboard</h1>
-    <div id="af-root">
+    <div id="af-root" tabindex="-1">
       <div class="af-boot" role="status" aria-label="Loading Affiliate Dashboard">
         <span class="af-boot-mark">nook<span class="af-dot">.</span></span>
         <span class="af-boot-bar" aria-hidden="true"></span>

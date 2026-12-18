@@ -96,6 +96,12 @@ pub fn router() -> Router<AppState> {
             "/api/v1/disputes/:id/counter-offer/reject",
             post(reject_counter_offer),
         )
+        // Seller/admin confirms returned goods are physically
+        // back; only then does pending restock enter inventory.
+        .route(
+            "/api/v1/disputes/:id/goods-received",
+            post(goods_received),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -143,6 +149,11 @@ pub struct DisputeView {
     /// When the dispute entered mediation (buyer escalate or the
     /// auto-escalation rule).
     pub escalated_at: Option<String>,
+    /// Return state (migration 055): awaiting_goods |
+    /// goods_received | replacement_created.
+    pub return_state: Option<String>,
+    pub goods_received_at: Option<String>,
+    pub replacement_order_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -274,6 +285,9 @@ fn row_to_view(row: &sqlx::sqlite::SqliteRow) -> Result<DisputeView> {
         counter_offer_by: row.try_get("counter_offer_by").unwrap_or(None),
         counter_offer_status: row.try_get("counter_offer_status").unwrap_or(None),
         escalated_at: row.try_get("escalated_at").unwrap_or(None),
+        return_state: row.try_get("return_state").unwrap_or(None),
+        goods_received_at: row.try_get("goods_received_at").unwrap_or(None),
+        replacement_order_id: row.try_get("replacement_order_id").unwrap_or(None),
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -282,7 +296,8 @@ fn row_to_view(row: &sqlx::sqlite::SqliteRow) -> Result<DisputeView> {
 const DISPUTE_COLS: &str = "id, order_id, store_id, type, status, reason, \
     evidence_urls, seller_reply, resolution, resolution_note, refund_amount, \
     resolved_at, response_due_at, counter_offer_amount, counter_offer_by, \
-    counter_offer_status, escalated_at, created_at, updated_at";
+    counter_offer_status, escalated_at, return_state, goods_received_at, \
+    replacement_order_id, created_at, updated_at";
 
 /// Parse a `datetime('now')` timestamp (`YYYY-MM-DD HH:MM:SS`, UTC).
 fn parse_db_time(s: &str) -> Option<chrono::DateTime<Utc>> {
@@ -488,45 +503,69 @@ async fn fetch_dispute(pool: &SqlitePool, user_id: &str, id: &str) -> Result<Dis
     row_to_view(&row)
 }
 
-/// Auto-escalation rule (slice B2, PK-E C-22 — documented, honest):
-/// a dispute still `open`/`waiting_seller` past its 5-day
-/// `response_due_at` WITH NO seller response (no seller row in
-/// `dispute_messages` and no `seller_reply`) moves to `escalated`
-/// (mediation queue) with `escalated_at` set. A seller reply — even a
-/// late one — stops the clock. Escalation moves NO money and changes
-/// no refund: it only routes the dispute to mediation. Called on
-/// dispute reads and by the maintenance sweep in `routes::orders`.
-/// Returns the number escalated.
+/// Auto-escalation rule: a dispute still `open`/`waiting_seller`
+/// escalates to mediation when ANY of these holds:
+///   * past its 5-day `response_due_at` with NO seller response, or
+///   * the buyer's last message is 5+ days old with no seller
+///     message after it (a seller reply used to stop the clock
+///     FOREVER — one "we are checking" reply parked the dispute
+///     indefinitely), or
+///   * it has been unresolved for 10+ days regardless of replies.
+/// Escalation moves NO money; it only routes to mediation.
+/// Called on dispute reads and by the maintenance sweep.
+/// Returns the number escalated. Also closes open disputes whose
+/// order was cancelled (stuck-after-cancel sweep for rows that
+/// predate the cancel-path close in orders.rs).
 pub(crate) async fn escalate_overdue_disputes(pool: &SqlitePool) -> Result<u64> {
-    // Loop 4 (S4-BE-2, E4): this runs on EVERY dispute read, and the
-    // UPDATE below opens a write transaction even when zero rows
-    // match — under load that write-lock acquisition is what made the
-    // disputes list (19 ms idle) paint after ~1.3 s. Cheap indexed
-    // pre-check first (same predicate, `LIMIT 1`); only take the
-    // writer lock when something is actually overdue.
-    let any: Option<i64> = sqlx::query_scalar(
-        "SELECT 1 FROM disputes \
-         WHERE status IN ('open', 'waiting_seller') \
-         AND response_due_at IS NOT NULL AND response_due_at <= datetime('now') \
-         AND (seller_reply IS NULL OR seller_reply = '') \
-         AND NOT EXISTS (SELECT 1 FROM dispute_messages dm \
-                         WHERE dm.dispute_id = disputes.id AND dm.author_role = 'seller') \
-         LIMIT 1",
+    // Close stuck disputes on cancelled orders first (cheap
+    // indexed pre-check so reads do not take the writer lock).
+    let stuck: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM disputes d JOIN orders o ON o.id = d.order_id \
+         WHERE d.status IN ('open', 'waiting_seller', 'escalated') \
+           AND o.status = 'cancelled' LIMIT 1",
     )
     .fetch_optional(pool)
     .await?;
+    if stuck.is_some() {
+        sqlx::query(
+            "UPDATE disputes SET status = 'closed', \
+                    resolution = COALESCE(resolution, 'cancelled'), \
+                    resolution_note = COALESCE(resolution_note, \
+                        'Order cancelled; dispute closed'), \
+                    resolved_at = COALESCE(resolved_at, datetime('now')), \
+                    updated_at = datetime('now') \
+             WHERE status IN ('open', 'waiting_seller', 'escalated') \
+               AND order_id IN (SELECT id FROM orders WHERE status = 'cancelled')",
+        )
+        .execute(pool)
+        .await?;
+    }
+    const PREDICATE: &str = "status IN ('open', 'waiting_seller') AND (\
+        (response_due_at IS NOT NULL AND response_due_at <= datetime('now') \
+         AND (seller_reply IS NULL OR seller_reply = '') \
+         AND NOT EXISTS (SELECT 1 FROM dispute_messages dm \
+                         WHERE dm.dispute_id = disputes.id \
+                           AND dm.author_role = 'seller')) \
+        OR created_at <= datetime('now', '-10 days') \
+        OR EXISTS (SELECT 1 FROM dispute_messages dm \
+                   WHERE dm.dispute_id = disputes.id \
+                     AND dm.author_role = 'buyer' \
+                     AND dm.created_at <= datetime('now', '-5 days') \
+                     AND NOT EXISTS (SELECT 1 FROM dispute_messages sm \
+                                     WHERE sm.dispute_id = disputes.id \
+                                       AND sm.author_role = 'seller' \
+                                       AND sm.created_at > dm.created_at)))";
+    let any: Option<i64> =
+        sqlx::query_scalar(&format!("SELECT 1 FROM disputes WHERE {PREDICATE} LIMIT 1"))
+            .fetch_optional(pool)
+            .await?;
     if any.is_none() {
         return Ok(0);
     }
-    let n = sqlx::query(
+    let n = sqlx::query(&format!(
         "UPDATE disputes SET status = 'escalated', escalated_at = datetime('now'), \
-         updated_at = datetime('now') \
-         WHERE status IN ('open', 'waiting_seller') \
-         AND response_due_at IS NOT NULL AND response_due_at <= datetime('now') \
-         AND (seller_reply IS NULL OR seller_reply = '') \
-         AND NOT EXISTS (SELECT 1 FROM dispute_messages dm \
-                         WHERE dm.dispute_id = disputes.id AND dm.author_role = 'seller')",
-    )
+         updated_at = datetime('now') WHERE {PREDICATE}"
+    ))
     .execute(pool)
     .await?
     .rows_affected();
@@ -935,6 +974,77 @@ async fn reject_counter_offer(
     }
     let view = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
     Ok(Json(ApiResponse::new(view)))
+}
+
+
+/// POST /api/v1/disputes/:id/goods-received — the SELLER (store
+/// owner) or an admin confirms returned goods are physically
+/// back. Only then do pending-restock units enter inventory
+/// (orders::receive_returned_goods); a delivered-order refund
+/// alone never restocks. Buyer calling this is 403 — the buyer
+/// cannot attest the seller received anything.
+async fn goods_received(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<serde_json::Value>>> {
+    if auth.role != "seller" && auth.role != "admin" {
+        return Err(ApiError::Forbidden(
+            "only the seller can confirm goods received".into(),
+        ));
+    }
+    let row = sqlx::query(
+        "SELECT d.order_id, d.store_id, d.user_id AS buyer_id, d.return_state, \
+                s.owner_user_id \
+         FROM disputes d LEFT JOIN stores s ON s.id = d.store_id \
+         WHERE d.id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("dispute not found".into()))?;
+    let owner: Option<String> = row.try_get("owner_user_id")?;
+    if auth.role != "admin" && owner.as_deref() != Some(auth.user_id.as_str()) {
+        return Err(ApiError::NotFound("dispute not found".into()));
+    }
+    let order_id: String = row.try_get("order_id")?;
+    let buyer_id: String = row.try_get("buyer_id")?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let restocked = super::orders::receive_returned_goods(&mut tx, &order_id).await?;
+    if restocked == 0 {
+        return Err(ApiError::Conflict(
+            "no returned goods are awaiting receipt for this dispute".into(),
+        ));
+    }
+    sqlx::query(
+        "UPDATE disputes SET return_state = 'goods_received', \
+                goods_received_at = datetime('now'), \
+                updated_at = datetime('now') \
+         WHERE id = ?",
+    )
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let order_number = order_number_for(&state.pool, &order_id).await;
+    let _ = notify(
+        &state.pool,
+        &buyer_id,
+        "dispute",
+        &format!("Seller received your returned goods for order {order_number}"),
+        "",
+        Some(&order_id),
+        Some("/commerce.html?view=orders&tab=disputes"),
+        Some("dispute_goods_received"),
+        &serde_json::json!({"order_number": order_number}),
+    )
+    .await;
+    Ok(Json(ApiResponse::new(serde_json::json!({
+        "dispute_id": id,
+        "order_id": order_id,
+        "return_state": "goods_received",
+        "restocked_units": restocked,
+    }))))
 }
 
 // ---------------------------------------------------------------------------
@@ -1921,14 +2031,14 @@ mod tests {
 
     #[tokio::test]
     async fn sequential_partial_refunds_restore_stock_and_coins_once_total() {
-        // 2 units, goods ৳100, 50 coins used; stock 8/10, sold 2.
-        // Refund 40 then 60 (second dispute): stock restores
-        // 0 then 2 units, sold ends 0, coins 20 + 30 = 50 total —
-        // never more than was bought/spent.
+        // 2 units, goods ৳100, 50 coins used; stock 8/10, sold 2
+        // (legacy counted sale). Refund 40 then 60: units park in
+        // pending restock (stock stays 8) until goods received,
+        // sold ends 0, coins 20 + 30 = 50 total.
         let (pool, _dir) = test_pool().await;
         let state = test_state(pool.clone());
         // P1-8: partial refunds need a delivered order.
-        sqlx::query("UPDATE orders SET coins_used = 50, status = 'delivered' WHERE id = 'o1'")
+        sqlx::query("UPDATE orders SET coins_used = 50, status = 'delivered', sold_counted = 1 WHERE id = 'o1'")
             .execute(&pool)
             .await
             .unwrap();
@@ -1966,12 +2076,12 @@ mod tests {
                     .await
                     .unwrap();
             if offer == 40 {
-                assert_eq!((stock, sold), (8, 2), "40% refund restores 0 of 2 units");
+                assert_eq!((stock, sold), (8, 2), "40% refund parks 0 of 2 units");
             } else {
                 assert_eq!(
                     (stock, sold),
-                    (10, 0),
-                    "full cumulative refund restores both"
+                    (8, 0),
+                    "full refund parks both units pending goods"
                 );
             }
         }
@@ -1983,6 +2093,31 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(refunded_coins, 50);
+        // Seller confirms goods back: stock rises exactly once.
+        let seller = AuthUser {
+            user_id: "u1".into(),
+            email: "s@t".into(),
+            role: "seller".into(),
+        };
+        let dispute_id: String = sqlx::query_scalar(
+            "SELECT id FROM disputes WHERE order_id = 'o1' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let received = goods_received(State(state.clone()), seller.clone(), Path(dispute_id.clone()))
+            .await
+            .unwrap();
+        assert_eq!(received.data["restocked_units"], 2);
+        let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = 'p1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stock, 10);
+        // Second confirmation: nothing pending, 409, no double restock.
+        assert!(goods_received(State(state), seller, Path(dispute_id))
+            .await
+            .is_err());
     }
 
     #[tokio::test]

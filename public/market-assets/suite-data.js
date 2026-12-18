@@ -688,13 +688,25 @@ export async function ensureCatalog() {
          (8 pages × ~1.1s) before brands/tiles re-painted. Pages are
          merged back in page order. */
       if (all.length < total && firstItems.length > 0) {
-        const totalPages = Math.ceil(total / perPage);
-        const rest = await Promise.all(
-          Array.from({ length: totalPages - 1 }, (_, i) =>
-            api(`${API}/products${qs({ page: i + 2, per_page: perPage })}`, { auth: false }),
-          ),
-        );
-        for (const res of rest) {
+        /* Scan 2026-12-18 (perf P1): bounded download — at most 3 pages
+           in flight (was unbounded Promise.all over the whole
+           catalogue) and a hard cap of 20 pages / 2000 products per
+           boot, so a growing catalogue cannot turn every first load
+           into an unbounded background download. Server-side search
+           still reaches products beyond the cap. */
+        const MAX_CATALOG_PAGES = 20;
+        const totalPages = Math.min(Math.ceil(total / perPage), MAX_CATALOG_PAGES);
+        const pages = new Array(totalPages - 1);
+        let nextPage = 2;
+        const worker = async () => {
+          while (nextPage <= totalPages) {
+            const page = nextPage++;
+            pages[page - 2] = await api(
+              `${API}/products${qs({ page, per_page: perPage })}`, { auth: false });
+          }
+        };
+        await Promise.all([worker(), worker(), worker()]);
+        for (const res of pages) {
           const items = Array.isArray(res) ? res : (res.items ?? []);
           all.push(...items);
           if (all.length >= total) break;
@@ -792,20 +804,48 @@ export async function checkoutPreview(payload) {
    return the old order. */
 let checkoutAttemptKey = null;
 let checkoutAttemptSignature = null;
+/* Scan 2026-12-18: the key was memory-only — a reload / lost response
+   after the server placed the order minted a fresh key and a retry
+   could duplicate the order. Persist {key, signature} (24h) so the
+   same attempt replays across reloads; cleared on confirmed success
+   and purged with sensitive local data on logout (api.js). */
+const CHECKOUT_ATTEMPT_STORE = "nook-checkout-attempt";
+function persistCheckoutAttempt() {
+  try {
+    if (checkoutAttemptKey)
+      localStorage.setItem(CHECKOUT_ATTEMPT_STORE, JSON.stringify({
+        key: checkoutAttemptKey, signature: checkoutAttemptSignature, ts: Date.now(),
+      }));
+    else localStorage.removeItem(CHECKOUT_ATTEMPT_STORE);
+  } catch { /* storage unavailable — memory key still applies */ }
+}
+function restoreCheckoutAttempt() {
+  if (checkoutAttemptKey) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(CHECKOUT_ATTEMPT_STORE) || "null");
+    if (saved?.key && saved?.signature && Date.now() - (saved.ts || 0) < 24 * 3600 * 1000) {
+      checkoutAttemptKey = saved.key;
+      checkoutAttemptSignature = saved.signature;
+    }
+  } catch { /* ignore corrupt entry */ }
+}
 export function checkoutKeyFor(payload, cartSignature) {
   const signature = JSON.stringify({
     payload: payload ?? {},
     cart: cartSignature ?? null,
   });
+  restoreCheckoutAttempt();
   if (!checkoutAttemptKey || checkoutAttemptSignature !== signature) {
     checkoutAttemptKey = idempotencyKey();
     checkoutAttemptSignature = signature;
+    persistCheckoutAttempt();
   }
   return checkoutAttemptKey;
 }
 export function clearCheckoutKey() {
   checkoutAttemptKey = null;
   checkoutAttemptSignature = null;
+  persistCheckoutAttempt();
 }
 export async function doCheckout(payload, cartSignature) {
   return api(`${API}/checkout`, {

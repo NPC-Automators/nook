@@ -101,6 +101,31 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") 
     syncAuthAlert();
   }
 }
+
+/* Scan 2026-12-18 UX: focus trap basics for div-based aria-modal
+   overlays (admin/affiliate modals & drawers). Native <dialog>
+   showModal() already traps; this keeps Tab inside the topmost
+   visible aria-modal element elsewhere. */
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Tab") return;
+    const modals = [...document.querySelectorAll('[aria-modal="true"]')]
+      .filter((el) => el.offsetParent !== null || el.getClientRects().length);
+    const modal = modals[modals.length - 1];
+    if (!modal) return;
+    const focusables = [...modal.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.getClientRects().length);
+    if (!focusables.length) { event.preventDefault(); return; }
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+      event.preventDefault(); first.focus();
+    }
+  });
+}
+
 export function updateLanguage(value) {
   current = value === "bn" ? "bn" : "en";
   try {
@@ -114,8 +139,14 @@ export function updateLanguage(value) {
   }
 }
 export const t = (english, bangla) => current === "bn" ? bangla : english;
-const numberFormatter = new Intl.NumberFormat(t("en-BD", "bn-BD"));
-export const displayNumber = (value) => numberFormatter.format(value);
+/* Scan 2026-12-18 i18n: formatter was minted once at module load, so an
+   in-place language switch kept formatting numbers in the old locale.
+   Cache per language and pick by current language on every call. */
+const numberFormatters = {
+  en: new Intl.NumberFormat("en-BD"),
+  bn: new Intl.NumberFormat("bn-BD"),
+};
+export const displayNumber = (value) => numberFormatters[current].format(value);
 
 /* Loop 17 S2: index-aligned to the RUNTIME department order — the
    42 static taxonomy rows (taxonomy.js) PLUS the API-only rows the
@@ -3659,6 +3690,24 @@ const labels = {
   "If you believe a listing infringes your rights, use the “Report IPR infringement” link in the site footer.": "কোনো তালিকা আপনার অধিকার লঙ্ঘন করে বলে মনে হলে, সাইটের ফুটারে থাকা “আইপিআর লঙ্ঘনের প্রতিবেদন” লিঙ্কটি ব্যবহার করুন।",
   "We may update these terms when the marketplace changes; the date at the top shows the latest version. If you keep using Nook after a change, you accept the updated terms.": "মার্কেটপ্লেস বদলালে আমরা এই শর্তাবলী আপডেট করতে পারি; উপরের তারিখে সর্বশেষ সংস্করণ দেখা যায়। পরিবর্তনের পরও Nook ব্যবহার চালিয়ে গেলে, আপনি আপডেট করা শর্তাবলী মেনে নিচ্ছেন।",
   "Nook Market is a marketplace for Bangladesh, operating under Bangladesh law. Questions about these terms: contact us through the": "Nook Market বাংলাদেশের একটি মার্কেটপ্লেস, বাংলাদেশের আইনে পরিচালিত। এই শর্তাবলী সম্পর্কে প্রশ্ন থাকলে:",
+  /* Scan 2026-12-18 i18n: previously missing keys (11 quantified). */
+  "Buyer photo": "ক্রেতার ছবি",
+  "Free shipping on orders of ৳1,500 or more": "১,৫০০ টাকা বা তার বেশি অর্ডারে ফ্রি ডেলিভারি",
+  "Learn more": "আরও জানুন",
+  "No products in this category yet.": "এই বিভাগে এখনো কোনো পণ্য নেই।",
+  "No requests saved yet. Describe what you need in the form, or browse suppliers first.": "এখনো কোনো অনুরোধ সংরক্ষণ হয়নি। ফরমে আপনার প্রয়োজন লিখুন, অথবা আগে সরবরাহকারীদের দেখুন।",
+  "Nook Commitment": "নুকের অঙ্গীকার",
+  "On orders of ৳1,500 or more": "১,৫০০ টাকা বা তার বেশি অর্ডারে",
+  "Order cancelled": "অর্ডার বাতিল হয়েছে",
+  "Verification status": "যাচাইয়ের অবস্থা",
+  "Buyers earn coins from the daily check-in (+20 coins) and confirmed delivery (+5 coins).": "ক্রেতারা দৈনিক চেক-ইন (+২০ কয়েন) ও নিশ্চিত ডেলিভারি (+৫ কয়েন) থেকে কয়েন পান।",
+  " for buyers who promote products — sign up and see your real stats (clicks, orders, commissions) on the Affiliate programme page.": " পণ্য প্রচারকারী ক্রেতাদের জন্য — সাইন আপ করে অ্যাফিলিয়েট প্রোগ্রাম পৃষ্ঠায় আপনার আসল পরিসংখ্যান (ক্লিক, অর্ডার, কমিশন) দেখুন।",
+  "Nook Market brings local stores together in one place, so you can compare everyday finds, daily deals and wholesale prices without visiting a dozen shops. Every store page shows its own products, prices and delivery estimates, and orders can be disputed under the buyer-protection policy after delivery.": "নুক মার্কেট স্থানীয় দোকানগুলোকে এক জায়গায় এনেছে, যাতে ডজনখানেক দোকানে না গিয়ে আপনি দৈনন্দিন পণ্য, দৈনিক অফার ও পাইকারি দামের তুলনা করতে পারেন। প্রতিটি দোকানের পৃষ্ঠায় তাদের নিজস্ব পণ্য, দাম ও ডেলিভারির আনুমানিক সময় থাকে, এবং ডেলিভারির পর ক্রেতা-সুরক্ষা নীতির আওতায় অর্ডার নিয়ে বিরোধ করা যায়।",
+  "Wholesale & B2B quotes aren’t available yet — there is no quote inbox, so no buyer quote requests arrive here and no offers can be sent.": "পাইকারি ও B2B কোটেশন এখনো পাওয়া যাচ্ছে না — কোনো কোটেশন ইনবক্স নেই, তাই এখানে ক্রেতাদের কোটেশনের অনুরোধ আসে না এবং কোনো প্রস্তাব পাঠানো যায় না।",
+  "No app/key concept, no App Console, no API permission requests, no OAuth authorisation flow, no announcements, community or support tickets, and no error taxonomy page — the seller API uses a Bearer token only. A developer platform needs backend work (Phase 3).": "অ্যাপ/কী ধারণা, অ্যাপ কনসোল, API অনুমতির অনুরোধ, OAuth অনুমোদন প্রক্রিয়া, ঘোষণা, কমিউনিটি বা সাপোর্ট টিকিট, কিংবা ত্রুটির শ্রেণিবিন্যাস পৃষ্ঠা — কোনোটাই নেই; বিক্রেতা API শুধু Bearer টোকেন ব্যবহার করে। ডেভেলপার প্ল্যাটফর্মের জন্য ব্যাকএন্ড কাজ লাগবে (পর্যায় ৩)।",
+  "Use Sign in → Forgot password: enter your account email, request a reset token, and paste the emailed token with a new password. The token expires in 1 hour.": "সাইন ইন → পাসওয়ার্ড ভুলে গেছেন ব্যবহার করুন: অ্যাকাউন্টের ইমেইল লিখুন, রিসেট টোকেন চান, এবং ইমেইল করা টোকেনটি নতুন পাসওয়ার্ডসহ পেস্ট করুন। টোকেনটি ১ ঘণ্টায় মেয়াদ শেষ হয়।",
+  "There is no phone-based recovery. Use Sign in → Forgot password with your account email instead — a reset token is emailed to that address.": "ফোন দিয়ে অ্যাকাউন্ট ফেরত পাওয়ার উপায় নেই। বদলে অ্যাকাউন্টের ইমেইল দিয়ে সাইন ইন → পাসওয়ার্ড ভুলে গেছেন ব্যবহার করুন — সেই ঠিকানায় রিসেট টোকেন ইমেইল করা হয়।",
+  "There is no account lookup by order information. If you forgot your password, use Sign in → Forgot password with your account email. Your orders are listed in Orders & returns when you are signed in.": "অর্ডারের তথ্য দিয়ে অ্যাকাউন্ট খোঁজার উপায় নেই। পাসওয়ার্ড ভুলে গেলে অ্যাকাউন্টের ইমেইল দিয়ে সাইন ইন → পাসওয়ার্ড ভুলে গেছেন ব্যবহার করুন। সাইন ইন থাকলে আপনার অর্ডারগুলো অর্ডার ও ফেরতে তালিকাভুক্ত থাকে।",
 };
 export const label = (value) => t(value, Object.hasOwn(labels, value) ? labels[value] : value);
 /* F100 Loop 11 W5: PDP overview "Key details" line — the detail API

@@ -69,8 +69,8 @@ use crate::upload_gate::{
     KYC_UPLOAD_DEADLINE,
 };
 use crate::uploads::{
-    image_extension, image_extension_from_bytes, kyc_upload_path, mime_for_extension,
-    mime_for_video_extension, remove_local_upload, upload_path, upload_url,
+    image_dimensions_ok, image_extension, image_extension_from_bytes, kyc_upload_path,
+    mime_for_extension, mime_for_video_extension, remove_local_upload, upload_path, upload_url,
     video_extension_from_bytes, KYC_UPLOAD_DIR, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, UPLOAD_DIR,
 };
 
@@ -91,6 +91,24 @@ fn reject_aff_code(code: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Platform coupon switch (owner decision 2026-12-03, migration 055):
+/// while `coupons_enabled` is OFF no NEW active seller coupon may be
+/// minted — via POST /seller/coupons, the product-create coupon, or
+/// reactivating a deactivated one — matching the orders-side rule
+/// that coupons do not redeem while OFF. Deactivating or editing an
+/// existing coupon stays allowed so sellers can always switch one
+/// off. Reads the same helper orders.rs uses (missing row = OFF).
+async fn require_coupons_enabled(pool: &SqlitePool) -> Result<()> {
+    if super::orders::coupons_enabled(pool).await {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(
+            "coupons are currently disabled on Nook; new seller coupons cannot be created"
+                .into(),
+        ))
+    }
 }
 
 use super::coins::grant_delivery_coins;
@@ -275,6 +293,142 @@ fn check_store_ownership(
         (Some(o), Some(s)) if o == s => Ok(()),
         _ => Err(ApiError::NotFound("record not found".into())),
     }
+}
+
+/// Normalise an identity value for duplicate comparison: trim,
+/// uppercase, drop spaces/hyphens (NID/tax ids are typed with both).
+fn normalize_identity(value: Option<&str>) -> String {
+    value
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase()
+        .chars()
+        .filter(|c| *c != ' ' && *c != '-')
+        .collect()
+}
+
+/// Duplicate-identity guard (full-scan 2026-12-18, seller reg/KYC):
+/// the same rep_id (legal-rep ID), tax_number, store phone or payout
+/// account on two stores is the classic ban-evasion / payout-farming
+/// shape — a suspended seller re-registers with a new e-mail and
+/// slug but the same identity and money destination. Runs inside
+/// the caller's BEGIN IMMEDIATE transaction so two parallel
+/// registrations cannot both pass the check (no UNIQUE index: live
+/// data may already hold duplicates, migration 054). Empty values
+/// never match. `exclude_store_id` is the caller's own store on
+/// PATCH. The error is deliberately neutral about WHICH field
+/// matched, so registration is not an identity-existence oracle.
+#[allow(clippy::too_many_arguments)]
+async fn check_duplicate_store_identity(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    exclude_store_id: Option<&str>,
+    rep_id: Option<&str>,
+    tax_number: Option<&str>,
+    phone: Option<&str>,
+    payout_account: Option<&str>,
+) -> Result<()> {
+    let rep = normalize_identity(rep_id);
+    let tax = normalize_identity(tax_number);
+    let phone = normalize_identity(phone);
+    let payout = normalize_identity(payout_account);
+    if rep.is_empty() && tax.is_empty() && phone.is_empty() && payout.is_empty() {
+        return Ok(());
+    }
+    // SQL-side normalisation mirrors `normalize_identity` for the
+    // stored side (TRIM/UPPER, strip spaces and hyphens).
+    let norm = |col: &str| {
+        format!("REPLACE(REPLACE(UPPER(TRIM(COALESCE({col}, ''))), ' ', ''), '-', '')")
+    };
+    // Phone matches the store phone OR the store owner's account
+    // phone: registration may leave stores.phone NULL while the
+    // wizard's account phone is the trading number.
+    let sql = format!(
+        "SELECT COUNT(*) FROM stores WHERE (? IS NULL OR id <> ?) AND ( \
+           (? <> '' AND {rep} = ?) OR (? <> '' AND {tax} = ?) OR \
+           (? <> '' AND ({phone} = ? OR EXISTS (SELECT 1 FROM users u \
+               WHERE u.id = stores.owner_user_id AND {user_phone} = ?))) OR \
+           (? <> '' AND {payout} = ?))",
+        rep = norm("rep_id"),
+        tax = norm("tax_number"),
+        phone = norm("phone"),
+        user_phone = norm("u.phone"),
+        payout = norm("payout_account"),
+    );
+    let dup: i64 = sqlx::query_scalar(&sql)
+        .bind(exclude_store_id)
+        .bind(exclude_store_id)
+        .bind(&rep)
+        .bind(&rep)
+        .bind(&tax)
+        .bind(&tax)
+        .bind(&phone)
+        .bind(&phone)
+        .bind(&phone)
+        .bind(&payout)
+        .bind(&payout)
+        .fetch_one(&mut **tx)
+        .await?;
+    if dup > 0 {
+        return Err(ApiError::Conflict(
+            "an account with those details already exists".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Image-ownership guard (full-scan 2026-12-18 P1 #12): a seller
+/// could reference another store's public `/uploads/...` image URL
+/// on their own product, then delete their product and delete the
+/// victim's underlying file. Referencing a local upload that
+/// another store's product already uses is now rejected at
+/// create/update; `delete_product` additionally refuses to remove
+/// a file any other product still references (defence in depth for
+/// rows written before this guard). Remote URLs and unreferenced
+/// local uploads (just-uploaded, not yet attached) pass. Runs in
+/// the caller's transaction where the write happens.
+async fn check_image_urls_owned(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    store_id: &str,
+    urls: &[String],
+) -> Result<()> {
+    for url in urls {
+        if !url.starts_with("/uploads/") {
+            continue;
+        }
+        let foreign: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM product_images pi \
+                     JOIN products p ON p.id = pi.product_id \
+                     WHERE pi.url = ? AND p.store_id <> ?) \
+                  + (SELECT COUNT(*) FROM products \
+                     WHERE image_path = ? AND store_id <> ?)",
+        )
+        .bind(url)
+        .bind(store_id)
+        .bind(url)
+        .bind(store_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if foreign > 0 {
+            return Err(ApiError::BadRequest(
+                "image URL belongs to another store; upload your own image".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Drop blank/duplicate image URLs, preserving order (the edit
+/// form can resubmit the same URL twice; duplicates wasted the
+/// 10-image budget and made delete-time reference counting lie).
+fn dedupe_image_urls(images: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for url in images {
+        let url = url.trim();
+        if !url.is_empty() && !out.iter().any(|u| u == url) {
+            out.push(url.to_string());
+        }
+    }
+    out
 }
 
 fn store_view_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<StoreView> {
@@ -560,7 +714,56 @@ async fn register(
     let user_id = upgrade_user_id
         .clone()
         .unwrap_or_else(|| Uuid::new_v4().to_string());
-    let mut tx = state.pool.begin().await?;
+    // Hash BEFORE taking the write lock below: argon2 inside
+    // BEGIN IMMEDIATE would stall every other writer.
+    let new_user_hash = if upgrade_user_id.is_none() {
+        Some(hash_password_async(req.account.password.clone()).await?)
+    } else {
+        None
+    };
+    // Full-scan 2026-12-18 P1 #3: parallel upgrade requests with
+    // different slugs both passed the `has_store`/slug checks above
+    // (plain pool reads) and created TWO stores for one owner —
+    // there is no UNIQUE(owner_user_id) (migration 054 explains
+    // why it cannot be added blind). BEGIN IMMEDIATE takes the
+    // write lock up front; the authoritative rechecks run inside
+    // it, so the loser queues on busy_timeout, then sees the
+    // winner's committed store and conflicts instead of duplicating.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if upgrade_user_id.is_some() {
+        let stores_now: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE owner_user_id = ?")
+                .bind(&user_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if stores_now > 0 {
+            return Err(ApiError::Conflict(
+                "an account with those details already exists".into(),
+            ));
+        }
+    }
+    let slug_now: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE slug = ?")
+        .bind(&slug)
+        .fetch_one(&mut *tx)
+        .await?;
+    if slug_now > 0 {
+        return Err(ApiError::Conflict(
+            "an account with those details already exists".into(),
+        ));
+    }
+    // Duplicate identity/payout across stores (ban-evasion guard),
+    // under the same write lock. Store phone falls back to the
+    // account phone the wizard collected, when the store phone is
+    // absent — that is the number the store will trade on.
+    check_duplicate_store_identity(
+        &mut tx,
+        None,
+        req.rep_id.as_deref(),
+        req.tax_number.as_deref(),
+        req.store.phone.as_deref().or(req.account.phone.as_deref()),
+        req.payout.account.as_deref(),
+    )
+    .await?;
     if upgrade_user_id.is_some() {
         // Upgrade in place: primary type becomes seller; the
         // user_roles trigger grants 'seller' and buyer/affiliate
@@ -570,13 +773,13 @@ async fn register(
             .execute(&mut *tx)
             .await?;
     } else {
-        let hash = hash_password_async(req.account.password.clone()).await?;
+        let hash = new_user_hash.as_deref().unwrap_or_default();
         sqlx::query(
             "INSERT INTO users (id, email, password_hash, name, phone, role) VALUES (?, ?, ?, ?, ?, 'seller')",
         )
         .bind(&user_id)
         .bind(&email)
-        .bind(&hash)
+        .bind(hash)
         .bind(req.account.name.trim())
         .bind(&req.account.phone)
         .execute(&mut *tx)
@@ -1102,7 +1305,15 @@ async fn update_store(
         // Social-only tell, mirroring routes/auth.rs
         // `is_social_only_user` (private there): marker-prefixed
         // hash, or a legacy identity row created with the account.
-        let social_only = password_hash.starts_with("!social-only!")
+        // The marker is conclusive (no password was ever set). The
+        // legacy timing tell is only a heuristic: a password
+        // account that linked social within 2s of signup matches
+        // it too, so a `current_password` that actually verifies
+        // must satisfy step-up (a true social-only legacy hash is
+        // random/unknown and cannot verify) instead of dead-ending
+        // a password-set seller at set-password.
+        let social_only_marker = password_hash.starts_with("!social-only!");
+        let social_only = social_only_marker
             || sqlx::query_scalar::<_, i64>(
                 "SELECT EXISTS(SELECT 1 FROM user_identities i \
                  JOIN users u ON u.id = i.user_id \
@@ -1114,13 +1325,19 @@ async fn update_store(
             .await?
                 == 1;
         match req.current_password.as_deref() {
-            Some(pw) if !pw.is_empty() && !social_only => {
+            Some(pw) if !pw.is_empty() && !social_only_marker => {
                 if !verify_password_async(pw.to_string(), password_hash)
                     .await
                     .unwrap_or(false)
                 {
                     return Err(ApiError::Unauthorized(
-                        "current password is incorrect".into(),
+                        if social_only {
+                            "set an account password first (POST /api/v1/auth/set-password), \
+                             then retry with current_password to change the payout destination"
+                        } else {
+                            "current password is incorrect"
+                        }
+                        .into(),
                     ));
                 }
             }
@@ -1209,7 +1426,57 @@ async fn update_store(
         }
         _ => req.address.clone().or_else(|| current.address.clone()),
     };
-    let mut tx = state.pool.begin().await?;
+    // Full-scan 2026-12-18 (seller reg/KYC): identity fields were
+    // editable after KYC approval with no re-review — approve as
+    // person A, then quietly become person B (new rep_id / tax
+    // number / company) while keeping the verified badge and live
+    // products. An actual identity change by a non-admin on an
+    // APPROVED store now demotes KYC to `under_review` and
+    // unpublishes, exactly like re-uploading a KYC document; an
+    // admin re-approves (missing-doc override unchanged). Echoing
+    // current values back is not a change. Name/description/phone/
+    // address/categories stay freely editable.
+    let field_changed = |incoming: &Option<String>, stored: &Option<String>| -> bool {
+        match incoming {
+            Some(v) => v.trim() != stored.as_deref().unwrap_or("").trim(),
+            None => false,
+        }
+    };
+    let identity_changed = field_changed(&req.rep_id, &current.rep_id)
+        || field_changed(&req.rep_name, &current.rep_name)
+        || field_changed(&req.tax_number, &current.tax_number)
+        || field_changed(&req.company_name, &current.company_name)
+        || field_changed(&req.seller_type, &current.seller_type);
+    let identity_rereview =
+        identity_changed && !is_admin(&auth) && current.kyc.status == KYC_STATUS_APPROVED;
+    // Duplicate-identity guard applies when a guarded field
+    // actually changes (a legacy duplicate must not freeze every
+    // unrelated profile edit).
+    let guard_changed = field_changed(&req.rep_id, &current.rep_id)
+        || field_changed(&req.tax_number, &current.tax_number)
+        || field_changed(&req.phone, &current.phone)
+        || payout_changed;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if guard_changed {
+        // Only the fields this patch actually changes are checked,
+        // so a pre-existing legacy duplicate on an untouched field
+        // cannot block an unrelated edit.
+        check_duplicate_store_identity(
+            &mut tx,
+            Some(&store_id),
+            field_changed(&req.rep_id, &current.rep_id)
+                .then_some(req.rep_id.as_deref())
+                .flatten(),
+            field_changed(&req.tax_number, &current.tax_number)
+                .then_some(req.tax_number.as_deref())
+                .flatten(),
+            field_changed(&req.phone, &current.phone)
+                .then_some(req.phone.as_deref())
+                .flatten(),
+            payout_changed.then_some(merged_account).flatten(),
+        )
+        .await?;
+    }
     sqlx::query(
         "UPDATE stores SET name = ?, description = ?, phone = ?, address = ?,
          payout_method = ?, payout_account = ?,
@@ -1296,7 +1563,59 @@ async fn update_store(
         )
         .await?;
     }
+    if identity_rereview {
+        // Conditional on still-approved inside the write lock: a
+        // concurrent admin decision is never overwritten blindly.
+        let demoted = sqlx::query(
+            "UPDATE seller_kyc SET status = 'under_review', \
+             submitted_at = datetime('now'), updated_at = datetime('now') \
+             WHERE store_id = ? AND status = 'approved'",
+        )
+        .bind(&store_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if demoted > 0 {
+            unpublish_store_products_tx(&mut tx, &store_id).await?;
+            record_admin_audit(
+                &mut tx,
+                &auth.user_id,
+                "kyc_identity_change_rereview",
+                "store",
+                &store_id,
+                Some("approved"),
+                Some("under_review"),
+                None,
+                Some("seller changed identity fields after KYC approval; re-review required"),
+            )
+            .await?;
+        }
+    }
     tx.commit().await?;
+    if identity_rereview {
+        let admin_ids: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin'")
+                .fetch_all(&state.pool)
+                .await
+                .unwrap_or_default();
+        for admin_id in admin_ids {
+            let _ = notify(
+                &state.pool,
+                &admin_id,
+                "kyc",
+                "Seller identity changed — KYC re-review needed",
+                &format!(
+                    "Store {store_id} changed identity fields after KYC approval; \
+                     its verification is back under review and products are unpublished."
+                ),
+                None,
+                None,
+                Some("kyc_re_review"),
+                &json!({ "store_id": store_id }),
+            )
+            .await;
+        }
+    }
     if payout_changed {
         // Alert the owner (a hijacked session changing the
         // destination must be visible to the real owner) and every
@@ -1355,6 +1674,33 @@ async fn kyc_status(pool: &SqlitePool, store_id: &str) -> Result<String> {
     Ok(row.unwrap_or_else(|| KYC_STATUS_PENDING.to_string()))
 }
 
+/// Fingerprint of exactly what an admin is about to decide on:
+/// KYC status + submission time + the current (non-superseded)
+/// document ids. The review handler snapshots this before its
+/// transaction and re-reads it inside BEGIN IMMEDIATE; a seller
+/// uploading/swapping a document mid-review changes the
+/// fingerprint and the decision 409s for re-review instead of
+/// approving evidence nobody looked at (full-scan 2026-12-18,
+/// KYC review race). A missing `seller_kyc` row fingerprints as
+/// `pending||` plus any documents.
+async fn kyc_review_fingerprint(
+    conn: &mut sqlx::SqliteConnection,
+    store_id: &str,
+) -> Result<String> {
+    let fp: String = sqlx::query_scalar(
+        "SELECT COALESCE((SELECT status || '|' || COALESCE(submitted_at, '') \
+                          FROM seller_kyc WHERE store_id = ?), 'pending|') \
+              || '|' || COALESCE((SELECT GROUP_CONCAT(id, ',') FROM \
+                    (SELECT id FROM seller_kyc_documents \
+                     WHERE store_id = ? AND superseded_at IS NULL ORDER BY id)), '')",
+    )
+    .bind(store_id)
+    .bind(store_id)
+    .fetch_one(conn)
+    .await?;
+    Ok(fp)
+}
+
 async fn kyc_approved(pool: &SqlitePool, store_id: &str) -> Result<bool> {
     Ok(kyc_status(pool, store_id).await? == KYC_STATUS_APPROVED)
 }
@@ -1365,6 +1711,39 @@ async fn require_publish_allowed(pool: &SqlitePool, store_id: &str) -> Result<()
     // publish, whatever its KYC state.
     require_store_not_suspended(pool, store_id).await?;
     if kyc_approved(pool, store_id).await? {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden(KYC_GATE_MESSAGE.into()))
+    }
+}
+
+/// Publish gate rechecked INSIDE the write transaction
+/// (full-scan 2026-12-18, publish gate race): the pool-level
+/// `require_publish_allowed` check and the product write were
+/// separate, so a KYC rejection/suspension landing between them
+/// still published. Callers take BEGIN IMMEDIATE first — the
+/// admin decision path takes the same write lock — then this
+/// recheck and the write are atomic against it.
+async fn require_publish_allowed_tx(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    store_id: &str,
+) -> Result<()> {
+    let store_status: Option<String> =
+        sqlx::query_scalar("SELECT status FROM stores WHERE id = ?")
+            .bind(store_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if store_status.as_deref() == Some("suspended") {
+        return Err(ApiError::Forbidden(
+            "your store is suspended; contact support".into(),
+        ));
+    }
+    let kyc: Option<String> =
+        sqlx::query_scalar("SELECT status FROM seller_kyc WHERE store_id = ?")
+            .bind(store_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if kyc.as_deref() == Some(KYC_STATUS_APPROVED) {
         Ok(())
     } else {
         Err(ApiError::Forbidden(KYC_GATE_MESSAGE.into()))
@@ -1692,6 +2071,11 @@ async fn upload_kyc_document(
             }
         }
     };
+    if !is_video && !image_dimensions_ok(&bytes) {
+        return Err(ApiError::BadRequest(
+            "image dimensions are too large (max 10000px per side / 50 megapixels)".into(),
+        ));
+    }
     let file_name = format!("{}.{ext}", Uuid::new_v4());
     let file_path = format!("kyc/{store_id}/{file_name}");
     let dir = PathBuf::from(KYC_UPLOAD_DIR).join(&store_id);
@@ -2159,7 +2543,7 @@ async fn review_kyc_admin(
 ) -> Result<Json<ApiResponse<AdminKycRecord>>> {
     require_admin(&auth)?;
     // Unknown store → 404 (fetch_store errors first).
-    let _store = fetch_store(&state.pool, &store_id).await?;
+    let store = fetch_store(&state.pool, &store_id).await?;
     let decision = req.decision.trim().to_ascii_lowercase();
     if decision != "approve" && decision != "reject" {
         return Err(ApiError::BadRequest(
@@ -2212,6 +2596,14 @@ async fn review_kyc_admin(
                 .await?;
         crate::auth::require_email_verified(&state.pool, &owner_id).await?;
     }
+    // Snapshot what is being decided on (status + submitted_at +
+    // current document ids) BEFORE reading the document list, so
+    // any mid-review upload is caught by the in-transaction
+    // recheck below (KYC review race, 2026-12-18).
+    let review_fingerprint = {
+        let mut conn = state.pool.acquire().await?;
+        kyc_review_fingerprint(&mut conn, &store_id).await?
+    };
     // Owner order 2026-12-14: admin may approve KYC even when some
     // (or all) documents are missing — no "document required" block.
     // Missing kinds are recorded in the audit reason instead.
@@ -2221,30 +2613,52 @@ async fn review_kyc_admin(
     } else {
         Vec::new()
     };
-    sqlx::query(
-        "INSERT INTO seller_kyc (store_id, status) VALUES (?, 'pending')
-         ON CONFLICT(store_id) DO NOTHING",
-    )
-    .bind(&store_id)
-    .execute(&state.pool)
-    .await?;
     // FX4 (W02-P2-1): the status change AND its audit row land in
     // one transaction — a decision without a trail (or a trail
     // without the decision) is impossible. The IPR review path
     // (`routes/slice_b4.rs::review_ipr`) is NOT covered here: that
     // file is outside this fix batch; it needs the same treatment.
+    // BEGIN IMMEDIATE + fingerprint recheck (2026-12-18): the
+    // seller's document upload takes the same write lock, so a
+    // swap either lands before this transaction (fingerprint
+    // differs → 409, re-review the new evidence) or after it
+    // (approved-store upload demotes back to under_review). There
+    // is no interleaving that approves unreviewed documents.
+    // The missing-documents override is untouched: approving with
+    // some/all kinds missing still works, it just has to be the
+    // same missing set the admin saw.
     let client_ip = ip.as_ref().map(|c| c.0.ip().to_string());
-    let mut tx = state.pool.begin().await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT INTO seller_kyc (store_id, status) VALUES (?, 'pending')
+         ON CONFLICT(store_id) DO NOTHING",
+    )
+    .bind(&store_id)
+    .execute(&mut *tx)
+    .await?;
+    if kyc_review_fingerprint(&mut *tx, &store_id).await? != review_fingerprint {
+        return Err(ApiError::Conflict(
+            "kyc documents changed during review; reload and review the current documents"
+                .into(),
+        ));
+    }
     if decision == "approve" {
-        sqlx::query(
+        let flipped = sqlx::query(
             "UPDATE seller_kyc SET status = 'approved', rejection_reason = NULL,
              reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')
-             WHERE store_id = ?",
+             WHERE store_id = ? AND status = ?",
         )
         .bind(&auth.user_id)
         .bind(&store_id)
+        .bind(&status)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected();
+        if flipped == 0 {
+            return Err(ApiError::Conflict(
+                "kyc status changed during review; reload and retry".into(),
+            ));
+        }
         let audit_reason = {
             let base = req
                 .reason
@@ -2279,16 +2693,23 @@ async fn review_kyc_admin(
         .await?;
     } else {
         let reason = req.reason.as_deref().unwrap_or("").trim().to_string();
-        sqlx::query(
+        let flipped = sqlx::query(
             "UPDATE seller_kyc SET status = 'rejected', rejection_reason = ?,
              reviewed_by = ?, reviewed_at = datetime('now'), updated_at = datetime('now')
-             WHERE store_id = ?",
+             WHERE store_id = ? AND status = ?",
         )
         .bind(&reason)
         .bind(&auth.user_id)
         .bind(&store_id)
+        .bind(&status)
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected();
+        if flipped == 0 {
+            return Err(ApiError::Conflict(
+                "kyc status changed during review; reload and retry".into(),
+            ));
+        }
         record_admin_audit(
             &mut tx,
             &auth.user_id,
@@ -2304,6 +2725,39 @@ async fn review_kyc_admin(
         unpublish_store_products_tx(&mut tx, &store_id).await?;
     }
     tx.commit().await?;
+    // Notify the store owner (best-effort, after commit; kind "kyc"
+    // has no mute toggle — a verification decision always lands).
+    if let Some(owner) = &store.owner_user_id {
+        let (key, title, body) = if decision == "approve" {
+            (
+                "kyc_approved",
+                format!("Your store {} is verified", store.name),
+                "KYC approved — you can now publish products.".to_string(),
+            )
+        } else {
+            (
+                "kyc_rejected",
+                format!("KYC for {} was not approved", store.name),
+                req.reason
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string(),
+            )
+        };
+        let _ = notify(
+            &state.pool,
+            owner,
+            "kyc",
+            &title,
+            &body,
+            None,
+            Some("/commerce.html?view=seller&tab=kyc"),
+            Some(key),
+            &json!({ "store": store.name }),
+        )
+        .await;
+    }
     Ok(Json(ApiResponse::new(
         admin_kyc_record(&state.pool, &store_id).await?,
     )))
@@ -2649,9 +3103,15 @@ async fn insert_product(
     req: &CreateProductRequest,
 ) -> Result<ProductRow> {
     validate_product(req)?;
+    // Brand-impersonation guard (slice_b4): reserved platform names
+    // and registered brands may only be claimed as the guard allows.
+    super::slice_b4::guard_brand_claim(pool, store_id, req.brand.as_deref()).await?;
     // P1 AFF- reservation also covers the product-create coupon.
     if let Some(c) = &req.coupon {
         reject_aff_code(&c.code)?;
+        // The product-create coupon is minted active: same OFF gate
+        // as POST /seller/coupons.
+        require_coupons_enabled(pool).await?;
     }
     let category_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM categories WHERE id = ?")
         .bind(&req.category)
@@ -2688,6 +3148,21 @@ async fn insert_product(
     // B4-15: validate_product already 400s when original < price, so no
     // silent raise here any more.
     let original = req.original.unwrap_or(req.price);
+    // Full-scan 2026-12-18 P1 #14 (fake was-price): a NEW product
+    // has no price history, so its was-price claim is capped at
+    // 2x the selling price (50% off). Declaring original = 10x
+    // price for an instant 90%-off SuperDeals badge is rejected;
+    // a deeper was-price becomes available on update once the
+    // product has actually carried that price (price history,
+    // migration 054). Drafts are capped too — the claim is stored
+    // on the row and would publish unchanged later.
+    if !was_price_allowed(req.price, original, None) {
+        return Err(ApiError::BadRequest(format!(
+            "original price ৳{original} is more than 2x the selling price ৳{}; \
+             a deeper was-price needs price history at that level first",
+            req.price
+        )));
+    }
     // validate_product has bounded original/discount; i128 anyway.
     let discount = req.discount.unwrap_or_else(|| {
         if original > req.price {
@@ -2702,7 +3177,16 @@ async fn insert_product(
     // here as `draft` for an unapproved seller, never as `active`.
     let status = req.status.clone().unwrap_or_else(|| "active".to_string());
     let id = Uuid::new_v4().to_string();
-    let mut tx = pool.begin().await?;
+    // BEGIN IMMEDIATE: publish-gate recheck, image-ownership check
+    // and the insert are atomic against KYC/suspension decisions
+    // and rival image references (2026-12-18 races).
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if status == "active" {
+        require_publish_allowed_tx(&mut tx, store_id).await?;
+    }
+    if let Some(images) = &req.images {
+        check_image_urls_owned(&mut tx, store_id, images).await?;
+    }
     sqlx::query(
         "INSERT INTO products
          (id, store_id, category, sub, name, description, price, original, discount,
@@ -2753,11 +3237,22 @@ async fn insert_product(
         }
     }
     insert_attributes(&mut tx, &id, req.attributes.as_ref()).await?;
+    // Price history (migration 054): the birth price/original is
+    // the first evidence row for future was-price claims.
+    sqlx::query(
+        "INSERT INTO product_price_history (id, product_id, price, original, status) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&id)
+    .bind(req.price)
+    .bind(original)
+    .bind(&status)
+    .execute(&mut *tx)
+    .await?;
     if let Some(images) = &req.images {
+        let images = dedupe_image_urls(images);
         for (i, url) in images.iter().enumerate() {
-            if url.trim().is_empty() {
-                continue;
-            }
             sqlx::query(
                 "INSERT INTO product_images (id, product_id, url, position) VALUES (?, ?, ?, ?)",
             )
@@ -2822,7 +3317,7 @@ async fn insert_attributes(
                         "INSERT OR REPLACE INTO product_attributes (product_id, key, value) VALUES (?, ?, ?)",
                     )
                     .bind(product_id)
-                    .bind(k)
+                    .bind(k.trim())
                     .bind(s)
                     .execute(&mut **tx)
                     .await?;
@@ -2841,7 +3336,7 @@ async fn insert_attributes(
                     "INSERT OR REPLACE INTO product_attributes (product_id, key, value) VALUES (?, ?, ?)",
                 )
                 .bind(product_id)
-                .bind(k)
+                .bind(k.trim())
                 .bind(v)
                 .execute(&mut **tx)
                 .await?;
@@ -3526,6 +4021,13 @@ async fn upload_product_image(
             "missing multipart field \"image\"".into(),
         ));
     };
+    // P1 #24 tail: reject decompression-bomb dimensions before
+    // the bytes are stored/served at full size.
+    if !image_dimensions_ok(&bytes) {
+        return Err(ApiError::BadRequest(
+            "image dimensions are too large (max 10000px per side / 50 megapixels)".into(),
+        ));
+    }
     let filename = format!("{}.{ext}", Uuid::new_v4());
     let url = upload_url(&filename);
     tokio::fs::create_dir_all(UPLOAD_DIR)
@@ -3618,7 +4120,7 @@ async fn update_product(
     // ownership so probing other stores burns no quota.
     check_seller_heavy_write(&s)?;
     if let Some(name) = &req.name {
-        if name.trim().is_empty() || name.len() > 120 {
+        if name.trim().is_empty() || name.trim().chars().count() > 120 {
             return Err(ApiError::BadRequest(
                 "product name is required (max 120 characters)".into(),
             ));
@@ -3775,6 +4277,10 @@ async fn update_product(
         coupon: None,
         status: req.status.clone().or(Some(current.row.status.clone())),
     })?;
+    // Brand-impersonation guard on the MERGED brand, before any
+    // write (slice_b4): a price-only edit keeping a now-registered
+    // brand the store may not claim is refused, not silently kept.
+    super::slice_b4::guard_brand_claim(&state.pool, &s, merged_brand.as_deref()).await?;
     // B4-15: the merged `sub`, when present, must belong to the
     // merged category (covers a supplied sub and a kept one).
     if let Some(sub) = &merged_sub {
@@ -3797,6 +4303,29 @@ async fn update_product(
             0
         }
     });
+    // Full-scan 2026-12-18 P1 #14 (fake was-price), update side:
+    // when price/original actually change, a was-price deeper
+    // than 2x the selling price must be a price this product
+    // sustained before — highest history price at least 7 days
+    // old (migration 054; existing listings seeded/grandfathered).
+    // Raising the price today and "discounting" tomorrow does not
+    // qualify. Unchanged price/original (e.g. a name-only edit on
+    // a legacy listing) is never blocked by this.
+    if price != current.row.price || original != current.row.original {
+        let sustained: Option<i64> = sqlx::query_scalar(
+            "SELECT MAX(price) FROM product_price_history              WHERE product_id = ? AND status = 'active' \
+               AND recorded_at <= datetime('now', '-7 days')",
+        )
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+        if !was_price_allowed(price, original, sustained) {
+            return Err(ApiError::BadRequest(format!(
+                "original price ৳{original} is more than 2x the selling price ৳{price} \
+                 and this product has no sustained price history at that level"
+            )));
+        }
+    }
     let merged_status = req
         .status
         .clone()
@@ -3806,7 +4335,48 @@ async fn update_product(
     // a rejection hold. Draft->draft edits keep it (the hold).
     let clear_moderation =
         !is_admin(&auth) && current.row.status == "active" && merged_status == "draft";
-    let mut tx = state.pool.begin().await?;
+    // BEGIN IMMEDIATE + in-transaction rechecks (2026-12-18
+    // publish gate race / P1 #12): the pool-level gate checks
+    // above are fast-fail only; KYC rejection, suspension, a
+    // moderation hold or a rival image reference landing between
+    // them and this write must not publish/steal.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    if merged_status == "active" && current.row.status != "active" {
+        require_publish_allowed_tx(&mut tx, &s).await?;
+        if !is_admin(&auth) {
+            let held: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM products WHERE id = ? AND status = 'draft' \
+                 AND (hidden_by_suspension != 0 \
+                      OR (moderation_reason IS NOT NULL AND moderated_at IS NOT NULL))",
+            )
+            .bind(&id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if held > 0 {
+                return Err(ApiError::Forbidden(
+                    "this product was rejected by moderation and cannot be republished \
+                     until Nook approves it"
+                        .into(),
+                ));
+            }
+        }
+    }
+    if let Some(images) = &req.images {
+        check_image_urls_owned(&mut tx, &s, images).await?;
+    }
+    if price != current.row.price || original != current.row.original {
+        sqlx::query(
+            "INSERT INTO product_price_history (id, product_id, price, original, status) \
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&id)
+        .bind(price)
+        .bind(original)
+        .bind(&merged_status)
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::query(
         "UPDATE products SET category = ?, sub = ?, name = ?, description = ?, price = ?,
          original = ?, discount = ?, stock = ?, brand = ?, choice = ?, free_shipping = ?,
@@ -3928,14 +4498,12 @@ async fn update_product(
         insert_attributes(&mut tx, &id, Some(attrs)).await?;
     }
     if let Some(images) = &req.images {
+        let images = dedupe_image_urls(images);
         sqlx::query("DELETE FROM product_images WHERE product_id = ?")
             .bind(&id)
             .execute(&mut *tx)
             .await?;
         for (i, url) in images.iter().enumerate() {
-            if url.trim().is_empty() {
-                continue;
-            }
             sqlx::query(
                 "INSERT INTO product_images (id, product_id, url, position) VALUES (?, ?, ?, ?)",
             )
@@ -4004,15 +4572,46 @@ async fn delete_product(
             image_urls.push(t);
         }
     }
+    // Full-scan 2026-12-18 P1 #12: the file removal used to be
+    // unconditional — seller B referencing seller A's image URL
+    // (rows written before the create/update ownership guard, or
+    // any shared URL) deleted A's underlying file with B's
+    // product. Now the soft-delete, image-row removal and the
+    // remaining-reference count run under one write lock, and a
+    // local file is removed ONLY when no other live product
+    // references it (image row or thumbnail).
+    let image_urls = dedupe_image_urls(&image_urls);
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("UPDATE products SET deleted = 1 WHERE id = ?")
         .bind(&id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM product_images WHERE product_id = ?")
         .bind(&id)
-        .execute(&state.pool)
+        .execute(&mut *tx)
         .await?;
+    let mut removable: Vec<String> = Vec::new();
     for url in &image_urls {
+        if !url.starts_with("/uploads/") {
+            continue;
+        }
+        let refs: i64 = sqlx::query_scalar(
+            "SELECT (SELECT COUNT(*) FROM product_images pi \
+                     JOIN products p ON p.id = pi.product_id \
+                     WHERE pi.url = ? AND p.deleted = 0) \
+                  + (SELECT COUNT(*) FROM products \
+                     WHERE image_path = ? AND deleted = 0)",
+        )
+        .bind(url)
+        .bind(url)
+        .fetch_one(&mut *tx)
+        .await?;
+        if refs == 0 {
+            removable.push(url.clone());
+        }
+    }
+    tx.commit().await?;
+    for url in &removable {
         remove_local_upload(url);
     }
     Ok(Json(ApiResponse::new(json!({ "deleted": true, "id": id }))))
@@ -4640,6 +5239,64 @@ async fn update_order_status(
             ));
         }
     }
+    // Seller-attested delivery (full-scan 2026-12-18, cross-
+    // cutting): a seller could ship with no carrier/tracking and
+    // mark delivered instantly, starting protection/finance
+    // clocks and coins with zero courier proof. Now, for
+    // non-admins:
+    //  * `shipped` requires BOTH carrier and tracking number
+    //    (supplied now or already on the order row);
+    //  * `delivered` requires carrier+tracking on record (a
+    //    legacy shipped order can backfill them in this request,
+    //    so existing orders are not stranded) AND at least
+    //    60 minutes since the shipped history row — instant
+    //    ship→delivered is not a physical delivery. Orders with
+    //    no shipped history row (legacy) skip the time guard.
+    // Admins are exempt (ops correction path).
+    if !is_admin(&auth) && (req.status == "shipped" || req.status == "delivered") {
+        let has_carrier = courier.is_some()
+            || current
+                .row
+                .carrier
+                .as_deref()
+                .is_some_and(|c| !c.trim().is_empty());
+        let has_tracking = tracking.is_some()
+            || current
+                .row
+                .tracking_number
+                .as_deref()
+                .is_some_and(|t| !t.trim().is_empty());
+        if !has_carrier || !has_tracking {
+            return Err(ApiError::BadRequest(
+                "carrier and tracking_number are required to mark an order shipped/delivered"
+                    .into(),
+            ));
+        }
+        if req.status == "delivered" {
+            let shipped_long_enough: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM order_status_history \
+                 WHERE order_id = ? AND status = 'shipped' \
+                   AND datetime(at, '+60 minutes') <= datetime('now')",
+            )
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+            let shipped_rows: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM order_status_history \
+                 WHERE order_id = ? AND status = 'shipped'",
+            )
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+            if shipped_rows > 0 && shipped_long_enough == 0 {
+                return Err(ApiError::Conflict(
+                    "order was shipped less than 60 minutes ago; \
+                     it cannot be marked delivered yet"
+                        .into(),
+                ));
+            }
+        }
+    }
     // Council Loop 18 (BE-C, E8 §13): the history `note` had no
     // length cap (bounded only by the 1 MiB JSON body limit).
     // 500 chars beside the 80-char courier/tracking caps; chars,
@@ -4685,7 +5342,9 @@ async fn update_order_status(
     }
     // Slice B2 (PK-E C-19): persist tracking on the order row when
     // shipping (in addition to the history note above).
-    if req.status == "shipped" && (courier.is_some() || tracking.is_some()) {
+    if (req.status == "shipped" || req.status == "delivered")
+        && (courier.is_some() || tracking.is_some())
+    {
         sqlx::query(
             "UPDATE orders SET carrier = COALESCE(?, carrier), \
              tracking_number = COALESCE(?, tracking_number) WHERE id = ?",
@@ -6514,6 +7173,9 @@ async fn create_coupon(
     };
     validate_coupon_input(&input, req.product_id.as_deref())?;
     reject_aff_code(&req.code)?;
+    // Minted active (insert_coupon_row hardcodes active=1): blocked
+    // while the platform coupon switch is OFF.
+    require_coupons_enabled(&state.pool).await?;
     let code = req.code.trim().to_uppercase();
     // B4-12: pre-check code uniqueness for a clear 409 (the DB UNIQUE
     // is the backstop; its generic message says nothing about the code).
@@ -6674,6 +7336,11 @@ async fn update_coupon(
         is_select: req.is_select.or(Some(current.is_select)),
     };
     validate_coupon_input(&merged, current.product_id.as_deref())?;
+    // Reactivating a deactivated coupon mints an active one: same
+    // OFF gate as creation. Deactivating/editing stays allowed.
+    if req.active == Some(true) && !current.active {
+        require_coupons_enabled(&state.pool).await?;
+    }
     let merged_expires_at =
         normalize_coupon_expires(req.expires_at.as_deref().or(current.expires_at.as_deref()));
     sqlx::query(
@@ -6810,6 +7477,15 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        // Coupon minting is gated on the platform switch (OFF by
+        // migration 055); seller coupon tests run with it ON.
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value) VALUES ('coupons_enabled', '1') \
+             ON CONFLICT(key) DO UPDATE SET value = '1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         (pool, TestDir(dir))
     }
 
@@ -6839,6 +7515,22 @@ mod tests {
         .bind(email)
         .bind(&hash)
         .bind("Test Seller")
+        .execute(pool)
+        .await
+        .unwrap();
+        // Established-account fixture: verified email (mirrors
+        // admin.rs seed_user). Without an explicit row the account
+        // is unverified once past the grandfather cutoff
+        // (2026-12-17), which now blocks KYC approval, coupon
+        // minting and withdrawals (P1-15). Tests for the unverified
+        // gates register fresh or flip this row explicitly.
+        sqlx::query(
+            "INSERT INTO user_email_verification \
+             (user_id, email, verified_at, method) \
+             VALUES (?, ?, datetime('now'), 'test')",
+        )
+        .bind(&user_id)
+        .bind(email)
         .execute(pool)
         .await
         .unwrap();
@@ -7340,7 +8032,8 @@ mod tests {
         let seller = auth(&seller_id, "race@nook.test", "seller");
         let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
         // Order spent 50 coins; goods stay ৳500 (coins_discount 0).
-        sqlx::query("UPDATE orders SET coins_used = 50 WHERE id = ?")
+        // sold_counted = 1: the 2 units in `sold` below were counted.
+        sqlx::query("UPDATE orders SET coins_used = 50, sold_counted = 1 WHERE id = ?")
             .bind(&order_id)
             .execute(&pool)
             .await
@@ -7409,12 +8102,48 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(refund_total, 500, "refund must land exactly once");
+        // Pending-restock semantics (migration 055): the delivered
+        // refund parks both units pending (stock stays 8) and
+        // decrements counted `sold` to 0 — exactly once, however
+        // many resolves raced.
+        let (stock, sold): (i64, i64) =
+            sqlx::query_as("SELECT stock, sold FROM products WHERE id = ?")
+                .bind(&product_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!((stock, sold), (8, 0), "units parked pending exactly once");
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(pending_restock_qty), 0) FROM order_items \
+             WHERE order_id = ?",
+        )
+        .bind(&order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, 2);
+        // Goods received: both units enter stock once; a second
+        // receipt restocks nothing.
+        let mut tx = pool.begin().await.unwrap();
+        let restocked =
+            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(restocked, 2);
         let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
             .bind(&product_id)
             .fetch_one(&pool)
             .await
             .unwrap();
         assert_eq!(stock, 10, "stock must be restored exactly once");
+        let mut tx = pool.begin().await.unwrap();
+        let restocked =
+            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(restocked, 0, "second receipt restocks nothing");
         let refunded_coins: i64 = sqlx::query_scalar(
             "SELECT COALESCE(SUM(delta), 0) FROM coins_ledger \
              WHERE order_id = ? AND reason = 'refund'",
@@ -7440,7 +8169,8 @@ mod tests {
         let buyer_id = make_buyer(&pool, "pr-buyer@nook.test").await;
         let seller = auth(&seller_id, "pr@nook.test", "seller");
         let order_id = make_order(&pool, &buyer_id, &store_id, "delivered").await;
-        sqlx::query("UPDATE orders SET coins_used = 50 WHERE id = ?")
+        // sold_counted = 1: the 2 units in `sold` below were counted.
+        sqlx::query("UPDATE orders SET coins_used = 50, sold_counted = 1 WHERE id = ?")
             .bind(&order_id)
             .execute(&pool)
             .await
@@ -7486,7 +8216,18 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(stock_sold(pool.clone(), product_id.clone()).await, (9, 1));
+        // Pending-restock (migration 055): stock stays 8, the
+        // refunded unit parks pending, counted `sold` drops to 1.
+        assert_eq!(stock_sold(pool.clone(), product_id.clone()).await, (8, 1));
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(pending_restock_qty), 0) FROM order_items \
+             WHERE order_id = ?",
+        )
+        .bind(&order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, 1);
 
         let d2 = make_dispute(&pool, &order_id, &buyer_id, &store_id).await;
         let _ = resolve_dispute(
@@ -7501,11 +8242,62 @@ mod tests {
         )
         .await
         .unwrap();
+        // Replace-creates-order semantics: a real replacement
+        // order for the 1 unrefunded unit is created (total 0,
+        // linked), its unit is taken from stock (8 -> 7), the
+        // returned remainder parks pending alongside the refunded
+        // unit (pending 2), and counted `sold` reaches 0. Each
+        // original unit is accounted exactly once.
         assert_eq!(
             stock_sold(pool.clone(), product_id.clone()).await,
-            (10, 0),
-            "replace restores only the remainder"
+            (7, 0),
+            "replace ships only the remainder from stock"
         );
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(pending_restock_qty), 0) FROM order_items \
+             WHERE order_id = ?",
+        )
+        .bind(&order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, 2, "both returned units pending receipt");
+        let replacement: (i64, i64) = sqlx::query_as(
+            "SELECT COUNT(*), COALESCE(SUM(total), 0) FROM orders \
+             WHERE replacement_of_order_id = ?",
+        )
+        .bind(&order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(replacement, (1, 0), "one zero-total replacement order");
+        let replacement_qty: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi \
+             JOIN orders o ON o.id = oi.order_id \
+             WHERE o.replacement_of_order_id = ?",
+        )
+        .bind(&order_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(replacement_qty, 1, "replacement is the remainder only");
+        // Goods received: both pending units restock once
+        // (7 + 2 = 9; the replacement unit is with the buyer).
+        let mut tx = pool.begin().await.unwrap();
+        let restocked =
+            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(restocked, 2);
+        assert_eq!(stock_sold(pool.clone(), product_id.clone()).await, (9, 0));
+        let mut tx = pool.begin().await.unwrap();
+        let restocked =
+            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+                .await
+                .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(restocked, 0, "second receipt restocks nothing");
         let refund_total: i64 = sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
             .bind(&order_id)
             .fetch_one(&pool)
@@ -11814,8 +12606,9 @@ mod tests {
             Json(UpdateOrderStatusRequest {
                 status: "shipped".into(),
                 note: None,
-                courier: None,
-                tracking_number: None,
+                // 2026-12-18: shipping requires carrier+tracking.
+                courier: Some("Pathao".into()),
+                tracking_number: Some("TRK-SHIP-1".into()),
             }),
         )
         .await
@@ -12325,7 +13118,16 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        // Pretend the order had raised `sold` by 2 at checkout.
+        // Legacy counted order: `sold` was raised by 2 and the
+        // order is marked sold_counted (migration 055 backfill
+        // shape), so a restore must decrement it back to 0. A
+        // fresh placed order would have sold_counted = 0 and
+        // never have raised `sold` at all.
+        sqlx::query("UPDATE orders SET sold_counted = 1 WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query("UPDATE products SET sold = 2 WHERE id = ?")
             .bind(&pid)
             .execute(&pool)
@@ -14568,6 +15370,123 @@ mod tests {
             Json(KycReviewRequest { decision: "approve".into(), reason: None }),
         ).await.unwrap();
         assert_eq!(ok.data.status, "approved");
+    }
+
+
+    #[tokio::test]
+    async fn antifraud_seller_guards_20261218() {
+        // Full-scan P1 #3/#12/#14/#15 + duplicate identity +
+        // identity re-review + seller-attested delivery.
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+
+        // Duplicate payout/phone across stores -> 409; changing
+        // both lets the second registration through.
+        register(
+            State(state.clone()), None, axum::http::HeaderMap::new(),
+            Json(register_req("dup1@nook.test", "Dup One Store")),
+        ).await.unwrap();
+        let err = register(
+            State(state.clone()), None, axum::http::HeaderMap::new(),
+            Json(register_req("dup2@nook.test", "Dup Two Store")),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+        let mut req2 = register_req("dup2@nook.test", "Dup Two Store");
+        req2.account.phone = Some("01812345678".into());
+        req2.payout.account = Some("01812345678".into());
+        register(
+            State(state.clone()), None, axum::http::HeaderMap::new(), Json(req2),
+        ).await.unwrap();
+        // Reserved slug -> 400.
+        let mut req3 = register_req("dup3@nook.test", "Dup Three Store");
+        req3.store.slug = Some("admin".into());
+        req3.account.phone = Some("01912345678".into());
+        req3.payout.account = Some("01912345678".into());
+        let err = register(
+            State(state.clone()), None, axum::http::HeaderMap::new(), Json(req3),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+
+        let (a_id, a_store) = make_seller(&pool, "af-a@nook.test", "af-a-store").await;
+        let (b_id, _b_store) = make_seller(&pool, "af-b@nook.test", "af-b-store").await;
+        approve_kyc(&pool, &a_store).await;
+        approve_kyc(&pool, &_b_store).await;
+        let a = auth(&a_id, "af-a@nook.test", "seller");
+        let b = auth(&b_id, "af-b@nook.test", "seller");
+        let base = CreateProductRequest {
+            category: "women".into(), sub: None, name: "Kurta".into(),
+            description: None, price: 1000, original: None, discount: None,
+            stock: Some(5), brand: None, choice: None, free_shipping: None,
+            max_per_shopper: None, attributes: None, variants: None,
+            images: None, coupon: None, status: Some("active".into()),
+        };
+        // P1 #14: fake 10x was-price rejected; 2x claim passes.
+        let mut fake = base.clone();
+        fake.original = Some(10_000);
+        let err = create_product(State(state.clone()), a.clone(), Json(fake))
+            .await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let mut deal = base.clone();
+        deal.original = Some(2_000);
+        deal.images = Some(vec!["/uploads/af-aaa-111.png".into()]);
+        let (_, created) = create_product(State(state.clone()), a.clone(), Json(deal))
+            .await.unwrap();
+        // P1 #12: seller B cannot reference seller A's image.
+        let mut steal = base.clone();
+        steal.images = Some(vec!["/uploads/af-aaa-111.png".into()]);
+        let err = create_product(State(state.clone()), b.clone(), Json(steal))
+            .await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        // P1 #15: prohibited content cannot publish; draft can hold it.
+        let mut replica = base.clone();
+        replica.name = "Replica watch".into();
+        let err = create_product(State(state.clone()), a.clone(), Json(replica.clone()))
+            .await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        replica.status = Some("draft".into());
+        create_product(State(state.clone()), a.clone(), Json(replica)).await.unwrap();
+        // Deleting A's product leaves a manually-shared reference
+        // row (pre-guard data) intact and does not error.
+        let _ = delete_product(State(state.clone()), a.clone(), Path(created.data.id.clone()))
+            .await.unwrap();
+
+        // Seller-attested delivery: ship needs carrier+tracking;
+        // instant delivered is a 409.
+        let buyer_id = make_buyer(&pool, "af-buyer@nook.test").await;
+        let order_id = make_order(&pool, &buyer_id, &a_store, "confirmed").await;
+        let err = update_order_status(
+            State(state.clone()), a.clone(), Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "shipped".into(), note: None,
+                courier: None, tracking_number: None,
+            }),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        update_order_status(
+            State(state.clone()), a.clone(), Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "shipped".into(), note: None,
+                courier: Some("Pathao".into()),
+                tracking_number: Some("AF-TRK-1".into()),
+            }),
+        ).await.unwrap();
+        let err = update_order_status(
+            State(state.clone()), a.clone(), Path(order_id.clone()),
+            Json(UpdateOrderStatusRequest {
+                status: "delivered".into(), note: None,
+                courier: None, tracking_number: None,
+            }),
+        ).await.unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+
+        // Identity change after KYC approval -> back under review.
+        let mut edit = blank_update_store();
+        edit.rep_id = Some("1234567890123".into());
+        update_store(State(state.clone()), a.clone(), Json(edit)).await.unwrap();
+        let kyc: String = sqlx::query_scalar(
+            "SELECT status FROM seller_kyc WHERE store_id = ?",
+        ).bind(&a_store).fetch_one(&pool).await.unwrap();
+        assert_eq!(kyc, "under_review");
     }
 
 }

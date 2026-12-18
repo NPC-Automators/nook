@@ -93,7 +93,7 @@ const SENSITIVE_LOCAL_KEYS = new Set([
   "nook-market-ship-option", "nook-market-messages", "nook-market-orders",
   "nook-market-quotes", "nook-market-returns", "nook-market-reviews",
   "nook-market-reports", "nook-market-ipr-reports", "nook-market-feedback",
-  "nook-deals-coupons", "nook-deals-bundles",
+  "nook-deals-coupons", "nook-deals-bundles", "nook-checkout-attempt",
 ]);
 export function purgeSensitiveLocalData() {
   try {
@@ -175,6 +175,19 @@ export function isLoggedIn() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/* Offline latch (scan 2026-12-18): suite.js listens for
+   "nook:network-change" and reads window.__nookNetworkDown, but api.js
+   never dispatched it — SW-served offline pages (onLine stays true)
+   showed no banner. A network-level fetch failure latches down; any
+   HTTP response at all (even 4xx/5xx) proves reachability and clears. */
+function setNetworkDown(down) {
+  try {
+    if (window.__nookNetworkDown === down) return;
+    window.__nookNetworkDown = down;
+    window.dispatchEvent(new CustomEvent("nook:network-change", { detail: { down } }));
+  } catch { /* non-browser context */ }
+}
+
 /* FX1 (full scan 2026-12-06, W24-H1): token refresh. The backend offers
    POST /auth/refresh (30-day session cap enforced server-side) but the
    frontend never called it, so every expiry surfaced as a hard 401
@@ -199,6 +212,7 @@ export function decodeJwtExp(token) {
 let refreshPromise = null;
 export async function refreshToken() {
   if (refreshPromise) return refreshPromise;
+  const startToken = getToken();
   refreshPromise = (async () => {
     const result = await api("/api/v1/auth/refresh", {
       method: "POST",
@@ -207,8 +221,14 @@ export async function refreshToken() {
       authRequired: false,
       skipProactiveRefresh: true,
     });
-    if (result?.token) setToken(result.token);
-    return result?.token ?? null;
+    /* Scan 2026-12-18: a logout (or account switch) while the refresh
+       was in flight must not be undone by the late response — only
+       adopt the fresh token if the session it refreshed still stands. */
+    if (result?.token && startToken && getToken() === startToken) {
+      setToken(result.token);
+      return result.token;
+    }
+    return null;
   })();
   try {
     return await refreshPromise;
@@ -344,6 +364,7 @@ async function apiRequest(path, { method = "GET", body, auth = true, headers = {
         continue;
       }
       // Network failure / backend down — surface as an ApiError (status 0).
+      setNetworkDown(true);
       throw new ApiError(0, "network_error", err?.message || "Could not reach the Nook server.");
     }
     if (
@@ -358,6 +379,7 @@ async function apiRequest(path, { method = "GET", body, auth = true, headers = {
     break;
   }
 
+  setNetworkDown(false); // any HTTP response proves reachability
   // 204 No Content (e.g. DELETE /wishlist/:id) has no body to parse.
   let json = null;
   const text = await res.text();
@@ -615,8 +637,10 @@ export async function uploadKycDocument(kind, file) {
         signal: AbortSignal.timeout(120000),
       });
     } catch (err) {
+      setNetworkDown(true);
       throw new ApiError(0, "network_error", err?.message || "Could not reach the Nook server.");
     }
+    setNetworkDown(false);
     const text = await res.text();
     let json = null;
     try { json = text ? JSON.parse(text) : null; } catch { json = null; }
@@ -683,6 +707,23 @@ export async function confirmEmailVerification({ email, token, newPassword }) {
     body: { email, token, new_password: newPassword || undefined },
     auth: false,
     authRequired: false,
+  });
+}
+
+/** POST /api/v1/auth/password-reset/request {email} — neutral response,
+ *  reset token is emailed (1h, single-use). authRequired:false: a failure
+ *  surfaces in the reset form, never pops sign-in. */
+export async function requestPasswordReset(email) {
+  return api("/api/v1/auth/password-reset/request", {
+    method: "POST", body: { email }, auth: false, authRequired: false,
+  });
+}
+/** POST /api/v1/auth/password-reset/confirm {email, token, new_password}. */
+export async function confirmPasswordReset({ email, token, newPassword }) {
+  return api("/api/v1/auth/password-reset/confirm", {
+    method: "POST",
+    body: { email, token, new_password: newPassword },
+    auth: false, authRequired: false,
   });
 }
 

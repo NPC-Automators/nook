@@ -180,16 +180,18 @@
               ['reason', L('Reason', 'কারণ')], ['created_at', L('Date', 'তারিখ'), 0, 'date']])
           };
           body.innerHTML =
-            '<div class="adm-actions-row" role="tablist">' + tabs.map(function (t, i) {
+            '<div class="adm-actions-row" role="group">' + tabs.map(function (t, i) {
               return '<button type="button" class="adm-btn adm-btn-sm ' +
                 (i === 0 ? 'adm-btn-primary' : 'adm-btn-secondary') +
-                '" data-tab="' + t[0] + '">' + esc(t[1]) + '</button>';
+                '" aria-pressed="' + (i === 0) + '" data-tab="' + t[0] + '">' + esc(t[1]) + '</button>';
             }).join('') + '</div><div data-pane style="margin-top:14px">' + panes.overview + '</div>';
           body.querySelectorAll('[data-tab]').forEach(function (btn) {
             btn.addEventListener('click', function () {
               body.querySelectorAll('[data-tab]').forEach(function (b) {
                 b.className = 'adm-btn adm-btn-sm adm-btn-secondary';
+                b.setAttribute('aria-pressed', 'false');
               });
+              btn.setAttribute('aria-pressed', 'true');
               btn.className = 'adm-btn adm-btn-sm adm-btn-primary';
               body.querySelector('[data-pane]').innerHTML = panes[btn.getAttribute('data-tab')];
             });

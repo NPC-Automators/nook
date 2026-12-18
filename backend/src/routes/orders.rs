@@ -10,8 +10,11 @@
 //! entries are written, the cart is cleared, and a `placed` history row
 //! is written per order.
 //!
-//! Shipping is charged ONCE per checkout (on the whole-cart subtotal,
-//! exactly as the preview shows) and lands on the first store's order;
+//! Shipping is charged PER STORE (each store ships its own parcel):
+//! the preview total is the sum of the per-store fees, each store's
+//! order carries its own fee, and cancelling one store's order can
+//! never make the remaining stores' shipping free. The free-shipping
+//! threshold applies per store subtotal, as previewed.
 //! coupon discounts are attributed to stores pro-rata by eligible line
 //! totals, and coins the same way by remaining totals — so per-order
 //! `subtotal − discount − coins + shipping = total` reconciles and the
@@ -240,6 +243,12 @@ struct ShippingOptions {
 }
 
 #[derive(Debug, Serialize)]
+struct StoreShipping {
+    store_id: String,
+    shipping_fee: i64,
+}
+
+#[derive(Debug, Serialize)]
 struct CheckoutBreakdown {
     subtotal: i64,
     discounts: Vec<crate::pricing::CouponDiscount>,
@@ -248,6 +257,10 @@ struct CheckoutBreakdown {
     coins_spent: i64,
     coins_balance: i64,
     shipping_fee: i64,
+    /// Per-store shipping split (sums to `shipping_fee`), so the
+    /// frontend can show each store's parcel fee and send
+    /// `expected_total` against the same numbers checkout charges.
+    shipping_by_store: Vec<StoreShipping>,
     shipping_method: String,
     shipping_options: ShippingOptions,
     city: String,
@@ -393,9 +406,13 @@ fn distribute(amount: i64, weights: &[(usize, i64)]) -> Vec<i64> {
     if amount <= 0 || total_weight <= 0 {
         return vec![0; weights.len()];
     }
+    // i128 intermediate: amount * weight overflowed i64 for large
+    // carts (money scan: commission/discount truncation+overflow).
     let mut shares: Vec<i64> = weights
         .iter()
-        .map(|(_, w)| amount * (*w).max(0) / total_weight)
+        .map(|(_, w)| {
+            ((amount as i128 * (*w).max(0) as i128) / total_weight as i128) as i64
+        })
         .collect();
     let remainder = amount - shares.iter().sum::<i64>();
     if remainder != 0 {
@@ -411,18 +428,18 @@ fn distribute(amount: i64, weights: &[(usize, i64)]) -> Vec<i64> {
     shares
 }
 
-/// Resolve the checkout city: explicit `city`, else the saved address's
-/// city, else Dhaka. An unknown `address_id` is a 404 (B3-21) — the
-/// preview must fail like checkout does, not silently price for Dhaka.
+/// Resolve the checkout city. A saved address's city is
+/// authoritative: a body `city` override used to price Dhaka
+/// shipping (৳60) for a Chattogram address (৳120) while the parcel
+/// still shipped to the saved address. The body city is only an
+/// estimate for a preview with no address chosen yet. An unknown
+/// `address_id` is a 404 (B3-21).
 async fn resolve_city(
     pool: &SqlitePool,
     user_id: &str,
     body_city: Option<&str>,
     address_id: Option<&str>,
 ) -> Result<String> {
-    if let Some(c) = body_city.map(str::trim).filter(|c| !c.is_empty()) {
-        return Ok(c.to_string());
-    }
     if let Some(aid) = address_id {
         let city: Option<String> =
             sqlx::query_scalar("SELECT city FROM addresses WHERE id = ? AND user_id = ?")
@@ -437,7 +454,33 @@ async fn resolve_city(
             }
         }
     }
+    if let Some(c) = body_city.map(str::trim).filter(|c| !c.is_empty()) {
+        return Ok(c.to_string());
+    }
     Ok("Dhaka".to_string())
+}
+
+/// Platform coupons ON/OFF (owner decision 2026-12-03: OFF,
+/// migration 055 `platform_settings.coupons_enabled`). While OFF,
+/// sitewide platform coupons do not redeem/list/validate and
+/// coin-exchange does not mint. Seller store/product coupons,
+/// genuine AFF coupons and already-issued user-bound coin coupons
+/// are separate systems. Missing row = OFF (fail closed).
+pub(crate) async fn coupons_enabled(pool: &SqlitePool) -> bool {
+    match pool.acquire().await {
+        Ok(mut conn) => coupons_enabled_conn(&mut conn).await,
+        Err(_) => false,
+    }
+}
+
+async fn coupons_enabled_conn(conn: &mut sqlx::SqliteConnection) -> bool {
+    let v: Option<String> =
+        sqlx::query_scalar("SELECT value FROM platform_settings WHERE key = 'coupons_enabled'")
+            .fetch_optional(&mut *conn)
+            .await
+            .ok()
+            .flatten();
+    matches!(v.as_deref(), Some("1") | Some("true"))
 }
 
 /// Bangladeshi mobile shape, same rule as the frontend (B3-15):
@@ -451,14 +494,50 @@ fn valid_bd_phone(phone: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_digit())
 }
 
-/// All three shipping fees for one subtotal + city (Loop 4, S4-BE-2):
-/// the preview carries every method's fee so the frontend needs one
-/// preview call instead of three.
-fn shipping_options_for(cart_subtotal: i64, city: &str, threshold: i64) -> ShippingOptions {
+/// Per-store subtotals in first-seen store order.
+fn store_subtotals(lines: &[CartLineRow]) -> Vec<(String, i64)> {
+    let mut out: Vec<(String, i64)> = Vec::new();
+    for line in lines {
+        match out.iter_mut().find(|(id, _)| *id == line.store_id) {
+            Some((_, sub)) => *sub = sub.saturating_add(line.line_total()),
+            None => out.push((line.store_id.clone(), line.line_total())),
+        }
+    }
+    out
+}
+
+/// Shipping for a whole cart: SUM of the per-store fees. Each
+/// store ships its own parcel, so a 2-store cart pays 2 fees
+/// (free-shipping threshold per store subtotal) — the old
+/// once-per-checkout fee left every store after the first
+/// shipping at ৳0, and cancelling the first store made the rest
+/// free. Preview and checkout both price through here, so the
+/// previewed total is the charged total.
+fn shipping_fee_for_lines(
+    lines: &[CartLineRow],
+    city: &str,
+    shipping_method: &str,
+    threshold: i64,
+) -> i64 {
+    store_subtotals(lines)
+        .iter()
+        .map(|(_, sub)| {
+            shipping_fee_for_with_threshold(*sub, city, shipping_method, threshold)
+        })
+        .sum()
+}
+
+/// All three shipping fees for this cart + city (Loop 4, S4-BE-2),
+/// per-store summed like [`shipping_fee_for_lines`].
+fn shipping_options_for(
+    lines: &[CartLineRow],
+    city: &str,
+    threshold: i64,
+) -> ShippingOptions {
     ShippingOptions {
-        standard: shipping_fee_for_with_threshold(cart_subtotal, city, "standard", threshold),
-        express: shipping_fee_for_with_threshold(cart_subtotal, city, "express", threshold),
-        economy: shipping_fee_for_with_threshold(cart_subtotal, city, "economy", threshold),
+        standard: shipping_fee_for_lines(lines, city, "standard", threshold),
+        express: shipping_fee_for_lines(lines, city, "express", threshold),
+        economy: shipping_fee_for_lines(lines, city, "economy", threshold),
     }
 }
 
@@ -513,6 +592,7 @@ async fn build_breakdown(
         &fetched.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
     )
     .await?;
+    let platform_coupons_on = coupons_enabled(pool).await;
     for code in codes {
         match fetched.iter().find(|c| c.coupon.code == *code) {
             Some(db) => {
@@ -542,6 +622,31 @@ async fn build_breakdown(
                 // the single-use exemption below only ever applies
                 // to a genuine synced affiliate coupon).
                 if is_aff_code(code) && !aff_coupon_genuine(pool, &db.coupon).await {
+                    if strict_coupons {
+                        return Err(ApiError::BadRequest(format!(
+                            "coupon {code} is unknown, inactive or expired"
+                        )));
+                    }
+                    placeable = false;
+                    placeable_reason =
+                        Some("That promo code isn't valid for this order.".to_string());
+                    discounts.push(crate::pricing::CouponDiscount {
+                        code: code.clone(),
+                        amount: 0,
+                        applies: false,
+                        reason: Some("unknown, inactive or expired code".to_string()),
+                        reason_code: Some(crate::pricing::CouponRejectReason::NotFound),
+                    });
+                    continue;
+                }
+                // Platform coupons OFF (owner decision): an
+                // unbound sitewide coupon does not redeem. A
+                // user-bound sitewide coupon is a coin-exchange
+                // coupon the buyer already paid coins for.
+                if !platform_coupons_on
+                    && matches!(db.coupon.scope, CouponScope::Sitewide)
+                    && owners.get(&db.id).map_or(true, |o| o != user_id)
+                {
                     if strict_coupons {
                         return Err(ApiError::BadRequest(format!(
                             "coupon {code} is unknown, inactive or expired"
@@ -661,8 +766,29 @@ async fn build_breakdown(
         }
     };
     let threshold = crate::settings::free_shipping_threshold(pool).await;
-    let shipping_fee =
-        shipping_fee_for_with_threshold(cart_subtotal, city, shipping_method, threshold);
+    let shipping_fee = shipping_fee_for_lines(lines, city, shipping_method, threshold);
+    let shipping_by_store = store_subtotals(lines)
+        .iter()
+        .map(|(store_id, sub)| StoreShipping {
+            store_id: store_id.clone(),
+            shipping_fee: shipping_fee_for_with_threshold(
+                *sub,
+                city,
+                shipping_method,
+                threshold,
+            ),
+        })
+        .collect();
+    // Self-buy: preview must say unplaceable (checkout 403s) when
+    // the cart contains the buyer's own store's products.
+    if placeable
+        && lines
+            .iter()
+            .any(|l| l.store_owner_user_id.as_deref() == Some(user_id))
+    {
+        placeable = false;
+        placeable_reason = Some("You cannot buy from your own store.".to_string());
+    }
     let total = grand_total(cart_subtotal, discount_total, coins.discount, shipping_fee);
     Ok(CheckoutBreakdown {
         subtotal: cart_subtotal,
@@ -672,8 +798,9 @@ async fn build_breakdown(
         coins_spent: coins.coins_spent,
         coins_balance: balance,
         shipping_fee,
+        shipping_by_store,
         shipping_method: shipping_method.to_string(),
-        shipping_options: shipping_options_for(cart_subtotal, city, threshold),
+        shipping_options: shipping_options_for(lines, city, threshold),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
@@ -826,7 +953,31 @@ struct AddressRow {
     recipient: String,
     phone: Option<String>,
     address_line: String,
+    address_line_2: Option<String>,
     city: String,
+    state: Option<String>,
+    postal_code: Option<String>,
+    country: Option<String>,
+}
+
+impl AddressRow {
+    /// Full one-line delivery address for the order snapshot:
+    /// line1 + line2 + state + postal + country (the snapshot
+    /// used to drop everything after line1/city).
+    fn full_address(&self) -> String {
+        let mut parts = vec![self.address_line.clone()];
+        for part in [
+            self.address_line_2.as_deref(),
+            self.state.as_deref(),
+            self.postal_code.as_deref(),
+            self.country.as_deref(),
+        ] {
+            if let Some(v) = part.map(str::trim).filter(|v| !v.is_empty()) {
+                parts.push(v.to_string());
+            }
+        }
+        parts.join(", ")
+    }
 }
 
 /// Validate + extract the optional `Idempotency-Key` header
@@ -922,6 +1073,179 @@ async fn allocate_order_number(
         .fetch_one(&mut **tx)
         .await?;
     Ok(format!("NK-{day}-{n:04}"))
+}
+
+
+/// Scope cookie affiliate attribution to the PROMOTED store(s)
+/// only (P1 sitewide credit): a link promoting store A / a
+/// product in store A / a category must not earn on every other
+/// store in a multi-store checkout. Resolves the same
+/// attribution precedence as `affiliate::resolve_attribution`
+/// (visitor attribution, then ref click, then ref link code,
+/// then bare affiliate code) purely to find the promoted scope;
+/// `attribute_checkout` still resolves who gets credit. A bare
+/// affiliate code (shop link) promotes only the stores of that
+/// affiliate's saved/collection products present in this
+/// checkout. Unresolvable scope = no orders passed (fail closed
+/// on commission, never on the order itself).
+async fn promoted_order_ids(
+    pool: &SqlitePool,
+    cookie_header: Option<&str>,
+    created: &[OrderDetail],
+) -> Vec<String> {
+    use super::affiliate::{cookie_value, visitor_hash, REF_COOKIE, VISITOR_COOKIE};
+    let mut link_id: Option<String> = None;
+    let mut affiliate_id: Option<String> = None;
+    if let Some(visitor) = cookie_value(cookie_header, VISITOR_COOKIE)
+        .filter(|v| v.len() <= 64)
+        .map(|v| visitor_hash(&v))
+    {
+        if let Ok(Some(row)) = sqlx::query(
+            "SELECT affiliate_id, link_id FROM affiliate_attributions \
+             WHERE visitor_hash = ? AND expires_at > datetime('now')",
+        )
+        .bind(&visitor)
+        .fetch_optional(pool)
+        .await
+        {
+            affiliate_id = row.try_get("affiliate_id").ok();
+            link_id = row.try_get("link_id").ok().flatten();
+        }
+    }
+    if affiliate_id.is_none() {
+        if let Some(ref_value) = cookie_value(cookie_header, REF_COOKIE) {
+            let window_days: i64 = sqlx::query_scalar(
+                "SELECT attribution_window_days FROM affiliate_settings WHERE id = 1",
+            )
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(30);
+            if let Ok(Some(row)) = sqlx::query(
+                "SELECT affiliate_id, link_id FROM affiliate_clicks \
+                 WHERE id = ? AND is_valid = 1 \
+                   AND created_at >= datetime('now', ?)",
+            )
+            .bind(&ref_value)
+            .bind(format!("-{} days", window_days.max(1)))
+            .fetch_optional(pool)
+            .await
+            {
+                affiliate_id = row.try_get("affiliate_id").ok();
+                link_id = row.try_get("link_id").ok();
+            } else if let Ok(Some(row)) = sqlx::query(
+                "SELECT id, affiliate_id FROM affiliate_links \
+                 WHERE code = ? AND status = 'active' AND archived = 0",
+            )
+            .bind(ref_value.to_ascii_uppercase())
+            .fetch_optional(pool)
+            .await
+            {
+                link_id = row.try_get("id").ok();
+                affiliate_id = row.try_get("affiliate_id").ok();
+            } else if let Ok(Some(id)) = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM affiliates WHERE code = ? AND status = 'approved'",
+            )
+            .bind(ref_value.to_ascii_uppercase())
+            .fetch_optional(pool)
+            .await
+            {
+                affiliate_id = Some(id);
+            }
+        }
+    }
+    let Some(affiliate_id) = affiliate_id else {
+        return Vec::new();
+    };
+    let mut promoted_stores: Vec<String> = Vec::new();
+    if let Some(link_id) = &link_id {
+        if let Ok(Some(row)) = sqlx::query(
+            "SELECT l.store_id, l.category_id, p.store_id AS product_store_id \
+             FROM affiliate_links l \
+             LEFT JOIN products p ON p.id = l.product_id WHERE l.id = ?",
+        )
+        .bind(link_id)
+        .fetch_optional(pool)
+        .await
+        {
+            for col in ["store_id", "product_store_id"] {
+                if let Ok(Some(sid)) = row.try_get::<Option<String>, _>(col) {
+                    if !promoted_stores.contains(&sid) {
+                        promoted_stores.push(sid);
+                    }
+                }
+            }
+            if promoted_stores.is_empty() {
+                if let Ok(Some(category_id)) =
+                    row.try_get::<Option<String>, _>("category_id")
+                {
+                    // Category link: only stores whose ordered
+                    // items are in the promoted category.
+                    for order in created {
+                        let Some(store_id) = &order.order.store_id else {
+                            continue;
+                        };
+                        for item in &order.items {
+                            let Some(pid) = &item.product_id else { continue };
+                            let cat: Option<String> = sqlx::query_scalar(
+                                "SELECT category FROM products WHERE id = ?",
+                            )
+                            .bind(pid)
+                            .fetch_optional(pool)
+                            .await
+                            .ok()
+                            .flatten();
+                            if cat.as_deref() == Some(category_id.as_str())
+                                && !promoted_stores.contains(store_id)
+                            {
+                                promoted_stores.push(store_id.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        // Bare affiliate code / shop: promoted = stores of the
+        // affiliate's saved or collection products in this cart.
+        let product_ids: Vec<String> = created
+            .iter()
+            .flat_map(|o| o.items.iter().filter_map(|i| i.product_id.clone()))
+            .collect();
+        for pid in &product_ids {
+            let store_id: Option<String> = sqlx::query_scalar(
+                "SELECT p.store_id FROM products p WHERE p.id = ? AND (\
+                   EXISTS (SELECT 1 FROM affiliate_saved_products sp \
+                           WHERE sp.affiliate_id = ? AND sp.product_id = p.id) \
+                   OR EXISTS (SELECT 1 FROM affiliate_collection_items ci \
+                              JOIN affiliate_collections c ON c.id = ci.collection_id \
+                              WHERE c.affiliate_id = ? AND ci.product_id = p.id))",
+            )
+            .bind(pid)
+            .bind(&affiliate_id)
+            .bind(&affiliate_id)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten();
+            if let Some(sid) = store_id {
+                if !promoted_stores.contains(&sid) {
+                    promoted_stores.push(sid);
+                }
+            }
+        }
+    }
+    created
+        .iter()
+        .filter(|o| {
+            o.order
+                .store_id
+                .as_ref()
+                .is_some_and(|sid| promoted_stores.contains(sid))
+        })
+        .map(|o| o.order.id.clone())
+        .collect()
 }
 
 async fn checkout(
@@ -1030,7 +1354,8 @@ async fn checkout(
 
     // 1. Address must exist and belong to the buyer (404 otherwise).
     let addr_row = sqlx::query(
-        "SELECT recipient, phone, address_line, city FROM addresses
+        "SELECT recipient, phone, address_line, address_line_2, city, \
+                state, postal_code, country FROM addresses
          WHERE id = ? AND user_id = ?",
     )
     .bind(address_id)
@@ -1044,17 +1369,17 @@ async fn checkout(
         recipient: addr.try_get("recipient")?,
         phone: addr.try_get("phone")?,
         address_line: addr.try_get("address_line")?,
+        address_line_2: addr.try_get("address_line_2")?,
         city: addr.try_get("city")?,
+        state: addr.try_get("state")?,
+        postal_code: addr.try_get("postal_code")?,
+        country: addr.try_get("country")?,
     };
-    // B3-05: the body's optional city override wins, exactly like the
-    // preview — checkout and preview price shipping from the same city.
-    let city = body
-        .city
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-        .map(str::to_string)
-        .unwrap_or_else(|| address.city.clone());
+    // Saved address city is authoritative for shipping pricing;
+    // a body `city` override no longer underpays shipping for a
+    // parcel that still ships to the saved address.
+    let _ = &body.city;
+    let city = address.city.clone();
     // B3-15 (amended FIX-B1): a phone is required and must be a valid
     // Bangladeshi mobile number, same rule as the frontend. The body
     // phone wins; when it is absent, the saved address's phone is the
@@ -1106,6 +1431,17 @@ async fn checkout(
             )));
         }
         return Err(ApiError::BadRequest("cart is empty".into()));
+    }
+    // Wash-order block: a seller cannot buy from their own store
+    // (ranking/coin/commission farm). Preview marks this
+    // unplaceable; checkout is the authority.
+    if lines
+        .iter()
+        .any(|l| l.store_owner_user_id.as_deref() == Some(auth.user_id.as_str()))
+    {
+        return Err(ApiError::Forbidden(
+            "you cannot buy from your own store".into(),
+        ));
     }
     let breakdown = build_breakdown_in_tx(
         &mut tx,
@@ -1170,7 +1506,9 @@ async fn checkout(
     }
 
     // 4. Stock check + decrement (409 if stock changed since the cart was
-    // built). Sold counts rise with the decrement. B3-08: re-clamp every
+    // built). `sold` does NOT rise here: unpaid placed orders farmed
+    // ranking (wash-order P1). Sold is counted once at completion
+    // (mark_sold_counted, confirm-receipt / sweep). B3-08: re-clamp every
     // line inside the tx — a stored qty above the current cap is a 409,
     // not a sale above the cap.
     for line in &lines {
@@ -1183,10 +1521,9 @@ async fn checkout(
             )));
         }
         let updated = sqlx::query(
-            "UPDATE products SET stock = stock - ?, sold = sold + ?
+            "UPDATE products SET stock = stock - ?
              WHERE id = ? AND stock >= ?",
         )
-        .bind(line.qty)
         .bind(line.qty)
         .bind(&line.product_id)
         .bind(line.qty)
@@ -1218,8 +1555,8 @@ async fn checkout(
 
     // 5. Split into per-store orders. Coupon discounts are attributed
     // pro-rata by eligible line totals; coins pro-rata by remaining
-    // (subtotal − discount); the single shipping fee lands on the first
-    // store's order.
+    // (subtotal − discount); each store's order carries its OWN
+    // shipping fee (breakdown.shipping_by_store).
     let mut store_order: Vec<String> = Vec::new();
     let mut store_lines: BTreeMap<String, Vec<&CartLineRow>> = BTreeMap::new();
     for line in &lines {
@@ -1326,7 +1663,12 @@ async fn checkout(
         }
         let order_number = allocate_order_number(&mut tx, &day).await?;
         let order_subtotal: i64 = store_lines[store_id].iter().map(|l| l.line_total()).sum();
-        let shipping_here = if idx == 0 { breakdown.shipping_fee } else { 0 };
+        let shipping_here = breakdown
+            .shipping_by_store
+            .iter()
+            .find(|s| &s.store_id == store_id)
+            .map(|s| s.shipping_fee)
+            .unwrap_or(0);
         let order_total = grand_total(
             order_subtotal,
             store_discount[idx],
@@ -1351,8 +1693,8 @@ async fn checkout(
             "INSERT INTO orders (id, user_id, store_id, order_number, status,
                  subtotal, discount_total, shipping_fee, coins_used, coins_discount,
                  total, recipient, phone, address, city, shipping_method, payment_method,
-                 ship_by, buyer_note)
-             VALUES (?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                 ship_by, buyer_note, address_line_2, state, postal_code, country)
+             VALUES (?, ?, ?, ?, 'placed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&order_id)
         .bind(&auth.user_id)
@@ -1366,12 +1708,16 @@ async fn checkout(
         .bind(order_total)
         .bind(&address.recipient)
         .bind(&phone)
-        .bind(&address.address_line)
+        .bind(address.full_address())
         .bind(&city)
         .bind(&shipping_method)
         .bind(&payment_method)
         .bind(&ship_by)
         .bind(&buyer_note)
+        .bind(&address.address_line_2)
+        .bind(&address.state)
+        .bind(&address.postal_code)
+        .bind(&address.country)
         .execute(&mut *tx)
         .await?;
         let mut items: Vec<OrderItem> = Vec::new();
@@ -1437,7 +1783,7 @@ async fn checkout(
                 refund_total: 0,
                 recipient: Some(address.recipient.clone()),
                 phone: Some(phone.clone()),
-                address: Some(address.address_line.clone()),
+                address: Some(address.full_address()),
                 city: Some(city.clone()),
                 shipping_method: shipping_method.clone(),
                 payment_method: Some(payment_method.clone()),
@@ -1611,7 +1957,8 @@ async fn checkout(
             .get(axum::http::header::COOKIE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let ids: Vec<String> = created.iter().map(|o| o.order.id.clone()).collect();
+        // P1 sitewide credit: only the promoted store(s) earn.
+        let ids = promoted_order_ids(&state.pool, cookie.as_deref(), &created).await;
         if let Err(e) = super::affiliate::attribute_checkout(
             &state.pool,
             &auth.user_id,
@@ -1735,6 +2082,7 @@ async fn build_breakdown_in_tx(
         &fetched.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
     )
     .await?;
+    let platform_coupons_on = coupons_enabled_conn(&mut **tx).await;
     let mut coupons: Vec<Coupon> = Vec::with_capacity(codes.len());
     for code in codes {
         match fetched.iter().find(|c| c.coupon.code == *code) {
@@ -1761,6 +2109,16 @@ async fn build_breakdown_in_tx(
                 // single-use exemption.
                 if is_aff_code(code)
                     && !aff_coupon_genuine_conn(&mut **tx, &db.coupon).await
+                {
+                    return Err(ApiError::BadRequest(format!(
+                        "coupon {code} is unknown, inactive or expired"
+                    )));
+                }
+                // Platform coupons OFF: unbound sitewide coupons
+                // do not redeem (see build_breakdown).
+                if !platform_coupons_on
+                    && matches!(db.coupon.scope, CouponScope::Sitewide)
+                    && owners.get(&db.id).map_or(true, |o| o != user_id)
                 {
                     return Err(ApiError::BadRequest(format!(
                         "coupon {code} is unknown, inactive or expired"
@@ -1816,8 +2174,19 @@ async fn build_breakdown_in_tx(
     .await?
     .flatten()
     .unwrap_or(crate::settings::DEFAULT_FREE_SHIPPING_THRESHOLD);
-    let shipping_fee =
-        shipping_fee_for_with_threshold(cart_subtotal, city, shipping_method, threshold);
+    let shipping_fee = shipping_fee_for_lines(lines, city, shipping_method, threshold);
+    let shipping_by_store = store_subtotals(lines)
+        .iter()
+        .map(|(store_id, sub)| StoreShipping {
+            store_id: store_id.clone(),
+            shipping_fee: shipping_fee_for_with_threshold(
+                *sub,
+                city,
+                shipping_method,
+                threshold,
+            ),
+        })
+        .collect();
     let total = grand_total(cart_subtotal, discount_total, coins.discount, shipping_fee);
     Ok(CheckoutBreakdown {
         subtotal: cart_subtotal,
@@ -1827,8 +2196,9 @@ async fn build_breakdown_in_tx(
         coins_spent: coins.coins_spent,
         coins_balance: balance,
         shipping_fee,
+        shipping_by_store,
         shipping_method: shipping_method.to_string(),
-        shipping_options: shipping_options_for(cart_subtotal, city, threshold),
+        shipping_options: shipping_options_for(lines, city, threshold),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
@@ -2311,6 +2681,23 @@ async fn load_own_order_any(pool: &SqlitePool, user_id: &str, order_id: &str) ->
 /// reads — and (b) on demand via `POST /api/v1/orders/maintenance/sweep`
 /// (any authenticated user may trigger it; it is idempotent).
 pub(crate) async fn sweep_overdue_orders(pool: &SqlitePool) -> Result<u64> {
+    // Sold catch-up: orders completed via seller/admin paths
+    // (which do not call mark_sold_counted in their tx) get
+    // counted here, once, via the sold_counted guard.
+    if let Ok(uncounted) = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM orders WHERE status = 'completed' AND sold_counted = 0 LIMIT 200",
+    )
+    .fetch_all(pool)
+    .await
+    {
+        for oid in uncounted {
+            if let Ok(mut tx) = pool.begin().await {
+                if mark_sold_counted(&mut tx, &oid).await.is_ok() {
+                    let _ = tx.commit().await;
+                }
+            }
+        }
+    }
     let overdue: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT id, user_id, coins_used FROM orders \
          WHERE deleted = 0 AND status IN ('placed', 'confirmed') \
@@ -2355,6 +2742,9 @@ struct SweepResult {
     /// live review rows and were healed by the sweep (full-scan
     /// 2026-12-06, FX3 — the self-heal for W05-H1 drift).
     products_ratings_recomputed: u64,
+    /// Stores whose stored `rating` drifted from live reviews and
+    /// were healed by the same sweep (slice_b4 store rating).
+    stores_ratings_recomputed: u64,
 }
 
 /// POST /api/v1/orders/maintenance/sweep — run the ship-by
@@ -2376,10 +2766,13 @@ async fn maintenance_sweep(
     let escalated = crate::routes::disputes::escalate_overdue_disputes(&state.pool).await?;
     let ratings_recomputed =
         crate::routes::products::recompute_all_product_ratings(&state.pool).await?;
+    let store_ratings_recomputed =
+        crate::routes::slice_b4::recompute_all_store_ratings(&state.pool).await?;
     Ok(Json(ApiResponse::new(SweepResult {
         auto_cancelled_orders: auto_cancelled,
         escalated_disputes: escalated,
         products_ratings_recomputed: ratings_recomputed,
+        stores_ratings_recomputed: store_ratings_recomputed,
     })))
 }
 
@@ -2488,6 +2881,9 @@ async fn confirm_receipt(
     // flip (shared seller.rs stamp; NULL-guarded, never
     // overwritten), so a later rate edit cannot reprice it.
     super::seller::stamp_commission_snapshot(&mut tx, &order_id).await?;
+    // Sold counts only now (delivered + buyer-confirmed = paid),
+    // never at unpaid placement (wash-order P1).
+    mark_sold_counted(&mut tx, &order_id).await?;
     grant_delivery_coins(&mut tx, &auth.user_id, &order_id).await?;
     sqlx::query(
         "INSERT INTO order_status_history (id, order_id, status, note) \
@@ -2503,6 +2899,56 @@ async fn confirm_receipt(
     let order = load_own_order(&state.pool, &auth.user_id, &order_id).await?;
     let detail = load_order_detail(&state.pool, order).await?;
     Ok(Json(ApiResponse::new(detail)))
+}
+
+
+/// Count `products.sold` for an order exactly once, only when it
+/// has reached delivered/completed (migration 055 `sold_counted`
+/// is the once-only guard; legacy orders are backfilled counted
+/// because placement used to count them). Callers: buyer
+/// confirm-receipt (completed), the maintenance sweep (orders
+/// completed by seller/admin paths), and — HANDOFF — seller.rs
+/// order-status completion should call this in its tx too.
+/// Units already refunded/restocked are not counted.
+pub(crate) async fn mark_sold_counted(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+) -> Result<()> {
+    let flipped = sqlx::query(
+        "UPDATE orders SET sold_counted = 1 \
+         WHERE id = ? AND sold_counted = 0 \
+           AND status IN ('delivered', 'completed')",
+    )
+    .bind(order_id)
+    .execute(&mut **tx)
+    .await?;
+    if flipped.rows_affected() == 0 {
+        return Ok(());
+    }
+    let items = sqlx::query(
+        "SELECT product_id, qty, restocked_qty, pending_restock_qty \
+         FROM order_items WHERE order_id = ?",
+    )
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    for r in &items {
+        let Some(pid) = r.try_get::<Option<String>, _>("product_id")? else {
+            continue;
+        };
+        let qty: i64 = r.try_get("qty")?;
+        let returned: i64 = r.try_get::<i64, _>("restocked_qty").unwrap_or(0)
+            + r.try_get::<i64, _>("pending_restock_qty").unwrap_or(0);
+        let count = (qty - returned).max(0);
+        if count > 0 {
+            sqlx::query("UPDATE products SET sold = sold + ? WHERE id = ?")
+                .bind(count)
+                .bind(&pid)
+                .execute(&mut **tx)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 /// DELETE /api/v1/orders/:id — buyer soft-delete (slice B2). Only the
@@ -2615,44 +3061,111 @@ fn restored_qty(qty: i64, refunded: i64, goods: i64) -> i64 {
     ((qty as i128 * refunded as i128) / goods as i128) as i64
 }
 
+/// How a restored slice returns to inventory.
+#[derive(Clone, Copy, PartialEq)]
+enum RestockMode {
+    /// Goods never left / are back in hand: stock rises now.
+    Immediate,
+    /// Delivered-order refund/replace: goods are with the buyer.
+    /// Only `pending_restock_qty` rises; stock rises when the
+    /// seller confirms goods received
+    /// ([`receive_returned_goods`]). A refund without returned
+    /// goods must not inflate inventory.
+    PendingGoods,
+}
+
 /// Restore the stock for the slice of an order refunded between
 /// `refund_before` and `refund_after` (cumulative refunded taka out
 /// of `goods`), inside the caller's transaction. `sold` falls by
-/// the restored quantity, floored at 0; variant stock follows the
-/// same quantity (by `variant_id`, falling back to the variant
-/// name for legacy/renamed rows — B3-11).
+/// the restored quantity only if it was ever counted
+/// (`sold_counted`), floored at 0; variant stock follows the same
+/// quantity (by `variant_id`, falling back to the variant name
+/// for legacy/renamed rows — B3-11). Restocked + pending is
+/// capped at the line qty, so refund-then-cancel,
+/// replace-then-cancel and double-cancel can never restore a
+/// unit twice (migration 055 accounting).
 async fn restore_order_stock_fraction(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     order_id: &str,
     refund_before: i64,
     refund_after: i64,
     goods: i64,
+    mode: RestockMode,
 ) -> Result<()> {
     if refund_after <= refund_before {
         return Ok(());
     }
+    let sold_counted: i64 = sqlx::query_scalar(
+        "SELECT sold_counted FROM orders WHERE id = ?",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .unwrap_or(0);
     let items = sqlx::query(
-        "SELECT product_id, variant_id, variant_name, qty FROM order_items WHERE order_id = ?",
+        "SELECT id, product_id, variant_id, variant_name, qty, \
+                restocked_qty, pending_restock_qty \
+         FROM order_items WHERE order_id = ?",
     )
     .bind(order_id)
     .fetch_all(&mut **tx)
     .await?;
     for r in &items {
+        let item_id: String = r.try_get("id")?;
         let product_id: Option<String> = r.try_get("product_id")?;
         let qty: i64 = r.try_get("qty")?;
         let Some(pid) = product_id else { continue };
-        let delta =
-            restored_qty(qty, refund_after, goods) - restored_qty(qty, refund_before, goods);
+        let already: i64 = r.try_get::<i64, _>("restocked_qty").unwrap_or(0)
+            + r.try_get::<i64, _>("pending_restock_qty").unwrap_or(0);
+        let want = restored_qty(qty, refund_after, goods)
+            - restored_qty(qty, refund_before, goods);
+        let delta = want.min((qty - already).max(0));
         if delta <= 0 {
             continue;
         }
-        // `sold` falls by the restored quantity, floored at 0.
-        sqlx::query("UPDATE products SET stock = stock + ?, sold = MAX(sold - ?, 0) WHERE id = ?")
+        if mode == RestockMode::PendingGoods {
+            sqlx::query(
+                "UPDATE order_items SET pending_restock_qty = pending_restock_qty + ? \
+                 WHERE id = ?",
+            )
+            .bind(delta)
+            .bind(&item_id)
+            .execute(&mut **tx)
+            .await?;
+            if sold_counted != 0 {
+                sqlx::query(
+                    "UPDATE products SET sold = MAX(sold - ?, 0) WHERE id = ?",
+                )
+                .bind(delta)
+                .bind(&pid)
+                .execute(&mut **tx)
+                .await?;
+            }
+            continue;
+        }
+        sqlx::query(
+            "UPDATE order_items SET restocked_qty = restocked_qty + ? WHERE id = ?",
+        )
+        .bind(delta)
+        .bind(&item_id)
+        .execute(&mut **tx)
+        .await?;
+        if sold_counted != 0 {
+            sqlx::query(
+                "UPDATE products SET stock = stock + ?, sold = MAX(sold - ?, 0) WHERE id = ?",
+            )
             .bind(delta)
             .bind(delta)
             .bind(&pid)
             .execute(&mut **tx)
             .await?;
+        } else {
+            sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
+                .bind(delta)
+                .bind(&pid)
+                .execute(&mut **tx)
+                .await?;
+        }
         // Variant first by id; a 0-row id match falls back to the name
         // (renamed variant / legacy row without a recorded id).
         let variant_id: Option<String> = r.try_get("variant_id")?;
@@ -2690,43 +3203,334 @@ async fn restore_order_stock_fraction(
     Ok(())
 }
 
-/// Restore whatever stock a cancelled order has NOT already had
-/// restored by dispute refunds, inside the caller's transaction.
-/// The already-refunded fraction (`orders.refund_total` of the
-/// goods total) is treated as already back in inventory, so a
-/// refund-then-cancel restores each unit (and decrements `sold`)
-/// exactly once in total. Stock-only: no coin movement. Shared by
-/// [`restore_cancelled_order`],
-/// [`restore_orders_for_deleted_user`] and the seller dispute
-/// `replace` resolution (which restores the unrefunded remainder).
-pub(crate) async fn restore_order_stock(
+/// Seller confirms returned goods are physically back: pending
+/// restock units move into stock (product + variant), exactly
+/// once per unit. Returns units restocked. Called from the
+/// disputes goods-received endpoint (seller/admin only there).
+pub(crate) async fn receive_returned_goods(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     order_id: &str,
-) -> Result<()> {
-    let row = sqlx::query(
-        "SELECT refund_total, subtotal - discount_total - coins_discount AS goods \
+) -> Result<i64> {
+    let items = sqlx::query(
+        "SELECT id, product_id, variant_id, variant_name, pending_restock_qty \
+         FROM order_items WHERE order_id = ? AND pending_restock_qty > 0",
+    )
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut total = 0i64;
+    for r in &items {
+        let item_id: String = r.try_get("id")?;
+        let pending: i64 = r.try_get("pending_restock_qty")?;
+        if pending <= 0 {
+            continue;
+        }
+        // Claim the pending units first (guarded), then restock.
+        let claimed = sqlx::query(
+            "UPDATE order_items \
+             SET restocked_qty = restocked_qty + pending_restock_qty, \
+                 pending_restock_qty = 0 \
+             WHERE id = ? AND pending_restock_qty = ?",
+        )
+        .bind(&item_id)
+        .bind(pending)
+        .execute(&mut **tx)
+        .await?;
+        if claimed.rows_affected() == 0 {
+            continue;
+        }
+        total += pending;
+        let Some(pid) = r.try_get::<Option<String>, _>("product_id")? else {
+            continue;
+        };
+        sqlx::query("UPDATE products SET stock = stock + ? WHERE id = ?")
+            .bind(pending)
+            .bind(&pid)
+            .execute(&mut **tx)
+            .await?;
+        let variant_id: Option<String> = r.try_get("variant_id")?;
+        let variant_name: Option<String> = r.try_get("variant_name")?;
+        let mut done = false;
+        if let Some(vid) = &variant_id {
+            let hit =
+                sqlx::query("UPDATE product_variants SET stock = stock + ? WHERE id = ?")
+                    .bind(pending)
+                    .bind(vid)
+                    .execute(&mut **tx)
+                    .await?;
+            done = hit.rows_affected() == 1;
+        }
+        if !done {
+            if let Some(vname) = variant_name {
+                if let Some(vid) = sqlx::query_scalar::<_, String>(
+                    "SELECT id FROM product_variants WHERE product_id = ? AND name = ?",
+                )
+                .bind(&pid)
+                .bind(&vname)
+                .fetch_optional(&mut **tx)
+                .await?
+                {
+                    sqlx::query(
+                        "UPDATE product_variants SET stock = stock + ? WHERE id = ?",
+                    )
+                    .bind(pending)
+                    .bind(&vid)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// Create the replacement order for a delivered/completed order
+/// whose dispute resolved as `replace`: a real `placed` order
+/// (total 0, linked via `replacement_of_order_id`, stock
+/// decremented for the replacement units, `sold_counted = 1` so
+/// it never counts as a new sale), while the returned units sit
+/// in pending restock until goods are received. Idempotent: an
+/// existing live replacement for this order is returned as-is.
+/// Insufficient stock is a 409 — the dispute resolution rolls
+/// back and stays open with a clear reason instead of promising
+/// a replacement that cannot ship.
+async fn create_replacement_order(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+    refund_total: i64,
+    goods: i64,
+) -> Result<String> {
+    if let Some(existing) = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM orders WHERE replacement_of_order_id = ? \
+           AND status <> 'cancelled' ORDER BY placed_at LIMIT 1",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    {
+        return Ok(existing);
+    }
+    let orig = sqlx::query(
+        "SELECT user_id, store_id, subtotal, recipient, phone, address, city, \
+                shipping_method, payment_method, address_line_2, state, \
+                postal_code, country \
          FROM orders WHERE id = ?",
     )
     .bind(order_id)
     .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("order not found".into()))?;
+    let items = sqlx::query(
+        "SELECT product_id, name, variant_name, variant_id, unit_price, qty, \
+                restocked_qty, pending_restock_qty \
+         FROM order_items WHERE order_id = ? ORDER BY rowid",
+    )
+    .bind(order_id)
+    .fetch_all(&mut **tx)
     .await?;
-    let (refund_total, goods) = match row {
-        Some(r) => (
-            r.try_get::<i64, _>("refund_total").unwrap_or(0),
-            r.try_get::<i64, _>("goods").unwrap_or(0),
-        ),
-        None => (0, 0),
-    };
-    // Cancel = refund the rest: fraction refund_total -> goods
-    // (goods <= 0 still restores the whole line via restored_qty).
+    // Replacement units = unrefunded remainder not already back.
+    let mut plan: Vec<(Option<String>, String, Option<String>, Option<String>, i64, i64)> =
+        Vec::new();
+    for r in &items {
+        let qty: i64 = r.try_get("qty")?;
+        let already: i64 = r.try_get::<i64, _>("restocked_qty").unwrap_or(0)
+            + r.try_get::<i64, _>("pending_restock_qty").unwrap_or(0);
+        let refunded_units = restored_qty(qty, refund_total, goods);
+        let units = (qty - refunded_units.max(already)).max(0);
+        if units > 0 {
+            plan.push((
+                r.try_get("product_id")?,
+                r.try_get("name")?,
+                r.try_get("variant_name")?,
+                r.try_get("variant_id")?,
+                r.try_get("unit_price")?,
+                units,
+            ));
+        }
+    }
+    if plan.is_empty() {
+        return Err(ApiError::Conflict(
+            "nothing left to replace on this order (already refunded or returned)".into(),
+        ));
+    }
+    for (pid, name, _, variant_id, _, units) in &plan {
+        if let Some(pid) = pid {
+            let updated = sqlx::query(
+                "UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?",
+            )
+            .bind(units)
+            .bind(pid)
+            .bind(units)
+            .execute(&mut **tx)
+            .await?;
+            if updated.rows_affected() != 1 {
+                return Err(ApiError::Conflict(format!(
+                    "not enough stock to send a replacement for {name}"
+                )));
+            }
+            if let Some(vid) = variant_id {
+                let v_updated = sqlx::query(
+                    "UPDATE product_variants SET stock = stock - ? \
+                     WHERE id = ? AND stock >= ?",
+                )
+                .bind(units)
+                .bind(vid)
+                .bind(units)
+                .execute(&mut **tx)
+                .await?;
+                if v_updated.rows_affected() != 1 {
+                    return Err(ApiError::Conflict(format!(
+                        "not enough variant stock to send a replacement for {name}"
+                    )));
+                }
+            }
+        }
+    }
+    let replacement_id = Uuid::new_v4().to_string();
+    let day = Utc::now().format("%Y%m%d").to_string();
+    let order_number = allocate_order_number(tx, &day).await?;
+    let subtotal: i64 = plan.iter().map(|(_, _, _, _, price, units)| price * units).sum();
+    let ship_by = (Utc::now() + Duration::days(SHIP_BY_DAYS))
+        .format("%Y-%m-%d %H:%M:%S")
+        .to_string();
+    sqlx::query(
+        "INSERT INTO orders (id, user_id, store_id, order_number, status, \
+             subtotal, discount_total, shipping_fee, coins_used, coins_discount, \
+             total, recipient, phone, address, city, shipping_method, \
+             payment_method, ship_by, buyer_note, address_line_2, state, \
+             postal_code, country, replacement_of_order_id, sold_counted) \
+         VALUES (?, ?, ?, ?, 'placed', ?, ?, 0, 0, 0, 0, ?, ?, ?, ?, ?, ?, ?, \
+                 'Replacement order', ?, ?, ?, ?, ?, 1)",
+    )
+    .bind(&replacement_id)
+    .bind(orig.try_get::<String, _>("user_id")?)
+    .bind(orig.try_get::<Option<String>, _>("store_id")?)
+    .bind(&order_number)
+    .bind(subtotal)
+    .bind(subtotal)
+    .bind(orig.try_get::<Option<String>, _>("recipient")?)
+    .bind(orig.try_get::<Option<String>, _>("phone")?)
+    .bind(orig.try_get::<Option<String>, _>("address")?)
+    .bind(orig.try_get::<Option<String>, _>("city")?)
+    .bind(orig.try_get::<String, _>("shipping_method")?)
+    .bind(orig.try_get::<Option<String>, _>("payment_method")?)
+    .bind(&ship_by)
+    .bind(orig.try_get::<Option<String>, _>("address_line_2")?)
+    .bind(orig.try_get::<Option<String>, _>("state")?)
+    .bind(orig.try_get::<Option<String>, _>("postal_code")?)
+    .bind(orig.try_get::<Option<String>, _>("country")?)
+    .bind(order_id)
+    .execute(&mut **tx)
+    .await?;
+    for (pid, name, variant_name, variant_id, price, units) in &plan {
+        sqlx::query(
+            "INSERT INTO order_items (id, order_id, product_id, name, variant_name, \
+                 variant_id, unit_price, qty, line_total) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&replacement_id)
+        .bind(pid)
+        .bind(name)
+        .bind(variant_name)
+        .bind(variant_id)
+        .bind(price)
+        .bind(units)
+        .bind(price * units)
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO order_status_history (id, order_id, status, note) \
+         VALUES (?, ?, 'placed', 'Replacement order created from dispute')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&replacement_id)
+    .execute(&mut **tx)
+    .await?;
+    // Returned units await physical receipt; dispute carries the
+    // clear state + link to the replacement.
     restore_order_stock_fraction(
         tx,
         order_id,
         refund_total,
         goods.max(refund_total + 1),
         goods,
+        RestockMode::PendingGoods,
     )
-    .await
+    .await?;
+    sqlx::query(
+        "UPDATE disputes SET return_state = 'replacement_created', \
+                replacement_order_id = ?, updated_at = datetime('now') \
+         WHERE order_id = ? AND status = 'resolved' AND resolution = 'replace'",
+    )
+    .bind(&replacement_id)
+    .bind(order_id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(replacement_id)
+}
+
+/// Restore whatever stock a cancelled order has NOT already had
+/// restored by dispute refunds, inside the caller's transaction.
+/// The already-refunded fraction (`orders.refund_total` of the
+/// goods total) is treated as already accounted, so a
+/// refund-then-cancel restores each unit exactly once in total.
+/// Stock-only: no coin movement. Shared by
+/// [`restore_cancelled_order`],
+/// [`restore_orders_for_deleted_user`] and the seller dispute
+/// `replace` resolution.
+///
+/// Mode by order status at call time: placed/confirmed/cancelled
+/// (cancel paths flip to cancelled first; goods never shipped)
+/// restocks immediately. Delivered/completed means the seller
+/// `replace` resolution — creates a real replacement order and
+/// parks returned units in pending restock. Shipped (lost-parcel
+/// cancel) parks units in pending restock until goods come back.
+pub(crate) async fn restore_order_stock(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    order_id: &str,
+) -> Result<()> {
+    let row = sqlx::query(
+        "SELECT status, refund_total, \
+                subtotal - discount_total - coins_discount AS goods \
+         FROM orders WHERE id = ?",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = row else { return Ok(()) };
+    let status: String = row.try_get("status")?;
+    let refund_total: i64 = row.try_get("refund_total").unwrap_or(0);
+    let goods: i64 = row.try_get("goods").unwrap_or(0);
+    match status.as_str() {
+        "delivered" | "completed" => {
+            create_replacement_order(tx, order_id, refund_total, goods).await?;
+            Ok(())
+        }
+        "shipped" => {
+            restore_order_stock_fraction(
+                tx,
+                order_id,
+                refund_total,
+                goods.max(refund_total + 1),
+                goods,
+                RestockMode::PendingGoods,
+            )
+            .await
+        }
+        _ => {
+            restore_order_stock_fraction(
+                tx,
+                order_id,
+                refund_total,
+                goods.max(refund_total + 1),
+                goods,
+                RestockMode::Immediate,
+            )
+            .await
+        }
+    }
 }
 
 /// Apply a dispute refund of `amount` taka to an order, inside the
@@ -2789,10 +3593,30 @@ pub(crate) async fn apply_order_refund_in_tx(
     // amount (seller.rs `compute_finances`). Revisit when a prepaid
     // rail lands: prepaid refunds must cancel/return the shipment.
     let unshipped = matches!(order_status.as_str(), "placed" | "confirmed");
+    // Shipped dead-end (orders scan): a lost parcel could never be
+    // refunded — dispute open forever, seller resolve always 409.
+    // A FULL refund is allowed once the parcel has been in transit
+    // 15+ days (shipped history row); it cancels the order in the
+    // same tx and parks units in pending restock (goods may still
+    // come back via courier; stock rises only on goods-received).
+    // Partial in-transit refunds stay refused.
+    let mut lost_parcel = false;
     if order_status == "shipped" {
-        return Err(ApiError::Conflict(
-            "cannot refund an order in transit; refund after delivery or return".into(),
-        ));
+        let shipped_long_ago: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM order_status_history \
+             WHERE order_id = ? AND status = 'shipped' \
+               AND at <= datetime('now', '-15 days')",
+        )
+        .bind(order_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if amount >= unrefunded_goods && shipped_long_ago > 0 {
+            lost_parcel = true;
+        } else {
+            return Err(ApiError::Conflict(
+                "cannot refund an order in transit; refund after delivery, or in full once it has been shipped for 15 days (lost parcel)".into(),
+            ));
+        }
     }
     if unshipped && amount < unrefunded_goods {
         return Err(ApiError::Conflict(
@@ -2805,7 +3629,27 @@ pub(crate) async fn apply_order_refund_in_tx(
         .bind(order_id)
         .execute(&mut **tx)
         .await?;
-    restore_order_stock_fraction(tx, order_id, refund_before, refund_after, goods).await?;
+    // Delivered/completed (and lost-parcel) refunds park units in
+    // pending restock — stock rises only when goods are received.
+    // Unshipped refunds restock immediately (goods never left).
+    let mode = if unshipped {
+        RestockMode::Immediate
+    } else {
+        RestockMode::PendingGoods
+    };
+    restore_order_stock_fraction(tx, order_id, refund_before, refund_after, goods, mode)
+        .await?;
+    if mode == RestockMode::PendingGoods {
+        sqlx::query(
+            "UPDATE disputes SET return_state = 'awaiting_goods', \
+                    updated_at = datetime('now') \
+             WHERE order_id = ? AND status = 'resolved' \
+               AND resolution = 'refund' AND return_state IS NULL",
+        )
+        .bind(order_id)
+        .execute(&mut **tx)
+        .await?;
+    }
     // Cumulative pro-rata coins: target share of coins_used for the
     // refunded fraction, minus what earlier refunds already returned.
     let already_refunded_coins: i64 = sqlx::query_scalar(
@@ -2823,19 +3667,26 @@ pub(crate) async fn apply_order_refund_in_tx(
     let refund_coins = (target_coins - already_refunded_coins).max(0);
     if refund_coins > 0 {
         let balance = coins_balance(&mut **tx, &buyer_id).await?;
+        // Anti-laundering: refunded coins inherit the expiry of
+        // the lots that funded the checkout spend, never a fresh
+        // non-expiring lot.
+        let expires_at =
+            super::cart::redeem_lot_earliest_expiry(&mut **tx, &buyer_id, order_id)
+                .await?;
         sqlx::query(
-            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after) \
-             VALUES (?, ?, ?, 'refund', ?, ?)",
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at) \
+             VALUES (?, ?, ?, 'refund', ?, ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(&buyer_id)
         .bind(refund_coins)
         .bind(order_id)
         .bind(balance + refund_coins)
+        .bind(expires_at)
         .execute(&mut **tx)
         .await?;
     }
-    if unshipped {
+    if unshipped || lost_parcel {
         // Full pre-shipment refund = cancel the shipment atomically:
         // the order can never be shipped/delivered/completed after
         // this, and the shared cancel path releases coupons and any
@@ -2843,7 +3694,7 @@ pub(crate) async fn apply_order_refund_in_tx(
         // only their remainder there, so nothing double-counts).
         let flipped = sqlx::query(
             "UPDATE orders SET status = 'cancelled', updated_at = datetime('now') \
-             WHERE id = ? AND status IN ('placed', 'confirmed')",
+             WHERE id = ? AND status IN ('placed', 'confirmed', 'shipped')",
         )
         .bind(order_id)
         .execute(&mut **tx)
@@ -2853,10 +3704,15 @@ pub(crate) async fn apply_order_refund_in_tx(
                 "order status changed before the refund; please reload and retry".into(),
             ));
         }
+        // Lost parcel: units are already pending-restock from the
+        // refund fraction above; restore_cancelled_order's stock
+        // step is capped by restocked+pending, so it cannot
+        // restock them immediately. It still releases coupons and
+        // any coin remainder.
         restore_cancelled_order(tx, order_id, &buyer_id, coins_used).await?;
         sqlx::query(
             "INSERT INTO order_status_history (id, order_id, status, note) \
-             VALUES (?, ?, 'cancelled', 'Full refund before shipment (order cancelled)')",
+             VALUES (?, ?, 'cancelled', 'Full refund (order cancelled)')",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(order_id)
@@ -2929,6 +3785,24 @@ pub(crate) async fn restore_cancelled_order(
     coins_used: i64,
 ) -> Result<()> {
     restore_order_stock(tx, order_id).await?;
+    // Dispute stuck after cancel: an open dispute on a cancelled
+    // order could never resolve (seller resolve 409s on cancelled
+    // orders) and stayed open forever. Close it here — every
+    // cancel path (buyer/seller/admin/sweep/delete/full-refund)
+    // funnels through this helper. The dispute that triggered a
+    // full-refund cancel is already 'resolved', so it is untouched.
+    sqlx::query(
+        "UPDATE disputes SET status = 'closed', \
+                resolution = COALESCE(resolution, 'cancelled'), \
+                resolution_note = COALESCE(resolution_note, \
+                    'Order cancelled; dispute closed'), \
+                resolved_at = COALESCE(resolved_at, datetime('now')), \
+                updated_at = datetime('now') \
+         WHERE order_id = ? AND status IN ('open', 'waiting_seller', 'escalated')",
+    )
+    .bind(order_id)
+    .execute(&mut **tx)
+    .await?;
     // Refund the coins spent on this order that a dispute refund
     // has not already returned.
     let already_refunded_coins: i64 = sqlx::query_scalar(
@@ -2941,15 +3815,20 @@ pub(crate) async fn restore_cancelled_order(
     let refund_coins = (coins_used - already_refunded_coins).max(0);
     if refund_coins > 0 {
         let balance = coins_balance(&mut **tx, user_id).await?;
+        // Anti-laundering: refunded coins inherit the funding
+        // lots' expiry (see apply_order_refund_in_tx).
+        let expires_at =
+            super::cart::redeem_lot_earliest_expiry(&mut **tx, user_id, order_id).await?;
         sqlx::query(
-            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after)
-             VALUES (?, ?, ?, 'refund', ?, ?)",
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, order_id, balance_after, expires_at)
+             VALUES (?, ?, ?, 'refund', ?, ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
         .bind(user_id)
         .bind(refund_coins)
         .bind(order_id)
         .bind(balance + refund_coins)
+        .bind(expires_at)
         .execute(&mut **tx)
         .await?;
     }
@@ -3313,6 +4192,52 @@ mod tests {
         .unwrap();
     }
 
+    /// A fresh buyer (verified, Dhaka address) with a unique id, so
+    /// its process-global checkout / coupon-preview rate buckets
+    /// (30/min, keyed by user id) are not shared with every other
+    /// orders test using `test_user()` — in a full parallel run the
+    /// shared bucket exhausts and unrelated tests 429. Returns the
+    /// auth user and its address id. Call after `seed_shop`.
+    async fn unique_buyer(pool: &SqlitePool) -> (AuthUser, String) {
+        let id = Uuid::new_v4().to_string();
+        let email = format!("orders-{id}@nook.test");
+        sqlx::query(
+            "INSERT INTO users (id, email, password_hash, name, role) VALUES (?, ?, 'x', 'Unique Buyer', 'buyer')",
+        )
+        .bind(&id)
+        .bind(&email)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+             VALUES (?, ?, datetime('now'), 'email_token')",
+        )
+        .bind(&id)
+        .bind(&email)
+        .execute(pool)
+        .await
+        .unwrap();
+        let address_id = format!("a-{id}");
+        sqlx::query(
+            "INSERT INTO addresses (id, user_id, recipient, phone, address_line, city, is_default) \
+             VALUES (?, ?, 'Unique Buyer', '01700000000', '1 Test Road', 'Dhaka', 1)",
+        )
+        .bind(&address_id)
+        .bind(&id)
+        .execute(pool)
+        .await
+        .unwrap();
+        (
+            AuthUser {
+                user_id: id,
+                email,
+                role: "buyer".to_string(),
+            },
+            address_id,
+        )
+    }
+
     /// RAII guard for a test's temp DB dir: removed when the test ends.
     /// Council Loop 3 (BE-1): same pattern as seller.rs — every test
     /// leaked its temp DB dir (~140 MB per full run across these
@@ -3332,6 +4257,16 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
         let pool = connect_and_migrate(&url).await.expect("migrations");
+        // Coupon-math tests exercise redemption; production
+        // default is OFF (migration 055). OFF behaviour has its
+        // own test toggling this back.
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value) VALUES ('coupons_enabled', '1') \
+             ON CONFLICT(key) DO UPDATE SET value = '1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let state = AppState {
             pool: pool.clone(),
             jwt_secret: "test-secret".to_string(),
@@ -3343,6 +4278,16 @@ mod tests {
         sqlx::query(
             "INSERT INTO users (id, email, password_hash, name, role)
              VALUES ('00000000-0000-4000-8000-000000000001', 'orders-test-buyer@nook.test', 'x', 'Test Buyer', 'buyer')",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        // Coin earn/claim gates require a proven inbox for
+        // post-cutoff accounts (P1-15); the fixture buyer is
+        // verified so delivery/review grants land.
+        sqlx::query(
+            "INSERT INTO user_email_verification (user_id, email, verified_at, method)
+             VALUES ('00000000-0000-4000-8000-000000000001', 'orders-test-buyer@nook.test', datetime('now'), 'email_token')",
         )
         .execute(pool)
         .await
@@ -3716,13 +4661,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn checkout_splits_per_store_and_charges_shipping_once() {
+    async fn checkout_splits_per_store_and_charges_shipping_per_store() {
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         // p1 ×1 (urban, 1000) + p2 ×1 (forma, 500) → subtotal 1500.
         add_cart(&pool, "p1", 1).await;
         add_cart(&pool, "p2", 1).await;
-        // Preview in Chattogram, subtotal exactly 1500 → Standard free.
+        // Preview in Chattogram: per-store shipping — urban 1000
+        // and forma 500 are each below the 1500 free threshold,
+        // so each parcel pays 120 (total 240), not free.
         let preview = checkout_preview(
             State(state.clone()),
             test_user(),
@@ -3739,7 +4686,8 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(preview.data.subtotal, 1500);
-        assert_eq!(preview.data.shipping_fee, 0);
+        assert_eq!(preview.data.shipping_fee, 240);
+        assert_eq!(preview.data.shipping_by_store.len(), 2);
 
         let placed = checkout(
             State(state.clone()),
@@ -3761,16 +4709,16 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(placed.data.orders.len(), 2);
-        // Express on a free-Standard cart = 90, charged once, on the first order.
+        // Express per store (Dhaka address): (60 + 90) x 2 stores.
         let total_shipping: i64 = placed
             .data
             .orders
             .iter()
             .map(|o| o.order.shipping_fee)
             .sum();
-        assert_eq!(total_shipping, 90);
+        assert_eq!(total_shipping, 300);
         let grand: i64 = placed.data.orders.iter().map(|o| o.order.total).sum();
-        assert_eq!(grand, 1500 + 90);
+        assert_eq!(grand, 1500 + 300);
         assert_eq!(product_stock(&pool, "p2").await, 4);
     }
 
@@ -3817,10 +4765,11 @@ mod tests {
     async fn preview_rejects_nothing_but_checkout_rejects_bad_coupon() {
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
-        add_cart(&pool, "p1", 1).await;
+        let (buyer, address_id) = unique_buyer(&pool).await;
+        add_cart_as(&pool, &buyer.user_id, "p1", 1).await;
         let preview = checkout_preview(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             Json(CheckoutPreviewBody {
                 address_id: None,
                 city: None,
@@ -3840,10 +4789,10 @@ mod tests {
         assert!(preview.data.placeable_reason.is_some());
         let err = checkout(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: Some("a1".into()),
+                address_id: Some(address_id.clone()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -3961,6 +4910,7 @@ mod tests {
         // sum to the full coupon amount.
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
+        let (buyer, address_id) = unique_buyer(&pool).await;
         // TESTFLAT500 is a test-only flat sitewide coupon seeded
         // below (flat 500, min spend 3100, id
         // 'coupon-test-flat500'). NOOKBF500 (migration 012) expired
@@ -3975,15 +4925,15 @@ mod tests {
         .unwrap();
         // p1 ×4 at the bundle price 900 (urban, 3600) + p2 ×1 (forma,
         // 500) → subtotal 4100 ≥ 3100, two store-orders.
-        add_cart(&pool, "p1", 4).await;
-        add_cart(&pool, "p2", 1).await;
+        add_cart_as(&pool, &buyer.user_id, "p1", 4).await;
+        add_cart_as(&pool, &buyer.user_id, "p2", 1).await;
         // Expired NOOKBF500 must not place: preview marks the order
         // unplaceable with a 0 discount for the code.
         let expired = checkout_preview(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             Json(CheckoutPreviewBody {
-                address_id: Some("a1".into()),
+                address_id: Some(address_id.clone()),
                 city: None,
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["NOOKBF500".into()]),
@@ -4017,7 +4967,7 @@ mod tests {
             Some(crate::pricing::CouponRejectReason::NotFound)
         );
         let body = || CheckoutBody {
-            address_id: Some("a1".into()),
+            address_id: Some(address_id.clone()),
             city: None,
             phone: Some("01700000000".into()),
             shipping_method: Some("standard".into()),
@@ -4031,9 +4981,9 @@ mod tests {
         // Preview promises the discount and placeable:true.
         let preview = checkout_preview(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             Json(CheckoutPreviewBody {
-                address_id: Some("a1".into()),
+                address_id: Some(address_id.clone()),
                 city: None,
                 shipping_method: Some("standard".into()),
                 coupon_codes: Some(vec!["TESTFLAT500".into()]),
@@ -4046,11 +4996,14 @@ mod tests {
         .unwrap();
         assert!(preview.data.placeable);
         assert_eq!(preview.data.discount_total, 500);
-        assert_eq!(preview.data.total, 3600);
+        // Per-store shipping: urban 3600 ships free (≥1500), forma
+        // 500 pays the ৳60 Dhaka standard fee. 4100 − 500 + 60.
+        assert_eq!(preview.data.shipping_fee, 60);
+        assert_eq!(preview.data.total, 3660);
 
         let placed = checkout(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             HeaderMap::new(),
             Json(body()),
         )
@@ -4065,7 +5018,7 @@ mod tests {
             .sum();
         assert_eq!(discount_sum, 500);
         let grand: i64 = placed.data.orders.iter().map(|o| o.order.total).sum();
-        assert_eq!(grand, 3600);
+        assert_eq!(grand, 3660);
         // Exactly ONE redemption row for the coupon.
         let redemptions: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-test-flat500'",
@@ -4089,7 +5042,7 @@ mod tests {
         // discounts: [] while its discount_total was its share.
         let mut invoice_sum = 0i64;
         for o in &placed.data.orders {
-            let inv = invoice(State(state.clone()), test_user(), Path(o.order.id.clone()))
+            let inv = invoice(State(state.clone()), buyer.clone(), Path(o.order.id.clone()))
                 .await
                 .unwrap();
             assert_eq!(
@@ -4112,11 +5065,11 @@ mod tests {
         .unwrap();
         assert_eq!(oc_rows, 2);
         // Single-use still enforced: a second checkout with the code 400s.
-        add_cart(&pool, "p1", 4).await;
-        add_cart(&pool, "p2", 1).await;
+        add_cart_as(&pool, &buyer.user_id, "p1", 4).await;
+        add_cart_as(&pool, &buyer.user_id, "p2", 1).await;
         let err = checkout(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             HeaderMap::new(),
             Json(body()),
         )
@@ -4467,8 +5420,8 @@ mod tests {
         coins_used: i64,
     ) {
         sqlx::query(
-            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, coins_used, ship_by)
-             VALUES (?, '00000000-0000-4000-8000-000000000001', ?, ?, ?, 1000, 1000, ?, ?)",
+            "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total, coins_used, ship_by, sold_counted)
+             VALUES (?, '00000000-0000-4000-8000-000000000001', ?, ?, ?, 1000, 1000, ?, ?, 1)",
         )
         .bind(id)
         .bind(store)
@@ -4633,7 +5586,8 @@ mod tests {
         seed_shop(&pool).await;
         let order_id = place_order(&pool, &state, "p1", 2).await;
         assert_eq!(product_stock(&pool, "p1").await, 8);
-        assert_eq!(product_sold(&pool, "p1").await, 2);
+        // Sold counts only at completion, not placement.
+        assert_eq!(product_sold(&pool, "p1").await, 0);
         let deleted = delete_order(State(state.clone()), test_user(), Path(order_id.clone()))
             .await
             .unwrap();
@@ -4742,7 +5696,7 @@ mod tests {
             .unwrap();
         assert!(deleted.data["deleted"].as_bool().unwrap());
         assert_eq!(product_stock(&pool, "p1").await, 8);
-        assert_eq!(product_sold(&pool, "p1").await, 2);
+        assert_eq!(product_sold(&pool, "p1").await, 0);
     }
 
     #[tokio::test]
@@ -4807,13 +5761,23 @@ mod tests {
         // Slice B2 + P1-2: delivered → completed + one +5 coins grant.
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
-        add_cart(&pool, "p1", 1).await;
+        let (buyer, address_id) = unique_buyer(&pool).await;
+        // Seeded 1000 coins for this buyer (delivery grant: +5).
+        sqlx::query(
+            "INSERT INTO coins_ledger (id, user_id, delta, reason, balance_after) \
+             VALUES ('l-confirm', ?, 1000, 'checkin', 1000)",
+        )
+        .bind(&buyer.user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_cart_as(&pool, &buyer.user_id, "p1", 1).await;
         let placed = checkout(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: Some("a1".into()),
+                address_id: Some(address_id.clone()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: Some("standard".into()),
@@ -4830,7 +5794,7 @@ mod tests {
         let order_id = placed.data.orders[0].order.id.clone();
         // Placed → 409.
         assert!(matches!(
-            confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+            confirm_receipt(State(state.clone()), buyer.clone(), Path(order_id.clone()))
                 .await
                 .unwrap_err(),
             ApiError::Conflict(_)
@@ -4843,7 +5807,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(
-            confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+            confirm_receipt(State(state.clone()), buyer.clone(), Path(order_id.clone()))
                 .await
                 .unwrap_err(),
             ApiError::Conflict(_)
@@ -4854,22 +5818,22 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let done = confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+        let done = confirm_receipt(State(state.clone()), buyer.clone(), Path(order_id.clone()))
             .await
             .unwrap();
         assert_eq!(done.data.order.status, "completed");
-        let balance = coins_balance(&pool, "00000000-0000-4000-8000-000000000001")
+        let balance = coins_balance(&pool, &buyer.user_id)
             .await
             .unwrap();
         assert_eq!(balance, 1005);
         // Second confirm → 409, no second grant.
         assert!(matches!(
-            confirm_receipt(State(state.clone()), test_user(), Path(order_id.clone()))
+            confirm_receipt(State(state.clone()), buyer.clone(), Path(order_id.clone()))
                 .await
                 .unwrap_err(),
             ApiError::Conflict(_)
         ));
-        let balance = coins_balance(&pool, "00000000-0000-4000-8000-000000000001")
+        let balance = coins_balance(&pool, &buyer.user_id)
             .await
             .unwrap();
         assert_eq!(balance, 1005);
@@ -4919,13 +5883,14 @@ mod tests {
         // full refund cancels the shipment atomically.
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
-        add_cart(&pool, "p1", 1).await;
+        let (buyer, address_id) = unique_buyer(&pool).await;
+        add_cart_as(&pool, &buyer.user_id, "p1", 1).await;
         let placed = checkout(
             State(state.clone()),
-            test_user(),
+            buyer.clone(),
             HeaderMap::new(),
             Json(CheckoutBody {
-                address_id: Some("a1".into()),
+                address_id: Some(address_id.clone()),
                 city: None,
                 phone: Some("01700000000".into()),
                 shipping_method: None,
@@ -5812,9 +6777,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cancel_decrements_sold() {
-        // S2: checkout raises `sold`; cancel restores stock AND drops
-        // `sold` back.
+    async fn cancel_does_not_decrement_uncounted_sold() {
+        // Wash-order fix: checkout does NOT raise `sold` (unpaid
+        // placed order), so cancel restores stock and leaves
+        // `sold` untouched.
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
         add_cart(&pool, "p1", 2).await;
@@ -5842,7 +6808,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(sold, 2);
+        assert_eq!(sold, 0);
         let _ = cancel_order(State(state.clone()), test_user(), Path(order_id))
             .await
             .unwrap();
@@ -6108,7 +7074,7 @@ mod tests {
         .unwrap();
         let order_id = placed.data.orders[0].order.id.clone();
         assert_eq!(product_stock(&pool, "p1").await, 8);
-        assert_eq!(product_sold(&pool, "p1").await, 2);
+        assert_eq!(product_sold(&pool, "p1").await, 0);
 
         // P1-8: partial refunds need a delivered order.
         sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = ?")
@@ -6122,9 +7088,10 @@ mod tests {
                 .await
                 .unwrap();
             tx.commit().await.unwrap();
-            // 50% then 75% refunded: 1 of 2 units back, sold 1.
-            assert_eq!(product_stock(&pool, "p1").await, 9);
-            assert_eq!(product_sold(&pool, "p1").await, 1);
+            // Delivered refund parks units in pending restock:
+            // stock does NOT rise until goods are received.
+            assert_eq!(product_stock(&pool, "p1").await, 8);
+            assert_eq!(product_sold(&pool, "p1").await, 0);
         }
         assert_eq!(coins_balance(&pool, uid).await.unwrap(), 750);
 
@@ -6136,9 +7103,15 @@ mod tests {
         tx.commit().await.unwrap();
         assert_eq!(
             product_stock(&pool, "p1").await,
-            10,
-            "cancel restores only the remainder"
+            8,
+            "full refund still waits for goods"
         );
+        // Goods received: pending units enter stock exactly once.
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let restocked = receive_returned_goods(&mut tx, &order_id).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(restocked, 2);
+        assert_eq!(product_stock(&pool, "p1").await, 10);
         assert_eq!(product_sold(&pool, "p1").await, 0);
         assert_eq!(
             coins_balance(&pool, uid).await.unwrap(),
@@ -6408,6 +7381,120 @@ mod tests {
             }),
         ).await.unwrap();
         assert_eq!(preview.data.discount_total, 0, "tampered AFF gives no discount");
+    }
+
+    #[tokio::test]
+    async fn wash_order_city_override_and_coupons_off_guards() {
+        // Self-buy blocked, saved-address city authoritative,
+        // platform coupon dead while OFF, sold only on confirm.
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        let (buyer, address_id) = unique_buyer(&pool).await;
+        // Buyer owns 'urban' (p1's store).
+        sqlx::query("UPDATE stores SET owner_user_id = ? WHERE id = 'urban'")
+        .bind(&buyer.user_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_cart_as(&pool, &buyer.user_id, "p1", 1).await;
+        let preview = checkout_preview(
+            State(state.clone()),
+            buyer.clone(),
+            Json(CheckoutPreviewBody {
+                address_id: Some(address_id.clone()),
+                city: Some("Chattogram".into()),
+                shipping_method: Some("standard".into()),
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                buyer_note: None,
+            }),
+        )
+        .await
+        .unwrap();
+        // The saved address is Dhaka: override ignored (60, not 120).
+        assert_eq!(preview.data.city, "Dhaka");
+        assert_eq!(preview.data.shipping_fee, 60);
+        assert!(!preview.data.placeable, "self-buy unplaceable");
+        let err = checkout(
+            State(state.clone()),
+            buyer.clone(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some(address_id.clone()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+                buyer_note: None,
+                expected_total: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        // Coupons OFF: NOOK10 (sitewide) no longer discounts.
+        sqlx::query(
+            "UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE stores SET owner_user_id = NULL WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let preview = checkout_preview(
+            State(state.clone()),
+            buyer.clone(),
+            Json(CheckoutPreviewBody {
+                address_id: Some(address_id.clone()),
+                city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec!["NOOK10".into()]),
+                coupon_code: None,
+                use_coins: None,
+                buyer_note: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(preview.data.discount_total, 0);
+        assert!(!preview.data.placeable);
+        // Sold: 0 at placement, counted once at confirm-receipt.
+        let placed = checkout(
+            State(state.clone()),
+            buyer.clone(),
+            HeaderMap::new(),
+            Json(CheckoutBody {
+                address_id: Some(address_id.clone()),
+                city: None,
+                phone: Some("01700000000".into()),
+                shipping_method: None,
+                coupon_codes: None,
+                coupon_code: None,
+                use_coins: None,
+                payment_method: Some("cod".into()),
+                buyer_note: None,
+                expected_total: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let order_id = placed.data.orders[0].order.id.clone();
+        assert_eq!(product_sold(&pool, "p1").await, 0);
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = ?")
+            .bind(&order_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        confirm_receipt(State(state), buyer.clone(), Path(order_id))
+            .await
+            .unwrap();
+        assert_eq!(product_sold(&pool, "p1").await, 1);
     }
 
 }

@@ -70,6 +70,115 @@ pub fn image_extension_from_bytes(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
+/// Pixel dimensions from the image header only (no decode):
+/// PNG IHDR, JPEG SOF0/1/2 segment scan, WebP VP8/VP8L/VP8X.
+/// `None` when the header is truncated/unrecognised — callers
+/// treat that as "unknown", never as a rejection by itself.
+/// Full-scan 2026-12-18 P1 #24 (no resized variants): there is
+/// no image codec in Cargo.toml, so generating thumb/card
+/// variants is NOT done here — hand-rolling a JPEG/PNG decoder
+/// would be a security liability. What this enables safely is
+/// rejecting decompression-bomb dimensions (a 5 MB file claiming
+/// 30000x30000) at upload, plus immutable caching below; real
+/// variants need an `image` crate dependency + frontend srcset
+/// (both outside this fix batch).
+pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    match image_extension_from_bytes(bytes)? {
+        "png" => {
+            if bytes.len() < 24 || &bytes[12..16] != b"IHDR" {
+                return None;
+            }
+            let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+            let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+            Some((w, h))
+        }
+        "jpg" => {
+            // Walk marker segments: FF <marker> <len:u16be> <data>.
+            let mut i = 2usize;
+            while i + 4 <= bytes.len() {
+                if bytes[i] != 0xFF {
+                    return None;
+                }
+                let marker = bytes[i + 1];
+                // Standalone markers (SOI/EOI/RSTn/TEM) carry no length.
+                if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+                    i += 2;
+                    continue;
+                }
+                if marker == 0xDA {
+                    return None; // SOS: scan data, no SOF found
+                }
+                let len = u16::from_be_bytes(bytes[i + 2..i + 4].try_into().ok()?) as usize;
+                if len < 2 || i + 2 + len > bytes.len() {
+                    return None;
+                }
+                if matches!(marker, 0xC0 | 0xC1 | 0xC2) {
+                    // data: precision(1) height(2) width(2)
+                    if len < 7 {
+                        return None;
+                    }
+                    let h = u16::from_be_bytes(bytes[i + 5..i + 7].try_into().ok()?) as u32;
+                    let w = u16::from_be_bytes(bytes[i + 7..i + 9].try_into().ok()?) as u32;
+                    return Some((w, h));
+                }
+                i += 2 + len;
+            }
+            None
+        }
+        "webp" => {
+            if bytes.len() < 30 {
+                return None;
+            }
+            match &bytes[12..16] {
+                b"VP8X" => {
+                    let w = 1
+                        + (bytes[24] as u32
+                            | (bytes[25] as u32) << 8
+                            | (bytes[26] as u32) << 16);
+                    let h = 1
+                        + (bytes[27] as u32
+                            | (bytes[28] as u32) << 8
+                            | (bytes[29] as u32) << 16);
+                    Some((w, h))
+                }
+                b"VP8L" => {
+                    if bytes[20] != 0x2F {
+                        return None;
+                    }
+                    let bits = u32::from_le_bytes(bytes[21..25].try_into().ok()?);
+                    let w = 1 + (bits & 0x3FFF);
+                    let h = 1 + ((bits >> 14) & 0x3FFF);
+                    Some((w, h))
+                }
+                b"VP8 " => {
+                    if bytes[23..26] != [0x9D, 0x01, 0x2A] {
+                        return None;
+                    }
+                    let w =
+                        u16::from_le_bytes(bytes[26..28].try_into().ok()?) as u32 & 0x3FFF;
+                    let h =
+                        u16::from_le_bytes(bytes[28..30].try_into().ok()?) as u32 & 0x3FFF;
+                    Some((w, h))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Generous dimension ceiling for seller/KYC images: a phone
+/// photo is ~4000x3000 (12 MP); 10000 px per side / 50 MP total
+/// rejects decompression bombs without touching real uploads.
+pub fn image_dimensions_ok(bytes: &[u8]) -> bool {
+    match image_dimensions(bytes) {
+        Some((w, h)) => {
+            w > 0 && h > 0 && w <= 10_000 && h <= 10_000 && (w as u64) * (h as u64) <= 50_000_000
+        }
+        None => true,
+    }
+}
+
 /// Detect a verification-video format from its MAGIC BYTES (KYC,
 /// 2026-11-29). The multipart `Content-Type` is attacker-controlled, so
 /// it must never be the only check — exactly like images above.
@@ -146,6 +255,18 @@ fn remove_local_upload_in(url: &str, upload_dir: &std::path::Path) {
         return;
     }
     let _ = std::fs::remove_file(upload_dir.join(name));
+    // Resized variants (when a codec lands, P1 #24) will live
+    // beside the original as `<stem>-thumb.<ext>` /
+    // `<stem>-card.<ext>`; deleting the original must not orphan
+    // them. Missing variant files are fine (best-effort).
+    if let Some((stem, ext)) = name.rsplit_once('.') {
+        for variant in ["thumb", "card"] {
+            let variant_name = format!("{stem}-{variant}.{ext}");
+            if is_safe_upload_filename(&variant_name) {
+                let _ = std::fs::remove_file(upload_dir.join(variant_name));
+            }
+        }
+    }
 }
 
 /// Remove a store's whole KYC directory (`uploads/kyc/<store_id>`),
@@ -195,6 +316,14 @@ pub async fn serve_upload(Path(file): Path<String>) -> impl IntoResponse {
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
                 (header::CONTENT_SECURITY_POLICY, "sandbox"),
                 (header::CONTENT_DISPOSITION, "inline"),
+                // Filenames are server-minted UUIDs: the bytes at
+                // a URL never change, so browsers/CDN may cache
+                // forever (P1 #24 perf tail — repeat card views
+                // stop re-downloading full-size originals).
+                (
+                    header::CACHE_CONTROL,
+                    "public, max-age=31536000, immutable",
+                ),
             ],
             Bytes::from(bytes),
         )
@@ -317,6 +446,53 @@ mod tests {
         assert!(!keep.exists(), "direct safe name must still be removed");
         // Missing file is not an error (idempotent second call).
         remove_local_upload_in("/uploads/abc-123.webp", &dir);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn image_dimensions_from_headers() {
+        // PNG IHDR 800x600.
+        let mut png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        png.extend_from_slice(&[0, 0, 0, 13]);
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&800u32.to_be_bytes());
+        png.extend_from_slice(&600u32.to_be_bytes());
+        assert_eq!(image_dimensions(&png), Some((800, 600)));
+        assert!(image_dimensions_ok(&png));
+        // Decompression bomb header: 30000x30000.
+        let mut bomb = png.clone();
+        bomb[16..20].copy_from_slice(&30_000u32.to_be_bytes());
+        bomb[20..24].copy_from_slice(&30_000u32.to_be_bytes());
+        assert!(!image_dimensions_ok(&bomb));
+        // JPEG: SOI, APP0, SOF0 1024x768.
+        let jpg: &[u8] = &[
+            0xFF, 0xD8, // SOI
+            0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, // APP0 len 4
+            0xFF, 0xC0, 0x00, 0x0B, 0x08, 0x03, 0x00, 0x04, 0x00, 0x01, 0x01, 0x11, 0x00,
+        ];
+        assert_eq!(image_dimensions(jpg), Some((1024, 768)));
+        // WebP VP8X 640x480 (stored minus one, LE24).
+        let mut webp = b"RIFF\x24\x00\x00\x00WEBPVP8X".to_vec();
+        webp.extend_from_slice(&[0; 8]);
+        webp.extend_from_slice(&639u32.to_le_bytes()[..3]);
+        webp.extend_from_slice(&479u32.to_le_bytes()[..3]);
+        assert_eq!(image_dimensions(&webp), Some((640, 480)));
+        // Unknown/truncated headers are "unknown", not a rejection.
+        assert_eq!(image_dimensions(b"not an image"), None);
+        assert!(image_dimensions_ok(b"not an image"));
+    }
+
+    #[test]
+    fn remove_local_upload_also_removes_variants() {
+        let dir = std::env::temp_dir().join(format!("nook-rm-var-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["abc-123.webp", "abc-123-thumb.webp", "abc-123-card.webp"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        remove_local_upload_in("/uploads/abc-123.webp", &dir);
+        for name in ["abc-123.webp", "abc-123-thumb.webp", "abc-123-card.webp"] {
+            assert!(!dir.join(name).exists(), "{name}");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

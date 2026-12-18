@@ -137,14 +137,32 @@ pub fn slugify(name: &str) -> String {
     out
 }
 
+/// Slugs that must never be a store identity (full-scan 2026-12-18,
+/// seller reg/KYC): platform routes/portals and impersonation bait.
+/// A store slug IS `stores.id` and appears in public store URLs, so
+/// `admin`/`api`/`nook`-style slugs are phishing/confusion surface.
+pub const RESERVED_SLUGS: [&str; 32] = [
+    "admin", "administrator", "api", "affiliate", "seller", "sellers",
+    "buyer", "nook", "nook-market", "support", "help", "official",
+    "system", "root", "login", "register", "account", "checkout",
+    "cart", "orders", "store", "stores", "shop", "marketplace",
+    "superdeals", "deals", "wholesale", "suppliers", "categories",
+    "search", "product", "products",
+];
+
 pub fn valid_slug(slug: &str) -> bool {
-    !slug.is_empty()
+    // 3–40 chars: the store name itself is capped at 40 chars, so a
+    // longer explicit slug was unbounded identity/URL bloat; under 3
+    // is squatting-grade. Existing stores keep their slug (immutable
+    // after creation) — this only gates NEW registrations.
+    (3..=40).contains(&slug.len())
         && slug
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         && !slug.starts_with('-')
         && !slug.ends_with('-')
         && !slug.contains("--")
+        && !RESERVED_SLUGS.contains(&slug)
 }
 
 /// BD mobile: `01XXXXXXXXX`, 11 digits, third digit 3–9 (SELLER-SPEC §24).
@@ -305,7 +323,9 @@ pub fn validate_register_with_password(
     };
     if !valid_slug(&slug) {
         return Err(ApiError::BadRequest(
-            "store slug must be lowercase letters, digits and hyphens only".into(),
+            "store slug must be 3–40 lowercase letters, digits and hyphens, \
+             and not a reserved word (admin, api, nook, …)"
+                .into(),
         ));
     }
     if let Some(phone) = &req.store.phone {
@@ -761,6 +781,87 @@ pub fn valid_product_image_url(url: &str) -> bool {
         })
 }
 
+/// Prohibited listing content gate (full-scan 2026-12-18 P1 #15):
+/// adult / counterfeit / illegal-drug terms in the listing text
+/// itself, EN + BN. Category removal alone never stopped a
+/// KYC-approved seller publishing e.g. a "replica" watch or an
+/// adult toy under a general category. This is a publish gate
+/// (see `validate_product`): drafts may hold the text while the
+/// seller fixes it, `active` may not.
+///
+/// Matching is deliberately narrow to avoid false positives on
+/// legitimate listings: EN terms match whole tokens / phrases
+/// after punctuation is folded to spaces ("fake nails", "sexy
+/// dress", "toy pistol", "photocopy paper" all pass; "first
+/// copy", "sex toy", "replica" do not). BN terms match as
+/// substrings (Bangla has no reliable word-boundary folding here).
+const PROHIBITED_PHRASES: [&str; 14] = [
+    "sex toy", "adult toy", "first copy", "master copy", "super copy",
+    "1 1 copy", "fake brand", "counterfeit", "replica", "porn",
+    "pornographic", "erotic toy", "yaba", "heroin",
+];
+const PROHIBITED_TOKENS: [&str; 10] = [
+    "porno", "vibrator", "dildo", "cocaine", "methamphetamine",
+    "ganja", "firearm", "ammunition", "xxx", "sexdoll",
+];
+const PROHIBITED_BN: [&str; 10] = [
+    "যৌন খেলনা", "পর্ন", "নকল ব্র্যান্ড", "রেপ্লিকা", "ইয়াবা",
+    "হেরোইন", "গাঁজা", "কোকেন", "সেক্স টয়", "অশ্লীল",
+];
+
+/// First prohibited term found in `text`, if any.
+pub fn prohibited_listing_term(text: &str) -> Option<&'static str> {
+    let lower = text.to_lowercase();
+    for term in PROHIBITED_BN {
+        if lower.contains(term) {
+            return Some(term);
+        }
+    }
+    // Fold every non-alphanumeric char to a space so "first-copy",
+    // "first_copy" and "first copy" are one phrase, and token
+    // matching cannot be dodged (or triggered) by punctuation.
+    let folded: String = lower
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
+        .collect();
+    let mut joined = folded.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Negations are authenticity claims, not counterfeit offers:
+    // "replica-free", "not a replica" must not trip the gate.
+    for negation in ["replica free", "not a replica", "not replica", "no replica"] {
+        joined = joined.replace(negation, " ");
+    }
+    let padded = format!(" {joined} ");
+    for phrase in PROHIBITED_PHRASES {
+        if padded.contains(&format!(" {phrase} ")) {
+            return Some(phrase);
+        }
+    }
+    for token in PROHIBITED_TOKENS {
+        if padded.contains(&format!(" {token} ")) {
+            return Some(token);
+        }
+    }
+    None
+}
+
+/// Instant was-price allowance (full-scan 2026-12-18 P1 #14): with
+/// no price history a seller may claim at most 50% off
+/// (`original <= 2 * price`) — enough for a launch/MRP sale, not
+/// enough to fabricate a 90%-off SuperDeals badge. A deeper
+/// was-price must be a price the product actually carried before:
+/// `sustained_price` is the highest price in
+/// `product_price_history` at least 7 days old (routes/seller.rs
+/// queries it; migration 054 seeds existing products from
+/// `created_at`, so live listings are grandfathered).
+pub const MAX_INSTANT_ORIGINAL_RATIO: i64 = 2;
+
+pub fn was_price_allowed(price: i64, original: i64, sustained_price: Option<i64>) -> bool {
+    let cap = price
+        .saturating_mul(MAX_INSTANT_ORIGINAL_RATIO)
+        .max(sustained_price.unwrap_or(0));
+    original <= cap
+}
+
 pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
     // Full-scan 2026-12-06 (W23-M4): the cap is characters, not bytes —
     // sibling caps in this file already count chars.
@@ -840,6 +941,26 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             ));
         }
     }
+    // P1 #15 prohibited-content gate: publishing (`active`) is
+    // blocked when name/description/brand carries adult,
+    // counterfeit or illegal-drug terms (EN+BN). Drafts pass so a
+    // seller can save and fix the listing; every publish path
+    // (create/bulk/update) funnels the EFFECTIVE status through
+    // this validation, so omitting `status` cannot dodge it.
+    if req.status.as_deref() == Some("active") {
+        let haystack = format!(
+            "{} {} {}",
+            req.name,
+            req.description.as_deref().unwrap_or(""),
+            req.brand.as_deref().unwrap_or("")
+        );
+        if let Some(term) = prohibited_listing_term(&haystack) {
+            return Err(ApiError::BadRequest(format!(
+                "listing contains prohibited content ('{term}'); \
+                 adult, counterfeit and illegal items cannot be published on Nook"
+            )));
+        }
+    }
     // 2026-11-29 audit: description/brand/images/attributes were
     // unbounded and image URLs were any string — a seller could store
     // megabytes of text, or a `javascript:` / quote-breaking URL that
@@ -872,28 +993,65 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
         }
     }
     if let Some(attrs) = &req.attributes {
-        let len = match attrs {
-            serde_json::Value::Object(map) => Some(map.len()),
-            serde_json::Value::Array(rows) => Some(rows.len()),
-            _ => None,
+        // Seller Center highlight (2026-12-18): specs were silently
+        // truncated — non-string values and malformed array rows
+        // were dropped by `insert_attributes` with a 200, so the
+        // seller's saved specs differed from what they submitted.
+        // Anything that cannot be stored verbatim is now a 400.
+        let check_pair = |k: &str, v: &serde_json::Value| -> Result<(), ApiError> {
+            if k.trim().is_empty() || k.chars().count() > 64 {
+                return Err(ApiError::BadRequest(
+                    "attribute name is required (max 64 characters)".into(),
+                ));
+            }
+            match v.as_str() {
+                Some(s) if s.chars().count() <= 500 => Ok(()),
+                Some(_) => Err(ApiError::BadRequest(
+                    "attribute value must be at most 500 characters".into(),
+                )),
+                None => Err(ApiError::BadRequest(format!(
+                    "attribute '{k}' value must be text"
+                ))),
+            }
         };
-        if len.is_some_and(|n| n > 50) {
-            return Err(ApiError::BadRequest("at most 50 attributes".into()));
-        }
-        if let serde_json::Value::Object(map) = attrs {
-            for (k, v) in map {
-                if k.chars().count() > 64 {
-                    return Err(ApiError::BadRequest(
-                        "attribute name must be at most 64 characters".into(),
-                    ));
+        let mut seen_keys: Vec<String> = Vec::new();
+        match attrs {
+            serde_json::Value::Object(map) => {
+                if map.len() > 50 {
+                    return Err(ApiError::BadRequest("at most 50 attributes".into()));
                 }
-                if let Some(s) = v.as_str() {
-                    if s.chars().count() > 500 {
+                for (k, v) in map {
+                    check_pair(k, v)?;
+                    seen_keys.push(k.trim().to_lowercase());
+                }
+            }
+            serde_json::Value::Array(rows) => {
+                if rows.len() > 50 {
+                    return Err(ApiError::BadRequest("at most 50 attributes".into()));
+                }
+                for item in rows {
+                    let (Some(k), Some(v)) = (
+                        item.get("key").and_then(|x| x.as_str()),
+                        item.get("value"),
+                    ) else {
                         return Err(ApiError::BadRequest(
-                            "attribute value must be at most 500 characters".into(),
+                            "each attribute must be {\"key\": \"…\", \"value\": \"…\"}".into(),
                         ));
+                    };
+                    check_pair(k, v)?;
+                    let norm = k.trim().to_lowercase();
+                    if seen_keys.contains(&norm) {
+                        return Err(ApiError::BadRequest(format!(
+                            "duplicate attribute '{k}'"
+                        )));
                     }
+                    seen_keys.push(norm);
                 }
+            }
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "attributes must be an object or a list of {key, value}".into(),
+                ));
             }
         }
     }
@@ -901,10 +1059,21 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
         if variants.len() > 20 {
             return Err(ApiError::BadRequest("at most 20 variants".into()));
         }
+        let mut seen_variant_names: Vec<String> = Vec::new();
         for v in variants {
             if v.name.trim().is_empty() {
                 return Err(ApiError::BadRequest("variant name is required".into()));
             }
+            // Duplicate variant names make the update path's
+            // name-matching ambiguous (one row silently wins).
+            let norm = v.name.trim().to_lowercase();
+            if seen_variant_names.contains(&norm) {
+                return Err(ApiError::BadRequest(format!(
+                    "duplicate variant name '{}'",
+                    v.name.trim()
+                )));
+            }
+            seen_variant_names.push(norm);
             if v.name.chars().count() > 80 {
                 return Err(ApiError::BadRequest(
                     "variant name must be at most 80 characters".into(),
@@ -1674,6 +1843,39 @@ mod tests {
     }
 
     #[test]
+    fn prohibited_content_and_was_price() {
+        // P1 #15: blocked terms, EN + BN, punctuation-proof.
+        for bad in [
+            "Replica Rolex watch",
+            "Master-Copy sneakers",
+            "sex toy for adults",
+            "ইয়াবা ট্যাবলেট",
+            "নকল ব্র্যান্ডের ব্যাগ",
+            "রেপ্লিকা ঘড়ি",
+        ] {
+            assert!(prohibited_listing_term(bad).is_some(), "{bad}");
+        }
+        // Legitimate listings that share substrings pass.
+        for ok in [
+            "Fake nails set",
+            "Sexy summer dress",
+            "Toy pistol water gun",
+            "Photocopy paper A4",
+            "সুতি পাঞ্জাবি",
+            "Replica-free original kurta",
+            "100% original, not a replica",
+        ] {
+            assert!(prohibited_listing_term(ok).is_none(), "{ok}");
+        }
+        // P1 #14: instant claim capped at 2x; deeper needs history.
+        assert!(was_price_allowed(1000, 2000, None));
+        assert!(!was_price_allowed(1000, 2001, None));
+        assert!(!was_price_allowed(1000, 10_000, None));
+        assert!(was_price_allowed(1000, 10_000, Some(10_000)));
+        assert!(!was_price_allowed(1000, 10_000, Some(5_000)));
+    }
+
+    #[test]
     fn status_transitions() {
         assert!(allowed_transition("placed", "confirmed"));
         assert!(allowed_transition("placed", "shipped"));
@@ -1698,6 +1900,13 @@ mod tests {
         assert!(!valid_slug("Urban"));
         assert!(!valid_slug("-urban"));
         assert!(!valid_slug("ur--ban"));
+        // 2026-12-18: length bounds + reserved slugs.
+        assert!(!valid_slug("ab"));
+        assert!(!valid_slug(&"a".repeat(41)));
+        assert!(valid_slug(&"a".repeat(40)));
+        assert!(!valid_slug("admin"));
+        assert!(!valid_slug("nook"));
+        assert!(!valid_slug("api"));
         assert!(valid_bd_phone("01712345678"));
         assert!(valid_bd_phone("01398765432"));
         assert!(!valid_bd_phone("01212345678")); // third digit 2
@@ -1800,7 +2009,7 @@ mod tests {
             store_type: "direct".into(),
             agreement_accepted: true,
             store: RegisterStore {
-                name: format!("{} Shop", "অ".repeat(20)),
+                name: format!("{} Mart", "অ".repeat(20)),
                 slug: None,
                 description: None,
                 phone: None,
@@ -1821,10 +2030,11 @@ mod tests {
             brand_type: None,
             categories: None,
         };
-        // 25 chars but 65 bytes: passes the char cap, slugifies to "shop".
-        assert_eq!(validate_register(&req).unwrap(), "shop");
+        // 25 chars but 65 bytes: passes the char cap, slugifies to
+        // "mart" ("shop" is a reserved slug since 2026-12-18).
+        assert_eq!(validate_register(&req).unwrap(), "mart");
         // 41 chars: over the cap.
-        req.store.name = format!("{} Shop", "অ".repeat(36));
+        req.store.name = format!("{} Mart", "অ".repeat(36));
         let err = validate_register(&req).unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)));
         assert!(err.to_string().contains("3–40 characters"));

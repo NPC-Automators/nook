@@ -16,15 +16,14 @@
 // Imports api.js; api.js only ever imports this module lazily (inside its
 // 401 handler), so there is no static import cycle.
 //
-// Demo seller login (2026-11-29) has NO visible button anywhere since
-// the 2026-12-06 demo-visual sweep removed both seller.js entry points;
-// demoSellerLogin() below stays for internal testing only.
+// Demo seller login removed entirely 2026-12-18 (scan): no demo
+// credential ships in public JS.
 // REMOVED FROM THIS MODAL 2026-12-06 per the user's order: no demo
 // block, no demo button, no demo password is shown in sign-in/register —
 // the modal is real login only. The backend demo accounts themselves are
 // untouched; only this modal stopped exposing them.
 
-import { clearToken, confirmEmailVerification, isLoggedIn, login, me, register, resendEmailVerification, setToken } from "./api.js";
+import { clearToken, confirmEmailVerification, confirmPasswordReset, isLoggedIn, login, me, register, requestPasswordReset, resendEmailVerification, setToken } from "./api.js";
 import { label as local, storeLanguage, t } from "./store-language.js";
 
 /* Social OAuth return (2026-12-10): backend redirects to
@@ -54,10 +53,26 @@ import { label as local, storeLanguage, t } from "./store-language.js";
   }
   try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
   if (tokenMatch) {
-    try { setToken(decodeURIComponent(tokenMatch[1])); } catch {}
-  } else {
-    try { sessionStorage.setItem("nook-auth-error", decodeURIComponent(errorMatch[1])); } catch {}
+    /* Scan 2026-12-18 (login CSRF hardening): never store a fragment
+       token unverified — confirm it against /auth/me first and drop
+       it on 401/403. (The real binding is server-side: OAuth state
+       nonce cookie. This stops garbage/expired planted tokens from
+       becoming the stored session.) A network error keeps the token:
+       it was just issued by our own callback. */
+    let token = "";
+    try { token = decodeURIComponent(tokenMatch[1]); } catch {}
+    if (token) setToken(token);
+    me()
+      .catch((err) => {
+        if (err?.status === 401 || err?.status === 403) {
+          clearToken();
+          try { sessionStorage.setItem("nook-auth-error", "invalid_token"); } catch {}
+        }
+      })
+      .finally(() => window.location.reload());
+    return;
   }
+  try { sessionStorage.setItem("nook-auth-error", decodeURIComponent(errorMatch[1])); } catch {}
   window.location.reload();
 })();
 
@@ -86,13 +101,6 @@ if (!document.getElementById("auth-input-16px")) {
   document.head.appendChild(authInputStyle);
 }
 
-// Demo seller credentials (slice B1). DEMO ONLY — clearly fake `.demo`
-// domain; never use in production. Must match backend/src/seed.rs.
-// Used ONLY by demoSellerLogin() below, kept for internal testing (no
-// visible button triggers it since 2026-12-06). The auth modal itself shows NO demo UI anymore
-// (removed 2026-12-06 per the user's order).
-const DEMO_SELLER_EMAIL = "demo-seller@nook.demo";
-const DEMO_SELLER_PASSWORD = "Demo-Seller-2026!";
 
 /* --- Inline stroke icons (auth-modal only). icons.js has no envelope /
    lock / eye / shield / headset glyphs, so small SVGs live here instead
@@ -143,15 +151,6 @@ const ILLUSTRATION_SVG = `
   </g>
 </svg>`;
 
-/** One-click demo seller login (internal testing only — no visible
- * button triggers it since the 2026-12-06 demo-visual sweep): real JWT login as a demo seller, then straight to the
- * Seller Center. Throws the backend error when the login fails, like
- * any failed sign-in. */
-export async function demoSellerLogin(email = DEMO_SELLER_EMAIL) {
-  await login(email, DEMO_SELLER_PASSWORD);
-  window.dispatchEvent(new CustomEvent("nook:auth-changed"));
-  location.href = "/commerce.html?view=seller";
-}
 
 // The two pages each ship their own dialog; pick whichever exists.
 // index.html:    #panel        (#panel-title / #panel-body)
@@ -170,6 +169,7 @@ let currentMode = null; // "login" | "register" | "verify" | null — guards dou
    password required), and an optional notice line (e.g. the register
    claim message). Emails carry the raw token; the user pastes it. */
 let verifyState = { email: "", claim: false, notice: "" };
+let resetState = { email: "" }; // password-reset mode prefill
 let lastFocused = null; // element that opened the modal — focus returns here on close.
 /* Council L5 (SFE3, E8-P3-1): what the shared dialog's labelling was
    BEFORE auth re-pointed it — restored on close. render() empties the
@@ -345,6 +345,7 @@ function render(mode) {
   currentMode = mode;
   const isLogin = mode === "login";
   const isVerify = mode === "verify";
+  const isReset = mode === "reset";
   const isBn = storeLanguage() === "bn";
   /* Council L3 (S-FE-4): the dialog's panel-head h2 (#panel-title /
      #modal-title) duplicated the visible .auth-form-title text while
@@ -358,7 +359,9 @@ function render(mode) {
   /* Brand heading: BN word order differs ("নুকে আবার স্বাগতম"), so BN
      renders as one plain local() string while EN keeps the reference's
      two-line layout with orange "Nook". */
-  const brandHeading = isVerify
+  const brandHeading = isReset
+    ? (isBn ? t("Reset your password", "পাসওয়ার্ড রিসেট করুন") : `Reset your<br><span class="auth-accent">password</span>`)
+    : isVerify
     ? (isBn ? t("Verify your email", "আপনার ইমেইল যাচাই করুন") : `Verify your<br><span class="auth-accent">email</span>`)
     : isLogin
     ? (isBn ? local("Welcome Back to Nook") : `Welcome Back<br>to <span class="auth-accent">Nook</span>`)
@@ -370,7 +373,7 @@ function render(mode) {
       `<div class="auth-brand-blob" aria-hidden="true"></div>` +
       `<div class="auth-brand-logo">nook<span class="auth-dot">.</span></div>` +
       `<h2 class="auth-brand-heading">${brandHeading}</h2>` +
-      `<p class="auth-brand-desc">${isVerify ? t("Seller, affiliate and money-benefit features need a verified email. The token we emailed you proves this inbox is yours.", "বিক্রেতা, অ্যাফিলিয়েট ও অর্থ-সুবিধার ফিচারের জন্য যাচাই করা ইমেইল লাগবে। আমরা যে টোকেনটি ইমেইল করেছি, সেটাই প্রমাণ করে এই ইনবক্সটি আপনার।") : isLogin ? local("Sign in to continue your shopping journey with the best deals.") : (isBn ? "সেরা ডিলসহ আপনার কেনাকাটার যাত্রা শুরু করতে অ্যাকাউন্ট তৈরি করুন।" : "Create your account to start your shopping journey with the best deals.")}</p>` +
+      `<p class="auth-brand-desc">${isReset ? t("We email a one-time reset token to your account address. It expires in 1 hour.", "আমরা আপনার অ্যাকাউন্টের ঠিকানায় একবার ব্যবহারের রিসেট টোকেন ইমেইল করি। এটি ১ ঘণ্টায় মেয়াদ শেষ হয়।") : isVerify ? t("Seller, affiliate and money-benefit features need a verified email. The token we emailed you proves this inbox is yours.", "বিক্রেতা, অ্যাফিলিয়েট ও অর্থ-সুবিধার ফিচারের জন্য যাচাই করা ইমেইল লাগবে। আমরা যে টোকেনটি ইমেইল করেছি, সেটাই প্রমাণ করে এই ইনবক্সটি আপনার।") : isLogin ? local("Sign in to continue your shopping journey with the best deals.") : (isBn ? "সেরা ডিলসহ আপনার কেনাকাটার যাত্রা শুরু করতে অ্যাকাউন্ট তৈরি করুন।" : "Create your account to start your shopping journey with the best deals.")}</p>` +
       `<div class="auth-features">` +
         `<div class="auth-feature"><span class="auth-feature-icon">${ICON_BOLT}</span><span>${local("Exclusive Deals")}</span></div>` +
         `<div class="auth-feature"><span class="auth-feature-icon">${ICON_SHIELD}</span><span>${local("Secure & Trusted")}</span></div>` +
@@ -380,24 +383,28 @@ function render(mode) {
     `</aside>` +
     `<div class="auth-form-col">` +
       `<button class="auth-close" type="button" data-auth-close aria-label="${local("Close")}">${ICON_X}</button>` +
-      `<h2 class="auth-form-title" id="auth-form-title">${isVerify ? (verifyState.claim ? t("Claim your account", "আপনার অ্যাকাউন্ট দাবি করুন") : t("Verify your email", "আপনার ইমেইল যাচাই করুন")) : isLogin ? local("Sign in to Nook") : local("Create your Nook account")}</h2>` +
-      `<p class="auth-form-sub">${isVerify ? t("Enter the token from the email we sent you. It expires in 24 hours and can be used once.", "আমরা যে ইমেইল পাঠিয়েছি, সেখানকার টোকেনটি লিখুন। এটি ২৪ ঘণ্টায় মেয়াদ শেষ হয় এবং একবারই ব্যবহার করা যায়।") : isLogin ? local("Enter your details to continue") : local("Create your account to start shopping")}</p>` +
+      `<h2 class="auth-form-title" id="auth-form-title">${isReset ? t("Reset your password", "পাসওয়ার্ড রিসেট করুন") : isVerify ? (verifyState.claim ? t("Claim your account", "আপনার অ্যাকাউন্ট দাবি করুন") : t("Verify your email", "আপনার ইমেইল যাচাই করুন")) : isLogin ? local("Sign in to Nook") : local("Create your Nook account")}</h2>` +
+      `<p class="auth-form-sub">${isReset ? t("Enter your email, request a reset token, then paste it here with a new password.", "ইমেইল লিখুন, রিসেট টোকেন চান, তারপর নতুন পাসওয়ার্ডসহ এখানে পেস্ট করুন।") : isVerify ? t("Enter the token from the email we sent you. It expires in 24 hours and can be used once.", "আমরা যে ইমেইল পাঠিয়েছি, সেখানকার টোকেনটি লিখুন। এটি ২৪ ঘণ্টায় মেয়াদ শেষ হয় এবং একবারই ব্যবহার করা যায়।") : isLogin ? local("Enter your details to continue") : local("Create your account to start shopping")}</p>` +
       (isVerify ? `<p class="panel-note" data-auth-notice hidden></p>` : "") +
       `<form class="suite-form" data-auth-form="${mode}">` +
-      (isLogin || isVerify
+      (isLogin || isVerify || isReset
         ? ""
         : `<label><span class="auth-field-label">${local("Full name")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="name" type="text" autocomplete="name" required maxlength="70" placeholder="${local("Your name")}"></span></label>`) +
       `<label><span class="auth-field-label">${local("Email")}</span><span class="auth-input-wrap">${ICON_ENVELOPE}<input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com"></span></label>` +
-      (isVerify
-        ? `<label><span class="auth-field-label">${t("Verification token", "যাচাই টোকেন")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="token" type="text" autocomplete="one-time-code" required maxlength="200" placeholder="${t("Paste the token from your email", "ইমেইল থেকে টোকেনটি পেস্ট করুন")}"></span></label>` +
-          `<label><span class="auth-field-label">${verifyState.claim ? t("New password", "নতুন পাসওয়ার্ড") : t("New password (optional)", "নতুন পাসওয়ার্ড (ঐচ্ছিক)")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="new_password" type="password" autocomplete="new-password" ${verifyState.claim ? "required" : ""} minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"></span></label>` +
-          `<p class="panel-note" style="margin:0">${verifyState.claim ? t("Claiming removes any sign-in set before verification and sets this as your password.", "দাবি করলে যাচাইয়ের আগে সেট করা সাইন-ইন মুছে যাবে এবং এটাই আপনার পাসওয়ার্ড হবে।") : t("Leave the new password blank to only verify. Filling it also changes your password and signs out other sessions.", "শুধু যাচাই করতে নতুন পাসওয়ার্ড খালি রাখুন। এটি দিলে পাসওয়ার্ডও বদলে যাবে এবং অন্য সেশনগুলো সাইন আউট হয়ে যাবে।")}</p>`
+      (isVerify || isReset
+        ? `<label><span class="auth-field-label">${isReset ? t("Reset token", "রিসেট টোকেন") : t("Verification token", "যাচাই টোকেন")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="token" type="text" autocomplete="one-time-code" required maxlength="200" placeholder="${t("Paste the token from your email", "ইমেইল থেকে টোকেনটি পেস্ট করুন")}"></span></label>` +
+          `<label><span class="auth-field-label">${t("New password", "নতুন পাসওয়ার্ড")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="new_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"></span></label>` +
+          (isReset
+            ? `<p class="panel-note" style="margin:0">${t("Resetting signs out every existing session.", "রিসেট করলে সব বিদ্যমান সেশন সাইন আউট হয়ে যাবে।")}</p>` +
+              `<p class="panel-note" style="margin:0"><button class="text-button auth-switch-btn" type="button" data-auth-reset-request>${t("Email me a reset token", "আমাকে রিসেট টোকেন ইমেইল করুন")}</button></p>` +
+              `<p class="panel-note" data-auth-reset-note role="status" hidden></p>`
+            : `<p class="panel-note" style="margin:0">${t("Confirming sets this as your password, removes any sign-in set before verification, and signs out other sessions.", "নিশ্চিত করলে এটাই আপনার পাসওয়ার্ড হবে, যাচাইয়ের আগে সেট করা সাইন-ইন মুছে যাবে এবং অন্য সেশনগুলো সাইন আউট হয়ে যাবে।")}</p>`)
         : `<label><span class="auth-field-label">${local("Password")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"><button class="auth-pw-toggle" type="button" data-auth-pw-toggle aria-label="${local("Show password")}" aria-pressed="false">${ICON_EYE}</button></span></label>`) +
-      (isLogin || isVerify
+      (isLogin || isVerify || isReset
         ? ""
         : `<label><span class="auth-field-label">${local("Phone (optional)")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="phone" type="tel" autocomplete="tel" maxlength="20" placeholder="01XXXXXXXXX"></span></label>`) +
       `<p class="panel-note auth-error" role="alert" data-auth-error hidden></p>` +
-      `<button class="solid auth-submit" type="submit">${ICON_LOGIN}<span>${isVerify ? (verifyState.claim ? t("Claim account", "অ্যাকাউন্ট দাবি করুন") : t("Verify email", "ইমেইল যাচাই করুন")) : isLogin ? local("Sign in") : local("Create account")}</span></button>` +
+      `<button class="solid auth-submit" type="submit">${ICON_LOGIN}<span>${isReset ? t("Reset password", "পাসওয়ার্ড রিসেট করুন") : isVerify ? (verifyState.claim ? t("Claim account", "অ্যাকাউন্ট দাবি করুন") : t("Verify email", "ইমেইল যাচাই করুন")) : isLogin ? local("Sign in") : local("Create account")}</span></button>` +
       `</form>` +
       (isVerify
         ? `<p class="panel-note auth-switch">` +
@@ -405,12 +412,10 @@ function render(mode) {
           `<button class="text-button auth-switch-btn" type="button" data-auth-verify-later>${t("Verify later", "পরে যাচাই করব")}</button></p>` +
           `<p class="panel-note" data-auth-resend-note hidden></p>`
         : "") +
-      // D4-19 port: forgot-password entry (sign-in only) -> existing
-      // help article, which honestly states reset is unavailable
-      // (email service sends admin sign-in codes only; reset email
-      // is not wired up). No fake reset flow.
+      // Forgot password (scan 2026-12-18): backend reset is wired
+      // (request + confirm, token by email) — open the reset form.
       (isLogin
-        ? `<p class="panel-note" style="margin:0;text-align:right"><a class="auth-switch-btn" style="text-decoration:none" href="/commerce.html?view=help&article=acct-password">${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</a></p>` +
+        ? `<p class="panel-note" style="margin:0;text-align:right"><button class="text-button auth-switch-btn" type="button" data-auth-forgot>${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</button></p>` +
           /* P1 wave 2: returning claim/verify users enter their emailed
              token here without registering again. */
           `<p class="panel-note" style="margin:0;text-align:right"><button class="text-button auth-switch-btn" type="button" data-auth-verify-link>${t("Have a verification or claim token?", "যাচাই বা দাবি টোকেন আছে?")}</button></p>`
@@ -424,7 +429,7 @@ function render(mode) {
       // disabled button could not be clicked to show the note, and
       // aria-disabled would mislead assistive tech about a button that
       // does act) — the coming-soon affordance is the tooltip + note.
-      (isVerify ? "" :
+      (isVerify || isReset ? "" :
       `<div class="auth-social">` +
         `<div class="auth-divider"><span></span>${local("or continue with")}<span></span></div>` +
         `<div class="auth-social-row">` +
@@ -435,10 +440,9 @@ function render(mode) {
         `<p class="auth-social-note" data-social-note hidden>${local("Social login coming soon")}</p>` +
       `</div>`) +
       // NO demo seller block in this modal (removed 2026-12-06 per the
-      // user's order — real login only). demoSellerLogin() still exists
-      // below for the Seller Center landing (seller.js imports it); the
-      // backend demo accounts are untouched.
-      `<p class="panel-note auth-switch">${isVerify ? "" : isLogin ? local("New to Nook? ") : local("Already have an account? ")}<button class="text-button auth-switch-btn" type="button" data-auth-switch>${isVerify ? t("Back to sign in", "সাইন ইনে ফিরুন") : isLogin ? local("Create an account") : local("Sign in")}${ICON_ARROW_RIGHT}</button></p>` +
+      // user's order — real login only). demoSellerLogin() is a
+      // throwing stub since 2026-12-18 (credential was in public JS).
+      `<p class="panel-note auth-switch">${isVerify || isReset ? "" : isLogin ? local("New to Nook? ") : local("Already have an account? ")}<button class="text-button auth-switch-btn" type="button" data-auth-switch>${isVerify || isReset ? t("Back to sign in", "সাইন ইনে ফিরুন") : isLogin ? local("Create an account") : local("Sign in")}${ICON_ARROW_RIGHT}</button></p>` +
     `</div>` +
     `</div>`;
 
@@ -485,7 +489,7 @@ function render(mode) {
   body.querySelector("[data-auth-close]").addEventListener("click", () => dialog.close());
 
   body.querySelector("[data-auth-switch]").addEventListener("click", () => {
-    render(isVerify ? "login" : isLogin ? "register" : "login");
+    render(isVerify || isReset ? "login" : isLogin ? "register" : "login");
   });
 
   /* P1 wave 2: verification/claim wiring. Email + notice are set via
@@ -526,6 +530,32 @@ function render(mode) {
     verifyState = { email: typed, claim: false, notice: "" };
     render("verify");
   });
+  body.querySelector("[data-auth-forgot]")?.addEventListener("click", () => {
+    resetState = { email: form.querySelector('input[name="email"]')?.value?.trim() || "" };
+    render("reset");
+  });
+  if (isReset) {
+    const emailInput = form.querySelector('input[name="email"]');
+    if (emailInput && resetState.email) emailInput.value = resetState.email;
+    const reqBtn = body.querySelector("[data-auth-reset-request]");
+    reqBtn?.addEventListener("click", async () => {
+      const email = form.querySelector('input[name="email"]')?.value?.trim() || "";
+      const note = body.querySelector("[data-auth-reset-note]");
+      if (!/^\S+@\S+\.\S+$/.test(email)) { showError(local("Enter a valid email address, e.g. you@example.com.")); return; }
+      reqBtn.disabled = true;
+      try {
+        await requestPasswordReset(email);
+        if (note) {
+          /* Neutral wording: never reveal whether the account exists. */
+          note.textContent = t("If an account exists for this email, a reset token is on its way — it expires in 1 hour. Paste it above with a new password.", "এই ইমেইলে অ্যাকাউন্ট থাকলে রিসেট টোকেন পাঠানো হচ্ছে — এটি ১ ঘণ্টায় মেয়াদ শেষ হবে। নতুন পাসওয়ার্ডসহ উপরে পেস্ট করুন।");
+          note.hidden = false;
+        }
+        form.querySelector('input[name="token"]')?.focus();
+      } catch (err) {
+        showError(err?.message || t("Could not request a reset token. Please try again.", "রিসেট টোকেন চাওয়া যায়নি। আবার চেষ্টা করুন।"));
+      } finally { reqBtn.disabled = false; }
+    });
+  }
 
   // Password visibility toggle: flips type + icon + aria state.
   const pwInput = form.querySelector('input[name="password"]');
@@ -572,7 +602,7 @@ function render(mode) {
     submit.disabled = true;
     let submittedEmail = "";
     submit.classList.add("is-loading");
-    submit.innerHTML = `<span class="auth-spinner" aria-hidden="true"></span><span>${isVerify ? t("Verifying…", "যাচাই করা হচ্ছে…") : isLogin ? local("Signing in…") : local("Creating account…")}</span>`;
+    submit.innerHTML = `<span class="auth-spinner" aria-hidden="true"></span><span>${isReset ? t("Resetting…", "রিসেট করা হচ্ছে…") : isVerify ? t("Verifying…", "যাচাই করা হচ্ছে…") : isLogin ? local("Signing in…") : local("Creating account…")}</span>`;
     try {
       const data = new FormData(form);
       const email = String(data.get("email") || "").trim();
@@ -586,6 +616,22 @@ function render(mode) {
         showError(local("Enter a valid email address, e.g. you@example.com."));
         return;
       }
+      if (isReset) {
+        const token = String(data.get("token") || "").trim();
+        const newPassword = String(data.get("new_password") || "");
+        if (!token) { showError(t("Enter the reset token from your email — or request one above.", "ইমেইল থেকে রিসেট টোকেন লিখুন — অথবা উপরে চান।")); return; }
+        if (newPassword.length < 8 || newPassword.length > 128) { showError(local("Password must be 8–128 characters.")); return; }
+        await confirmPasswordReset({ email, token, newPassword });
+        clearToken();
+        dialog.close();
+        currentMode = null;
+        window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+        render("login");
+        const loginEmail = body.querySelector('[data-auth-form] input[name="email"]');
+        if (loginEmail) loginEmail.value = email;
+        showAuthToast(t("Password reset — sign in with your new password.", "পাসওয়ার্ড রিসেট হয়েছে — নতুন পাসওয়ার্ড দিয়ে সাইন ইন করুন।"));
+        return;
+      }
       if (isVerify) {
         const token = String(data.get("token") || "").trim();
         const newPassword = String(data.get("new_password") || "");
@@ -593,7 +639,7 @@ function render(mode) {
           showError(t("Enter the verification token from your email.", "আপনার ইমেইল থেকে যাচাই টোকেনটি লিখুন।"));
           return;
         }
-        if (verifyState.claim && !newPassword) {
+        if (!newPassword) {
           showError(t("Set a new password to claim this account.", "অ্যাকাউন্টটি দাবি করতে নতুন পাসওয়ার্ড সেট করুন।"));
           return;
         }
@@ -676,12 +722,12 @@ function render(mode) {
          account emails a claim token instead of signing in — route
          straight to the claim form (token + new password), not to
          sign-in with a password the claimant may not own. */
-      if (!isLogin && !isVerify && err?.status === 409 && /claim token/i.test(err?.message || "")) {
+      if (!isLogin && !isVerify && !isReset && err?.status === 409 && /claim token/i.test(err?.message || "")) {
         verifyState = { email: submittedEmail, claim: true, notice: localAuthError(err.message) };
         render("verify");
         return;
       }
-      if (!isLogin && !isVerify && err?.status === 409) {
+      if (!isLogin && !isVerify && !isReset && err?.status === 409) {
         render("login");
         const loginForm = body.querySelector("[data-auth-form]");
         const emailInput = loginForm?.querySelector('input[name="email"]');
@@ -706,7 +752,9 @@ function render(mode) {
   });
 
   if (!dialog.open) dialog.showModal();
-  const first = isVerify && verifyState.email
+  const first = isReset && resetState.email
+    ? form.querySelector('input[name="token"]')
+    : isVerify && verifyState.email
     ? form.querySelector('input[name="token"]')
     : form.querySelector("input");
   if (first) first.focus();
@@ -727,6 +775,12 @@ export function showRegister() {
 export function showEmailVerification({ email = "", claim = false, notice = "" } = {}) {
   verifyState = { email, claim, notice };
   return render("verify");
+}
+
+/** Open the password-reset form (request token + confirm). */
+export function showPasswordReset({ email = "" } = {}) {
+  resetState = { email };
+  return render("reset");
 }
 
 /**

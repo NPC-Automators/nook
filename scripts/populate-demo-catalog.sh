@@ -89,6 +89,17 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 BASE_URL="${1:-${BASE_URL:-http://127.0.0.1:3001}}"
 BASE_URL="${BASE_URL%/}"
+# Scan 2026-12-18 (Ops): default target was the live backend
+# (:3001) and this script writes demo data. Live ports require
+# explicit NOOK_ALLOW_LIVE=1; otherwise use an isolated backend.
+case "$BASE_URL" in
+  *:3000|*:3000/*|*:3001|*:3001/*)
+    if [ "${NOOK_ALLOW_LIVE:-}" != "1" ]; then
+      echo "Refusing to run against live-looking BASE_URL=$BASE_URL (set NOOK_ALLOW_LIVE=1 explicitly, or point at an isolated backend)." >&2
+      exit 2
+    fi
+    ;;
+esac
 shift || true
 
 LIMIT="${LIMIT:-0}"
