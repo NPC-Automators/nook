@@ -1,5 +1,5 @@
 import { api, ApiError, API_BASE, getToken, setToken, clearToken, logout, me, getKyc, resubmitKyc, uploadKycDocument, refreshToken } from "./api.js";
-import { showLogin, showRegister, requireAuth, demoSellerLogin } from "./auth.js";
+import { showLogin, showRegister, requireAuth } from "./auth.js";
 /* DS Centre reads the LIVE catalogue — suite-data.js `products`,
    hydrated by ensureCatalog() before suite.js paints — NOT catalog.js,
    whose `products` export is an empty array by design (see its header)
@@ -4834,22 +4834,6 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
   }
   if (action === "seller-sign-in") {
     showLogin();
-    return true;
-  }
-  if (action === "seller-demo-login") {
-    /* One-click demo seller login from the Seller Center landing: a
-       signed-in buyer is signed out first, then the real JWT demo
-       login runs (auth.js) and lands on the Seller Center. */
-    const run = (async () => {
-      try {
-        if (getToken()) await logout();
-        meRole = "logged-out";
-        await demoSellerLogin();
-      } catch (err) {
-        notify(storeLanguage() === "bn" ? (err ? apiErrMessage(err) : "লগইন ব্যর্থ হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।") : (err?.message || "Login failed. Please try again."));
-      }
-    })();
-    void run;
     return true;
   }
   if (action === "seller-landing-type") {

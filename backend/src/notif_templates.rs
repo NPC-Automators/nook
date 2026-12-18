@@ -181,6 +181,126 @@ const TEMPLATES: &[(&str, NotifTemplate)] = &[
             body_bn: None,
         },
     ),
+    // --- Lifecycle templates (2026-12-18 scan fix) -------------------
+    // `payout_destination_changed` was already emitted by seller.rs
+    // with this key but had no template, so BN users got English.
+    // Its body carries a masked account that is not in params, so the
+    // body stays verbatim (None) and only the title localises.
+    (
+        "payout_destination_changed",
+        NotifTemplate {
+            title_en: "Payout destination changed",
+            title_bn: "পেআউটের গন্তব্য পরিবর্তন হয়েছে",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    // Emitted by admin.rs with template_key None today; adding the
+    // template lets legacy reverse-matching localise the title of
+    // existing rows, and the call site can pass the key later.
+    (
+        "dispute_support_replied",
+        NotifTemplate {
+            title_en: "Nook support replied to your dispute",
+            title_bn: "Nook সাপোর্ট আপনার বিরোধে উত্তর দিয়েছে",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "kyc_approved",
+        NotifTemplate {
+            title_en: "Your store {store} is verified",
+            title_bn: "আপনার স্টোর {store} যাচাই সম্পন্ন হয়েছে",
+            body_en: Some("KYC approved — you can now publish products."),
+            body_bn: Some("KYC অনুমোদিত — এখন আপনি পণ্য প্রকাশ করতে পারবেন।"),
+        },
+    ),
+    (
+        "kyc_rejected",
+        NotifTemplate {
+            title_en: "KYC for {store} was not approved",
+            title_bn: "{store}-এর KYC অনুমোদিত হয়নি",
+            // Body is the admin's rejection reason: verbatim.
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "commission_approved",
+        NotifTemplate {
+            title_en: "Commission approved: ৳{amount}",
+            title_bn: "কমিশন অনুমোদিত: ৳{amount}",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "commission_reversed",
+        NotifTemplate {
+            title_en: "Commission reversed: ৳{amount}",
+            title_bn: "কমিশন ফেরত নেওয়া হয়েছে: ৳{amount}",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "commission_paid",
+        NotifTemplate {
+            title_en: "Commission paid: ৳{amount}",
+            title_bn: "কমিশন পরিশোধ হয়েছে: ৳{amount}",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "payout_approved",
+        NotifTemplate {
+            title_en: "Payout approved: ৳{amount}",
+            title_bn: "পেআউট অনুমোদিত: ৳{amount}",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "payout_rejected",
+        NotifTemplate {
+            title_en: "Payout request was not approved: ৳{amount}",
+            title_bn: "পেআউটের অনুরোধ অনুমোদিত হয়নি: ৳{amount}",
+            // Body is the admin's reason: verbatim.
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "payout_paid",
+        NotifTemplate {
+            title_en: "Payout paid: ৳{amount}",
+            title_bn: "পেআউট পরিশোধ হয়েছে: ৳{amount}",
+            // No real payout rail exists yet; "paid" is an admin
+            // record, and the body says exactly that.
+            body_en: Some("Recorded as paid by Nook."),
+            body_bn: Some("Nook পরিশোধ হিসেবে রেকর্ড করেছে।"),
+        },
+    ),
+    (
+        "choice_awarded",
+        NotifTemplate {
+            title_en: "{product} received the Nook Choice badge",
+            title_bn: "{product} Nook Choice ব্যাজ পেয়েছে",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
+    (
+        "choice_revoked",
+        NotifTemplate {
+            title_en: "Nook Choice badge removed from {product}",
+            title_bn: "{product} থেকে Nook Choice ব্যাজ সরানো হয়েছে",
+            body_en: None,
+            body_bn: None,
+        },
+    ),
 ];
 
 /// Look up a template by key. `None` for an unknown key — callers fall
@@ -535,6 +655,18 @@ mod tests {
                 "New question on Wireless Mouse",
                 None,
             ),
+            ("payout_destination_changed", json!({"store_id": "az", "method": "bKash"}), "Payout destination changed", None),
+            ("dispute_support_replied", json!({}), "Nook support replied to your dispute", None),
+            ("kyc_approved", json!({"store": "AZ Store"}), "Your store AZ Store is verified", Some("KYC approved — you can now publish products.")),
+            ("kyc_rejected", json!({"store": "AZ Store"}), "KYC for AZ Store was not approved", None),
+            ("commission_approved", json!({"amount": 250}), "Commission approved: ৳250", None),
+            ("commission_reversed", json!({"amount": 250}), "Commission reversed: ৳250", None),
+            ("commission_paid", json!({"amount": 250}), "Commission paid: ৳250", None),
+            ("payout_approved", json!({"amount": 5000}), "Payout approved: ৳5000", None),
+            ("payout_rejected", json!({"amount": 5000}), "Payout request was not approved: ৳5000", None),
+            ("payout_paid", json!({"amount": 5000}), "Payout paid: ৳5000", Some("Recorded as paid by Nook.")),
+            ("choice_awarded", json!({"product": "Mouse"}), "Mouse received the Nook Choice badge", None),
+            ("choice_revoked", json!({"product": "Mouse"}), "Nook Choice badge removed from Mouse", None),
         ];
         assert_eq!(
             TEMPLATES.len(),
@@ -651,6 +783,18 @@ mod tests {
                 "Wireless Mouse-এ নতুন প্রশ্ন",
                 None,
             ),
+            ("payout_destination_changed", json!({"store_id": "az", "method": "bKash"}), "পেআউটের গন্তব্য পরিবর্তন হয়েছে", None),
+            ("dispute_support_replied", json!({}), "Nook সাপোর্ট আপনার বিরোধে উত্তর দিয়েছে", None),
+            ("kyc_approved", json!({"store": "AZ Store"}), "আপনার স্টোর AZ Store যাচাই সম্পন্ন হয়েছে", Some("KYC অনুমোদিত — এখন আপনি পণ্য প্রকাশ করতে পারবেন।")),
+            ("kyc_rejected", json!({"store": "AZ Store"}), "AZ Store-এর KYC অনুমোদিত হয়নি", None),
+            ("commission_approved", json!({"amount": 250}), "কমিশন অনুমোদিত: ৳২৫০", None),
+            ("commission_reversed", json!({"amount": 250}), "কমিশন ফেরত নেওয়া হয়েছে: ৳২৫০", None),
+            ("commission_paid", json!({"amount": 250}), "কমিশন পরিশোধ হয়েছে: ৳২৫০", None),
+            ("payout_approved", json!({"amount": 5000}), "পেআউট অনুমোদিত: ৳৫০০০", None),
+            ("payout_rejected", json!({"amount": 5000}), "পেআউটের অনুরোধ অনুমোদিত হয়নি: ৳৫০০০", None),
+            ("payout_paid", json!({"amount": 5000}), "পেআউট পরিশোধ হয়েছে: ৳৫০০০", Some("Nook পরিশোধ হিসেবে রেকর্ড করেছে।")),
+            ("choice_awarded", json!({"product": "Mouse"}), "Mouse Nook Choice ব্যাজ পেয়েছে", None),
+            ("choice_revoked", json!({"product": "Mouse"}), "Mouse থেকে Nook Choice ব্যাজ সরানো হয়েছে", None),
         ];
         assert_eq!(
             TEMPLATES.len(),

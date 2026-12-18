@@ -11,7 +11,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
 
-use crate::auth::AuthUser;
+use crate::auth::{require_role, AuthUser};
 use crate::error::{ApiError, Result};
 use crate::models::{ApiResponse, Paginated, Pagination};
 use crate::ratelimit::check_write_churn;
@@ -23,6 +23,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/notifications/unread-count", get(unread_count))
         .route("/api/v1/notifications/:id/read", post(mark_read))
         .route("/api/v1/notifications/read-all", post(mark_all_read))
+        .route(
+            "/api/v1/admin/notifications/purge",
+            post(purge_notifications_admin),
+        )
 }
 
 /// Create a notification for a user. Other modules call this on the
@@ -42,6 +46,53 @@ pub fn router() -> Router<AppState> {
 /// text is rendered verbatim in every language).
 // 9 args: the positional form matches every existing call site; a
 // struct would churn all 16 of them for no gain.
+/// Which `notification_preferences` column gates this notification,
+/// or `None` when it must always be delivered. Security/account
+/// events (payout-destination change, KYC decisions, unknown kinds)
+/// have no toggle and are never suppressed — a user who turned off
+/// "payout updates" must still see a hijack alert. Mapping mirrors
+/// the toggles the settings UI actually shows (buyer: orders /
+/// promotions / messages; seller adds returns / payout / weekly).
+fn pref_column(kind: &str, template_key: Option<&str>) -> Option<&'static str> {
+    // Security alert first: kind is "payout" but it is not a payout
+    // update the user may mute.
+    if template_key == Some("payout_destination_changed") {
+        return None;
+    }
+    match kind {
+        "order" => Some("order_updates"),
+        "promotion" | "promotions" | "deal" => Some("promotions"),
+        "message" | "question" => Some("messages"),
+        "dispute" | "return" | "returns" => Some("return_requests"),
+        "payout" | "commission" => Some("payout_updates"),
+        "weekly_summary" | "weekly" => Some("weekly_summary"),
+        // kyc, announcement, system, security, choice, anything new:
+        // no toggle exists, deliver.
+        _ => None,
+    }
+}
+
+/// Only same-site absolute paths may be notification links. Anything
+/// else (`javascript:…`, `data:…`, protocol-relative `//host`,
+/// backslash tricks, whitespace/control chars) becomes no link.
+/// Applied at write time in `notify` and again at read time in
+/// `to_view`, so legacy/broadcast rows inserted directly are also
+/// safe in every frontend (seller.js renders target_url as href
+/// with escaping only, which does not stop `javascript:`).
+pub(crate) fn safe_target_url(url: Option<&str>) -> Option<String> {
+    let url = url?.trim();
+    if !url.starts_with('/')
+        || url.starts_with("//")
+        || url.starts_with("/\\")
+        || url
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '\\' | '"' | '<' | '>'))
+    {
+        return None;
+    }
+    Some(url.to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn notify(
     pool: &SqlitePool,
@@ -54,6 +105,29 @@ pub(crate) async fn notify(
     template_key: Option<&str>,
     params: &serde_json::Value,
 ) -> Result<()> {
+    // Honour notification preferences (2026-12-18 scan: the toggles
+    // were dead controls — stored by account.rs, read by nobody).
+    // No prefs row = account.rs defaults (all on, weekly off).
+    // A prefs lookup failure fails OPEN: losing a dispute/payout
+    // notice is worse than ignoring a mute once.
+    if let Some(column) = pref_column(kind, template_key) {
+        // `column` is a &'static str from the match above, never input.
+        match sqlx::query_scalar::<_, i64>(&format!(
+            "SELECT {column} FROM notification_preferences WHERE user_id = ?"
+        ))
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await
+        {
+            Ok(Some(0)) => return Ok(()),
+            Ok(None) if column == "weekly_summary" => return Ok(()),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!(error = %e, "notification prefs lookup failed; delivering");
+            }
+        }
+    }
+    let target_url = safe_target_url(target_url);
     sqlx::query(
         "INSERT INTO notifications (id, user_id, kind, title, body, order_id, target_url, template_key, params)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -64,7 +138,7 @@ pub(crate) async fn notify(
     .bind(title)
     .bind(body)
     .bind(order_id)
-    .bind(target_url)
+    .bind(target_url.as_deref())
     .bind(template_key)
     .bind(serde_json::to_string(params).unwrap_or_else(|_| "{}".to_string()))
     .execute(pool)
@@ -182,7 +256,7 @@ fn to_view(row: NotificationRow, lang: &str) -> NotificationView {
         body,
         read: row.read != 0,
         order_id: row.order_id,
-        target_url: row.target_url,
+        target_url: safe_target_url(row.target_url.as_deref()),
         created_at: row.created_at,
     }
 }
@@ -292,6 +366,102 @@ async fn mark_all_read(
         .await?;
     Ok(Json(ApiResponse::new(ReadAllResult {
         updated: res.rows_affected() as i64,
+    })))
+}
+
+// ---------------------------------------------------------------------------
+// Retention purge (2026-12-18 scan: no retention at all)
+// ---------------------------------------------------------------------------
+
+/// Read notifications are kept 180 days, unread 365 days. There is
+/// no background worker for this (main.rs is another owner's file);
+/// an admin runs the purge endpoint, ideally from cron — see the
+/// handoff note. `?dry_run=true` only counts.
+pub(crate) const READ_RETENTION_DAYS: i64 = 180;
+pub(crate) const UNREAD_RETENTION_DAYS: i64 = 365;
+
+#[derive(Debug, Deserialize)]
+struct PurgeQuery {
+    #[serde(default)]
+    dry_run: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PurgeResult {
+    pub dry_run: bool,
+    pub read_deleted: i64,
+    pub unread_deleted: i64,
+    pub read_retention_days: i64,
+    pub unread_retention_days: i64,
+}
+
+async fn purge_notifications_admin(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<PurgeQuery>,
+) -> Result<Json<ApiResponse<PurgeResult>>> {
+    require_role(&auth, &["admin"])?;
+    let dry_run = q.dry_run.unwrap_or(false);
+    let count = |read: i64, days: i64| {
+        let pool = state.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM notifications \
+                 WHERE read = ? AND created_at < datetime('now', ?)",
+            )
+            .bind(read)
+            .bind(format!("-{days} days"))
+            .fetch_one(&pool)
+            .await
+        }
+    };
+    let (read_n, unread_n) = if dry_run {
+        (
+            count(1, READ_RETENTION_DAYS).await?,
+            count(0, UNREAD_RETENTION_DAYS).await?,
+        )
+    } else {
+        let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let read_deleted = sqlx::query(
+            "DELETE FROM notifications \
+             WHERE read = 1 AND created_at < datetime('now', ?)",
+        )
+        .bind(format!("-{READ_RETENTION_DAYS} days"))
+        .execute(&mut *tx)
+        .await?
+        .rows_affected() as i64;
+        let unread_deleted = sqlx::query(
+            "DELETE FROM notifications \
+             WHERE read = 0 AND created_at < datetime('now', ?)",
+        )
+        .bind(format!("-{UNREAD_RETENTION_DAYS} days"))
+        .execute(&mut *tx)
+        .await?
+        .rows_affected() as i64;
+        // Audit in the same transaction: a purge that cannot be
+        // audited does not happen.
+        sqlx::query(
+            "INSERT INTO admin_audit_log \
+             (id, actor_user_id, action, target_type, target_id, reason) \
+             VALUES (?, ?, 'notification.purge', 'notification', 'retention', ?)",
+        )
+        .bind(uuid::Uuid::new_v4().to_string())
+        .bind(&auth.user_id)
+        .bind(format!(
+            "read>{READ_RETENTION_DAYS}d deleted {read_deleted}; \
+             unread>{UNREAD_RETENTION_DAYS}d deleted {unread_deleted}"
+        ))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        (read_deleted, unread_deleted)
+    };
+    Ok(Json(ApiResponse::new(PurgeResult {
+        dry_run,
+        read_deleted: read_n,
+        unread_deleted: unread_n,
+        read_retention_days: READ_RETENTION_DAYS,
+        unread_retention_days: UNREAD_RETENTION_DAYS,
     })))
 }
 
@@ -623,5 +793,131 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[test]
+    fn safe_target_url_rejects_dangerous_schemes() {
+        assert_eq!(
+            safe_target_url(Some("/commerce.html?view=orders&tab=disputes")).as_deref(),
+            Some("/commerce.html?view=orders&tab=disputes")
+        );
+        for bad in [
+            "javascript:alert(1)",
+            "JaVaScRiPt:alert(1)",
+            "data:text/html,x",
+            "//evil.example/x",
+            "/\\evil.example",
+            "https://evil.example",
+            "/ok path",
+            "",
+        ] {
+            assert_eq!(safe_target_url(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(safe_target_url(None), None);
+    }
+
+    #[tokio::test]
+    async fn notify_honours_preferences_but_never_mutes_security() {
+        let (pool, _dir) = test_pool().await;
+        sqlx::query(
+            "INSERT INTO notification_preferences \
+             (user_id, order_updates, promotions, messages, return_requests, payout_updates, weekly_summary) \
+             VALUES ('u1', 0, 0, 1, 0, 0, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let send = |kind: &'static str, key: Option<&'static str>| {
+            let pool = pool.clone();
+            async move {
+                notify(&pool, "u1", kind, "T", "", None, Some("javascript:alert(1)"), key, &serde_json::json!({}))
+                    .await
+                    .unwrap();
+            }
+        };
+        send("order", Some("order_placed")).await; // muted
+        send("promotion", None).await; // muted
+        send("dispute", Some("dispute_new")).await; // muted (returns)
+        send("payout", Some("payout_requested")).await; // muted
+        send("weekly_summary", None).await; // muted
+        send("question", Some("question_new")).await; // messages on
+        send("payout", Some("payout_destination_changed")).await; // security: always
+        send("kyc", Some("kyc_approved")).await; // no toggle: always
+        let kinds: Vec<String> = sqlx::query_scalar(
+            "SELECT kind FROM notifications WHERE user_id='u1' AND title='T' ORDER BY rowid",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kinds, vec!["question", "payout", "kyc"]);
+        // javascript: target was stripped at write time.
+        let targets: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT target_url FROM notifications WHERE user_id='u1' AND title='T'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(targets.iter().all(|t| t.is_none()));
+        // No prefs row (u2): defaults deliver, weekly stays off.
+        notify(&pool, "u2", "order", "T2", "", None, None, None, &serde_json::json!({}))
+            .await
+            .unwrap();
+        notify(&pool, "u2", "weekly_summary", "T3", "", None, None, None, &serde_json::json!({}))
+            .await
+            .unwrap();
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE user_id='u2' AND title IN ('T2','T3')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn purge_deletes_only_expired_and_audits() {
+        let (pool, _dir) = test_pool().await;
+        sqlx::query(
+            "INSERT INTO notifications (id, user_id, kind, title, body, read, created_at) VALUES \
+             ('old-read','u1','order','x','',1,datetime('now','-181 days')), \
+             ('new-read','u1','order','x','',1,datetime('now','-179 days')), \
+             ('old-unread','u1','order','x','',0,datetime('now','-366 days')), \
+             ('new-unread','u1','order','x','',0,datetime('now','-364 days'))",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let state = AppState { pool: pool.clone(), jwt_secret: "test-secret".into() };
+        let admin = AuthUser { user_id: "u1".into(), email: "a@t".into(), role: "admin".into() };
+        // Dry run counts, deletes nothing.
+        let res = purge_notifications_admin(State(state.clone()), admin.clone(), Query(PurgeQuery { dry_run: Some(true) }))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!((res.read_deleted, res.unread_deleted), (1, 1));
+        // Non-admin is refused.
+        let buyer = AuthUser { user_id: "u1".into(), email: "a@t".into(), role: "buyer".into() };
+        assert!(purge_notifications_admin(State(state.clone()), buyer, Query(PurgeQuery { dry_run: None })).await.is_err());
+        let res = purge_notifications_admin(State(state), admin, Query(PurgeQuery { dry_run: None }))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert_eq!((res.read_deleted, res.unread_deleted), (1, 1));
+        let left: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM notifications WHERE id LIKE '%-read' OR id LIKE '%-unread' ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(left, vec!["new-read", "new-unread"]);
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_audit_log WHERE action='notification.purge'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 1);
     }
 }

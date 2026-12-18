@@ -654,12 +654,16 @@ async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<Pr
         out.push(PricedItem {
             product_id: product_id.clone(),
             store_id: prod.store_id.clone(),
+            // Bundle + negative delta never prices below zero
+            // (mirrors CartLineRow::unit_price, checkout's rule).
             unit_price: effective_unit_price(
                 prod.price,
                 prod.bundle_qty,
                 prod.bundle_unit,
                 clamped,
-            ) + price_delta,
+            )
+            .saturating_add(price_delta)
+            .max(0),
             qty: clamped,
         });
     }
@@ -830,6 +834,7 @@ async fn list_coupons(
         &rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>(),
     )
     .await?;
+    let platform_coupons_on = super::orders::coupons_enabled(&state.pool).await;
     let mut out = Vec::new();
     for row in &rows {
         if is_expired(row) {
@@ -838,6 +843,23 @@ async fn list_coupons(
         if owners
             .get(&row.id)
             .is_some_and(|owner| owner != &auth.user_id)
+        {
+            continue;
+        }
+        // AFF wallet leak (money scan): every genuine AFF code
+        // listed to any buyer. An AFF coupon is in this wallet
+        // only if this user collected it or it is bound to them.
+        if is_aff_code(&row.code)
+            && !collected_ids.contains(&row.id)
+            && owners.get(&row.id).map_or(true, |o| o != &auth.user_id)
+        {
+            continue;
+        }
+        // Platform coupons OFF: unbound sitewide coupons do not
+        // list (user-bound coin coupons already paid for stay).
+        if !platform_coupons_on
+            && row.scope == "sitewide"
+            && owners.get(&row.id).map_or(true, |o| o != &auth.user_id)
         {
             continue;
         }
@@ -867,6 +889,11 @@ async fn list_public_coupons(
     Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<ApiResponse<Vec<CouponView>>>> {
     crate::models::validate_query_params(&raw_query, &[])?;
+    // Platform coupons OFF (owner decision): the public Coupon
+    // Center lists nothing until the owner turns them back on.
+    if !super::orders::coupons_enabled(&state.pool).await {
+        return Ok(Json(ApiResponse::new(Vec::new())));
+    }
     let rows = sqlx::query_as::<_, CouponRow>(
         "SELECT id, product_id, store_id, code, kind, percent, off, min_spend, \
          scope, max_discount, expires_at, active, is_select \
@@ -984,6 +1011,20 @@ async fn validate_coupon(
         ),
         None => (false, false),
     };
+    // Platform coupons OFF: unbound sitewide = unknown code
+    // (user-bound coin coupons already paid for still validate).
+    let coupon = match coupon {
+        Some(c) if c.scope == "sitewide" => {
+            let owners = coupon_owners(&state.pool, std::slice::from_ref(&c.id)).await?;
+            let mine = owners.get(&c.id).is_some_and(|o| o == &auth.user_id);
+            if !mine && !super::orders::coupons_enabled(&state.pool).await {
+                None
+            } else {
+                Some(c)
+            }
+        }
+        other => other,
+    };
     Ok(Json(ApiResponse::new(evaluate_coupon(
         &code,
         coupon.as_ref(),
@@ -1060,6 +1101,19 @@ async fn validate_many(
     let coupons = retain_genuine_aff(&state.pool, coupons).await?;
     let coupon_ids: Vec<String> = coupons.iter().map(|c| c.id.clone()).collect();
     let owners = coupon_owners(&state.pool, &coupon_ids).await?;
+    // Platform coupons OFF: unbound sitewide codes evaluate as
+    // not-found (user-bound coin coupons still validate).
+    let coupons: Vec<CouponRow> = if super::orders::coupons_enabled(&state.pool).await {
+        coupons
+    } else {
+        coupons
+            .into_iter()
+            .filter(|c| {
+                c.scope != "sitewide"
+                    || owners.get(&c.id).is_some_and(|o| o == &auth.user_id)
+            })
+            .collect()
+    };
     let redeemed = redeemed_coupon_ids(&state.pool, &auth.user_id, &coupon_ids).await?;
     let mut results = Vec::with_capacity(codes.len());
     for code in &codes {
@@ -1281,6 +1335,15 @@ mod tests {
         let pool = connect_and_migrate(&url)
             .await
             .expect("migrations must run");
+        // Coupon tests run with coupons ON; production default
+        // is OFF (migration 055), covered by its own test.
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value) VALUES ('coupons_enabled', '1') \
+             ON CONFLICT(key) DO UPDATE SET value = '1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u1','a@t','x','A','buyer')")
             .execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO stores (id, owner_user_id, name, slug, type, status) VALUES ('s1','u1','S','s','marketplace','active')")
@@ -2160,7 +2223,25 @@ mod tests {
             assert_eq!(res.discount, 0);
             assert_eq!(res.reason.as_deref(), Some("coupon not found"));
         }
-        // Wallet listing hides fakes, shows the genuine code.
+        // Wallet listing hides fakes. The genuine AFF code is not
+        // leaked to every buyer either: it lists only once this
+        // user has collected it (AFF wallet-leak fix).
+        let uncollected = list_coupons(State(state.clone()), auth.clone(), Query(vec![]))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(
+            !uncollected.iter().any(|c| c.code == genuine),
+            "uncollected genuine AFF must not list: {:?}",
+            uncollected.iter().map(|c| &c.code).collect::<Vec<_>>()
+        );
+        sqlx::query(
+            "INSERT INTO coupon_wallet (user_id, coupon_id) VALUES ('u1', 'c-aff-genuine')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let listed = list_coupons(State(state.clone()), auth.clone(), Query(vec![]))
             .await
             .unwrap()
@@ -2205,4 +2286,27 @@ mod tests {
         .unwrap();
         assert!(!validate(genuine).await.valid);
     }
+    #[tokio::test]
+    async fn wallet_hides_platform_coupons_while_off() {
+        let (pool, _dir) = test_pool().await;
+        let (state, auth) = test_state(pool.clone());
+        sqlx::query(
+            "UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let wallet = list_coupons(State(state.clone()), auth.clone(), Query(vec![]))
+            .await
+            .unwrap();
+        assert!(
+            wallet.data.iter().all(|c| c.code != "NOOK10"),
+            "sitewide platform coupon must not list while OFF"
+        );
+        let public = list_public_coupons(State(state), Query(vec![]))
+            .await
+            .unwrap();
+        assert!(public.data.is_empty());
+    }
+
 }

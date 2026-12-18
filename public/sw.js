@@ -74,7 +74,7 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v168"; // P1 wave 2: email verification/claim UI, payout-change password step-up + set-password prompt, confirm-receipt delivered-only, 2026-12-16
+const CACHE_VERSION = "nook-v169"; // 20x20 scan fix wave: auth claim, affiliate attribution, seller antifraud, orders/money, admin, frontend/SEO/perf, 2026-12-18
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -89,59 +89,48 @@ const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
    Cloudflare cache and the old worker's ignoreSearch match, so
    the canonical key is now exactly the runtime URL. */
 const asset = (name) => `/market-assets/${CACHE_VERSION}/${name}`;
+/* Scan 2026-12-18 P1 #23: every CACHE_VERSION bump re-precached
+   2.61 MB (suite.js 863 KB + store-language.js 475 KB + …) even
+   for a one-line fix. Precache is now the critical shell only
+   (~0.43 MB: home/commerce HTML, core CSS, api/auth/pwa JS,
+   favicon, manifest, 192 icon). Everything else — suite.js,
+   store-language.js, market/storefront/discovery/taxonomy/
+   icons/catalog/shortcuts JS, storefront/auth-modal CSS,
+   512/maskable icons — is runtime-cached stale-while-revalidate
+   on first actual use (fetch handler below), so a visited page
+   still works offline; only a never-visited commerce view
+   needs one online load first. CACHE_VERSION deliberately NOT
+   bumped here — the coordinator bumps it for the wave; the
+   byte-changed worker still updates and pruneLazyShellEntries
+   sheds the de-precached copies from the existing cache. */
 const SHELL_FILES = [
-  /* Council Loop 31 (fix-server): "/" only — "/index.html" was a
-     second precache copy of the same shell (offline fallback
-     already matches "/" ignoreSearch). */
   "/",
   "/commerce.html",
   asset("market.css"),
-  asset("storefront.css"),
   asset("suite.css"),
-  asset("market.js"),
   asset("api.js"),
   asset("auth.js"),
-  asset("suite-data.js"),
-  asset("discovery.js"),
-  asset("taxonomy.js"),
-  asset("icons.js"),
-  asset("store-language.js"),
-  asset("storefront.js"),
-  asset("catalog.js"),
-  asset("suite.js"),
-  /* Council Loop 30 (fix-server): seller.js (502,905 B) +
-     seller-landing.css (30,267 B) + help.js (153,089 B) +
-     contact.js (26,602 B) leave the precache — 712,863 B every
-     install paid up front for views most buyers never open.
-     All four are lazy-loaded in the page now (suite.js dynamic-
-     imports seller.js/contact.js; commerce.html injects
-     help.js/contact.js only on their views; seller-landing.css
-     is a commerce-only stylesheet), and the fetch handler below
-     runtime-caches each one stale-while-revalidate the first
-     time it is actually used, so offline seller/help/contact
-     still work after a first online visit to those views.
-     CACHE_VERSION deliberately NOT bumped (Loop 30 order): the
-     byte-changed worker still updates, addAll refills the shell,
-     and pruneLazyShellEntries() in activate sheds the copies
-     earlier precaches already stored. */
-  asset("auth-modal.css"),
   asset("pwa.js"),
-  asset("shortcuts.js"),
   "/favicon.ico",
-  /* Council Loop 34 (E5 P2): installable-manifest icons
-     (192/512/maskable PNG) + the manifest itself precached so
-     the installed app shell is complete offline.
-     CACHE_VERSION deliberately NOT bumped (Loop 34 order): the
-     byte-changed worker still updates and addAll refills the
-     shell under the same cache name. */
   "/manifest.webmanifest",
   "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/icon-maskable-512.png",
 ];
 
+/* Scan 2026-12-18 (WebSec tail): classification used the raw
+   pathname, so an encoded API path (/%61pi/v1/…, /api%2fv1/…)
+   missed the network-only branch and its JSON could be stored
+   by the static stale-while-revalidate handler. Classify on
+   the decoded, slash-collapsed path. */
+function decodedPath(url) {
+  try {
+    return decodeURIComponent(url.pathname).replace(/\/{2,}/g, "/");
+  } catch {
+    return url.pathname;
+  }
+}
 function isApiRequest(url) {
-  return url.pathname.startsWith("/api/");
+  const path = decodedPath(url);
+  return path === "/api" || path.startsWith("/api/");
 }
 
 /* Council Loop 39 round 2: backend probe spellings are network
@@ -162,7 +151,7 @@ const PROBE_PATHS = new Set([
 ]);
 
 function isProbeRequest(url) {
-  return PROBE_PATHS.has(url.pathname);
+  return PROBE_PATHS.has(decodedPath(url));
 }
 
 function isProductImage(url) {
@@ -170,9 +159,10 @@ function isProductImage(url) {
      /market-assets/products/*, but real product images are
      /uploads/*.webp — the image cache was a dead path and no
      nook-images-* cache was ever created. Match both. */
+  const path = decodedPath(url);
   return (
-    url.pathname.startsWith("/uploads/") ||
-    url.pathname.startsWith("/market-assets/products/")
+    path.startsWith("/uploads/") ||
+    path.startsWith("/market-assets/products/")
   );
 }
 
@@ -273,7 +263,7 @@ async function pruneLazyShellEntries() {
   await Promise.all(
     keys
       .filter((key) =>
-        /^\/market-assets\/nook-v\d+\/(?:seller\.js|seller-landing\.css|help\.js|contact\.js)$/.test(
+        /^\/market-assets\/nook-v\d+\/(?:seller\.js|seller-landing\.css|help\.js|contact\.js|suite\.js|store-language\.js|market\.js|storefront\.js|storefront\.css|discovery\.js|taxonomy\.js|icons\.js|catalog\.js|suite-data\.js|shortcuts\.js|auth-modal\.css)$/.test(
           new URL(key.url).pathname,
         ),
       )
@@ -298,6 +288,28 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+/* Bounded runtime shell cache (scan 2026-12-18, Performance:
+   SW runtime cache unbounded). Runtime entries beyond the cap
+   are evicted oldest-first; precached SHELL_FILES are never
+   evicted by the trim. */
+const SHELL_RUNTIME_MAX_ENTRIES = 120;
+async function trimShellCache(cache) {
+  const keys = await cache.keys();
+  if (keys.length <= SHELL_RUNTIME_MAX_ENTRIES) return;
+  const precached = new Set(
+    SHELL_FILES.map((file) => new URL(file, self.location.origin).href),
+  );
+  let excess = keys.length - SHELL_RUNTIME_MAX_ENTRIES;
+  for (const key of keys) {
+    if (excess <= 0) break;
+    const url = new URL(key.url);
+    url.search = "";
+    if (precached.has(url.href)) continue;
+    await cache.delete(key);
+    excess -= 1;
+  }
+}
+
 /* Stale-while-revalidate: serve the cached copy at once, refresh it in
    the background for next time. Only ever used for shell files and
    product images — never for API JSON. */
@@ -309,7 +321,12 @@ async function staleWhileRevalidate(request, cacheName) {
       /* Loop 30: only a full 200 may enter the cache — cache.put
          rejects a 206 partial response (unhandled rejection) and
          a stored slice would poison later full-body matches. */
-      if (response && response.status === 200) {
+      const cacheControl = response?.headers.get("cache-control") ?? "";
+      if (
+        response &&
+        response.status === 200 &&
+        !/\bno-store\b/i.test(cacheControl)
+      ) {
         if (cacheName === IMAGE_CACHE) {
           /* Clone synchronously, store/trim in the background —
              the page never waits on cache bookkeeping. */
@@ -319,7 +336,10 @@ async function staleWhileRevalidate(request, cacheName) {
         } else {
           /* Loop 29 (E8 P3-1): store under the canonical
              path-only key, never a second query-carrying copy. */
-          cache.put(canonicalShellKey(request), response.clone());
+          cache
+            .put(canonicalShellKey(request), response.clone())
+            .then(() => trimShellCache(cache))
+            .catch(() => {});
         }
       }
       return response;

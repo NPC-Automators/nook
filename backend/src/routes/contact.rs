@@ -294,6 +294,27 @@ async fn list_contact_admin(
 ) -> Result<Json<Paginated<ContactMessage>>> {
     require_role(&auth, &["admin"])?;
     let page = fetch_messages(&state.pool, q.status.as_deref(), &q.pagination).await?;
+    // Audit gap (2026-12-18 scan): reading the contact inbox is
+    // reading customer PII (name/email/message) and left no trace.
+    // Best-effort: an audit failure must not break triage, but it is
+    // logged, never silently swallowed.
+    if let Err(e) = sqlx::query(
+        "INSERT INTO admin_audit_log \
+         (id, actor_user_id, action, target_type, target_id, reason) \
+         VALUES (?, ?, 'contact.list', 'contact_messages', 'inbox', ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&auth.user_id)
+    .bind(format!(
+        "status={} returned={}",
+        q.status.as_deref().unwrap_or("all"),
+        page.items.len()
+    ))
+    .execute(&state.pool)
+    .await
+    {
+        tracing::warn!(error = %e, "contact inbox audit insert failed");
+    }
     Ok(Json(page))
 }
 

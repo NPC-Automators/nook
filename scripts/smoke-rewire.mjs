@@ -22,9 +22,26 @@
 
 import { execFileSync } from "node:child_process";
 
-const BASE = process.env.NOOK_API_BASE ?? "http://localhost:3001";
-const DB_PATH =
-  process.env.NOOK_DB_PATH ?? "/home/hatch/workspace/nook/backend/nook.db";
+// Scan 2026-12-18 (Ops): defaults used to point at the LIVE
+// backend (:3001) and live DB file, and this harness WRITES
+// (registers a seller, posts a product). Default to an isolated
+// test backend/DB; pointing at live ports/paths requires the
+// explicit NOOK_ALLOW_LIVE=1 opt-in.
+const BASE = process.env.NOOK_API_BASE ?? "http://127.0.0.1:3101";
+const DB_PATH = process.env.NOOK_DB_PATH ?? "/tmp/nook-smoke-test.db";
+if (process.env.NOOK_ALLOW_LIVE !== "1") {
+  const liveBase = /:(3000|3001)(\/|$)/.test(BASE);
+  const liveDb =
+    DB_PATH.includes("nook-live-runtime") ||
+    DB_PATH.endsWith("backend/nook.db");
+  if (liveBase || liveDb) {
+    console.error(
+      `Refusing to run smoke harness against live target (BASE=${BASE}, DB=${DB_PATH}). ` +
+        "Start an isolated backend (e.g. :3101 with a temp DB) or set NOOK_ALLOW_LIVE=1 explicitly.",
+    );
+    process.exit(2);
+  }
+}
 
 const RUN = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 const BUYER_EMAIL = `smoke-buyer-${RUN}@nook.test`;

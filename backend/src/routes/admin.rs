@@ -47,7 +47,7 @@
 use std::net::SocketAddr;
 
 use axum::extract::{ConnectInfo, Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
@@ -63,6 +63,7 @@ use crate::auth::{
 use crate::error::{ApiError, Result};
 use crate::models::seller::{allowed_transition, ORDER_STATUSES};
 use crate::models::{ApiResponse, Paginated, Pagination};
+use crate::ratelimit::check_rate_window;
 use crate::state::AppState;
 
 /// SQL goods-total expression for an `orders` row aliased `o`
@@ -351,6 +352,32 @@ async fn audit(
     .bind(reason)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// Audit row on a short standalone transaction, for sensitive
+/// READS (backup download) and other actions with no caller
+/// transaction. Fails closed: callers must not serve the
+/// sensitive payload when this errors (2026-12-18 scan: backup
+/// download was unaudited).
+#[allow(clippy::too_many_arguments)]
+async fn audit_pool(
+    pool: &SqlitePool,
+    actor: &str,
+    action: &str,
+    target_type: &str,
+    target_id: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    ip: Option<&str>,
+    reason: Option<&str>,
+) -> Result<()> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    audit(
+        &mut tx, actor, action, target_type, target_id, before, after, ip, reason,
+    )
+    .await?;
+    tx.commit().await?;
     Ok(())
 }
 
@@ -888,6 +915,15 @@ async fn patch_user_role(
                 "user already has role '{new_role}'"
             )));
         };
+        // Scan (Admin): unverified-email admin promotion. The
+        // repair path writes a `granted` override, which is a
+        // promotion in effect — same verified-email gate as a
+        // normal promote below. (Revoking needs no gate.)
+        if repair_state == "granted" && !email_is_verified_conn(&mut tx, &id).await? {
+            return Err(ApiError::Forbidden(
+                "email verification required before admin promotion".into(),
+            ));
+        }
         set_admin_override_conn(&mut tx, &email, repair_state, Some(&auth.user_id), Some(&why))
             .await?;
         if new_role == "admin" {
@@ -924,18 +960,43 @@ async fn patch_user_role(
     }
     // P1-15: seller is a money-earning role — an unverified-email
     // account cannot be activated into it (existing/grandfathered
-    // users are verified and unaffected).
-    if new_role == "seller" && !email_is_verified_conn(&mut tx, &id).await? {
-        return Err(ApiError::Forbidden(
-            "email verification required before seller activation".into(),
-        ));
+    // users are verified and unaffected). Scan (Admin) extends
+    // the same gate to ADMIN promotion: an unverified account
+    // must never gain admin (its inbox ownership is unproven, so
+    // the OTP-to-own-email factor would go to an unproven inbox).
+    if matches!(new_role.as_str(), "seller" | "admin")
+        && !email_is_verified_conn(&mut tx, &id).await?
+    {
+        return Err(ApiError::Forbidden(format!(
+            "email verification required before {new_role} activation"
+        )));
     }
     if current == "admin" && new_role != "admin" {
-        let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
-            .fetch_one(&mut *tx)
-            .await?;
+        // Last-admin guard counts ELIGIBLE admins only (scan:
+        // it counted dead rows). A suspended admin, a revoked-
+        // override admin, or an unverified-email admin cannot
+        // actually sign in as admin, so none of them may satisfy
+        // "another admin remains". Verified = explicit verified
+        // row, or grandfathered pre-cutoff account with no row
+        // (mirrors auth::email_is_verified_conn).
+        let admins: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users u \
+             LEFT JOIN user_email_verification v ON v.user_id = u.id \
+             LEFT JOIN admin_access_overrides o \
+               ON o.email = lower(trim(u.email)) \
+             WHERE u.role = 'admin' AND u.suspended_at IS NULL \
+               AND COALESCE(o.state, '') <> 'revoked' \
+               AND (v.verified_at IS NOT NULL \
+                    OR (v.user_id IS NULL \
+                        AND u.created_at < ?))",
+        )
+        .bind(crate::auth::EMAIL_VERIFICATION_GRANDFATHER_CUTOFF)
+        .fetch_one(&mut *tx)
+        .await?;
         if admins <= 1 {
-            return Err(ApiError::Conflict("cannot remove the last admin".into()));
+            return Err(ApiError::Conflict(
+                "cannot remove the last eligible admin".into(),
+            ));
         }
     }
     // Bump token_version so existing sessions pick up the new role
@@ -1264,7 +1325,7 @@ async fn get_product(
     let mut product = fetch_product(&state.pool, &id).await?;
     let rows = sqlx::query(
         "SELECT id, url, position FROM product_images \
-         WHERE product_id = ? ORDER BY position",
+         WHERE product_id = ? ORDER BY position LIMIT 100",
     )
     .bind(&id)
     .fetch_all(&state.pool)
@@ -1277,7 +1338,7 @@ async fn get_product(
     }
     product["images"] = json!(images);
     let rows = sqlx::query(
-        "SELECT id, name, price_delta, stock FROM product_variants WHERE product_id = ?",
+        "SELECT id, name, price_delta, stock FROM product_variants WHERE product_id = ? LIMIT 500",
     )
     .bind(&id)
     .fetch_all(&state.pool)
@@ -1319,7 +1380,9 @@ async fn patch_product_status(
     let row = sqlx::query(
         "SELECT p.status, \
                 (SELECT st.status FROM stores st WHERE st.id = p.store_id) \
-                    AS store_status \
+                    AS store_status, \
+                (SELECT k.status FROM seller_kyc k \
+                  WHERE k.store_id = p.store_id) AS kyc_status \
          FROM products p WHERE p.id = ?",
     )
     .bind(&id)
@@ -1328,6 +1391,7 @@ async fn patch_product_status(
     .ok_or_else(|| ApiError::NotFound("product not found".into()))?;
     let current: String = row.try_get("status")?;
     let store_status: Option<String> = row.try_get("store_status")?;
+    let kyc_status: Option<String> = row.try_get("kyc_status")?;
     // draft -> draft is the REJECT decision: status stays draft,
     // the moderation record below is the decision. active -> active
     // remains a conflict (nothing to decide).
@@ -1339,6 +1403,19 @@ async fn patch_product_status(
         return Err(ApiError::Forbidden(
             "cannot approve a product of a suspended store".into(),
         ));
+    }
+    // Scan (Admin): product approve ignored seller KYC — a
+    // pending/rejected/no-KYC store's product could go live by
+    // admin approval. Require seller_kyc.status = 'approved'.
+    // This does NOT break the seller-approval KYC override
+    // (2026-12-14): an admin who approves a seller with missing
+    // documents still lands that seller at KYC 'approved', so
+    // their products pass here exactly as before.
+    if next == "active" && kyc_status.as_deref() != Some("approved") {
+        return Err(ApiError::Forbidden(format!(
+            "cannot approve a product before seller KYC approval (kyc: {})",
+            kyc_status.as_deref().unwrap_or("none")
+        )));
     }
     sqlx::query(
         "UPDATE products SET status = ?, moderation_reason = ?, \
@@ -1674,7 +1751,9 @@ async fn list_brands(
                   WHERE p.brand = u.name AND p.deleted = 0 \
                     AND p.status = 'active') AS active_count, \
                 (SELECT COUNT(DISTINCT p.store_id) FROM products p \
-                  WHERE p.brand = u.name AND p.deleted = 0) AS store_count \
+                  WHERE p.brand = u.name AND p.deleted = 0) AS store_count, \
+                (SELECT b.verified FROM brands b WHERE b.name = u.name) AS verified, \
+                (SELECT b.owner_store_id FROM brands b WHERE b.name = u.name) AS owner_store_id \
          FROM ({union_sql}) u \
          ORDER BY product_count DESC, u.name LIMIT ? OFFSET ?"
     ))
@@ -1693,6 +1772,8 @@ async fn list_brands(
             "active_count": i(r, "active_count")?,
             "store_count": i(r, "store_count")?,
             "registered": id.is_some(),
+            "verified": i(r, "verified").unwrap_or(0) != 0,
+            "owner_store_id": os(r, "owner_store_id").unwrap_or(None),
             "source": if id.is_some() {
                 "brands_registry"
             } else {
@@ -2047,7 +2128,7 @@ async fn get_order(
     let mut order = fetch_order(&state.pool, &id).await?;
     let rows = sqlx::query(
         "SELECT id, product_id, name, variant_name, unit_price, qty, line_total \
-         FROM order_items WHERE order_id = ?",
+         FROM order_items WHERE order_id = ? LIMIT 500",
     )
     .bind(&id)
     .fetch_all(&state.pool)
@@ -2064,7 +2145,7 @@ async fn get_order(
     order["items"] = json!(items);
     let rows = sqlx::query(
         "SELECT status, note, at FROM order_status_history \
-         WHERE order_id = ? ORDER BY at, rowid",
+         WHERE order_id = ? ORDER BY at, rowid LIMIT 500",
     )
     .bind(&id)
     .fetch_all(&state.pool)
@@ -2453,7 +2534,7 @@ async fn get_dispute(
     let mut dispute = fetch_dispute(&state.pool, &id).await?;
     let rows = sqlx::query(
         "SELECT id, author_role, body, created_at FROM dispute_messages \
-         WHERE dispute_id = ? ORDER BY created_at, rowid",
+         WHERE dispute_id = ? ORDER BY created_at, rowid LIMIT 500",
     )
     .bind(&id)
     .fetch_all(&state.pool)
@@ -3504,6 +3585,46 @@ async fn patch_withdrawal(
     )
     .await?;
     tx.commit().await?;
+    // Notify the store owner (best-effort, after commit). Seller
+    // withdrawals have no 'approved' status: completed is the paid
+    // record, failed/cancelled are the not-approved outcomes.
+    if let Ok(Some((store_id, amount))) = sqlx::query_as::<_, (String, i64)>(
+        "SELECT store_id, amount FROM seller_withdrawals WHERE id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&state.pool)
+    .await
+    {
+        if let Ok(Some(owner)) =
+            super::notifications::store_owner_id(&state.pool, &store_id).await
+        {
+            let (key, title, body_text) = if next == "completed" {
+                (
+                    "payout_paid",
+                    format!("Payout paid: ৳{amount}"),
+                    "Recorded as paid by Nook.".to_string(),
+                )
+            } else {
+                (
+                    "payout_rejected",
+                    format!("Payout request was not approved: ৳{amount}"),
+                    why.clone(),
+                )
+            };
+            let _ = super::notifications::notify(
+                &state.pool,
+                &owner,
+                "payout",
+                &title,
+                &body_text,
+                None,
+                Some("/commerce.html?view=seller&tab=finances"),
+                Some(key),
+                &json!({ "amount": amount }),
+            )
+            .await;
+        }
+    }
     let row = sqlx::query(&format!(
         "SELECT {WITHDRAWAL_COLS} FROM seller_withdrawals w WHERE w.id = ?"
     ))
@@ -3982,6 +4103,21 @@ async fn list_reviews(
     Ok(Json(Paginated::new(items, total as u64, &q.pagination())))
 }
 
+/// Best-effort stored store-rating recompute after a review
+/// hide/delete commits (slice_b4 owns the rating rule; the product
+/// rating above is already recomputed in-transaction).
+async fn recompute_store_rating_for_product(pool: &SqlitePool, product_id: &str) {
+    if let Ok(Some(store_id)) = sqlx::query_scalar::<_, String>(
+        "SELECT store_id FROM products WHERE id = ?",
+    )
+    .bind(product_id)
+    .fetch_optional(pool)
+    .await
+    {
+        let _ = super::slice_b4::recompute_store_rating(pool, &store_id).await;
+    }
+}
+
 async fn delete_review(
     State(state): State<AppState>,
     auth: AuthUser,
@@ -4035,6 +4171,7 @@ async fn delete_review(
     )
     .await?;
     tx.commit().await?;
+    recompute_store_rating_for_product(&state.pool, &product_id).await;
     Ok(Json(ApiResponse::new(json!({
         "id": id, "deleted": true, "product_id": product_id, "reason": why,
     }))))
@@ -4898,6 +5035,14 @@ struct BrandBody {
     name: String,
     #[serde(default)]
     reason: Option<String>,
+    /// Brand-guard registry fields (migration 057): an admin may
+    /// mark a brand verified and/or assign its owner store, on
+    /// create or on an already-registered brand (then this endpoint
+    /// updates those fields instead of conflicting).
+    #[serde(default)]
+    verified: Option<bool>,
+    #[serde(default)]
+    owner_store_id: Option<String>,
 }
 
 fn brand_name(raw: &str) -> Result<String> {
@@ -4919,26 +5064,68 @@ async fn create_brand(
     admin(&auth)?;
     let name = brand_name(&body.name)?;
     let why = clean(&body.reason);
-    let id = Uuid::new_v4().to_string();
+    let owner_store_id = body
+        .owner_store_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM brands WHERE name = ?")
-        .bind(&name)
-        .fetch_one(&mut *tx)
-        .await?;
-    if exists > 0 {
-        return Err(ApiError::Conflict(format!(
-            "brand '{name}' is already registered"
-        )));
+    if let Some(store_id) = &owner_store_id {
+        let store_exists: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
+                .bind(store_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if store_exists == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "owner_store_id '{store_id}' is not a store"
+            )));
+        }
     }
-    sqlx::query("INSERT INTO brands (id, name) VALUES (?, ?)")
-        .bind(&id)
-        .bind(&name)
-        .execute(&mut *tx)
-        .await?;
+    let existing_id: Option<String> =
+        sqlx::query_scalar("SELECT id FROM brands WHERE name = ?")
+            .bind(&name)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (id, created) = match existing_id {
+        Some(id) => {
+            // Already registered: only a verified/owner update is
+            // allowed here; a plain duplicate create still conflicts.
+            if body.verified.is_none() && owner_store_id.is_none() {
+                return Err(ApiError::Conflict(format!(
+                    "brand '{name}' is already registered"
+                )));
+            }
+            sqlx::query(
+                "UPDATE brands SET verified = COALESCE(?, verified), \
+                 owner_store_id = COALESCE(?, owner_store_id) WHERE id = ?",
+            )
+            .bind(body.verified.map(|v| v as i64))
+            .bind(&owner_store_id)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            (id, false)
+        }
+        None => {
+            let id = Uuid::new_v4().to_string();
+            sqlx::query(
+                "INSERT INTO brands (id, name, verified, owner_store_id) VALUES (?, ?, ?, ?)",
+            )
+            .bind(&id)
+            .bind(&name)
+            .bind(body.verified.unwrap_or(false) as i64)
+            .bind(&owner_store_id)
+            .execute(&mut *tx)
+            .await?;
+            (id, true)
+        }
+    };
     audit(
         &mut tx,
         &auth.user_id,
-        "brand.create",
+        if created { "brand.create" } else { "brand.update" },
         "brand",
         &id,
         None,
@@ -4948,16 +5135,26 @@ async fn create_brand(
     )
     .await?;
     tx.commit().await?;
+    let brand_row = sqlx::query("SELECT verified, owner_store_id FROM brands WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
     let product_count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE brand = ? AND deleted = 0")
             .bind(&name)
             .fetch_one(&state.pool)
             .await?;
     Ok((
-        StatusCode::CREATED,
+        if created {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
         Json(ApiResponse::new(json!({
             "id": id, "name": name, "registered": true,
             "product_count": product_count,
+            "verified": i(&brand_row, "verified").unwrap_or(0) != 0,
+            "owner_store_id": os(&brand_row, "owner_store_id").unwrap_or(None),
         }))),
     ))
 }
@@ -5157,7 +5354,7 @@ async fn post_dispute_message(
             &text,
             Some(&order_id),
             Some("/commerce.html?view=orders&tab=disputes"),
-            None,
+            Some("dispute_support_replied"),
             &json!({}),
         )
         .await;
@@ -5590,6 +5787,7 @@ async fn patch_review(
     )
     .await?;
     tx.commit().await?;
+    recompute_store_rating_for_product(&state.pool, &product_id).await;
     Ok(Json(ApiResponse::new(json!({
         "id": id, "product_id": product_id, "hidden": body.hidden,
         "reason": why,
@@ -5599,6 +5797,28 @@ async fn patch_review(
 // ---------------------------------------------------------------------------
 // 20. Notification broadcast
 // ---------------------------------------------------------------------------
+//
+// 2026-12-18 scan (Admin broadcast 100k inserts one tx): the old
+// handler loaded up to 100k recipient ids and inserted every
+// notification in ONE transaction — blocking SQLite's single
+// writer for the whole send, with no rate limit and no
+// idempotency (a double-submit duplicated every notification).
+// Now (migration 056 `admin_broadcasts` ledger):
+// * Recipients are cursor-paginated (id > cursor, 500/chunk)
+//   and each chunk commits in its own short transaction, with
+//   a yield between chunks so other writers interleave.
+// * Notification ids are deterministic "<broadcast_id>:<user_id>"
+//   + INSERT OR IGNORE, so resuming a crashed send never
+//   duplicates a recipient.
+// * Idempotency: an `Idempotency-Key` header (or body field)
+//   replays/resumes the same broadcast; the same key with
+//   different content is a 409. Without a key, an identical
+//   actor+audience+title+body inside 10 minutes replays the
+//   original instead of re-sending (double-submit guard).
+// * Rate limit: 5 new broadcasts/hour/admin (replays are free).
+// * Audit: completion writes an audit row carrying the title,
+//   recipient count and content hash; full title/body live in
+//   the ledger row (audit-gap fix: broadcast content).
 
 #[derive(Debug, Deserialize)]
 struct BroadcastBody {
@@ -5609,16 +5829,97 @@ struct BroadcastBody {
     body: String,
     #[serde(default)]
     reason: Option<String>,
+    #[serde(default)]
+    idempotency_key: Option<String>,
+}
+
+const BROADCAST_CHUNK: i64 = 500;
+const BROADCAST_MAX_RECIPIENTS: i64 = 100_000;
+
+/// One cursor page of recipient user ids for `audience`
+/// (suspended accounts skipped — they cannot sign in to read
+/// it). Ordered by id so the cursor is stable across chunks.
+async fn broadcast_recipient_page(
+    pool: &SqlitePool,
+    audience: &str,
+    user_id: &Option<String>,
+    cursor: &str,
+) -> Result<Vec<String>> {
+    let rows: Vec<String> = match audience {
+        "all" => {
+            sqlx::query_scalar(
+                "SELECT id FROM users WHERE suspended_at IS NULL \
+                 AND id > ? ORDER BY id LIMIT ?",
+            )
+            .bind(cursor)
+            .bind(BROADCAST_CHUNK)
+            .fetch_all(pool)
+            .await?
+        }
+        "buyers" => {
+            sqlx::query_scalar(
+                "SELECT id FROM users WHERE role = 'buyer' \
+                 AND suspended_at IS NULL AND id > ? \
+                 ORDER BY id LIMIT ?",
+            )
+            .bind(cursor)
+            .bind(BROADCAST_CHUNK)
+            .fetch_all(pool)
+            .await?
+        }
+        "sellers" => {
+            sqlx::query_scalar(
+                "SELECT DISTINCT owner_user_id FROM stores \
+                 WHERE owner_user_id IS NOT NULL AND owner_user_id > ? \
+                   AND owner_user_id IN \
+                       (SELECT id FROM users WHERE suspended_at IS NULL) \
+                 ORDER BY owner_user_id LIMIT ?",
+            )
+            .bind(cursor)
+            .bind(BROADCAST_CHUNK)
+            .fetch_all(pool)
+            .await?
+        }
+        "affiliates" => {
+            sqlx::query_scalar(
+                "SELECT DISTINCT user_id FROM affiliates \
+                 WHERE user_id IS NOT NULL AND user_id > ? \
+                   AND user_id IN \
+                       (SELECT id FROM users WHERE suspended_at IS NULL) \
+                 ORDER BY user_id LIMIT ?",
+            )
+            .bind(cursor)
+            .bind(BROADCAST_CHUNK)
+            .fetch_all(pool)
+            .await?
+        }
+        // Single-user audience: one page, then the cursor passes it.
+        "user" => match user_id {
+            Some(id) if cursor.is_empty() => vec![id.clone()],
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    Ok(rows)
 }
 
 async fn broadcast_notification(
     State(state): State<AppState>,
     auth: AuthUser,
     ip: Option<ConnectInfo<SocketAddr>>,
+    headers: HeaderMap,
     Json(body): Json<BroadcastBody>,
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
     let audience = body.audience.trim().to_ascii_lowercase();
+    if !matches!(
+        audience.as_str(),
+        "all" | "buyers" | "sellers" | "affiliates" | "user"
+    ) {
+        return Err(ApiError::BadRequest(
+            "audience must be all, buyers, sellers, affiliates or user".into(),
+        ));
+    }
     let title = body.title.trim().to_string();
     let text = body.body.trim().to_string();
     if title.is_empty() || title.chars().count() > 200 {
@@ -5627,86 +5928,220 @@ async fn broadcast_notification(
     if text.is_empty() || text.chars().count() > 2000 {
         return Err(ApiError::BadRequest("body must be 1-2000 chars".into()));
     }
-    // Recipients are real user rows only; suspended accounts are
-    // skipped (they cannot sign in to read it).
-    let recipients: Vec<String> = match audience.as_str() {
-        "all" => {
-            sqlx::query_scalar("SELECT id FROM users WHERE suspended_at IS NULL LIMIT 100000")
-                .fetch_all(&state.pool)
-                .await?
+    let target_user = if audience == "user" {
+        let user_id = clean(&body.user_id).ok_or_else(|| {
+            ApiError::BadRequest("user_id is required for audience 'user'".into())
+        })?;
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
+            .bind(&user_id)
+            .fetch_one(&state.pool)
+            .await?;
+        if exists == 0 {
+            return Err(ApiError::NotFound("user not found".into()));
         }
-        "buyers" => {
-            sqlx::query_scalar(
-                "SELECT id FROM users WHERE role = 'buyer' \
-                 AND suspended_at IS NULL LIMIT 100000",
-            )
-            .fetch_all(&state.pool)
-            .await?
-        }
-        "sellers" => {
-            sqlx::query_scalar(
-                "SELECT DISTINCT owner_user_id FROM stores \
-                 WHERE owner_user_id IS NOT NULL \
-                   AND owner_user_id IN \
-                       (SELECT id FROM users WHERE suspended_at IS NULL) \
-                 LIMIT 100000",
-            )
-            .fetch_all(&state.pool)
-            .await?
-        }
-        "affiliates" => {
-            sqlx::query_scalar(
-                "SELECT DISTINCT user_id FROM affiliates \
-                 WHERE user_id IS NOT NULL \
-                   AND user_id IN \
-                       (SELECT id FROM users WHERE suspended_at IS NULL) \
-                 LIMIT 100000",
-            )
-            .fetch_all(&state.pool)
-            .await?
-        }
-        "user" => {
-            let user_id = clean(&body.user_id).ok_or_else(|| {
-                ApiError::BadRequest("user_id is required for audience 'user'".into())
-            })?;
-            let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
-                .bind(&user_id)
-                .fetch_one(&state.pool)
-                .await?;
-            if exists == 0 {
-                return Err(ApiError::NotFound("user not found".into()));
-            }
-            vec![user_id]
-        }
-        _ => {
+        Some(user_id)
+    } else {
+        None
+    };
+    // Idempotency-Key header wins; body field is the fallback
+    // for clients that cannot set headers. Same shape rules as
+    // checkout keys (orders::idempotency_key): 1-128 safe chars,
+    // malformed is a 400, never silently ignored.
+    let idem_key = match headers.get("Idempotency-Key") {
+        Some(v) => Some(
+            v.to_str()
+                .ok()
+                .map(str::trim)
+                .filter(|k| {
+                    !k.is_empty()
+                        && k.len() <= 128
+                        && k.bytes().all(|b| {
+                            b.is_ascii_alphanumeric()
+                                || matches!(b, b'.' | b'_' | b'~' | b':' | b'-')
+                        })
+                })
+                .map(str::to_string)
+                .ok_or_else(|| {
+                    ApiError::BadRequest(
+                        "Idempotency-Key must be 1-128 characters of letters, digits, '.', '_', '~', ':' or '-'"
+                            .into(),
+                    )
+                })?,
+        ),
+        None => clean(&body.idempotency_key),
+    };
+    if let Some(k) = &idem_key {
+        if k.len() > 128 {
             return Err(ApiError::BadRequest(
-                "audience must be all, buyers, sellers, affiliates or user".into(),
-            ))
+                "idempotency_key must be at most 128 characters".into(),
+            ));
+        }
+    }
+    let content_hash = {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(audience.as_bytes());
+        h.update(b"\0");
+        h.update(target_user.as_deref().unwrap_or("").as_bytes());
+        h.update(b"\0");
+        h.update(title.as_bytes());
+        h.update(b"\0");
+        h.update(text.as_bytes());
+        h.finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    };
+    // Existing ledger row? Explicit key first, then the keyless
+    // content-dedupe window. `sent` replays; `sending`/`failed`
+    // with an explicit key (or a stale keyless row) resumes.
+    let existing: Option<(String, String, String, i64)> = if let Some(k) = &idem_key {
+        sqlx::query_as(
+            "SELECT id, content_hash, status, sent_count \
+             FROM admin_broadcasts \
+             WHERE actor_user_id = ? AND idempotency_key = ?",
+        )
+        .bind(&auth.user_id)
+        .bind(k)
+        .fetch_optional(&state.pool)
+        .await?
+    } else {
+        sqlx::query_as(
+            "SELECT id, content_hash, status, sent_count \
+             FROM admin_broadcasts \
+             WHERE actor_user_id = ? AND content_hash = ? \
+               AND created_at >= datetime('now', '-10 minutes') \
+             ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(&auth.user_id)
+        .bind(&content_hash)
+        .fetch_optional(&state.pool)
+        .await?
+    };
+    let (broadcast_id, resumed) = match existing {
+        Some((id, hash, status, sent_count)) => {
+            if hash != content_hash {
+                return Err(ApiError::Conflict(
+                    "Idempotency-Key was already used for a different broadcast".into(),
+                ));
+            }
+            if status == "sent" {
+                return Ok(Json(ApiResponse::new(json!({
+                    "audience": audience,
+                    "sent_count": sent_count,
+                    "broadcast_id": id,
+                    "duplicate": true,
+                }))));
+            }
+            if idem_key.is_none() && status == "sending" {
+                // Keyless double-submit while the first send is
+                // still running: report it, do not double-send.
+                return Ok(Json(ApiResponse::new(json!({
+                    "audience": audience,
+                    "sent_count": sent_count,
+                    "broadcast_id": id,
+                    "duplicate": true,
+                    "in_progress": true,
+                }))));
+            }
+            (id, true)
+        }
+        None => {
+            // Only NEW broadcasts burn the hourly budget.
+            check_rate_window(
+                "admin-broadcast",
+                &auth.user_id,
+                5,
+                std::time::Duration::from_secs(3600),
+            )?;
+            let id = Uuid::new_v4().to_string();
+            let inserted = sqlx::query(
+                "INSERT OR IGNORE INTO admin_broadcasts \
+                 (id, actor_user_id, idempotency_key, content_hash, \
+                  audience, title, body) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .bind(&id)
+            .bind(&auth.user_id)
+            .bind(&idem_key)
+            .bind(&content_hash)
+            .bind(&audience)
+            .bind(&title)
+            .bind(&text)
+            .execute(&state.pool)
+            .await?;
+            if inserted.rows_affected() == 0 {
+                // Lost a concurrent insert race on the unique
+                // (actor, key) index: the winner owns the send.
+                return Err(ApiError::Conflict(
+                    "an identical broadcast is already in progress".into(),
+                ));
+            }
+            (id, false)
         }
     };
+    // Chunked send: short transaction per chunk, yield between
+    // chunks. Deterministic notification ids make resume safe.
+    let mut cursor = String::new();
+    let mut scanned: i64 = 0;
+    loop {
+        let page =
+            broadcast_recipient_page(&state.pool, &audience, &target_user, &cursor).await?;
+        if page.is_empty() {
+            break;
+        }
+        cursor = page.last().cloned().unwrap_or_default();
+        scanned += page.len() as i64;
+        let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+        for recipient in &page {
+            sqlx::query(
+                "INSERT OR IGNORE INTO notifications \
+                 (id, user_id, kind, title, body, template_key, params) \
+                 VALUES (?, ?, 'announcement', ?, ?, NULL, '{}')",
+            )
+            .bind(format!("{broadcast_id}:{recipient}"))
+            .bind(recipient)
+            .bind(&title)
+            .bind(&text)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        if scanned >= BROADCAST_MAX_RECIPIENTS {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    // Finalise + audit in one transaction. sent_count is the
+    // real stored row count for this broadcast (resume-safe).
     let why = clean(&body.reason);
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    for recipient in &recipients {
-        sqlx::query(
-            "INSERT INTO notifications \
-             (id, user_id, kind, title, body, template_key, params) \
-             VALUES (?, ?, 'announcement', ?, ?, NULL, '{}')",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .bind(recipient)
-        .bind(&title)
-        .bind(&text)
-        .execute(&mut *tx)
-        .await?;
-    }
+    let sent_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notifications WHERE id LIKE ? || ':%'",
+    )
+    .bind(&broadcast_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE admin_broadcasts \
+         SET status = 'sent', sent_count = ?, \
+             updated_at = datetime('now') WHERE id = ?",
+    )
+    .bind(sent_count)
+    .bind(&broadcast_id)
+    .execute(&mut *tx)
+    .await?;
     audit(
         &mut tx,
         &auth.user_id,
         "notification.broadcast",
         "notification",
-        &audience,
+        &broadcast_id,
         None,
-        Some(&format!("{} recipients", recipients.len())),
+        Some(&format!(
+            "{sent_count} recipients; audience={audience}; \
+             title={title}; sha256={content_hash}"
+        )),
         ip_of(&ip).as_deref(),
         why.as_deref(),
     )
@@ -5714,7 +6149,11 @@ async fn broadcast_notification(
     tx.commit().await?;
     Ok(Json(ApiResponse::new(json!({
         "audience": audience,
-        "sent_count": recipients.len(),
+        "sent_count": sent_count,
+        "broadcast_id": broadcast_id,
+        "duplicate": false,
+        "resumed": resumed,
+        "truncated": scanned >= BROADCAST_MAX_RECIPIENTS,
     }))))
 }
 
@@ -5772,6 +6211,7 @@ fn backup_entries(dir: &std::path::Path) -> Vec<Value> {
         }
     }
     entries.sort_by(|a, b| b.0.cmp(&a.0));
+    entries.truncate(50);
     entries
         .into_iter()
         .map(|(name, size, created)| {
@@ -5809,6 +6249,16 @@ async fn create_backup(
     body: Option<Json<DeleteBody>>,
 ) -> Result<(StatusCode, Json<ApiResponse<Value>>)> {
     admin(&auth)?;
+    // Scan (Admin backup): no rate limit — VACUUM INTO is a
+    // full-DB copy; cap creation per admin. (No step-up pattern
+    // exists to reuse: admin OTP is a login-scope factor with
+    // no per-action re-auth in AuthUser — see report HANDOFF.)
+    check_rate_window(
+        "admin-backup-create",
+        &auth.user_id,
+        5,
+        std::time::Duration::from_secs(3600),
+    )?;
     let why = body.as_ref().and_then(|Json(b)| clean(&b.reason));
     let db_path = db_file_path(&state.pool).await?;
     let dir = backups_dir(&db_path);
@@ -5827,10 +6277,21 @@ async fn create_backup(
     sqlx::query(&format!("VACUUM INTO '{dest_sql}'"))
         .execute(&state.pool)
         .await?;
+    // A backup is a full copy of every table incl. KYC-adjacent
+    // data: owner-only permissions, never world-readable.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(
+            &dest,
+            std::fs::Permissions::from_mode(0o600),
+        );
+    }
     let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    audit(
-        &mut tx,
+    // Audit-or-delete: a backup file must never exist without
+    // its audit row (the VACUUM cannot join the audit tx).
+    if let Err(e) = audit_pool(
+        &state.pool,
         &auth.user_id,
         "backup.create",
         "backup",
@@ -5840,8 +6301,29 @@ async fn create_backup(
         ip_of(&ip).as_deref(),
         why.as_deref(),
     )
-    .await?;
-    tx.commit().await?;
+    .await
+    {
+        let _ = std::fs::remove_file(&dest);
+        return Err(e);
+    }
+    // Retention (scan: none existed): keep the newest 10
+    // backups, prune older ones. Names embed a UTC timestamp,
+    // so lexicographic order is chronological; the just-created
+    // backup is newest and can never be pruned here.
+    if let Ok(read) = std::fs::read_dir(&dir) {
+        let mut names: Vec<String> = read
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with("nook-backup-") && n.ends_with(".db"))
+            .collect();
+        names.sort();
+        let excess = names.len().saturating_sub(10);
+        for old in names.into_iter().take(excess) {
+            if old != name {
+                let _ = std::fs::remove_file(dir.join(&old));
+            }
+        }
+    }
     Ok((
         StatusCode::CREATED,
         Json(ApiResponse::new(json!({
@@ -5855,8 +6337,15 @@ async fn download_backup(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(name): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
 ) -> Result<Response> {
     admin(&auth)?;
+    check_rate_window(
+        "admin-backup-download",
+        &auth.user_id,
+        20,
+        std::time::Duration::from_secs(3600),
+    )?;
     // Generated names only: no separators, no traversal, fixed
     // prefix/suffix.
     let safe = name.starts_with("nook-backup-")
@@ -5869,6 +6358,30 @@ async fn download_backup(
     }
     let db_path = db_file_path(&state.pool).await?;
     let path = backups_dir(&db_path).join(&name);
+    let size = std::fs::metadata(&path)
+        .map(|m| m.len())
+        .map_err(|_| ApiError::NotFound("backup not found".into()))?;
+    // Audit BEFORE serving, fail closed (scan: download was
+    // unaudited — a full-DB exfiltration left no trail).
+    audit_pool(
+        &state.pool,
+        &auth.user_id,
+        "backup.download",
+        "backup",
+        &name,
+        None,
+        Some(&format!("{size} bytes")),
+        ip_of(&ip).as_deref(),
+        None,
+    )
+    .await?;
+    // NOTE (streaming): the file is still read into memory.
+    // axum::body::Body::from_stream needs a futures-core Stream
+    // and a custom HttpBody impl needs http_body::Frame —
+    // neither trait/type is nameable from this crate's direct
+    // dependencies (no futures-core/tokio-util in Cargo.toml,
+    // outside this fix's file ownership). HANDOFF: add
+    // tokio-util (ReaderStream) or futures-core, then stream.
     let bytes = std::fs::read(&path).map_err(|_| ApiError::NotFound("backup not found".into()))?;
     Ok((
         StatusCode::OK,
@@ -5878,6 +6391,7 @@ async fn download_backup(
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{name}\""),
             ),
+            (header::CONTENT_LENGTH, size.to_string()),
         ],
         bytes,
     )
@@ -6530,7 +7044,7 @@ async fn list_seller_commission_rules(
     admin(&auth)?;
     let rows = sqlx::query(&format!(
         "SELECT {RULE_COLS} FROM seller_commission_rules r \
-         ORDER BY r.scope, r.scope_id"
+         ORDER BY r.scope, r.scope_id LIMIT 1000"
     ))
     .fetch_all(&state.pool)
     .await?;
@@ -6783,6 +7297,18 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+        // Established-account fixture: verified email. Tests for
+        // the unverified gates flip this explicitly.
+        sqlx::query(
+            "INSERT INTO user_email_verification \
+             (user_id, email, verified_at, method) \
+             VALUES (?, ?, datetime('now'), 'test')",
+        )
+        .bind(id)
+        .bind(format!("{id}@example.com"))
+        .execute(pool)
+        .await
+        .unwrap();
     }
 
     async fn seed_store_product_order(pool: &SqlitePool) {
@@ -6793,6 +7319,13 @@ mod tests {
                                  payout_method, payout_account) \
              VALUES ('store1', 'seller1', 'Store One', 'store-one', 'active', \
                      'bKash', '01712345678')",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO seller_kyc (store_id, status) \
+             VALUES ('store1', 'approved')",
         )
         .execute(pool)
         .await
@@ -6865,8 +7398,12 @@ mod tests {
         .unwrap();
         // Wave-1 dispute guard: a partial refund needs a delivered
         // order (before shipment: cancel or refund in full).
-        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'order1'")
-            .execute(&state.pool).await.unwrap();
+        // sold_counted = 1: the 2 units in `sold` were counted
+        // (completed/legacy), so the refund must decrement it.
+        sqlx::query(
+            "UPDATE orders SET status = 'delivered', sold_counted = 1 WHERE id = 'order1'",
+        )
+        .execute(&state.pool).await.unwrap();
         sqlx::query(
             "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, response_due_at) \
              VALUES ('disp1', 'order1', 'buyer1', 'store1', 'damaged', 'escalated', 'broken', datetime('now', '+5 days'))",
@@ -6896,7 +7433,18 @@ mod tests {
                 .fetch_one(&state.pool)
                 .await
                 .unwrap();
-        assert_eq!((stock, sold), (9, 1), "half refund restores 1 of 2 units");
+        // Pending-restock semantics (migration 055): a delivered
+        // refund does NOT put goods back on the shelf — stock
+        // stays 8, 1 unit parks in pending_restock_qty, and
+        // `sold` drops by the refunded unit.
+        assert_eq!((stock, sold), (8, 1), "half refund parks 1 of 2 units pending");
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT pending_restock_qty FROM order_items WHERE id = 'item1'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, 1);
         let refund_total: i64 =
             sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = 'order1'")
                 .fetch_one(&state.pool)
@@ -6930,6 +7478,26 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(refund_total, 500, "second resolve refunds nothing again");
+        // Goods physically received: the pending unit enters
+        // stock exactly once; a second receipt restocks nothing.
+        let mut tx = state.pool.begin().await.unwrap();
+        let restocked = crate::routes::orders::receive_returned_goods(&mut tx, "order1")
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(restocked, 1);
+        let (stock, sold): (i64, i64) =
+            sqlx::query_as("SELECT stock, sold FROM products WHERE id = 'prod1'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!((stock, sold), (9, 1), "received unit restocked once");
+        let mut tx = state.pool.begin().await.unwrap();
+        let restocked = crate::routes::orders::receive_returned_goods(&mut tx, "order1")
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(restocked, 0, "second receipt restocks nothing");
     }
 
     #[tokio::test]
@@ -7636,6 +8204,8 @@ mod tests {
             Json(BrandBody {
                 name: "Globex".into(),
                 reason: None,
+                verified: None,
+                owner_store_id: None,
             }),
         )
         .await
@@ -7649,6 +8219,8 @@ mod tests {
             Json(BrandBody {
                 name: "Globex".into(),
                 reason: None,
+                verified: None,
+                owner_store_id: None,
             }),
         )
         .await
@@ -7858,21 +8430,44 @@ mod tests {
             assert_eq!(out.0.data["email_sent"], false);
         }
         // Broadcast to one user.
+        let broadcast_body = || BroadcastBody {
+            audience: "user".into(),
+            user_id: Some("buyer1".into()),
+            title: "Hello".into(),
+            body: "Announcement".into(),
+            reason: None,
+            idempotency_key: None,
+        };
         let out = broadcast_notification(
             State(state.clone()),
             auth("admin1", "admin"),
             None,
-            Json(BroadcastBody {
-                audience: "user".into(),
-                user_id: Some("buyer1".into()),
-                title: "Hello".into(),
-                body: "Announcement".into(),
-                reason: None,
-            }),
+            HeaderMap::new(),
+            Json(broadcast_body()),
         )
         .await
         .unwrap();
         assert_eq!(out.0.data["sent_count"], 1);
+        // Double-submit (identical, keyless, inside the dedupe
+        // window) replays instead of duplicating the notification.
+        let out = broadcast_notification(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            HeaderMap::new(),
+            Json(broadcast_body()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["duplicate"], true);
+        let notif_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications \
+             WHERE user_id = 'buyer1' AND kind = 'announcement'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(notif_count, 1);
         // Backup create + status + traversal guard.
         let (status, out) =
             create_backup(State(state.clone()), auth("admin1", "admin"), None, None)
@@ -7889,11 +8484,13 @@ mod tests {
             State(state.clone()),
             auth("admin1", "admin"),
             Path("../test.db".into()),
+            None,
         )
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
-        let resp = download_backup(State(state.clone()), auth("admin1", "admin"), Path(name))
+        let resp =
+            download_backup(State(state.clone()), auth("admin1", "admin"), Path(name), None)
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
@@ -7985,7 +8582,7 @@ mod tests {
         let (state, _dir) = test_state().await;
         seed_user(&state.pool, "admin1", "admin").await;
         seed_store_product_order(&state.pool).await;
-        sqlx::query("INSERT INTO seller_kyc (store_id, status) VALUES ('store1', 'pending')")
+        sqlx::query("UPDATE seller_kyc SET status = 'pending' WHERE store_id = 'store1'")
             .execute(&state.pool)
             .await
             .unwrap();
@@ -8376,7 +8973,9 @@ mod tests {
         .unwrap();
         assert_eq!(profile.0.data["products"].as_array().unwrap().len(), 1);
         assert_eq!(profile.0.data["orders"].as_array().unwrap().len(), 1);
-        assert_eq!(profile.0.data["kyc"]["status"], "none");
+        // seed_store_product_order seeds an approved KYC row
+        // (product-approve KYC gate), so the profile shows it.
+        assert_eq!(profile.0.data["kyc"]["status"], "approved");
         // Bulk warning records a strike + audit row.
         let warned = bulk_store_warning(
             State(state.clone()),
@@ -8511,18 +9110,18 @@ mod tests {
         .unwrap();
         assert_eq!(out.0.data["admin_override"], "granted");
         // Seller gate: explicitly unverified buyer cannot activate.
+        // seed_user seeds a VERIFIED row and
+        // set_email_verification_conn(false) never downgrades a
+        // verified row (by design), so flip the row directly to
+        // the explicit-unverified state (verified_at NULL).
         seed_user(&state.pool, "buyer2", "buyer").await;
-        let mut conn = state.pool.acquire().await.unwrap();
-        crate::auth::set_email_verification_conn(
-            &mut conn,
-            "buyer2",
-            "buyer2@example.com",
-            false,
-            "password_unverified",
+        sqlx::query(
+            "UPDATE user_email_verification SET verified_at = NULL, \
+             method = 'password_unverified' WHERE user_id = 'buyer2'",
         )
+        .execute(&state.pool)
         .await
         .unwrap();
-        drop(conn);
         let err = patch_user_role(
             State(state.clone()),
             auth("admin1", "admin"),
@@ -8616,6 +9215,79 @@ mod tests {
         ).await.unwrap();
         assert_eq!(list.0.items[0]["payout_account"], "01712345678");
         assert_eq!(list.0.items[0]["payout_account_source"], "snapshot");
+    }
+
+    #[tokio::test]
+    async fn unverified_admin_promotion_and_product_kyc_gates() {
+        // Scan (Admin): unverified-email admin promotion blocked;
+        // product approve requires seller KYC 'approved' (the
+        // seller-approval override still lands at 'approved', so
+        // override-approved sellers pass).
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_user(&state.pool, "buyer9", "buyer").await;
+        sqlx::query(
+            "UPDATE user_email_verification SET verified_at = NULL \
+             WHERE user_id = 'buyer9'",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let err = patch_user_role(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("buyer9".into()),
+            None,
+            Json(RoleBody {
+                role: "admin".into(),
+                reason: Some("promote".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        let role: String =
+            sqlx::query_scalar("SELECT role FROM users WHERE id = 'buyer9'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(role, "buyer");
+
+        seed_store_product_order(&state.pool).await;
+        sqlx::query("UPDATE seller_kyc SET status = 'pending' WHERE store_id = 'store1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let err = patch_product_status(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("prod1".into()),
+            None,
+            Json(StatusBody {
+                status: "active".into(),
+                reason: Some("looks fine".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        sqlx::query("UPDATE seller_kyc SET status = 'approved' WHERE store_id = 'store1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let out = patch_product_status(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("prod1".into()),
+            None,
+            Json(StatusBody {
+                status: "active".into(),
+                reason: Some("kyc approved".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["status"], "active");
     }
 
 }

@@ -30,7 +30,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
@@ -68,6 +68,10 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/affiliate/me/stats", get(affiliate_stats))
         .route("/api/v1/public/stats", get(public_stats))
         .route("/api/v1/users/me/service-records", get(service_records))
+        .route(
+            "/api/v1/admin/products/:id/choice",
+            patch(set_product_choice_admin),
+        )
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +211,11 @@ async fn list_followed_stores(
     .await?;
     let (page, per_page) = pagination.normalized();
     let mut items: Vec<StoreSummary> = sqlx::query_as(
-        "SELECT s.id, s.name, s.slug, s.rating, s.followers, \
+        "SELECT s.id, s.name, s.slug, \
+         COALESCE((SELECT AVG(r.rating) FROM reviews r \
+                   JOIN products rp ON rp.id = r.product_id \
+                   WHERE rp.store_id = s.id AND r.hidden = 0), s.rating) AS rating, \
+         s.followers, \
          (SELECT COUNT(*) FROM store_follows f2 WHERE f2.store_id = s.id) AS follow_count, \
          COUNT(p.id) AS product_count, \
          s.tier, COALESCE(s.since, CAST(strftime('%Y', s.created_at) AS INTEGER)) AS since, \
@@ -938,12 +946,13 @@ async fn affiliate_signup(
         "NK-AF-{}",
         Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
     );
-    let clean = |v: &Option<String>| -> Option<String> {
-        v.as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && s.chars().count() <= 300)
-            .map(str::to_string)
-    };
+    // Social links are rendered as hrefs in admin tooling; a
+    // `javascript:`/`data:` value must never be stored (2026-12-18
+    // web-security tail). Bare handles ("@name") stay allowed.
+    let facebook_page = clean_social_link("facebook_page", &body.facebook_page)?;
+    let instagram = clean_social_link("instagram", &body.instagram)?;
+    let youtube = clean_social_link("youtube", &body.youtube)?;
+    let website = clean_social_link("website", &body.website)?;
     let followers = body.followers.filter(|f| (0..=1_000_000_000).contains(f));
     sqlx::query(
         "INSERT INTO affiliates (id, user_id, name, email, channel, note, code, \
@@ -957,10 +966,10 @@ async fn affiliate_signup(
     .bind(&channel)
     .bind(&note)
     .bind(&code)
-    .bind(clean(&body.facebook_page))
-    .bind(clean(&body.instagram))
-    .bind(clean(&body.youtube))
-    .bind(clean(&body.website))
+    .bind(&facebook_page)
+    .bind(&instagram)
+    .bind(&youtube)
+    .bind(&website)
     .bind(followers)
     .execute(&state.pool)
     .await?;
@@ -1119,6 +1128,286 @@ async fn service_records(
     })))
 }
 
+
+// ---------------------------------------------------------------------------
+// Business guards (2026-12-18 scan): store rating, brand impersonation,
+// Nook Choice award, social-link scheme sanitisation.
+// ---------------------------------------------------------------------------
+
+/// A stored social/profile link: `None` when absent/blank, the
+/// trimmed value when it is an http(s) URL or a bare handle, and a
+/// 400 for any other scheme (`javascript:`, `data:`, `vbscript:`…)
+/// or whitespace/control/quote characters that could break out of
+/// an href attribute.
+pub(crate) fn clean_social_link(
+    field: &str,
+    value: &Option<String>,
+) -> Result<Option<String>> {
+    let Some(raw) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    let bad = || {
+        ApiError::BadRequest(format!(
+            "{field} must be an http(s) link or a plain handle"
+        ))
+    };
+    if raw.chars().count() > 300
+        || raw
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '<' | '>' | '\\'))
+    {
+        return Err(bad());
+    }
+    // A colon before any '/', '?' or '#' is a scheme. Only http(s)
+    // schemes may be stored; "example.com:8080/x" is a host:port and
+    // its pre-colon part contains a dot, which a scheme never does
+    // in these fields — treat dotted prefixes as handles/hosts.
+    if let Some((scheme, _)) = raw.split_once(':') {
+        let scheme_like = !scheme.contains(['.', '/', '?', '#', '@'])
+            && scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+        if scheme_like && !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https") {
+            return Err(bad());
+        }
+    }
+    Ok(Some(raw.to_string()))
+}
+
+/// Recompute one store's denormalised `rating` from live reviews of
+/// its products (hidden reviews excluded, same rule as product
+/// ratings). A store with no reviews keeps its stored rating —
+/// seeded catalogue figures are not erased. Returns rows changed.
+/// HANDOFF: review create/edit (products.rs) and review
+/// hide/delete (admin.rs) should call this for the product's store;
+/// until then `list_followed_stores` computes the rating live and
+/// migration 057 backfills the stored column once.
+pub(crate) async fn recompute_store_rating(pool: &SqlitePool, store_id: &str) -> Result<u64> {
+    let res = sqlx::query(
+        "UPDATE stores SET rating = (SELECT AVG(r.rating) FROM reviews r \
+         JOIN products p ON p.id = r.product_id \
+         WHERE p.store_id = stores.id AND r.hidden = 0) \
+         WHERE id = ? AND EXISTS (SELECT 1 FROM reviews r \
+         JOIN products p ON p.id = r.product_id \
+         WHERE p.store_id = stores.id AND r.hidden = 0)",
+    )
+    .bind(store_id)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+/// [`recompute_store_rating`] for every store with live reviews;
+/// for the maintenance sweep (orders.rs, another owner's file).
+pub(crate) async fn recompute_all_store_ratings(pool: &SqlitePool) -> Result<u64> {
+    let res = sqlx::query(
+        "UPDATE stores SET rating = (SELECT AVG(r.rating) FROM reviews r \
+         JOIN products p ON p.id = r.product_id \
+         WHERE p.store_id = stores.id AND r.hidden = 0) \
+         WHERE EXISTS (SELECT 1 FROM reviews r \
+         JOIN products p ON p.id = r.product_id \
+         WHERE p.store_id = stores.id AND r.hidden = 0) \
+         AND (rating IS NULL OR rating <> (SELECT AVG(r.rating) FROM reviews r \
+         JOIN products p ON p.id = r.product_id \
+         WHERE p.store_id = stores.id AND r.hidden = 0))",
+    )
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+/// Platform-reserved brand names a seller may never claim as their
+/// own free-text brand (normalised: lowercase, single spaces).
+const RESERVED_BRANDS: [&str; 4] = ["nook", "nook choice", "nook market", "npc automators"];
+
+fn normalise_brand(brand: &str) -> String {
+    brand
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase()
+}
+
+/// Brand-impersonation guard for seller product create/update
+/// (HANDOFF: seller.rs owns those handlers and must call this with
+/// the merged brand before writing). Rules, safe-default:
+/// * reserved platform names are always refused;
+/// * a brand in the admin registry (`brands`, migration 039;
+///   `verified`/`owner_store_id` added by migration 057) may be
+///   claimed only by its owner store, or — while no owner is set —
+///   by a store that declared brand authorisation (`brand_auth`);
+/// * unregistered free-text brands pass (own-brand sellers), which
+///   is the existing behaviour and keeps registration open.
+pub(crate) async fn guard_brand_claim(
+    pool: &SqlitePool,
+    store_id: &str,
+    brand: Option<&str>,
+) -> Result<()> {
+    let Some(brand) = brand.map(str::trim).filter(|b| !b.is_empty()) else {
+        return Ok(());
+    };
+    let norm = normalise_brand(brand);
+    if RESERVED_BRANDS.contains(&norm.as_str()) {
+        return Err(ApiError::BadRequest(format!(
+            "'{brand}' is a reserved Nook name and cannot be used as a seller brand"
+        )));
+    }
+    let row = sqlx::query(
+        "SELECT owner_store_id FROM brands WHERE LOWER(name) = ?",
+    )
+    .bind(&norm)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Ok(()); // unregistered: own-brand free text
+    };
+    let owner: Option<String> = row.try_get("owner_store_id").ok().flatten();
+    if let Some(owner) = owner {
+        if owner != store_id {
+            return Err(ApiError::Forbidden(format!(
+                "brand '{brand}' belongs to another verified store"
+            )));
+        }
+        return Ok(());
+    }
+    let brand_auth: i64 =
+        sqlx::query_scalar("SELECT COALESCE(brand_auth, 0) FROM stores WHERE id = ?")
+            .bind(store_id)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(0);
+    if brand_auth == 0 {
+        return Err(ApiError::Forbidden(format!(
+            "brand '{brand}' is registered; declare brand authorisation for your store before listing under it"
+        )));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChoiceBody {
+    pub choice: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChoiceResponse {
+    pub product_id: String,
+    pub choice: bool,
+}
+
+/// `PATCH /api/v1/admin/products/:id/choice` — the Nook Choice award
+/// mechanism (2026-12-18 scan: badge existed, sellers could not
+/// self-award, but nobody could award it either). Safe default:
+/// manual admin award/revoke only, audited, seller notified.
+/// Eligibility floor: product active + not deleted, store active,
+/// seller KYC approved. Automatic award criteria (rating/sales/
+/// returns thresholds) are a product DECISION, not invented here.
+async fn set_product_choice_admin(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    auth: AuthUser,
+    Json(body): Json<ChoiceBody>,
+) -> Result<Json<ApiResponse<ChoiceResponse>>> {
+    if auth.role != "admin" {
+        return Err(ApiError::Forbidden(
+            "Nook Choice award is admin-only".into(),
+        ));
+    }
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row = sqlx::query(
+        "SELECT p.name, p.choice, p.status, p.deleted, p.store_id, \
+                s.status AS store_status, s.owner_user_id, \
+                (SELECT k.status FROM seller_kyc k WHERE k.store_id = p.store_id) AS kyc_status \
+         FROM products p JOIN stores s ON s.id = p.store_id WHERE p.id = ?",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| ApiError::NotFound("product not found".into()))?;
+    let name: String = row.try_get("name")?;
+    let current: i64 = row.try_get("choice")?;
+    let owner: Option<String> = row.try_get("owner_user_id")?;
+    if body.choice {
+        let status: String = row.try_get("status")?;
+        let deleted: i64 = row.try_get("deleted")?;
+        let store_status: String = row.try_get("store_status")?;
+        let kyc_status: Option<String> = row.try_get("kyc_status")?;
+        if deleted != 0 || status != "active" {
+            return Err(ApiError::Conflict(
+                "only an active, non-deleted product can receive Nook Choice".into(),
+            ));
+        }
+        if store_status != "active" || kyc_status.as_deref() != Some("approved") {
+            return Err(ApiError::Conflict(
+                "Nook Choice requires an active store with approved KYC".into(),
+            ));
+        }
+    }
+    sqlx::query("UPDATE products SET choice = ? WHERE id = ?")
+        .bind(body.choice as i64)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    let why = body
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty());
+    sqlx::query(
+        "INSERT INTO admin_audit_log \
+         (id, actor_user_id, action, target_type, target_id, \
+          before_status, after_status, reason) \
+         VALUES (?, ?, ?, 'product', ?, ?, ?, ?)",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&auth.user_id)
+    .bind(if body.choice {
+        "product.choice_award"
+    } else {
+        "product.choice_revoke"
+    })
+    .bind(&id)
+    .bind(if current != 0 { "choice" } else { "none" })
+    .bind(if body.choice { "choice" } else { "none" })
+    .bind(why)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    // Notify the seller (best-effort, after commit; kind "choice"
+    // has no mute toggle). Only on an actual change.
+    if let Some(owner) = owner.filter(|_| (current != 0) != body.choice) {
+        let (key, title) = if body.choice {
+            (
+                "choice_awarded",
+                format!("{name} received the Nook Choice badge"),
+            )
+        } else {
+            (
+                "choice_revoked",
+                format!("Nook Choice badge removed from {name}"),
+            )
+        };
+        let _ = super::notifications::notify(
+            &state.pool,
+            &owner,
+            "choice",
+            &title,
+            why.unwrap_or(""),
+            None,
+            Some("/commerce.html?view=seller&tab=products"),
+            Some(key),
+            &serde_json::json!({"product": name}),
+        )
+        .await;
+    }
+    Ok(Json(ApiResponse::new(ChoiceResponse {
+        product_id: id,
+        choice: body.choice,
+    })))
+}
+
 // ---------------------------------------------------------------------------
 // Tests — temp SQLite file + migrations, never the real nook.db.
 // ---------------------------------------------------------------------------
@@ -1142,6 +1431,13 @@ mod tests {
 
     async fn fixture(pool: &SqlitePool) {
         sqlx::query("INSERT INTO users (id, email, password_hash, name, role) VALUES ('u-buyer', 'b@t.test', 'x', 'Buyer One', 'buyer'), ('u-other', 'o@t.test', 'x', 'Other One', 'buyer')")
+            .execute(pool).await.unwrap();
+        // Established-account fixture: verified email (money-benefit gate);
+        // unverified-gate tests flip rows explicitly.
+        sqlx::query("INSERT INTO user_email_verification (user_id, email, verified_at, method) VALUES ('u-buyer', 'b@t.test', datetime('now'), 'test'), ('u-other', 'o@t.test', datetime('now'), 'test')")
+            .execute(pool).await.unwrap();
+        // Coupon-collect tests exercise the coupons-ON path (055 defaults OFF).
+        sqlx::query("INSERT INTO platform_settings (key, value) VALUES ('coupons_enabled', '1') ON CONFLICT(key) DO UPDATE SET value = '1'")
             .execute(pool).await.unwrap();
         sqlx::query("INSERT INTO stores (id, name, slug, status, rating, followers) VALUES ('urban', 'Urban Thread Co.', 'urban', 'active', 4.5, 10)")
             .execute(pool).await.unwrap();
@@ -1892,6 +2188,195 @@ mod tests {
         let _ = follow_store(State(st), Path("urban".into()), other())
             .await
             .unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn social_link_rejects_dangerous_schemes() {
+        for bad in [
+            "javascript:alert(1)",
+            "JaVaScRiPt:alert(1)",
+            "data:text/html,x",
+            "vbscript:x",
+            "https://ok.example/\" onclick=\"x",
+        ] {
+            assert!(
+                clean_social_link("website", &Some(bad.to_string())).is_err(),
+                "{bad}"
+            );
+        }
+        for good in [
+            "https://facebook.com/page",
+            "http://example.com",
+            "@handle",
+            "example.com/shop",
+            "example.com:8080/shop",
+        ] {
+            assert_eq!(
+                clean_social_link("website", &Some(good.to_string()))
+                    .unwrap()
+                    .as_deref(),
+                Some(good),
+                "{good}"
+            );
+        }
+        assert_eq!(clean_social_link("website", &None).unwrap(), None);
+        assert_eq!(
+            clean_social_link("website", &Some("  ".into())).unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn brand_guard_reserved_registered_and_own_brand() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        // Reserved platform names always refused.
+        assert!(guard_brand_claim(&pool, "urban", Some("Nook Choice")).await.is_err());
+        assert!(guard_brand_claim(&pool, "urban", Some(" nook ")).await.is_err());
+        // Unregistered own brand passes; blank passes.
+        guard_brand_claim(&pool, "urban", Some("Urban Thread")).await.unwrap();
+        guard_brand_claim(&pool, "urban", None).await.unwrap();
+        // Registered brand, no owner: needs brand_auth on the store.
+        sqlx::query("INSERT INTO brands (id, name) VALUES ('b1', 'Puma')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(guard_brand_claim(&pool, "urban", Some("puma")).await.is_err());
+        sqlx::query("UPDATE stores SET brand_auth = 1 WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        guard_brand_claim(&pool, "urban", Some("Puma")).await.unwrap();
+        // Owned by another store: refused even with brand_auth.
+        sqlx::query(
+            "INSERT INTO stores (id, name, slug, status) VALUES ('other-store', 'Other', 'other-store', 'active')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE brands SET verified = 1, owner_store_id = 'other-store' WHERE id = 'b1'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(guard_brand_claim(&pool, "urban", Some("Puma")).await.is_err());
+        guard_brand_claim(&pool, "other-store", Some("Puma")).await.unwrap();
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn store_rating_recompute_and_followed_live_rating() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        // Two live reviews (5 + 3) and one hidden (1): avg 4.0,
+        // not the stored 4.5.
+        sqlx::query(
+            "INSERT INTO reviews (id, product_id, user_id, rating, body, hidden) VALUES \
+             ('r1','f9204','u-buyer',5,'',0), ('r2','f9204','u-other',3,'',0), \
+             ('r3','f9204',NULL,1,'',1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(recompute_store_rating(&pool, "urban").await.unwrap(), 1);
+        let rating: f64 = sqlx::query_scalar("SELECT rating FROM stores WHERE id='urban'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!((rating - 4.0).abs() < 1e-9);
+        // Drift the stored column again: followed-stores reads live.
+        sqlx::query("UPDATE stores SET rating = 1.0 WHERE id='urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let st = state(pool.clone());
+        follow_store(State(st.clone()), Path("urban".into()), buyer())
+            .await
+            .unwrap();
+        let mine = list_followed_stores(State(st), buyer(), Query(Pagination::default()), Query(vec![]))
+            .await
+            .unwrap()
+            .0;
+        assert!((mine.items[0].rating.unwrap() - 4.0).abs() < 1e-9);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn choice_award_admin_only_kyc_gated_audited_notified() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        sqlx::query("UPDATE stores SET owner_user_id = 'u-other' WHERE id = 'urban'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE products SET status = 'active' WHERE id = 'f9204'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let st = state(pool.clone());
+        let admin = AuthUser {
+            user_id: "u-buyer".into(),
+            email: "b@t.test".into(),
+            role: "admin".into(),
+        };
+        let body = |choice: bool| ChoiceBody { choice, reason: Some("quality".into()) };
+        // Non-admin refused.
+        assert!(set_product_choice_admin(
+            State(st.clone()),
+            Path("f9204".into()),
+            other(),
+            Json(body(true)),
+        )
+        .await
+        .is_err());
+        // KYC not approved yet: award refused.
+        assert!(set_product_choice_admin(
+            State(st.clone()),
+            Path("f9204".into()),
+            admin.clone(),
+            Json(body(true)),
+        )
+        .await
+        .is_err());
+        sqlx::query(
+            "INSERT INTO seller_kyc (store_id, status) VALUES ('urban', 'approved') \
+             ON CONFLICT(store_id) DO UPDATE SET status = 'approved'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let res = set_product_choice_admin(
+            State(st.clone()),
+            Path("f9204".into()),
+            admin.clone(),
+            Json(body(true)),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
+        assert!(res.choice);
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_audit_log WHERE action='product.choice_award'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 1);
+        let notes: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notifications WHERE user_id='u-other' AND kind='choice'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(notes, 1);
+        // Revoke works even though it is a removal.
+        let res = set_product_choice_admin(State(st), Path("f9204".into()), admin, Json(body(false)))
+            .await
+            .unwrap()
+            .0
+            .data;
+        assert!(!res.choice);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

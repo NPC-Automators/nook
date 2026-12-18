@@ -22,7 +22,7 @@ body.af-dark .af-skeleton{background:linear-gradient(90deg,#1d222d,#262c38,#1d22
 .af-global-search{width:min(320px,45vw);min-height:44px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface,#fff);color:var(--ink,inherit);font-size:16px;box-sizing:border-box}
 body.af-dark{--surface:#171a21;--ink:#f4f6f8;--line:#303642;--tile:#222733;background:#10131a;color:#f4f6f8}
 body.af-dark .af-card,body.af-dark .af-top{background:#171a21;color:#f4f6f8}
-.af-product-card img{max-height:150px;object-fit:cover}.af-commission-big{font-size:20px;font-weight:900;color:var(--red)}
+.af-product-card img{max-height:150px;object-fit:cover}.af-commission-big{font-size:20px;font-weight:900;color: var(--red-text)}
 /* My Links desktop table: no one-letter wrap, actions stay visible */
 .af-links-table{table-layout:auto;width:100%}.af-links-table td,.af-links-table th{white-space:normal;word-break:normal;overflow-wrap:anywhere}
 .af-links-table td:first-child{min-width:180px}.af-links-table td:last-child{position:sticky;right:0;background:var(--surface);white-space:nowrap}

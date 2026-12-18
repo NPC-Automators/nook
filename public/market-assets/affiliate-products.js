@@ -335,11 +335,11 @@
     container.innerHTML =
       '<section class="affp" aria-label="' + esc(t("Products", "পণ্য")) + '">' +
         "</div>" +
-        '<div class="affp-tabs" role="tablist" aria-label="' +
+        '<div class="affp-tabs" role="group" aria-label="' +
           esc(t("Product views", "পণ্যের ভিউ")) + '">' +
-          '<button type="button" role="tab" class="affp-tab" data-affp-tab="browse">' +
+          '<button type="button" aria-pressed="true" class="affp-tab" data-affp-tab="browse">' +
             esc(t("Browse Products", "পণ্য দেখুন")) + "</button>" +
-          '<button type="button" role="tab" class="affp-tab" data-affp-tab="promoted">' +
+          '<button type="button" aria-pressed="false" class="affp-tab" data-affp-tab="promoted">' +
             esc(t("My Promoted Products", "আমার প্রচারিত পণ্য")) +
             ' <span class="affp-tab-count" data-affp-promoted-count hidden></span></button>' +
         "</div>" +
@@ -400,7 +400,7 @@
       container.querySelectorAll("[data-affp-tab]").forEach(function (btn) {
         var active = btn.getAttribute("data-affp-tab") === state.tab;
         btn.classList.toggle("is-active", active);
-        btn.setAttribute("aria-selected", active ? "true" : "false");
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
       });
       container.querySelectorAll("[data-affp-view]").forEach(function (view) {
         view.hidden = view.getAttribute("data-affp-view") !== state.tab;

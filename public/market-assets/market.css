@@ -242,7 +242,7 @@ p {
   align-items: center;
 }
 .section-head h1 .glyph {
-  color: var(--red);
+  color: var(--red-text);
   width: 25px;
   height: 25px;
 }
@@ -549,7 +549,7 @@ p {
   align-items: center;
 }
 .icon-button:hover {
-  color: var(--red);
+  color: var(--red-text);
 }
 .save {
   position: absolute;
@@ -560,7 +560,7 @@ p {
 }
 .save[aria-pressed="true"] {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
   border-color: var(--red-soft);
 }
 .offer {
@@ -618,7 +618,7 @@ p {
   overflow: hidden;
 }
 .product-title:hover {
-  color: var(--red);
+  color: var(--red-text);
 }
 .product-bottom {
   display: flex;
@@ -638,7 +638,7 @@ p {
 }
 .product-bottom .money.sale,
 .money.sale {
-  color: var(--red);
+  color: var(--red-text);
 }
 .old-price {
   display: block;
@@ -967,7 +967,7 @@ dialog::backdrop {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .strip-card {
   position: relative; /* anchors the absolute .offer badge to this card; without it the badge escapes to the page top-left, over the logo */
@@ -994,7 +994,7 @@ dialog::backdrop {
      650px breakpoint) — same step, measured at 390/480/600 vs 660+. */
   .strip-row .strip-skeleton-card { height: 373px; }
 }
-.strip-card h3 a:hover { color: var(--red); }
+.strip-card h3 a:hover { color: var(--red-text); }
 .strip-price { display: flex; gap: 6px; align-items: baseline; }
 .strip-price s { color: var(--muted); font-size: 11px; }
 .strip-buy { justify-content: center; min-height: 34px; font-size: 12px; }
@@ -1006,7 +1006,7 @@ dialog::backdrop {
   padding: 18px 20px;
 }
 .superdeals-head h2 { font-size: clamp(22px, 2.4vw, 32px); letter-spacing: -.03em; }
-.superdeals-head h2 span { color: var(--ax-super); }
+.superdeals-head h2 span { color: var(--red-text); }
 .superdeals-head p { margin-top: 6px; color: var(--on-dark); font-size: 13px; }
 /* Council Loop 19 (FIX-FE1 round 2, deals CLS 0.004818 @360 EN): the
    skeleton head's placeholder ("Up to …% off") is ~10px narrower than
@@ -1028,7 +1028,7 @@ dialog::backdrop {
   gap: 8px;
   overflow-x: auto;
   padding: 12px 0;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .coupon-chip {
   flex: none;
@@ -1062,7 +1062,7 @@ dialog::backdrop {
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 .deals-carousel .strip-card { flex-basis: 190px; }
 /* Council Loop 11 (FE-1, deals CLS P2): the pill wall wrapped to
@@ -1187,7 +1187,7 @@ dialog::backdrop {
   padding: 5px 12px;
   font-size: 12px;
 }
-.trending-chips a:hover { border-color: var(--ink); color: var(--red); }
+.trending-chips a:hover { border-color: var(--ink); color: var(--red-text); }
 .site-footer { border-top: 1px solid var(--line); background: #fff; padding: 20px clamp(10px, 1.1vw, 24px) 26px; }
 /* Council Loop 1 (S-FE-6, home CLS 0.32–0.40): same footer-hold as the
    commerce footer (suite.css) — the static paint shows the footer in
@@ -1226,7 +1226,7 @@ body:not(.nook-ready) .site-footer { display: none; }
 }
 .footer-columns h3 { font-size: 13px; margin-bottom: 8px; }
 .footer-columns a { display: block; padding: 3px 0; font-size: 13px; color: var(--muted); }
-.footer-columns a:hover { color: var(--red); }
+.footer-columns a:hover { color: var(--red-text); }
 .footer-columns span { display: block; padding: 3px 0; font-size: 13px; color: var(--muted); }
 .footer-link-button {
   display: block;
@@ -1237,7 +1237,7 @@ body:not(.nook-ready) .site-footer { display: none; }
   color: var(--muted);
   text-align: left;
 }
-.footer-link-button:hover { color: var(--red); }
+.footer-link-button:hover { color: var(--red-text); }
 .footer-social p { color: var(--muted); }
 .footer-seo { padding: 16px 0; border-bottom: 1px solid var(--line); }
 .footer-seo h3 { font-size: 14px; margin-bottom: 6px; }
@@ -1272,7 +1272,7 @@ body:not(.nook-ready) .site-footer { display: none; }
   font-weight: 700;
   white-space: nowrap;
 }
-.floating-rail :is(button, a):hover { background: var(--tile); color: var(--red); }
+.floating-rail :is(button, a):hover { background: var(--tile); color: var(--red-text); }
 .floating-rail .glyph { width: 20px; height: 20px; }
 /* X-19: inline-SVG marks for the share links and the person /
    feedback icons (no text letters, no external assets). The person
@@ -1298,7 +1298,7 @@ body:not(.nook-ready) .site-footer { display: none; }
   font-weight: 700;
   cursor: pointer;
 }
-.rail-reopen:hover { background: var(--tile); color: var(--red); }
+.rail-reopen:hover { background: var(--tile); color: var(--red-text); }
 /* Short viewports: a vertically centred rail would run into the Eva
    pill fixed at bottom-right, so dock the rail above it instead. */
 @media (max-height: 640px) {
@@ -1498,7 +1498,7 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
   gap: 8px;
   overflow-x: auto;
   padding-bottom: 4px;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   scroll-snap-type: x mandatory;
 }
 .rail-track .rail-card { scroll-snap-align: start; }
@@ -1549,7 +1549,7 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
 .rail-photo { display: block; aspect-ratio: 1; padding: 6px; }
 .rail-photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .rail-card h3 { font-size: 12px; line-height: 1.3; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.rail-card h3 a:hover { color: var(--red); }
+.rail-card h3 a:hover { color: var(--red-text); }
 .rail-price { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .rail-price s { color: var(--muted); font-size: 11px; }
 .rail-price .money { font-size: 14px; }
@@ -1597,7 +1597,7 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
 .hub-photo { display: block; aspect-ratio: 1; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
 .hub-photo img { width: 100%; height: 100%; object-fit: contain; mix-blend-mode: multiply; }
 .hub-item h3 { font-size: 12px; line-height: 1.3; font-weight: 650; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.hub-item h3 a:hover { color: var(--red); }
+.hub-item h3 a:hover { color: var(--red-text); }
 .hub-price { display: flex; gap: 6px; align-items: baseline; }
 .hub-price s { color: var(--muted); font-size: 11px; }
 .hub-tag {
@@ -1644,7 +1644,7 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
   z-index: 2;
 }
 .card-cart:hover { background: var(--ink); color: #fff; }
-.ad-label {
+.promo-tag {
   position: absolute;
   right: 5px;
   top: 42px;
@@ -1738,7 +1738,7 @@ body.search-view .more-loading[hidden] { display: block !important; visibility: 
 }
 .footer-groups h3 { font-size: 13px; margin-bottom: 8px; }
 .footer-groups a, .footer-groups span { display: block; padding: 3px 0; font-size: 13px; color: var(--muted); }
-.footer-groups a:hover { color: var(--red); }
+.footer-groups a:hover { color: var(--red-text); }
 .footer-pay-col h3 { font-size: 13px; margin-bottom: 8px; }
 .pay-marks { display: flex; flex-wrap: wrap; gap: 6px; }
 .pay-marks span {
@@ -1919,7 +1919,7 @@ body.reduced-footer .trending-searches { display: none; }
 .help-section { margin-top: 28px; }
 .help-popular { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .help-popular-btn { display: block; background: #fff; border: 1px solid #EAEAEA; border-radius: 10px; padding: 16px 10px; text-align: center; font-weight: 600; color: #19191F; }
-.help-popular-btn:hover { border-color: #F45116; color: #F45116; }
+.help-popular-btn:hover { border-color: #F45116; color: var(--red-text); }
 .help-faq-head { display: flex; justify-content: space-between; align-items: baseline; }
 .help-faq-topic { border-top: 1px solid #EAEAEA; }
 .help-faqs { margin-top: 4px; }
@@ -2015,7 +2015,7 @@ body.reduced-footer .trending-searches { display: none; }
 .pkf-nav a { border: 1px solid var(--line, #EAEAEA); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 700; color: #19191F; text-decoration: none; background: #fff; }
 .pkf-nav a:hover { border-color: #19191F; }
 .pkf-hero-stats { font-size: 15px; margin: 0 0 16px; }
-.pkf-hero-stats strong { color: #F45116; }
+.pkf-hero-stats strong { color: var(--red-text); }
 .pkf-steps { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
 .pkf-steps li { display: grid; gap: 2px; border: 1px solid var(--line, #EAEAEA); border-radius: 10px; padding: 12px 14px; background: #fff; }
 .pkf-steps li strong { font-size: 15px; }
@@ -2179,7 +2179,7 @@ body.reduced-footer .trending-searches { display: none; }
   font-weight: 800;
 }
 .sale-hero-headline .hero-line-1 { display: block; color: var(--ink); }
-.sale-hero-headline .hero-line-2 { display: block; color: #F45116; }
+.sale-hero-headline .hero-line-2 { display: block; color: var(--red-text); }
 .sale-hero-sub { font-size: 15px; font-weight: 600; color: #55555F; }
 .sale-hero-cta {
   display: inline-flex;
@@ -2268,11 +2268,11 @@ body.reduced-footer .trending-searches { display: none; }
 }
 .freeship-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; }
 .freeship-icon .glyph,
-.freeship-icon svg { width: 28px; height: 28px; color: var(--red); }
+.freeship-icon svg { width: 28px; height: 28px; color: var(--red-text); }
 .freeship-copy { display: grid; gap: 1px; min-width: 0; }
 .freeship-copy strong { font-size: 15px; font-weight: 800; }
 .freeship-copy span { color: var(--muted); font-size: 12px; }
-.freeship-more { margin-left: auto; font-size: 22px; line-height: 1; color: var(--red); font-weight: 800; }
+.freeship-more { margin-left: auto; font-size: 22px; line-height: 1; color: var(--red-text); font-weight: 800; }
 
 /* ---- Section heads: the reference "View all →" is orange ---- */
 .section-head .view-all,
@@ -2326,7 +2326,7 @@ body.reduced-footer .trending-searches { display: none; }
   border: 0;
 }
 .clean-card .save .glyph { width: 19px; height: 19px; }
-.clean-card .save[aria-pressed="true"] { background: var(--red-soft); color: var(--red); }
+.clean-card .save[aria-pressed="true"] { background: var(--red-soft); color: var(--red-text); }
 .clean-card .product-info {
   flex: 1;
   display: flex;
@@ -2354,9 +2354,9 @@ body.reduced-footer .trending-searches { display: none; }
   border-radius: 8px;
   background: var(--red-soft);
   border: 0;
-  color: var(--red);
+  color: var(--red-text);
 }
-.clean-card .card-cart:hover { background: var(--peach-deep); color: var(--red); }
+.clean-card .card-cart:hover { background: var(--peach-deep); color: var(--red-text); }
 .clean-card .card-cart .glyph { width: 18px; height: 18px; }
 .clean-card .urgency-line { margin-top: 6px; }
 .clean-card .result-action { margin-top: 8px; }
@@ -2566,7 +2566,7 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
 .footer-newsletter h3 { font-size: 14px; font-weight: 800; margin-bottom: 10px; }
 .footer-main nav a,
 .footer-main nav span { display: block; padding: 4px 0; font-size: 13px; color: var(--muted); }
-.footer-main nav a:hover { color: var(--red); }
+.footer-main nav a:hover { color: var(--red-text); }
 /* D1-17: Careers/Press/Blog are plain text (no pages yet) — mute them
    so they don't read as links. */
 .footer-main nav span { opacity: 0.65; }
@@ -2737,3 +2737,14 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
   column-gap: 24px;
   row-gap: 0;
 }
+
+/* Scan 2026-12-18 UX: main sub-44px tap targets raised to 44px
+   (WCAG 2.5.8 / platform guidance). Visual size of glyphs unchanged
+   where the control is an icon button — hit area grows. */
+.strip-buy, .sort-link, .oc-copy, .review-page-num,
+.search-facets :is(.facet-check, .facet-radio),
+.biz-prompts a, .directory-grid .department-card div a,
+.ord-more > summary, .seller-product-back,
+.seller-product-head-actions :is(.quiet) { min-height: 44px; }
+.tile-arrow, .review-page-num { min-width: 44px; min-height: 44px; }
+body.is-pdp .qty-stepper .qty-btn { width: 44px; min-height: 44px; }

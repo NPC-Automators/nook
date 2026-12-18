@@ -11,9 +11,8 @@
  *   /orders/:id, GET /disputes) for the signed-in user only. With no
  *   orders the answer is "No order found" — never invented orders.
  * - No contact channel is listed unless it really exists for Nook:
- *   there is no support phone number or email, no password-reset or
- *   account-recovery endpoint, so those flows say so plainly instead
- *   of faking a form. Service records DO exist (slice B4:
+ *   there is no support phone number or email. Password reset DOES
+ *   exist (sign-in dialog -> Forgot password -> emailed token). Service records DO exist (slice B4:
  *   GET /users/me/service-records) — they return an honest empty
  *   list when there are none, never invented records.
  * - No countdown timer, no gift cards, no copied marketplace brand
@@ -164,8 +163,8 @@ const ARTICLES = {
     "I forgot my password. How can I reset it?",
     "Account management",
     "forgot password reset password change password locked out",
-    `<p>Password reset exists on the server, but no email is configured yet, so no reset email can be sent — reset is unavailable until email delivery is added. If you cannot sign in, you will need to create a new account with a different email address for now.</p>`,
-    `<p>সার্ভারে পাসওয়ার্ড রিসেট আছে, কিন্তু এখনো কোনো ইমেইল সেট করা হয়নি, তাই কোনো রিসেট ইমেইল পাঠানো যায় না — ইমেইল পাঠানো চালু না হওয়া পর্যন্ত রিসেট করা যাবে না। সাইন ইন করতে না পারলে আপাতত অন্য ইমেইল ঠিকানা দিয়ে নতুন অ্যাকাউন্ট খুলতে হবে।</p>`,
+    `<p>Choose <strong>Sign in</strong> in the header, then <strong>Forgot password?</strong> in the sign-in dialog. Enter your account email and choose <strong>Email me a reset token</strong> — if an account exists for that email, a one-time reset token is emailed to it. Paste the token in the same form with a new password (at least 8 characters) and choose <strong>Reset password</strong>. The token expires in 1 hour and can be used once; resetting signs out every existing session.</p>`,
+    `<p>হেডারে <strong>সাইন ইন</strong> বেছে, তারপর সাইন-ইন ডায়ালগে <strong>পাসওয়ার্ড ভুলে গেছেন?</strong> চাপুন। অ্যাকাউন্টের ইমেইল লিখে <strong>আমাকে রিসেট টোকেন ইমেইল করুন</strong> বেছে নিন — সেই ইমেইলে অ্যাকাউন্ট থাকলে একবার ব্যবহারের রিসেট টোকেন ইমেইল করা হবে। একই ফরমে টোকেনটি নতুন পাসওয়ার্ডসহ (কমপক্ষে ৮ অক্ষর) পেস্ট করে <strong>পাসওয়ার্ড রিসেট করুন</strong> চাপুন। টোকেনটি ১ ঘণ্টায় মেয়াদ শেষ হয় এবং একবারই ব্যবহার করা যায়; রিসেট করলে সব বিদ্যমান সেশন সাইন আউট হয়ে যাবে।</p>`,
   ),
   "acct-register": A(
     "How do I register on Nook?",
@@ -958,11 +957,11 @@ function articleHTML(id) {
 
 const RECOVERY_TEXT = {
   email:
-    "Reset exists on the server, but no email is configured yet, so reset is unavailable for now — no reset email can be sent.",
+    "Use Sign in → Forgot password: enter your account email, request a reset token, and paste the emailed token with a new password. The token expires in 1 hour.",
   phone:
-    "There is no phone-based recovery. Reset exists on the server, but no email is configured yet, so reset is unavailable for now — no recovery code is sent.",
+    "There is no phone-based recovery. Use Sign in → Forgot password with your account email instead — a reset token is emailed to that address.",
   order:
-    "There is no account lookup by order information. Reset exists on the server, but no email is configured yet, so reset is unavailable for now. Your orders are listed in Orders & returns when you are signed in.",
+    "There is no account lookup by order information. If you forgot your password, use Sign in → Forgot password with your account email. Your orders are listed in Orders & returns when you are signed in.",
 };
 
 /* ---- All-categories index ---- */
@@ -1206,7 +1205,7 @@ function evaFreeText(text) {
   if (/(seller|no repl|not respond|ignor)/.test(q))
     return Promise.resolve("If a seller does not reply, open a dispute from the order and describe what you asked the seller. Once a dispute is open the seller has 5 days to respond; if they don't, it escalates to Nook mediation automatically.");
   if (/(account|password|sign in|login|register)/.test(q))
-    return Promise.resolve("Account help is in the Help Center under Account management. Note: password reset exists on the server but no email is configured yet, so reset is unavailable until email delivery is added. You can delete your account from Account → Settings → Delete my account.");
+    return Promise.resolve("Account help is in the Help Center under Account management. Forgot your password? Choose Sign in, then Forgot password — a one-time reset token is emailed to your account address (expires in 1 hour); paste it with a new password in the same form. You can delete your account from Account → Settings → Delete my account.");
   if (/(human|agent|person|real person|call|phone|email)/.test(q))
     return Promise.resolve("I am Eva, an automated help assistant — there is no human agent or phone/email support on Nook. I can look up your real orders, refunds and disputes, and the Help Center articles cover the rest.");
   return Promise.resolve("I am Eva, an automated assistant. I can look up your orders, refunds and disputes, and help with returns, cancellations, coupons and coins. Pick one of the topics above, or try rephrasing — for example “where is my order” or “check my refund”.");

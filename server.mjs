@@ -524,6 +524,84 @@ const backendUrl = (process.env.BACKEND_URL ?? "http://localhost:3001").replace(
   /\/+$/,
   "",
 );
+// Scan 2026-12-18 (Node/Ops): structured one-line logs (method +
+// pathname only — never query, headers, bodies or secrets, so a
+// token in a query string can never reach the log), a hard
+// upstream timeout with client-disconnect propagation, and
+// hop-by-hop header stripping for the proxy.
+function logEvent(level, event, fields = {}) {
+  const line = JSON.stringify({
+    ts: new Date().toISOString(),
+    level,
+    event,
+    ...fields,
+  });
+  if (level === "error") console.error(line);
+  else console.log(line);
+}
+const HOP_BY_HOP_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-connection",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "trailers",
+  "transfer-encoding",
+  "upgrade",
+]);
+// Strip hop-by-hop headers from an outbound header object (keys
+// lowercase, as node delivers them), including every header the
+// client's own Connection header nominates (RFC 9110 §7.6.1) —
+// e.g. `Connection: X-Foo` must not let X-Foo reach the backend.
+function stripHopByHopHeaders(headers) {
+  const nominated = String(headers.connection ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+  for (const name of [...HOP_BY_HOP_HEADERS, ...nominated]) {
+    delete headers[name];
+  }
+  return headers;
+}
+// AbortSignal that fires on upstream timeout OR when the client
+// disconnects before the response finished, so a hung backend
+// can never park sockets and a gone client stops upstream work.
+// `state.timedOut` distinguishes 504 from a client abort (silent).
+function upstreamSignal(request, response, timeoutMs) {
+  const controller = new AbortController();
+  const state = { timedOut: false, clientGone: false };
+  const timer = setTimeout(() => {
+    state.timedOut = true;
+    controller.abort(new Error("upstream timeout"));
+  }, timeoutMs);
+  timer.unref?.();
+  const onClose = () => {
+    if (!response.writableEnded) {
+      state.clientGone = true;
+      controller.abort(new Error("client disconnected"));
+    }
+  };
+  response.once("close", onClose);
+  return {
+    signal: controller.signal,
+    state,
+    cleanup() {
+      clearTimeout(timer);
+      response.removeListener("close", onClose);
+    },
+  };
+}
+function proxyTimeoutMs(method, target) {
+  const kind = uploadRouteKind(method, target);
+  if (kind === "kyc") return 180_000;
+  if (kind === "image") return 90_000;
+  if (method === "POST" && target.split("?")[0] === "/api/v1/seller/products/bulk") {
+    return 60_000;
+  }
+  return 30_000;
+}
 // Loop 29 round 2 (E7 P2-1, frontend half): who may speak for the
 // real client IP via `CF-Connecting-IP` / `X-Forwarded-For`?
 //
@@ -737,6 +815,8 @@ async function proxyUpload(request, response, path) {
     return;
   }
   let upstream;
+  let uploadBody = null;
+  const gate = upstreamSignal(request, response, 30_000);
   try {
     const uploadHeaders = {
       ...(request.headers["if-none-match"]
@@ -769,11 +849,18 @@ async function proxyUpload(request, response, path) {
           ? "GET"
           : request.method,
       headers: uploadHeaders,
+      signal: gate.signal,
     });
+    // Read the body inside the same timeout/disconnect gate: a
+    // backend that sends headers then stalls must not hang here.
+    if (!(request.method === "HEAD" && !request.headers.range)) {
+      uploadBody = Buffer.from(await upstream.arrayBuffer());
+    }
   } catch {
-    const body = "Backend unavailable";
+    if (gate.state.clientGone || response.destroyed) return;
+    const body = gate.state.timedOut ? "Backend timed out" : "Backend unavailable";
     response
-      .writeHead(502, {
+      .writeHead(gate.state.timedOut ? 504 : 502, {
         ...baseHeaders,
         "Content-Type": "text/plain; charset=utf-8",
         "Content-Length": Buffer.byteLength(body),
@@ -781,6 +868,8 @@ async function proxyUpload(request, response, path) {
       })
       .end(body);
     return;
+  } finally {
+    gate.cleanup();
   }
   if (upstream.status === 404) {
     await sendNotFound(request, response, null, path);
@@ -841,7 +930,7 @@ async function proxyUpload(request, response, path) {
     response.writeHead(upstream.status, headers).end();
     return;
   }
-  const body = Buffer.from(await upstream.arrayBuffer());
+  const body = uploadBody ?? Buffer.alloc(0);
   if (upstream.status === 200) {
     // Loop 30 (fix-server): slice the buffered upload for a valid
     // single range (206), answer 416 past EOF, and fall through
@@ -1102,7 +1191,7 @@ async function proxyApi(request, response, target) {
 // Only TRACE: CONNECT never reaches the request handler (node
 // emits `connect`), and no other method needs this path. Returns
 // the fetch-Response shape proxyApiBuffered consumes.
-function fetchTraceUpstream(target, headers, body) {
+function fetchTraceUpstream(target, headers, body, signal) {
   return new Promise((resolvePromise, rejectPromise) => {
     const url = new URL(`${backendUrl}${target}`);
     const upstreamRequest = httpRequest(
@@ -1150,6 +1239,12 @@ function fetchTraceUpstream(target, headers, body) {
     upstreamRequest.on("timeout", () =>
       upstreamRequest.destroy(new Error("backend TRACE timed out")),
     );
+    if (signal) {
+      const onAbort = () =>
+        upstreamRequest.destroy(new Error("upstream aborted"));
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
     upstreamRequest.on("error", rejectPromise);
     if (body && body.length) upstreamRequest.write(body);
     upstreamRequest.end();
@@ -1193,12 +1288,17 @@ async function proxyApiBuffered(
   }
   const body = read.body;
   let upstream;
+  let payload;
+  const gate = upstreamSignal(
+    request,
+    response,
+    proxyTimeoutMs(request.method, target),
+  );
   let clientIfNoneMatch;
   let handleInmLocally = false;
   try {
-    const headers = { ...request.headers };
+    const headers = stripHopByHopHeaders({ ...request.headers });
     delete headers.host;
-    delete headers.connection;
     delete headers["content-length"];
     // FX4 (full scan 2026-12-06, P0-2): forward the real client IP
     // so the backend's per-IP rate limits are per-user, not one
@@ -1215,7 +1315,6 @@ async function proxyApiBuffered(
     // transfer-encoding header with a buffered (empty) body makes
     // undici fetch throw, which the catch below turns into a 502.
     // Strip it: fetch sets Content-Length from the buffered body.
-    delete headers["transfer-encoding"];
     // Council Loop 26 (E8 P3): always fetch identity from the
     // backend and gzip here for clients that accept it. Forwarding
     // the client's Accept-Encoding would leave double-gzip /
@@ -1262,11 +1361,12 @@ async function proxyApiBuffered(
     // the GET they describe.
     upstream =
       request.method === "TRACE"
-        ? await fetchTraceUpstream(target, headers, body)
+        ? await fetchTraceUpstream(target, headers, body, gate.signal)
         : await fetch(`${backendUrl}${target}`, {
             method: request.method === "HEAD" ? "GET" : request.method,
             headers,
             body,
+            signal: gate.signal,
             // Affiliate Center: the track endpoint answers 302 +
             // Set-Cookie to the product page. Following it here
             // fetched /commerce.html from the backend (404 JSON)
@@ -1274,10 +1374,18 @@ async function proxyApiBuffered(
             // upstream redirects — pass 3xx through below.
             redirect: "manual",
           });
+    // Body read under the same gate (headers-then-stall backend).
+    payload = Buffer.from(await upstream.arrayBuffer());
   } catch {
-    const text = "Backend unavailable";
+    if (gate.state.clientGone || response.destroyed) return;
+    logEvent("error", "proxy_upstream_failed", {
+      method: request.method,
+      path: target.split("?")[0],
+      timedOut: gate.state.timedOut,
+    });
+    const text = gate.state.timedOut ? "Backend timed out" : "Backend unavailable";
     response
-      .writeHead(502, {
+      .writeHead(gate.state.timedOut ? 504 : 502, {
         ...baseHeaders,
         "Content-Type": "text/plain; charset=utf-8",
         "Content-Length": Buffer.byteLength(text),
@@ -1288,8 +1396,9 @@ async function proxyApiBuffered(
       })
       .end(text);
     return;
+  } finally {
+    gate.cleanup();
   }
-  const payload = Buffer.from(await upstream.arrayBuffer());
   const upstreamContentType = upstream.headers.get("content-type");
   const contentType = upstreamContentType ?? "application/json";
   const headers = {
@@ -1955,16 +2064,22 @@ const jsStringLiteral = (value) =>
   escapeForInlineScript(JSON.stringify(String(value)));
 const jsonForInlineScript = (value) =>
   escapeForInlineScript(JSON.stringify(value));
-// Rewrite one head tag in place. Patterns anchor on the tag name +
+// Rewrite one head tag in place, or INSERT it before </head>
+// when the shell ships none. Patterns anchor on the tag name +
 // identifying attribute so comment prose mentioning e.g.
-// robots=noindex can never match; a missing tag is left missing
-// (the head script creates what it needs) rather than invented.
+// robots=noindex can never match. Scan 2026-12-18 P1 #25: the
+// 5 legal + 25 /w/ shells ship NO canonical/OG/Twitter/hreflang
+// tags at all, so replace-only injection silently no-oped and
+// those pages served with none of them. An empty replacement
+// (tag removal) never inserts.
 function setHeadTag(html, pattern, replacement) {
   // Loop 32 audit: a string replacement interprets $&, $', $` in
   // the REPLACEMENT — an entity name containing "$'" would splice
   // the rest of the document into the title/meta. Function
   // replacer inserts the replacement literally.
-  return pattern.test(html) ? html.replace(pattern, () => replacement) : html;
+  if (pattern.test(html)) return html.replace(pattern, () => replacement);
+  if (!replacement || !html.includes("</head>")) return html;
+  return html.replace("</head>", () => `    ${replacement}\n  </head>`);
 }
 const metaTag = (attr, name, content) =>
   `<meta ${attr}="${name}" content="${escapeAttr(content)}" />`;
@@ -1990,6 +2105,19 @@ const stripCatalogueProvenance = (value) =>
     .trim();
 function injectSharedMeta(html, origin, bn) {
   let out = html;
+  // Shells with no OG block at all (legal//w/, P1 #25) get the
+  // baseline og:type/site_name here; product pages overwrite
+  // og:type=product after this runs.
+  out = setHeadTag(
+    out,
+    /<meta[^>]*property="og:type"[^>]*>/,
+    metaTag("property", "og:type", "website"),
+  );
+  out = setHeadTag(
+    out,
+    /<meta[^>]*property="og:site_name"[^>]*>/,
+    metaTag("property", "og:site_name", "Nook Market"),
+  );
   // Council Loop 34 (E5 P2): real 1200x630 share image
   // (public/icons/og-image.png, brand orange + white Nook
   // wordmark) instead of the 32px favicon every share preview
@@ -2080,6 +2208,16 @@ function injectSharedMeta(html, origin, bn) {
     out,
     /<meta[^>]*property="og:locale:alternate"[^>]*>/,
     metaTag("property", "og:locale:alternate", bn ? "en_US" : "bn_BD"),
+  );
+  // Scan 2026-12-18 (SEO P3): the static WebSite JSON-LD carries
+  // a SearchAction whose target (view=search&q=…) is a noindex
+  // search-results URL — advertising a sitelinks searchbox that
+  // lands on a deindexed duplicate. Strip potentialAction
+  // server-side (index/commerce HTML is not owned here); restore
+  // it only pointing at an indexable search surface.
+  out = out.replace(
+    /,\"potentialAction\":\{\"@type\":\"SearchAction\",\"target\":\{.*?\},\"query-input\":\"[^\"]*\"\}/,
+    "",
   );
   // Council Loop 33 (E5-33-2): the 5 legal shells ship no
   // manifest link (138/143 sitemap URLs had one). Inject the
@@ -2516,7 +2654,7 @@ const META_ALIAS_DEPARTMENTS = {
 // is proven by the shipped data, so a transient backend outage
 // must not deindex stocked pages or drop them from the sitemap.
 let deptCatalogCache = { expires: 0, data: null };
-async function loadDeptCatalog() {
+async function loadDeptCatalog(timeoutMs = 800) {
   if (deptCatalogCache.data && deptCatalogCache.expires > Date.now()) {
     return deptCatalogCache.data;
   }
@@ -2525,7 +2663,7 @@ async function loadDeptCatalog() {
   }
   try {
     const response = await fetch(`${backendUrl}/api/v1/departments`, {
-      signal: AbortSignal.timeout(800),
+      signal: AbortSignal.timeout(timeoutMs),
       headers: { Accept: "application/json" },
     });
     if (response.status !== 200) throw new Error("departments status");
@@ -2573,7 +2711,11 @@ function deptIsEmpty(catalog, slug) {
     return total === 0;
   }
   const row = catalog.get(slug);
-  return row ? row.count === 0 : null;
+  // A loaded catalog (>=40 departments, enforced on load) that
+  // has no row for this slug proves it holds no stocked
+  // products — treat as empty, not unknown. Fail-open null is
+  // only for "catalog itself unavailable" (above).
+  return row ? row.count === 0 : true;
 }
 // Mirror of discovery.js slugSub (sub id form: & -> and).
 const slugSubName = (name) =>
@@ -2628,6 +2770,7 @@ function subIsKnown(departments, catalog, deptSlug, subRaw) {
 // min, bogus 1 min, backend error 15 s); any error/timeout is
 // fail-closed noindex for that param view, never indexable.
 const entityCache = new Map();
+const entityInflight = new Map();
 async function verifyEntity(kind, id) {
   if (!id || id.length > 128 || /[\s/\\?#]/.test(id)) {
     return { state: "bogus", name: null };
@@ -2635,6 +2778,16 @@ async function verifyEntity(kind, id) {
   const key = `${kind}:${id}`;
   const cached = entityCache.get(key);
   if (cached && cached.expires > Date.now()) return cached.verdict;
+  // Single-flight: concurrent hits on one bogus/valid entity
+  // share one backend check instead of stampeding it.
+  if (entityInflight.has(key)) return entityInflight.get(key);
+  const promise = verifyEntityUncached(kind, id, key).finally(() =>
+    entityInflight.delete(key),
+  );
+  entityInflight.set(key, promise);
+  return promise;
+}
+async function verifyEntityUncached(kind, id, key) {
   let verdict;
   try {
     const response = await fetch(
@@ -2649,6 +2802,12 @@ async function verifyEntity(kind, id) {
           ? {
               state: "valid",
               name: name.trim(),
+              // Store canonical identity (slug form) so id- and
+              // slug-spelled store URLs canonicalise to one URL.
+              slug:
+                typeof body.data.slug === "string" && /^[\w-]+$/.test(body.data.slug)
+                  ? body.data.slug
+                  : null,
               // Loop 35 (E5 P2): product fields for the Product
               // JSON-LD / og:type / og:image head injection.
               // Raw backend values; validated at injection time.
@@ -2686,7 +2845,7 @@ async function verifyEntity(kind, id) {
       (verdict.state === "valid"
         ? 300_000
         : verdict.state === "bogus"
-          ? 60_000
+          ? 600_000 /* negative cache 10m: bogus-slug repeats stay free */
           : 15_000),
   });
   return verdict;
@@ -2715,10 +2874,37 @@ const PRODUCT_UUID_TAIL =
 // "bogus" only when every candidate is proven absent; a backend
 // error on any candidate downgrades to "error" (fail-closed
 // noindex shell, never a hard 404 for a maybe-real product).
+const productSegmentCache = new Map();
+const productSegmentInflight = new Map();
 async function resolveProductSegment(segment) {
   if (!segment || segment.length > 220) {
     return { id: null, verdict: { state: "bogus", name: null } };
   }
+  const cached = productSegmentCache.get(segment);
+  if (cached && cached.expires > Date.now()) return cached.result;
+  if (productSegmentInflight.has(segment)) {
+    return productSegmentInflight.get(segment);
+  }
+  const promise = resolveProductSegmentUncached(segment)
+    .then((result) => {
+      if (productSegmentCache.size >= 500) productSegmentCache.clear();
+      productSegmentCache.set(segment, {
+        result,
+        expires:
+          Date.now() +
+          (result.verdict.state === "valid"
+            ? 300_000
+            : result.verdict.state === "bogus"
+              ? 600_000
+              : 15_000),
+      });
+      return result;
+    })
+    .finally(() => productSegmentInflight.delete(segment));
+  productSegmentInflight.set(segment, promise);
+  return promise;
+}
+async function resolveProductSegmentUncached(segment) {
   const uuid = segment.match(PRODUCT_UUID_TAIL)?.[1];
   let candidates;
   if (uuid) {
@@ -2734,11 +2920,23 @@ async function resolveProductSegment(segment) {
       candidates.push(parts.slice(-take).join("-"));
     }
   }
+  // Scan 2026-12-18 (Node P2): candidates were probed
+  // SEQUENTIALLY at an 800 ms timeout each — one bogus slug
+  // parked the request ~6.4 s and amplified into 8 backend
+  // hits, repeatable at will. Probe in parallel (loopback
+  // SQLite; each verdict is cached/single-flighted above) so
+  // worst case is one timeout, and the segment-level negative
+  // cache makes repeats free for 10 min. Shortest-suffix-first
+  // priority is preserved when several candidates are valid.
+  const verdicts = await Promise.all(
+    candidates.map((id) => verifyEntity("product", id)),
+  );
   let sawError = false;
-  for (const id of candidates) {
-    const verdict = await verifyEntity("product", id);
-    if (verdict.state === "valid") return { id, verdict };
-    if (verdict.state === "error") sawError = true;
+  for (let i = 0; i < candidates.length; i += 1) {
+    if (verdicts[i].state === "valid") {
+      return { id: candidates[i], verdict: verdicts[i] };
+    }
+    if (verdicts[i].state === "error") sawError = true;
   }
   return {
     id: candidates[candidates.length - 1] ?? null,
@@ -3026,10 +3224,19 @@ async function injectCommerceMeta(html, request, url) {
     view === "product" && entity?.state === "valid" && url.searchParams.get("id")
       ? productPath(entity.name, url.searchParams.get("id"))
       : null;
+  // Scan 2026-12-18 (SEO P2): store id- and slug-spellings were
+  // both self-canonical indexable duplicates. A backend-proven
+  // store canonicalises to the slug form (the sitemap form)
+  // whichever spelling was requested.
+  const storeBase =
+    view === "store" && entity?.state === "valid" && entity.slug
+      ? `/commerce.html?view=store&slug=${encodeURIComponent(entity.slug)}`
+      : null;
   const base =
     view === "superdeals"
       ? "/?department=deals"
       : (productBase ??
+        storeBase ??
         deptCanonicalBase ??
         `/commerce.html${keep.length ? `?${keep.join("&")}` : ""}`);
   const withLang = (lang) =>
@@ -3251,6 +3458,17 @@ async function injectCommerceMeta(html, request, url) {
       () =>
         'var base = "/commerce.html" + (keep.length ? "?" + keep.join("&") : "");' +
         `\n            if (view === "product" && q.get("id") === ${jsStringLiteral(url.searchParams.get("id"))} && location.pathname.indexOf("/product/") === 0) base = ${jsStringLiteral(productBase)};`,
+    );
+  }
+  if (storeBase) {
+    // Rendered half: syncMeta's keep-list would re-mint the
+    // id-spelling canonical pre-paint. Pin the slug base for
+    // THIS store only (live-query condition).
+    out = out.replace(
+      'var base = "/commerce.html" + (keep.length ? "?" + keep.join("&") : "");',
+      () =>
+        'var base = "/commerce.html" + (keep.length ? "?" + keep.join("&") : "");' +
+        `\n            if (view === "store" && (q.get("id") || q.get("slug")) === ${jsStringLiteral(url.searchParams.get("id") || url.searchParams.get("slug"))}) base = ${jsStringLiteral(storeBase)};`,
     );
   }
   if (
@@ -3640,6 +3858,69 @@ async function injectCommerceMeta(html, request, url) {
       /(<main id="suite-main"[^>]*>)[\s\S]*?(<\/main>)/,
       (match, open, close) => `${open}${ssr}${close}`,
     );
+  } else if (!noindex && !gated) {
+    // Scan 2026-12-18 P1 #27 (SSR basics): product / store /
+    // department / wholesale-cat / help / indexable views
+    // shipped a loading skeleton with no initial H1 — 73/90
+    // sitemap pages. Inject the same heading + summary the
+    // client renders (entity/department/article names and the
+    // meta title/description already computed above) into
+    // #suite-main; suite paint replaces it, so JS readers see
+    // no duplicate and non-JS crawlers get a real H1 + text.
+    // Bogus/gated/filtered (noindex) views keep the skeleton.
+    const escText = (value) => escapeAttr(value);
+    let h1 = null;
+    let summary = desc;
+    let extra = "";
+    if (entity?.state === "valid" && entity.name) {
+      h1 = entity.name;
+      if (view === "product" && entity.product) {
+        const price = Number(entity.product.price);
+        const bits = [];
+        if (Number.isFinite(price) && price >= 0) {
+          bits.push(`<p>${bn ? "দাম" : "Price"}: ৳${escText(price.toLocaleString("en-US"))}</p>`);
+        }
+        if (typeof entity.product.brand === "string" && entity.product.brand.trim()) {
+          bits.push(`<p>${bn ? "ব্র্যান্ড" : "Brand"}: ${escText(entity.product.brand.trim())}</p>`);
+        }
+        const body =
+          typeof entity.product.description === "string"
+            ? stripCatalogueProvenance(entity.product.description).slice(0, 1000)
+            : "";
+        if (body) bits.push(`<p>${escText(body)}</p>`);
+        extra = bits.join("");
+      } else if (view === "help") {
+        const article = (await loadMetaData()).articles.get(
+          url.searchParams.get("article"),
+        );
+        const body = stripHtmlText(
+          bn ? (article?.bodyBn ?? article?.body ?? "") : (article?.body ?? ""),
+        ).slice(0, 2000);
+        if (body) extra = `<p>${escText(body)}</p>`;
+      }
+    } else if (deptInfo) {
+      const name = bn ? deptInfo.bn : deptInfo.en;
+      h1 =
+        view === "department"
+          ? name
+          : bn
+            ? `${name} পাইকারি`
+            : `${name} Wholesale`;
+    } else if (META_TITLE[view]) {
+      h1 = META_TITLE[view][bn ? 1 : 0];
+    } else if (view === "help") {
+      h1 = bn ? "সহায়তা কেন্দ্র" : "Help Center";
+    }
+    if (h1) {
+      const ssr =
+        `<div class="suite-heading"><div><h1>${escText(h1)}</h1>` +
+        (summary ? `<p>${escText(summary)}</p>` : "") +
+        `</div></div>${extra ? `<div class="policy-body">${extra}</div>` : ""}`;
+      out = out.replace(
+        /(<main id="suite-main"[^>]*>)[\s\S]*?(<\/main>)/,
+        (match, open, close) => `${open}${ssr}${close}`,
+      );
+    }
   }
   return out;
 }
@@ -3766,6 +4047,17 @@ async function injectHomeMeta(html, request, url) {
       bn ? titleBn : titleEn,
       bn ? descBn : descEn,
     );
+    // SSR basics (P1 #27): a department landing's initial H1 was
+    // the generic hero ("Big Sale, daily deals"), not the
+    // department. Stamp the department name server-side; the
+    // client catalogue heading renders the same name.
+    if (!deptEmpty) {
+      out = out.replace(
+        /<h1 class="sale-hero-headline" id="page-title">[\s\S]*?<\/h1>/,
+        () =>
+          `<h1 class="sale-hero-headline" id="page-title"><span>${escapeAttr(bn ? dept.bn : dept.en)}</span></h1>`,
+      );
+    }
     if (patched) {
       // Rendered parity: the head script recomputes canonical
       // from lang alone and swaps generic BN meta in for stored-
@@ -3987,7 +4279,68 @@ async function injectShellMeta(html, servedPath, request, url) {
       if (descMatch) bnDesc = jsString(descMatch[1]);
       if (titleMatch) bnTitle = jsString(titleMatch[1]);
     }
+    // Scan 2026-12-18 P1 #26: the shipped legal//w/ shells
+    // contain NO bnDesc/wMeta literals to extract (verified:
+    // zero matches in all 30 files), so ?lang=bn served the
+    // English title/description. Fall back to real BN copy:
+    // legal titles are the store-language.js dictionary strings
+    // for these exact EN titles; /w/ titles derive from the
+    // department BN name in the same meta data the page uses.
+    if (!bnTitle || !bnDesc) {
+      const LEGAL_BN = {
+        "/privacy.html": [
+          "গোপনীয়তা নীতি — Nook Market",
+          "Nook Market গোপনীয়তা নীতি — Nook কোন তথ্য সংরক্ষণ করে, কী কখনো বিক্রি করে না এবং কীভাবে আপনার তথ্য মুছবেন।",
+        ],
+        "/terms.html": [
+          "ব্যবহারের শর্তাবলি — Nook Market",
+          "Nook Market ব্যবহারের শর্তাবলি — বাংলাদেশের এই মার্কেটপ্লেস ব্যবহারের নিয়ম ও শর্ত।",
+        ],
+        "/seller-terms.html": [
+          "বিক্রেতার শর্তাবলি — Nook Market",
+          "Nook Market বিক্রেতার শর্তাবলি — Nook Market-এ বিক্রি করার নিয়ম, ফি ও দায়িত্ব।",
+        ],
+        "/shipping.html": [
+          "ডেলিভারি নীতি — Nook Market",
+          "Nook Market ডেলিভারি নীতি — বাংলাদেশে ডেলিভারির সময়, চার্জ ও ক্যাশ অন ডেলিভারি।",
+        ],
+        "/accessibility.html": [
+          "অ্যাক্সেসিবিলিটি — Nook Market",
+          "Nook Market অ্যাক্সেসিবিলিটি — সবার জন্য Nook Market ব্যবহারযোগ্য করার আমাদের প্রতিশ্রুতি।",
+        ],
+      };
+      if (LEGAL_BN[servedPath]) {
+        bnTitle = bnTitle ?? LEGAL_BN[servedPath][0];
+        bnDesc = bnDesc ?? LEGAL_BN[servedPath][1];
+      } else {
+        const slug = servedPath.match(/^\/w\/wholesale-([\w-]+)\.html$/)?.[1];
+        const dept = slug
+          ? (await loadMetaData()).departments.get(slug)
+          : null;
+        if (dept) {
+          bnTitle = bnTitle ?? `${dept.bn} পাইকারি · নুক মার্কেট`;
+          bnDesc =
+            bnDesc ??
+            `${dept.bn} পাইকারি Nook Market-এ — বাংলাদেশের জন্য ভলিউম দাম ও সরবরাহকারীদের তালিকা। দাম টাকায় (BDT) দেখানো হয়।`;
+        }
+      }
+    }
     out = setTitleAndDesc(out, bnTitle, bnDesc);
+  } else {
+    // EN: shells ship <title> + description but no og:* — mirror
+    // them into og:title/og:description (inserted by
+    // setTitleAndDesc/setHeadTag when absent, P1 #25).
+    const enTitle = out.match(/<title>([^<]*)<\/title>/)?.[1] ?? null;
+    const enDesc =
+      out.match(/<meta[^>]*name="description"[^>]*content="([^"]*)"/)?.[1] ??
+      out.match(/<meta[^>]*content="([^"]*)"[^>]*name="description"/)?.[1] ??
+      null;
+    const decode = (value) =>
+      value
+        ?.replaceAll("&amp;", "&")
+        .replaceAll("&quot;", '"')
+        .replaceAll("&#39;", "'");
+    out = setTitleAndDesc(out, decode(enTitle), decode(enDesc));
   }
   // Loop 32 round2: /w/wholesale-<dept>.html for an empty
   // department gets the same verdict as the department landing
@@ -4167,7 +4520,7 @@ async function loadAffiliateShop(slug) {
   }
   if (affiliateShopCache.size >= 500) affiliateShopCache.clear();
   affiliateShopCache.set(slug, {
-    expires: Date.now() + (data ? 60_000 : 15_000),
+    expires: Date.now() + (data ? 60_000 : 300_000),
     data,
   });
   return data;
@@ -4469,11 +4822,17 @@ async function loadSitemapCatalogUncached() {
         .map((row) => ({
           id: String(row.id),
           name: typeof row.name === "string" ? row.name : "",
-          lastmod:
-            typeof row.created_at === "string" &&
-            /^\d{4}-\d{2}-\d{2}/.test(row.created_at)
-              ? row.created_at.slice(0, 10)
-              : null,
+          lastmod: (() => {
+            const stamp =
+              typeof row.updated_at === "string" &&
+              /^\d{4}-\d{2}-\d{2}/.test(row.updated_at)
+                ? row.updated_at
+                : typeof row.created_at === "string" &&
+                    /^\d{4}-\d{2}-\d{2}/.test(row.created_at)
+                  ? row.created_at
+                  : null;
+            return stamp ? stamp.slice(0, 10) : null;
+          })(),
         })),
       stores: stores
         .filter(
@@ -4484,7 +4843,20 @@ async function loadSitemapCatalogUncached() {
             String(row.slug) !== "demo-store" &&
             (Number(row.product_count) || 0) > 0,
         )
-        .map((row) => String(row.slug)),
+        .map((row) => ({
+          slug: String(row.slug),
+          lastmod: (() => {
+            const stamp =
+              typeof row.updated_at === "string" &&
+              /^\d{4}-\d{2}-\d{2}/.test(row.updated_at)
+                ? row.updated_at
+                : typeof row.created_at === "string" &&
+                    /^\d{4}-\d{2}-\d{2}/.test(row.created_at)
+                  ? row.created_at
+                  : null;
+            return stamp ? stamp.slice(0, 10) : null;
+          })(),
+        })),
       affiliateShops,
     };
     sitemapCatalogCache = { expires: Date.now() + 300_000, data };
@@ -4518,13 +4890,55 @@ async function buildSitemap(origin, info) {
     // time the listed URL set actually changed — rather than
     // inventing per-page dates or claiming "today" on every fetch.
     const lastmod = info.mtime.toISOString().slice(0, 10);
-    const withLastmod = raw.replace(
-      /<url>([\s\S]*?)<\/url>/g,
-      (entry, inner) =>
-        inner.includes("<lastmod>")
-          ? entry
-          : `<url>${inner.replace("</loc>", `</loc><lastmod>${lastmod}</lastmod>`)}</url>`,
-    );
+    // Scan 2026-12-18 (SEO P3): every template entry carried the
+    // sitemap template's own mtime as lastmod — stale/wrong for
+    // pages edited since. Stamp each entry with the mtime of
+    // the file that actually serves it (legal//w/ shell, home,
+    // commerce shell); department landings use taxonomy.js,
+    // the data that defines them. Unknown shapes keep the
+    // template date rather than inventing one.
+    const fileMtimeCache = new Map();
+    const fileLastmod = async (rel) => {
+      if (!fileMtimeCache.has(rel)) {
+        try {
+          const fileInfo = await stat(resolve(root, rel));
+          fileMtimeCache.set(rel, fileInfo.mtime.toISOString().slice(0, 10));
+        } catch {
+          fileMtimeCache.set(rel, lastmod);
+        }
+      }
+      return fileMtimeCache.get(rel);
+    };
+    const locLastmod = async (loc) => {
+      const pathOnly = loc
+        .replace(/^https?:\/\/[^/]+/, "")
+        .split("?")[0];
+      if (/[?&]department=/.test(loc)) {
+        return fileLastmod("market-assets/taxonomy.js");
+      }
+      if (pathOnly === "/" || pathOnly === "") return fileLastmod("index.html");
+      if (pathOnly === "/commerce.html") return fileLastmod("commerce.html");
+      if (/^\/(?:w\/)?[\w-]+\.html$/.test(pathOnly)) {
+        return fileLastmod(pathOnly.slice(1));
+      }
+      return lastmod;
+    };
+    let withLastmod = "";
+    {
+      const entries = raw.split(/(?=<url>)/);
+      for (const chunk of entries) {
+        const loc = chunk.match(/<loc>([^<]*)<\/loc>/)?.[1];
+        if (!loc || chunk.includes("<lastmod>")) {
+          withLastmod += chunk;
+          continue;
+        }
+        const date = await locLastmod(loc);
+        withLastmod += chunk.replace(
+          "</loc>",
+          `</loc><lastmod>${date}</lastmod>`,
+        );
+      }
+    }
     // Council Loop 31 (E5-31-6): the template omits indexable
     // URLs the server now proves distinct — every help article,
     // seller-register, and department=motorcycles (a real
@@ -4538,7 +4952,7 @@ async function buildSitemap(origin, info) {
     // leave it, department and /w/ wholesale locs alike, until
     // stocked. Unknown stock keeps the loc (fail open).
     const { departments, articles } = await loadMetaData();
-    const catalog = await loadDeptCatalog();
+    const catalog = await loadDeptCatalog(3000);
     const sitemapCatalog = await loadSitemapCatalog();
     const stocked = (slug) => deptIsEmpty(catalog, slug) !== true;
     const pruned = withLastmod.replace(
@@ -4565,6 +4979,14 @@ async function buildSitemap(origin, info) {
         if (
           sitemapCatalog?.products?.length &&
           /view=product(?:&|&amp;)/.test(loc)
+        ) {
+          return "";
+        }
+        // Store id-spelling duplicates the slug canonical
+        // (re-added from the catalogue below).
+        if (
+          sitemapCatalog?.stores?.length &&
+          /view=store(?:&|&amp;)id=/.test(loc)
         ) {
           return "";
         }
@@ -4675,17 +5097,29 @@ async function buildSitemap(origin, info) {
           shop.lastmod ?? lastmod,
         );
       }
-      for (const slug of sitemapCatalog.stores) {
+      for (const store of sitemapCatalog.stores) {
         extra(
-          `/commerce.html?view=store&slug=${encodeURIComponent(slug)}`,
+          `/commerce.html?view=store&slug=${encodeURIComponent(store.slug)}`,
           "weekly",
           "0.6",
+          store.lastmod ?? lastmod,
         );
       }
     }
-    const completed = extras.length
+    const merged = extras.length
       ? pruned.replace("</urlset>", () => `${extras.join("\n")}\n</urlset>`)
       : pruned;
+    // Dedupe by <loc> (template + generated overlap): first wins.
+    const seenLocs = new Set();
+    const completed = merged.replace(
+      /\s*<url>[\s\S]*?<\/url>/g,
+      (entry) => {
+        const loc = entry.match(/<loc>([^<]*)<\/loc>/)?.[1] ?? "";
+        if (!loc || seenLocs.has(loc)) return loc ? "" : entry;
+        seenLocs.add(loc);
+        return entry;
+      },
+    );
     return Buffer.from(completed.replaceAll("http://localhost:3000", origin));
 }
 function sendSitemapEntry(request, response, entry) {
@@ -5033,7 +5467,7 @@ function sendApiRouteNotFound(request, response, target) {
 const isDoubleSlashApiPath = (candidate) =>
   /^\/\/+api(?:\/|$)/i.test(candidate);
 
-createServer(async (request, response) => {
+async function handleRequest(request, response) {
   // Loop 28: check the RAW target before URL parsing turns
   // `//api/…` into host=`api` (see sendApiRouteNotFound).
   if (isDoubleSlashApiPath((request.url ?? "").split("?")[0])) {
@@ -5194,6 +5628,31 @@ createServer(async (request, response) => {
     return;
   }
   try {
+    // Scan 2026-12-18 (Node P2): portal isolation was root-only —
+    // /admin.html served 200 on the main host. The admin shell is
+    // served ONLY on the admin (dot/hyphen) subdomains; loopback
+    // stays allowed for local dev. Every other public host gets
+    // the plain branded 404, exactly like a missing page.
+    {
+      const host = (request.headers.host ?? "")
+        .trim()
+        .toLowerCase()
+        .split(":")[0]
+        .replace(/\.$/, "");
+      const adminHost =
+        host === "admin.nook.npcautomators.com" ||
+        host === "admin-nook.npcautomators.com";
+      const loopbackHost =
+        host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+      if (
+        (path === "/admin.html" || path === "/admin") &&
+        !adminHost &&
+        !loopbackHost
+      ) {
+        await sendNotFound(request, response, url, path);
+        return;
+      }
+    }
     // FIX-B1 redirects (see sendRedirect): short help/policy URLs
     // land on the matching commerce view instead of 404ing.
     if (path === "/help") {
@@ -5645,11 +6104,107 @@ createServer(async (request, response) => {
     createReadStream(file)
       .on("error", () => response.destroy())
       .pipe(response);
-  } catch {
-    // stat() throws for a missing file — that is the normal 404 path.
-    await sendNotFound(request, response, url, path);
+  } catch (error) {
+    // stat() throws for a missing file — that is the normal 404
+    // path. Anything else is logged (pathname only) and still
+    // answered as 404/500 below rather than crashing the process.
+    if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") {
+      logEvent("error", "static_handler_failed", {
+        method: request.method,
+        path,
+        error: String(error?.message ?? error).slice(0, 200),
+      });
+    }
+    if (!response.headersSent && !response.destroyed) {
+      await sendNotFound(request, response, url, path);
+    } else if (!response.writableEnded) {
+      response.destroy();
+    }
   }
-}).listen(port, "127.0.0.1", () =>
+}
+// Scan 2026-12-18 (Node P2): no top-level handler catch — one
+// backend abort / unexpected throw outside the static try (API
+// proxy, meta injection, sitemap) crashed the whole frontend.
+// Every request now funnels through this catch: log pathname
+// only, answer 500 if nothing was sent, never take the process
+// down for one request.
+const server = createServer((request, response) => {
+  const startedAt = Date.now();
+  response.once("finish", () => {
+    if (response.statusCode >= 500) {
+      logEvent("error", "request_5xx", {
+        method: request.method,
+        path: (request.url ?? "").split("?")[0].slice(0, 200),
+        status: response.statusCode,
+        ms: Date.now() - startedAt,
+      });
+    }
+  });
+  handleRequest(request, response).catch((error) => {
+    logEvent("error", "handler_failed", {
+      method: request.method,
+      path: (request.url ?? "").split("?")[0].slice(0, 200),
+      error: String(error?.message ?? error).slice(0, 200),
+    });
+    if (!response.headersSent && !response.destroyed) {
+      const body = "Internal server error";
+      response
+        .writeHead(500, {
+          ...baseHeaders,
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Security-Policy": STATIC_CSP,
+          "Content-Length": Buffer.byteLength(body),
+          "Cache-Control": "no-store",
+        })
+        .end(request.method === "HEAD" ? undefined : body);
+    } else if (!response.writableEnded) {
+      response.destroy();
+    }
+  });
+});
+// Slow-loris bounds: headers must complete in 30 s; a whole
+// request (incl. the 150 s KYC upload read deadline) in 300 s.
+server.headersTimeout = 30_000;
+server.requestTimeout = 300_000;
+server.keepAliveTimeout = 5_000;
+server.on("clientError", (error, socket) => {
+  logEvent("error", "client_error", {
+    error: String(error?.message ?? error).slice(0, 200),
+  });
+  if (socket.writable) {
+    socket.end("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+  } else {
+    socket.destroy();
+  }
+});
+process.on("unhandledRejection", (reason) => {
+  logEvent("error", "unhandled_rejection", {
+    error: String(reason?.message ?? reason).slice(0, 200),
+  });
+});
+// Graceful shutdown: stop accepting, drain in-flight requests,
+// force-exit after 10 s so the watchdog restart is never blocked
+// by a parked socket. SIGTERM is what pkill/systemd send.
+let shuttingDown = false;
+function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logEvent("info", "shutdown_started", { signal });
+  const force = setTimeout(() => {
+    logEvent("error", "shutdown_forced", { signal });
+    process.exit(1);
+  }, 10_000);
+  force.unref?.();
+  server.close(() => {
+    clearTimeout(force);
+    logEvent("info", "shutdown_complete", { signal });
+    process.exit(0);
+  });
+  server.closeIdleConnections?.();
+}
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+server.listen(port, "127.0.0.1", () =>
   console.log(
     `Nook is live at http://localhost:${port} (trusted proxy peers for forwarded client IP: ${trustProxy.describe})`,
   ),
