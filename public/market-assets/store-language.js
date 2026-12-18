@@ -1259,9 +1259,6 @@ const labels = {
   "By phone number": "ফোন নম্বর দিয়ে",
   "By order information": "অর্ডারের তথ্য দিয়ে",
   "Choose how to find your account:": "আপনার অ্যাকাউন্ট কীভাবে খুঁজবেন তা বেছে নিন:",
-  "Password reset is not available yet: Nook's email service sends admin sign-in codes, but it is not wired up for password-reset email, so no reset email can be sent.": "পাসওয়ার্ড রিসেট এখনো চালু হয়নি: Nook-এর ইমেইল সেবা অ্যাডমিন সাইন-ইন কোড পাঠালেও পাসওয়ার্ড-রিসেট ইমেইলের জন্য তা যুক্ত করা হয়নি, তাই কোনো রিসেট ইমেইল পাঠানো যাবে না।",
-  "There is no phone-based recovery. Password reset is not available yet either — Nook's email service sends admin sign-in codes only, so no recovery code is sent.": "ফোন দিয়ে অ্যাকাউন্ট ফেরত পাওয়ার কোনো উপায় নেই। পাসওয়ার্ড রিসেটও এখনো চালু হয়নি — Nook-এর ইমেইল সেবা শুধু অ্যাডমিন সাইন-ইন কোড পাঠায়, তাই কোনো রিকভারি কোড পাঠানো হয় না।",
-  "There is no account lookup by order information. Password reset is not available yet either — Nook's email service sends admin sign-in codes only. Your orders are listed in Orders & returns when you are signed in.": "অর্ডারের তথ্য দিয়ে অ্যাকাউন্ট খোঁজার কোনো উপায় নেই। পাসওয়ার্ড রিসেটও এখনো চালু হয়নি — Nook-এর ইমেইল সেবা শুধু অ্যাডমিন সাইন-ইন কোড পাঠায়। সাইন ইন করলে আপনার অর্ডারগুলো অর্ডার ও ফেরত পৃষ্ঠায় দেখা যাবে।",
   "Loading your service records…": "আপনার সেবার রেকর্ড লোড হচ্ছে…",
   "Sign in to see your Eva chat history.": "Eva চ্যাটের ইতিহাস দেখতে সাইন ইন করুন।",
   "No Eva chat history yet.": "এখনো কোনো Eva চ্যাটের ইতিহাস নেই।",
@@ -3598,6 +3595,17 @@ const labels = {
   /* Info-pages council 2026-12-08 (D2): privacy.html 13-section
      rewrite — headings, contents and new policy sentences. */
   "Last updated: 8 December 2026": "সর্বশেষ আপডেট: ৮ ডিসেম্বর ২০২৬",
+  /* Fix-wave 2: 8 privacy.html keys that were missing from this
+     dictionary (BN readers got English after applyStaticLabels
+     overwrote the inline bnLabels). Values match privacy.html. */
+  "Last updated: 18 December 2026": "সর্বশেষ আপডেট: ১৮ ডিসেম্বর ২০২৬",
+  "Nook is a marketplace: checkout collects no real payment yet and no money moves.": "Nook একটি মার্কেটপ্লেস: চেকআউটে এখনো কোনো আসল পেমেন্ট নেওয়া হয় না এবং কোনো টাকা লেনদেন হয় না।",
+  "Sign-in with Google or Facebook.": "Google বা Facebook দিয়ে সাইন ইন।",
+  "If you sign in with Google or Facebook, that provider sends Nook your name, email address, profile picture and its account ID for you. Nook stores those to create and link your account and show your avatar. Nook never receives your Google or Facebook password, and does not post to your account or read your friends list.": "আপনি Google বা Facebook দিয়ে সাইন ইন করলে, সেই প্রদানকারী আপনার নাম, ইমেইল ঠিকানা, প্রোফাইল ছবি এবং আপনার জন্য তার অ্যাকাউন্ট আইডি Nook-কে পাঠায়। আপনার অ্যাকাউন্ট তৈরি ও সংযুক্ত করতে এবং আপনার অ্যাভাটার দেখাতে Nook সেগুলো সংরক্ষণ করে। Nook কখনো আপনার Google বা Facebook পাসওয়ার্ড পায় না, এবং আপনার অ্যাকাউন্টে পোস্ট করে না বা আপনার বন্ধুদের তালিকা পড়ে না।",
+  "Seller and affiliate payout details.": "বিক্রেতা ও অ্যাফিলিয়েট পেআউটের তথ্য।",
+  "If you sell or earn affiliate commission on Nook, the payout method and account number you enter are stored, and a copy is kept on each withdrawal request you make. No real money moves yet: a withdrawal or payout marked paid is an admin record only, not a bank or mobile-wallet transfer.": "আপনি Nook-এ বিক্রি করলে বা অ্যাফিলিয়েট কমিশন আয় করলে, আপনার দেওয়া পেআউট পদ্ধতি ও অ্যাকাউন্ট নম্বর সংরক্ষিত থাকে, এবং আপনার করা প্রতিটি উত্তোলনের অনুরোধে তার একটি অনুলিপি রাখা হয়। এখনো কোনো আসল টাকা লেনদেন হয় না: পরিশোধ হিসেবে চিহ্নিত উত্তোলন বা পেআউট শুধু একটি অ্যাডমিন রেকর্ড, ব্যাংক বা মোবাইল-ওয়ালেট স্থানান্তর নয়।",
+  "At checkout Nook does not collect payment card details — checkout collects no real payment and no money moves. Nook does not collect your precise location, and does not buy or sell personal data.": "চেকআউটে Nook পেমেন্ট কার্ডের তথ্য সংগ্রহ করে না — চেকআউটে কোনো আসল পেমেন্ট নেওয়া হয় না এবং কোনো টাকা লেনদেন হয় না। Nook আপনার সুনির্দিষ্ট অবস্থান সংগ্রহ করে না, এবং ব্যক্তিগত তথ্য কেনে বা বেচে না।",
+  "One exception: if you arrive through an affiliate tracked link, Nook sets first-party attribution cookies holding a click ID and a visitor ID, for 30 days by default, so a later order can be credited to that affiliate. They hold no name, email or payment detail and are not used for advertising.": "একটি ব্যতিক্রম: আপনি অ্যাফিলিয়েটের ট্র্যাক করা লিংক দিয়ে এলে, Nook একটি ক্লিক আইডি ও একটি ভিজিটর আইডিসহ প্রথম-পক্ষের অ্যাট্রিবিউশন কুকি সেট করে, ডিফল্টভাবে ৩০ দিনের জন্য, যাতে পরের অর্ডারটি সেই অ্যাফিলিয়েটের নামে গণনা করা যায়। এগুলোতে কোনো নাম, ইমেইল বা পেমেন্টের তথ্য থাকে না এবং বিজ্ঞাপনের জন্য ব্যবহার হয় না।",
   "1. Who We Are": "১. আমরা কারা",
   "2. Information We Collect": "২. আমরা যে তথ্য সংগ্রহ করি",
   "3. How We Use Information": "৩. আমরা তথ্য কীভাবে ব্যবহার করি",

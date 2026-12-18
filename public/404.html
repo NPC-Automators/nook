@@ -60,6 +60,10 @@
        stays in the system fallback and the cached font applies
        from the next page on. Zero font-swap CLS either way. */
     @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
+    /* Fix-wave 2: skip link was unstyled (always visible, in-flow).
+       Same off-screen-until-focus pattern as the legal pages. */
+    .skip { position: absolute; left: -9999px; top: 0; background: #F45116; color: #fff; padding: 8px 14px; z-index: 10; }
+    .skip:focus { left: 8px; top: 8px; }
     * { box-sizing: border-box; }
     html.bn-pending body { visibility: hidden; }
     body {
@@ -140,7 +144,7 @@
        length guard skips it and the module path localizes as before. */
     try {
       if (document.documentElement.classList.contains("bn-pending")) {
-        var bnLabels = ["পৃষ্ঠা পাওয়া যায়নি","এই পাতাটি Nook Market-এ নেই। এটি সরানো হয়ে থাকতে পারে, অথবা লিঙ্কটি ভুল টাইপ করা হয়ে থাকতে পারে।","Nook Market-এ ফিরে যান"];
+        var bnLabels = ["কন্টেন্টে যান","পৃষ্ঠা পাওয়া যায়নি","এই পাতাটি Nook Market-এ নেই। এটি সরানো হয়ে থাকতে পারে, অথবা লিঙ্কটি ভুল টাইপ করা হয়ে থাকতে পারে।","Nook Market-এ ফিরে যান"];
         var bnNodes = document.querySelectorAll("[data-i18n]");
         if (bnNodes.length === bnLabels.length) {
           bnNodes.forEach(function (el, i) { el.textContent = bnLabels[i]; });

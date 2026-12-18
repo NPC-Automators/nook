@@ -50,6 +50,12 @@ import { storeLanguage, updateLanguage } from "/market-assets/store-language.js"
    <admin-origin>/#auth_token=... (next=admin state). Store the token
    on THIS origin, strip the fragment, then boot() runs signed-in. */
 const ADMIN_OTP_PENDING_KEY = "nook-admin-otp-pending";
+/* Fix-wave 2: a fragment token is unverified until /auth/me confirms
+   it (like auth.js). boot() awaits this promise, so no admin surface
+   renders or calls the API with a planted/garbage token; ANY failure
+   (401/403 or network error) drops it — never keep an unverified
+   token as the stored session. */
+let fragmentTokenVerify = null;
 (function handleAdminSocialReturn() {
   const hash = window.location.hash || "";
   const otp = hash.match(/[#&]admin_otp_pending=([^&]+)/);
@@ -64,8 +70,13 @@ const ADMIN_OTP_PENDING_KEY = "nook-admin-otp-pending";
   }
   const m = hash.match(/[#&]auth_token=([^&]+)/);
   if (!m) return;
-  try { setToken(decodeURIComponent(m[1])); } catch {}
   try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+  let token = "";
+  try { token = decodeURIComponent(m[1]); } catch {}
+  if (!token) return;
+  setToken(token);
+  fragmentTokenVerify = api("/api/v1/auth/me", { authRequired: false })
+    .catch(() => { if (getToken() === token) clearToken(); });
 })();
 
 /* ---------------- helpers ---------------- */
@@ -720,6 +731,7 @@ function renderOtpGate() {
 }
 
 async function boot() {
+  if (fragmentTokenVerify) { await fragmentTokenVerify; fragmentTokenVerify = null; }
   if (otpPendingToken()) { renderOtpGate(); return; }
   if (!isLoggedIn()) { root.innerHTML = gateHtml("signin"); return; }
   let user;

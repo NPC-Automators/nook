@@ -315,6 +315,7 @@ const AUTH_ERRORS = {
   /* P1 wave 2: email verification / claim errors. */
   "invalid or expired verification token": ["That verification token is invalid or has expired. Request a new one and try again.", "এই যাচাই টোকেনটি ভুল বা মেয়াদ শেষ। নতুন টোকেন চেয়ে আবার চেষ্টা করুন।"],
   "new_password is required to claim this account": ["Set a new password to claim this account.", "অ্যাকাউন্টটি দাবি করতে নতুন পাসওয়ার্ড সেট করুন।"],
+  "new_password is required: enter your current password to verify, or set a new password to claim this account": ["Enter your current password to verify and keep your account, or set a new password to claim it.", "অ্যাকাউন্ট রাখতে বর্তমান পাসওয়ার্ড দিয়ে যাচাই করুন, অথবা দাবি করতে নতুন পাসওয়ার্ড সেট করুন।"],
   "an unverified account with this email already exists. we emailed a claim token to this address; use it to claim the account and set your password, or sign in if it is yours.": ["An unverified account with this email already exists. We emailed a claim token to this address — enter it below and set your password, or sign in if the account is yours.", "এই ইমেইলে একটি যাচাই-না-করা অ্যাকাউন্ট ইতিমধ্যে আছে। আমরা এই ঠিকানায় একটি দাবি টোকেন পাঠিয়েছি — নিচে টোকেনটি দিয়ে আপনার পাসওয়ার্ড সেট করুন, অথবা অ্যাকাউন্টটি আপনার হলে সাইন ইন করুন।"],
 };
 function localAuthError(message) {
@@ -393,12 +394,12 @@ function render(mode) {
       `<label><span class="auth-field-label">${local("Email")}</span><span class="auth-input-wrap">${ICON_ENVELOPE}<input name="email" type="email" autocomplete="email" required maxlength="120" placeholder="you@example.com"></span></label>` +
       (isVerify || isReset
         ? `<label><span class="auth-field-label">${isReset ? t("Reset token", "রিসেট টোকেন") : t("Verification token", "যাচাই টোকেন")}</span><span class="auth-input-wrap auth-input-wrap--plain"><input name="token" type="text" autocomplete="one-time-code" required maxlength="200" placeholder="${t("Paste the token from your email", "ইমেইল থেকে টোকেনটি পেস্ট করুন")}"></span></label>` +
-          `<label><span class="auth-field-label">${t("New password", "নতুন পাসওয়ার্ড")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="new_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"></span></label>` +
+          `<label><span class="auth-field-label">${isReset ? t("New password", "নতুন পাসওয়ার্ড") : t("Password", "পাসওয়ার্ড")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="new_password" type="password" autocomplete="${isReset ? "new-password" : "current-password"}" required minlength="8" maxlength="128" placeholder="${isReset ? local("At least 8 characters") : t("The password you registered with", "নিবন্ধনের পাসওয়ার্ড")}"></span></label>` +
           (isReset
             ? `<p class="panel-note" style="margin:0">${t("Resetting signs out every existing session.", "রিসেট করলে সব বিদ্যমান সেশন সাইন আউট হয়ে যাবে।")}</p>` +
               `<p class="panel-note" style="margin:0"><button class="text-button auth-switch-btn" type="button" data-auth-reset-request>${t("Email me a reset token", "আমাকে রিসেট টোকেন ইমেইল করুন")}</button></p>` +
               `<p class="panel-note" data-auth-reset-note role="status" hidden></p>`
-            : `<p class="panel-note" style="margin:0">${t("Confirming sets this as your password, removes any sign-in set before verification, and signs out other sessions.", "নিশ্চিত করলে এটাই আপনার পাসওয়ার্ড হবে, যাচাইয়ের আগে সেট করা সাইন-ইন মুছে যাবে এবং অন্য সেশনগুলো সাইন আউট হয়ে যাবে।")}</p>`)
+            : `<p class="panel-note" style="margin:0">${t("Enter the password you registered with to verify and keep your account and store. A different password claims the account instead: it removes any sign-in and store set before verification and signs out other sessions.", "অ্যাকাউন্ট ও দোকান রাখতে নিবন্ধনের পাসওয়ার্ড দিয়ে যাচাই করুন। ভিন্ন পাসওয়ার্ড দিলে অ্যাকাউন্ট দাবি হবে: যাচাইয়ের আগের সাইন-ইন ও দোকান মুছে যাবে এবং অন্য সেশন সাইন আউট হবে।")}</p>`)
         : `<label><span class="auth-field-label">${local("Password")}</span><span class="auth-input-wrap">${ICON_LOCK}<input name="password" type="password" autocomplete="${isLogin ? "current-password" : "new-password"}" required minlength="8" maxlength="128" placeholder="${local("At least 8 characters")}"><button class="auth-pw-toggle" type="button" data-auth-pw-toggle aria-label="${local("Show password")}" aria-pressed="false">${ICON_EYE}</button></span></label>`) +
       (isLogin || isVerify || isReset
         ? ""
@@ -640,7 +641,7 @@ function render(mode) {
           return;
         }
         if (!newPassword) {
-          showError(t("Set a new password to claim this account.", "অ্যাকাউন্টটি দাবি করতে নতুন পাসওয়ার্ড সেট করুন।"));
+          showError(t("Enter the password you registered with to verify, or a new password to claim this account.", "যাচাই করতে নিবন্ধনের পাসওয়ার্ড দিন, অথবা দাবি করতে নতুন পাসওয়ার্ড দিন।"));
           return;
         }
         if (newPassword && (newPassword.length < 8 || newPassword.length > 128)) {
@@ -648,7 +649,8 @@ function render(mode) {
           return;
         }
         const result = await confirmEmailVerification({ email, token, newPassword: newPassword || undefined });
-        if (result?.claimed || newPassword) {
+        try { localStorage.removeItem("nook-market-seller-email-verify-pending"); } catch {}
+        if (result?.claimed || result?.password_changed) {
           /* Claim (or a password set here) revokes every prior
              session server-side — drop the local token and send the
              user to sign in with the new password. */

@@ -39,7 +39,14 @@
     }
     function csv(name, rows) {
       var out = rows.map(function (r) {
-        return r.map(function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"'; }).join(',');
+        return r.map(function (v) {
+          var s = String(v == null ? '' : v);
+          // Formula-injection guard (same as admin-affiliate/finance):
+          // a cell starting with = + - @ (or tab/CR, optionally after
+          // spaces) is text, not a spreadsheet formula, when opened.
+          if (/^\s*[=+\-@\t\r]/.test(s)) s = "'" + s;
+          return '"' + s.replace(/"/g, '""') + '"';
+        }).join(',');
       }).join('\n');
       var a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([out], { type: 'text/csv' }));

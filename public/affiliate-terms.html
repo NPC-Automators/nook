@@ -22,6 +22,12 @@
 <title>Affiliate Terms and Rules — Nook</title>
 <link rel="icon" href="/favicon.ico" />
 <style>
+  /* User order 2026-12-10: NO visible scrollbars anywhere (all portals). */
+  * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+  *::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+  /* Fix-wave 2: skip link was unstyled (always visible, in-flow). */
+  .skip { position: absolute; left: -9999px; top: 0; background: #d63d08; color: #fff; padding: 8px 14px; z-index: 10; }
+  .skip:focus { left: 8px; top: 8px; }
   body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:#fff8f4;color:#231815;line-height:1.65}
   main{max-width:760px;margin:0 auto;padding:32px 20px 56px}
   h1{font-size:28px;line-height:1.25} h2{font-size:19px;margin-top:28px}

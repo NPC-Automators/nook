@@ -1,5 +1,5 @@
 import { api, ApiError, API_BASE, getToken, setToken, clearToken, logout, me, getKyc, resubmitKyc, uploadKycDocument, refreshToken } from "./api.js";
-import { showLogin, showRegister, requireAuth } from "./auth.js";
+import { showLogin, showRegister, requireAuth, showEmailVerification } from "./auth.js";
 /* DS Centre reads the LIVE catalogue — suite-data.js `products`,
    hydrated by ensureCatalog() before suite.js paints — NOT catalog.js,
    whose `products` export is an empty array by design (see its header)
@@ -903,6 +903,10 @@ const mapApiDispute = (d) => ({
   counterOfferBy: d.counter_offer_by ?? null,
   counterOfferStatus: d.counter_offer_status ?? null,
   escalatedAt: d.escalated_at ?? null,
+  /* FIX-WAVE-2: return state drives the goods-received action. */
+  returnState: d.return_state ?? null,
+  goodsReceivedAt: d.goods_received_at ?? null,
+  replacementOrderId: d.replacement_order_id ?? null,
   createdAt: d.created_at ?? "", updatedAt: d.updated_at ?? "",
   messages: d.seller_reply ? [{ from: "seller", text: d.seller_reply, at: d.updated_at }] : [],
 });
@@ -1794,6 +1798,16 @@ const daysAgo = (n) => {
    day/month/year so EN shows DD/MM/YYYY (29/11/2026) like BN. */
 const fmtDate = (iso) =>
   new Date(iso).toLocaleDateString(storeLanguage() === "bn" ? "bn-BD" : "en-GB", { timeZone: "Asia/Dhaka", day: "2-digit", month: "2-digit", year: "numeric" });
+/* CSV cell: quote-escape + formula-injection guard. A cell starting
+   with = + - @ (or tab/CR, optionally after spaces) is prefixed with
+   an apostrophe so spreadsheets treat it as text, not a formula —
+   product/buyer names are seller/buyer-controlled. */
+const csvCell = (v) => {
+  let s = String(v ?? "");
+  if (/^\s*[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+};
+const csvRow = (cells) => cells.map(csvCell).join(",");
 const download = (filename, text, type = "text/csv") => {
   const blob = new Blob([text], { type });
   const a = document.createElement("a");
@@ -2578,7 +2592,7 @@ export function sellerRegisterPage(params) {
     <label>${storeLabel("Country")}<select name="country" onchange="window.nookRegisterCountry(this)">${["Bangladesh", "India", "Pakistan", "Nepal", "Sri Lanka", "United Kingdom", "United States", "United Arab Emirates", "Other"].map((c) => `<option value="${c}" ${c === (draft.country ?? "Bangladesh") ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select><small class="muted">${storeLabel("Country cannot be changed after registration. It is saved with your store on registration.")}</small></label>
     <label>${storeLabel("City")}<select name="city">${registerCityOptions(draft.country ?? "Bangladesh", draft.city)}</select></label>
     <label>${storeLabel("Full name")}<input name="name" required maxlength="80" value="${esc(draft.name ?? "")}"></label>
-    <label>${storeLabel("Email")}<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}" ${account ? "readonly" : ""}><small class="muted">${account ? t("This is your account email — the store is added to this account.", "এটি আপনার অ্যাকাউন্টের ইমেইল — দোকানটি এই অ্যাকাউন্টেই যোগ হবে।") : storeLabel("No verification email is sent when you register. Your email is checked for format only.")}</small></label>
+    <label>${storeLabel("Email")}<input name="email" type="email" required maxlength="120" value="${esc(draft.email ?? "")}" ${account ? "readonly" : ""}><small class="muted">${account ? t("This is your account email — the store is added to this account.", "এটি আপনার অ্যাকাউন্টের ইমেইল — দোকানটি এই অ্যাকাউন্টেই যোগ হবে।") : t("When you register we email you a verification token. Verify your email before KYC can be approved — confirm with the password you register with to keep your store.", "নিবন্ধনের সময় আমরা আপনাকে একটি যাচাই টোকেন ইমেইল করব। KYC অনুমোদনের আগে ইমেইল যাচাই করুন — দোকান রাখতে নিবন্ধনের পাসওয়ার্ড দিয়েই নিশ্চিত করুন।")}</small></label>
     <label>${storeLabel("Phone (BD mobile)")}<input name="phone" required maxlength="11" placeholder="01XXXXXXXXX" value="${esc(draft.phone ?? "")}"></label>
     ${account ? `<p class="muted">${t("You’re already signed in, so no new password is needed — your account stays the same, it just gains a store.", "আপনি ইতিমধ্যে সাইন ইন করেছেন, তাই নতুন পাসওয়ার্ড লাগবে না — আপনার অ্যাকাউন্ট একই থাকবে, শুধু একটি দোকান যোগ হবে।")}</p>` : `<label>${storeLabel("Password")}<input name="password" type="password" required minlength="8" maxlength="80" value="${esc(draft.password ?? "")}"><small class="muted">${storeLabel("At least 8 characters. Your password is only sent when you finish step 5 — never in a saved draft.")}</small></label>
     <label>${storeLabel("Confirm password")}<input name="passwordConfirm" type="password" required minlength="8" maxlength="80" value="${esc(draft.passwordConfirm ?? "")}"><small class="muted">${storeLabel("Must match the password above.")}</small></label>`}
@@ -2639,8 +2653,10 @@ export function sellerRegisterPage(params) {
     const kyc = cachedKyc();
     const registered = Boolean(getToken() && (cachedStore() || apiCache().me));
     const uploadedKinds = new Set((kyc?.documents ?? []).map((d) => d.kind));
+    const emailVerifyPending = read("seller-email-verify-pending", "");
     body = `<form class="suite-form" data-form="seller-register" novalidate><input type="hidden" name="step" value="6">
     <h3>${storeLabel("Verification (KYC)")}</h3>
+    ${emailVerifyPending ? `<p class="seller-welcome">${t("We emailed a verification token to", "আমরা যাচাই টোকেন ইমেইল করেছি")} <strong>${esc(emailVerifyPending)}</strong>. ${t("Verify your email before KYC can be approved — enter the token with the password you registered with, so your store stays yours.", "KYC অনুমোদনের আগে ইমেইল যাচাই করুন — নিবন্ধনের পাসওয়ার্ডসহ টোকেনটি দিন, যাতে দোকান আপনারই থাকে।")} <button class="quiet" type="button" data-do="seller-verify-email" data-value="${esc(emailVerifyPending)}">${t("Verify email", "ইমেইল যাচাই করুন")}</button></p>` : ""}
     ${registered ? "" : `<p class="muted">${storeLabel("Complete steps 1–5 first — your store is created there, then you verify it here.")}</p>`}
     ${kyc ? `<p class="muted">${storeLabel("Verification status: ")}<strong>${esc(storeLabel(kycStatusChip(kyc).label))}</strong>${kyc?.missing_kinds?.length ? storeLabel(" — still missing: ") + kyc.missing_kinds.map((k) => esc(storeLabel(KYC_KIND_LABEL[k] ?? k))).join(", ") : storeLabel(" — document set complete.")}</p>` : `<div class="kyc-status-note">${kycLoadError ? `<p class="muted" role="alert">${t("We could not load your verification status. This does not mean your documents are missing — please try again.", "আপনার যাচাইকরণের অবস্থা লোড করা যায়নি। এর মানে এই নয় যে আপনার নথি নেই — অনুগ্রহ করে আবার চেষ্টা করুন।")}</p><button class="solid" type="button" data-do="seller-kyc-retry" data-value="">${storeLabel("Try again")}</button>` : `<p class="muted">${storeLabel("Upload each document below. Uploads start as soon as you pick a file.")}</p>`}</div>`}
     <p class="muted">${storeLabel("Images: JPG, PNG or WebP, max 5 MB each. Video: MP4 or WebM, max 50 MB, advised ≤ 60 s. Documents are private — only you (and a Nook reviewer) can open them. No NID number is collected — the card photo is the evidence.")}</p>
@@ -4936,6 +4952,17 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     document.querySelector(".seller-demo-note")?.remove();
     return true;
   }
+  if (action === "seller-verify-email") {
+    /* Fix-wave-2: open the email verification form prefilled —
+       confirming with the registration password verifies without
+       losing the store (a different password claims instead). */
+    showEmailVerification({
+      email: value || read("seller-email-verify-pending", ""),
+      claim: false,
+      notice: t("Enter the token we emailed you and the password you registered with. KYC cannot be approved until your email is verified.", "ইমেইল করা টোকেন ও নিবন্ধনের পাসওয়ার্ড দিন। ইমেইল যাচাই না হলে KYC অনুমোদন হবে না।"),
+    });
+    return true;
+  }
   if (action === "seller-kyc-skip") {
     /* Step 6 is skippable — the store already exists; verification can be
        finished any time from the Verification (KYC) tab. */
@@ -5099,13 +5126,13 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       : d.status === "Waiting on buyer"
         ? `<div><dt>${storeLabel("Response due")}</dt><dd>${storeLabel("You replied — the 5-day clock has stopped. Waiting on the buyer's reply.")}</dd></div>`
         : "";
-    modal(storeLabel("Dispute") + " — " + (d.orderNumber ?? orderNumberFor(d.orderId)), `<div class="seller-ops-drawer-head">${badge(d.status, disputeTone(d.status))}<span class="muted">${esc(String(d.id).slice(0, 8).toUpperCase())}</span></div><h3 class="seller-ops-drawer-sec">${t("Summary", "সারসংক্ষেপ")}</h3><dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(d.buyer)}</dd></div><div><dt>${storeLabel("Reason")}</dt><dd>${esc(sellerDisputeReasonLabel(d.reason))}</dd></div><div><dt>${storeLabel("Type")}</dt><dd>${esc(sellerDisputeTypeLabel(d.type))}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(storeLabel(d.status))}</dd></div>${d.createdAt ? `<div><dt>${storeLabel("Opened")}</dt><dd>${fmtDate(d.createdAt)}</dd></div>` : ""}${clockHTML}${d.escalatedAt ? `<div><dt>${storeLabel("Escalated")}</dt><dd>${fmtDate(d.escalatedAt)} ${storeLabel("— in Nook mediation")}</dd></div>` : ""}${d.counterOfferAmount != null ? `<div><dt>${storeLabel("Counter-offer")}</dt><dd>${cash(d.counterOfferAmount)} · ${esc(sellerCounterOfferStatusLabel(d.counterOfferStatus))}</dd></div>` : ""}${total != null ? `<div><dt>${storeLabel("Order total")}</dt><dd>${cash(total)}</dd></div>` : ""}${goodsTotal != null ? `<div><dt>${storeLabel("Goods total")}</dt><dd>${cash(goodsTotal)} — ${storeLabel("refunds cover the goods total only, shipping excluded")}</dd></div>` : ""}${d.resolution ? `<div><dt>${storeLabel("Resolution")}</dt><dd>${sellerDisputeResolutionLabel(d.resolution)}${d.refundAmount ? " · " + cash(d.refundAmount) : ""}</dd></div>` : ""}${d.resolutionNote ? `<div><dt>${storeLabel("Resolution note")}</dt><dd>${esc(storeLabel(d.resolutionNote))}</dd></div>` : ""}</dl><h3 class="seller-ops-drawer-sec">${t("Conversation", "কথোপকথন")}</h3><div class="seller-ops-thread">${d.messages.length ? d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}${m.at ? `<small>${m.from === "seller" ? storeLabel("You") : storeLabel("Buyer")} · ${esc(fmtDate(m.at))}</small>` : ""}</p>`).join("") : `<p class="muted">${t("No messages yet.", "এখনো কোনো বার্তা নেই।")}</p>`}</div>
+    modal(storeLabel("Dispute") + " — " + (d.orderNumber ?? orderNumberFor(d.orderId)), `<div class="seller-ops-drawer-head">${badge(d.status, disputeTone(d.status))}<span class="muted">${esc(String(d.id).slice(0, 8).toUpperCase())}</span></div><h3 class="seller-ops-drawer-sec">${t("Summary", "সারসংক্ষেপ")}</h3><dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(d.buyer)}</dd></div><div><dt>${storeLabel("Reason")}</dt><dd>${esc(sellerDisputeReasonLabel(d.reason))}</dd></div><div><dt>${storeLabel("Type")}</dt><dd>${esc(sellerDisputeTypeLabel(d.type))}</dd></div><div><dt>${storeLabel("Status")}</dt><dd>${esc(storeLabel(d.status))}</dd></div>${d.createdAt ? `<div><dt>${storeLabel("Opened")}</dt><dd>${fmtDate(d.createdAt)}</dd></div>` : ""}${clockHTML}${d.escalatedAt ? `<div><dt>${storeLabel("Escalated")}</dt><dd>${fmtDate(d.escalatedAt)} ${storeLabel("— in Nook mediation")}</dd></div>` : ""}${d.counterOfferAmount != null ? `<div><dt>${storeLabel("Counter-offer")}</dt><dd>${cash(d.counterOfferAmount)} · ${esc(sellerCounterOfferStatusLabel(d.counterOfferStatus))}</dd></div>` : ""}${total != null ? `<div><dt>${storeLabel("Order total")}</dt><dd>${cash(total)}</dd></div>` : ""}${goodsTotal != null ? `<div><dt>${storeLabel("Goods total")}</dt><dd>${cash(goodsTotal)} — ${storeLabel("refunds cover the goods total only, shipping excluded")}</dd></div>` : ""}${d.resolution ? `<div><dt>${storeLabel("Resolution")}</dt><dd>${sellerDisputeResolutionLabel(d.resolution)}${d.refundAmount ? " · " + cash(d.refundAmount) : ""}</dd></div>` : ""}${d.resolutionNote ? `<div><dt>${storeLabel("Resolution note")}</dt><dd>${esc(storeLabel(d.resolutionNote))}</dd></div>` : ""}${d.returnState ? `<div><dt>${t("Return state", "ফেরতের অবস্থা")}</dt><dd>${esc(d.returnState === "awaiting_goods" ? t("Awaiting returned goods", "ফেরত পণ্যের অপেক্ষায়") : d.returnState === "replacement_created" ? t("Replacement created — awaiting returned goods", "বদলি তৈরি হয়েছে — ফেরত পণ্যের অপেক্ষায়") : d.returnState === "goods_received" ? t("Goods received", "পণ্য পাওয়া গেছে") : d.returnState)}${d.goodsReceivedAt ? " · " + fmtDate(d.goodsReceivedAt) : ""}</dd></div>` : ""}${d.replacementOrderId ? `<div><dt>${t("Replacement order", "বদলি অর্ডার")}</dt><dd>${esc(String(d.replacementOrderId).slice(0, 8).toUpperCase())}</dd></div>` : ""}</dl>${["awaiting_goods", "replacement_created"].includes(d.returnState) ? `<h3 class="seller-ops-drawer-sec">${t("Returned goods", "ফেরত পণ্য")}</h3><form class="suite-form seller-ops-drawer-form" data-form="seller-dispute-goods-received"><input type="hidden" name="id" value="${esc(d.id)}"><p class="muted">${t("Confirm only when the returned goods are physically back — this restocks them.", "ফেরত পণ্য হাতে পেলেই নিশ্চিত করুন — এতে পণ্য আবার স্টকে উঠবে।")}</p><button class="solid">${t("Goods received", "পণ্য পেয়েছি")}</button></form>` : ""}<h3 class="seller-ops-drawer-sec">${t("Conversation", "কথোপকথন")}</h3><div class="seller-ops-thread">${d.messages.length ? d.messages.map((m) => `<p class="seller-bubble ${m.from === "seller" ? "mine" : ""}">${esc(m.text)}${m.at ? `<small>${m.from === "seller" ? storeLabel("You") : storeLabel("Buyer")} · ${esc(fmtDate(m.at))}</small>` : ""}</p>`).join("") : `<p class="muted">${t("No messages yet.", "এখনো কোনো বার্তা নেই।")}</p>`}</div>
     ${actionable ? `<h3 class="seller-ops-drawer-sec">${t("Reply & counter-offer", "উত্তর ও পাল্টা প্রস্তাব")}</h3><form class="suite-form seller-ops-drawer-form" data-form="seller-dispute-reply"><input type="hidden" name="id" value="${esc(d.id)}"><label>${storeLabel("Reply to buyer")}<textarea name="text" rows="3" required maxlength="500"></textarea></label><button class="solid">${storeLabel("Send reply")}</button></form>
     <form class="suite-form seller-ops-drawer-form" data-form="seller-dispute-refund"><input type="hidden" name="id" value="${esc(d.id)}"><label>${storeLabel("Propose a partial refund (BDT)")}<input name="amount" type="number" min="1" max="${goodsTotal ?? 1000000}" required></label><p class="muted">${storeLabel("This is a counter-offer — it proposes a partial refund to the buyer, who can accept or reject it. It does not settle the dispute by itself.")}${goodsTotal != null ? ` ${storeLabel("Maximum")} ${cash(goodsTotal)} — ${storeLabel("the refundable goods total (shipping excluded)")}.` : ""}</p><button class="quiet">${storeLabel("Propose partial refund")}</button></form>
     <div class="seller-ops-danger-zone"><h3 class="seller-ops-drawer-sec">${t("Final actions", "চূড়ান্ত পদক্ষেপ")}</h3><form class="suite-form seller-ops-drawer-form" data-form="seller-dispute-accept"><input type="hidden" name="id" value="${esc(d.id)}"><p class="muted">${storeLabel("Resolve with refund (final): accept the dispute and refund the refundable goods total")}${goodsTotal != null ? ` (${cash(goodsTotal)}, ${storeLabel("shipping excluded")})` : ` (${storeLabel("shipping excluded")})`}. ${storeLabel("This closes the dispute.")}</p><button class="solid money">${storeLabel("Resolve with refund (final)")}</button></form>
     <form class="suite-form seller-ops-drawer-form" data-form="seller-dispute-replace"><input type="hidden" name="id" value="${esc(d.id)}"><label>${storeLabel("Replacement note (optional)")}<input name="note" maxlength="200" placeholder="${storeLabel("e.g. A replacement will ship within 3 working days")}" ${counterPending ? "disabled" : ""}></label><p class="muted">${storeLabel("Resolve with replacement (final): close the dispute and send the buyer a replacement item instead of a refund. No money moves.")}</p>${counterPending ? `<p class="muted">${storeLabel("A counter-offer of")} ${cash(d.counterOfferAmount)} ${storeLabel("is still pending with the buyer — replacement is available once they accept it, reject it, or it expires.")}</p>` : ""}<button class="solid" ${counterPending ? "disabled" : ""}>${storeLabel("Resolve with replacement")}</button></form>
     <form class="suite-form seller-ops-drawer-form" data-form="seller-dispute-reject"><input type="hidden" name="id" value="${esc(d.id)}"><label>${storeLabel("Reject reason")}<input name="reason" required maxlength="200" placeholder="${storeLabel("Why is this dispute not valid?")}"></label><button class="quiet seller-ops-danger-btn">${storeLabel("Reject dispute")}</button></form>
-    ${canEscalateHere ? `<button class="quiet seller-ops-danger-btn" type="button" data-do="seller-dispute-escalate" data-value="${esc(d.id)}">${storeLabel("Escalate to Nook")}</button>` : `<p class="muted">${storeLabel("Already in Nook mediation — you can still reply, propose a partial refund, or resolve it here.")}</p>`}</div>` : `<p class="muted">${storeLabel("This dispute is")} ${esc(storeLabel(d.status))} — ${storeLabel("no further action is needed.")}</p>`}`);
+    ${canEscalateHere ? `<button class="quiet seller-ops-danger-btn" type="button" data-do="seller-dispute-escalate" data-value="${esc(d.id)}">${storeLabel("Escalate to Nook")}</button>` : `<p class="muted">${storeLabel("Already in Nook mediation — you can still reply, propose a partial refund, or resolve it here.")}</p>`}</div>` : ["awaiting_goods", "replacement_created"].includes(d.returnState) ? "" : `<p class="muted">${storeLabel("This dispute is")} ${esc(storeLabel(d.status))} — ${storeLabel("no further action is needed.")}</p>`}`);
     /* ESC slice: the list cache has neither the thread nor the order
        totals — fetch both, then re-open the modal with them (only if
        this modal is still the open one). */
@@ -5208,8 +5235,8 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
           totalPages = res?.total_pages ?? (items.length < 100 ? page : page + 1);
           page += 1;
         } while (page <= totalPages && page <= 200);
-        const rows = [["id", "name", "category", "price", "original", "stock", "status"].join(",")];
-        all.forEach((p) => rows.push([p.id, `"${String(p.name).replace(/"/g, '""')}"`, p.category, p.price, p.original ?? "", p.stock ?? 0, p.published ? "Published" : "Draft"].join(",")));
+        const rows = [csvRow(["id", "name", "category", "price", "original", "stock", "status"])];
+        all.forEach((p) => rows.push(csvRow([p.id, p.name, p.category, p.price, p.original ?? "", p.stock ?? 0, p.published ? "Published" : "Draft"])));
         download("nook-products.csv", rows.join("\n"));
         notify(t(`Exported ${all.length} product${all.length === 1 ? "" : "s"}.`, `${bnDigits(all.length)}টি পণ্য এক্সপোর্ট হয়েছে।`));
       } catch (err) {
@@ -5217,8 +5244,8 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
       }
     })();
   } else if (action === "seller-export-transactions") {
-    const rows = [["order", "total", "fee", "refunded", "net"].join(",")];
-    (cachedFinances()?.per_order ?? []).forEach((p) => rows.push([p.order_number, p.total, p.fee, p.refunded ?? 0, p.net].join(",")));
+    const rows = [csvRow(["order", "total", "fee", "refunded", "net"])];
+    (cachedFinances()?.per_order ?? []).forEach((p) => rows.push(csvRow([p.order_number, p.total, p.fee, p.refunded ?? 0, p.net])));
     download("nook-transactions.csv", rows.join("\n"));
     notify(t("Transactions exported.", "লেনদেন এক্সপোর্ট হয়েছে।"));
   } else if (action === "seller-stock") {
@@ -5926,6 +5953,11 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
       const doRegister = (async () => {
         const res = await api("/api/v1/seller/register", { method: "POST", body: payload, auth: Boolean(getToken()), authRequired: false });
         setToken(res.token);
+        /* Fix-wave-2: unverified seller — a verification token was
+           emailed at registration; step 6 reminds them to verify
+           before KYC approval. Verified upgrades clear the flag. */
+        if (res.email_verified === false) write("seller-email-verify-pending", res.user?.email ?? draft.email);
+        else write("seller-email-verify-pending", "");
         meRole = res.user?.role ?? "seller";
         saveApiCache({ me: res.user ? { id: res.user.id, email: res.user.email, name: res.user.name, role: res.user.role } : null, store: res.store ?? null });
         /* Local mirrors for storefront readers — the API store is the source
@@ -5954,7 +5986,9 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
         /* Registration succeeded — go to step 6 (Verification / KYC).
            The store is open; KYC uploads happen there per file. */
         location.href = url("seller-register", { step: 6 });
-        return t("Welcome to Nook — your store is open. Now verify it (step 6).", "Nook-এ স্বাগতম — আপনার দোকান খুলে গেছে। এখন যাচাই করুন (ধাপ ৬)।");
+        return res.email_verified === false
+          ? t("Welcome to Nook — your store is open. We emailed you a verification token: verify your email before KYC can be approved, then finish step 6.", "Nook-এ স্বাগতম — আপনার দোকান খুলে গেছে। আমরা যাচাই টোকেন ইমেইল করেছি: KYC অনুমোদনের আগে ইমেইল যাচাই করুন, তারপর ধাপ ৬ শেষ করুন।")
+          : t("Welcome to Nook — your store is open. Now verify it (step 6).", "Nook-এ স্বাগতম — আপনার দোকান খুলে গেছে। এখন যাচাই করুন (ধাপ ৬)।");
       })();
       doRegister.then(
         () => { registerBusy = false; },
@@ -6142,6 +6176,17 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
       return t("Dispute resolved with a replacement — no refund issued.", "বদলি পণ্য দিয়ে বিরোধ মীমাংসা করা হয়েছে — কোনো রিফান্ড দেওয়া হয়নি।");
     })();
     return runSellerMutation(save, { notify, paint });
+  } else if (type === "seller-dispute-goods-received") {
+    /* FIX-WAVE-2: POST /api/v1/disputes/:id/goods-received —
+       seller confirms returned goods are back; pending restock
+       enters inventory only then. */
+    const save = () => (async () => {
+      await api(`/api/v1/disputes/${encodeURIComponent(data.id)}/goods-received`, { method: "POST", body: {}, auth: true });
+      lastFetch["tab:returns"] = 0;
+      await refreshSellerTab("returns");
+      return t("Goods received — returned units are back in stock.", "পণ্য পাওয়া গেছে — ফেরত ইউনিট আবার স্টকে উঠেছে।");
+    })();
+    return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-dispute-resolve") {
     /* The API has no bare "resolve" — a resolution must be refund, replace
        or reject. Point the seller at the real choices. */
@@ -6315,13 +6360,13 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
   } else if (type === "seller-bulk-price") {
     /* Prepare-only (SE-20): no bulk price-change endpoint exists, so this
        downloads the file instead of pretending prices were changed. */
-    const rows = [["product_id", "price"].join(",")];
+    const rows = [csvRow(["product_id", "price"])];
     let bad = 0;
     for (const line of String(data.rows || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
       const [id, price] = line.split(",").map((x) => x.trim());
       const p = Number(price);
       if (!id || !Number.isInteger(p) || p < 1 || p > 1000000) { bad++; continue; }
-      rows.push([id, p].join(","));
+      rows.push(csvRow([id, p]));
     }
     if (rows.length < 2) { notify(bad ? t("No valid rows — use “product ID, new price”, one per line.", "কোনো বৈধ সারি নেই — প্রতি লাইনে “পণ্যের আইডি, নতুন দাম” লিখুন।") : t("Add at least one product ID and new price.", "কমপক্ষে একটি পণ্যের আইডি ও নতুন দাম যোগ করুন।")); return false; }
     download("nook-price-changes.csv", rows.join("\n"));
@@ -6383,8 +6428,8 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
          that semantics is correct, so no full-fetch change. The toast
          now states the real count instead of "Orders exported." */
       const exported = allOrders().filter((o) => ids.includes(o.id));
-      const rows = [["order", "buyer", "city", "total", "payment", "status"].join(",")];
-      exported.forEach((o) => rows.push([o.number ?? o.id, `"${o.buyer ?? ""}"`, o.city, o.total, o.payment ?? "", orderStatus(o)].join(",")));
+      const rows = [csvRow(["order", "buyer", "city", "total", "payment", "status"])];
+      exported.forEach((o) => rows.push(csvRow([o.number ?? o.id, o.buyer ?? "", o.city, o.total, o.payment ?? "", orderStatus(o)])));
       download("nook-orders.csv", rows.join("\n"));
       notify(t(`Exported ${exported.length} order${exported.length === 1 ? "" : "s"}.`, `${bnDigits(exported.length)}টি অর্ডার এক্সপোর্ট হয়েছে।`));
       /* Return false so the submit handler does NOT overwrite this

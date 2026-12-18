@@ -73,6 +73,9 @@
       closed: ['Closed', 'বন্ধ'],
       return: ['Return', 'ফেরত'], refund: ['Refund', 'রিফান্ড'],
       not_received: ['Not received', 'পৌঁছায়নি'], damaged: ['Damaged', 'ক্ষতিগ্রস্ত'],
+      awaiting_goods: ['Awaiting returned goods', 'ফেরত পণ্যের অপেক্ষায়'],
+      replacement_created: ['Replacement created', 'বদলি তৈরি হয়েছে'],
+      goods_received: ['Goods received', 'পণ্য পাওয়া গেছে'],
       cod: ['Cash on delivery', 'ক্যাশ অন ডেলিভারি'],
       on_time: ['On time', 'সময়মতো'], at_risk: ['At risk', 'ঝুঁকিতে'],
       breached: ['SLA breached', 'SLA ভঙ্গ'], late: ['Late', 'দেরি'],
@@ -646,7 +649,12 @@
           [L('Store', 'স্টোর'), pick(d, ['store_name', 'store_id']), esc(pick(d, ['store_name', 'store_id']) || '')],
           [L('Refund recorded', 'রেকর্ড করা রিফান্ড'), pick(d, ['refund_amount']),
             esc(pick(d, ['refund_amount']) != null ? fmtTk(d.refund_amount) : '—')],
-          [L('Opened', 'খোলা হয়েছে'), pick(d, ['created_at']), esc(fmtDate(pick(d, ['created_at'])))]
+          [L('Opened', 'খোলা হয়েছে'), pick(d, ['created_at']), esc(fmtDate(pick(d, ['created_at'])))],
+          [L('Return state', 'ফেরতের অবস্থা'), pick(d, ['return_state']),
+            pick(d, ['return_state']) ? badgeHtml(d.return_state) +
+              (pick(d, ['goods_received_at']) ? ' · ' + esc(fmtDate(d.goods_received_at)) : '') : '—'],
+          [L('Replacement order', 'বদলি অর্ডার'), pick(d, ['replacement_order_id']),
+            esc(pick(d, ['replacement_order_id']) ? String(d.replacement_order_id).slice(0, 8).toUpperCase() : '—')]
         ]);
         if (pick(d, ['reason'])) html += sectionTitle(L('Buyer reason', 'ক্রেতার কারণ')) +
           '<p class="adm-muted" style="margin:0;white-space:pre-wrap">' + esc(d.reason) + '</p>';
@@ -688,6 +696,17 @@
             '<button type="button" class="adm-btn adm-btn-primary" data-role="send-reply">' +
             esc(L('Send reply', 'উত্তর পাঠান')) + '</button></div>';
         }
+        var awaitingGoods = d.return_state === 'awaiting_goods' ||
+          d.return_state === 'replacement_created';
+        if (awaitingGoods) {
+          html += sectionTitle(L('Returned goods', 'ফেরত পণ্য')) +
+            '<p class="adm-muted" style="margin:0 0 10px">' +
+            esc(L('Confirm only when the returned goods are physically back — this restocks them.',
+                  'ফেরত পণ্য হাতে পেলেই নিশ্চিত করুন — এতে পণ্য আবার স্টকে উঠবে।')) + '</p>' +
+            '<div class="adm-actions" style="display:flex;justify-content:flex-end">' +
+            '<button type="button" class="adm-btn adm-btn-primary" data-role="goods-received">' +
+            esc(L('Goods received', 'পণ্য পেয়েছি')) + '</button></div>';
+        }
         if (terminal) {
           html += '<p class="adm-muted" style="margin:20px 0 0">' +
             esc(L('This dispute is closed/resolved and cannot be changed here.',
@@ -728,6 +747,20 @@
             load();
             if (onChanged) onChanged();
           }).catch(function (err) { setPending(replyBtn, false); toast(errMsg(err), 'error'); });
+        });
+        var goodsBtn = ov.body.querySelector('[data-role="goods-received"]');
+        if (goodsBtn) goodsBtn.addEventListener('click', function () {
+          setPending(goodsBtn, true);
+          /* FIX-WAVE-2: seller/admin goods-received endpoint
+             (not under /admin). */
+          Promise.resolve(A().api('/api/v1/disputes/' + encodeURIComponent(id) + '/goods-received', {
+            method: 'POST', body: {}
+          })).then(function () {
+            toast(L('Goods received — returned units are back in stock.',
+                    'পণ্য পাওয়া গেছে — ফেরত ইউনিট আবার স্টকে উঠেছে।'), 'success');
+            load();
+            if (onChanged) onChanged();
+          }).catch(function (err) { setPending(goodsBtn, false); toast(errMsg(err), 'error'); });
         });
         var nextSel = ov.body.querySelector('[data-role="next-status"]');
         var refundWrap = ov.body.querySelector('[data-role="refund-wrap"]');

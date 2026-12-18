@@ -273,7 +273,8 @@
     if (linksCsvBtn) linksCsvBtn.addEventListener("click", function () {
       var cell = function (v) {
         v = String(v == null ? "" : v).replace(/[\r\n]/g, " ");
-        if (/^[=+\-@\t]/.test(v)) v = "'" + v;
+        // Leading spaces/tabs do not disarm a formula in Excel/Sheets.
+        if (/^\s*[=+\-@\t\r]/.test(v)) v = "'" + v;
         return '"' + v.replace(/"/g, '""') + '"';
       };
       var rows = [["code", "product", "label", "status", "clicks", "orders", "url"]];

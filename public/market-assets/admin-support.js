@@ -495,6 +495,15 @@
       mountPagination(body.querySelector("[data-pager]"),
         { page: pageNo, perPage: PER_PAGE, total: data.total },
         (p) => { pageNo = p; load(); });
+      /* Fix-wave 2: one Idempotency-Key per compose. The backend
+         dedupes on (actor, key) and 409s if the same key carries
+         different content, so the key is bound to a fingerprint of
+         the exact payload: retrying the same broadcast after a
+         failure reuses it (no duplicate notifications), editing
+         any field mints a fresh key. A successful send redraws
+         this form (load()), which resets both. */
+      let broadcastKey = null;
+      let broadcastKeyFor = "";
       const audEl = body.querySelector("[data-audience]");
       const userWrap = body.querySelector("[data-user-wrap]");
       audEl.addEventListener("change", () => { userWrap.hidden = audEl.value !== "user"; });
@@ -516,11 +525,17 @@
           confirmLabel: L("Send broadcast", "ব্রডকাস্ট পাঠান"), danger: audience === "all",
         });
         if (!ok) return;
+        const fingerprint = JSON.stringify([audience, audience === "user" ? userId : "", title, text]);
+        if (!broadcastKey || broadcastKeyFor !== fingerprint) {
+          broadcastKey = crypto.randomUUID();
+          broadcastKeyFor = fingerprint;
+        }
         btn.disabled = true;
         const old = btn.textContent; btn.textContent = L("Sending…", "পাঠানো হচ্ছে…");
         try {
           const res = unwrap(await A().api("/api/v1/admin/notifications/broadcast", {
             method: "POST",
+            headers: { "Idempotency-Key": broadcastKey },
             body: { audience, ...(audience === "user" ? { user_id: userId } : {}), title, body: text },
           }));
           const sent = res?.sent_count;

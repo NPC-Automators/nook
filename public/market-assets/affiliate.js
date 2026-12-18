@@ -31,7 +31,7 @@
 //   Links+Earnings register from affiliate-links.js; Payments from affiliate-money.js
 //   (registerSection("earnings",…) and ("payments",…)).
 
-import { api, isLoggedIn, login, logout, register, setToken } from "./api.js";
+import { api, clearToken, getToken, isLoggedIn, login, logout, register, setToken } from "./api.js";
 import { t, storeLanguage, updateLanguage, displayNumber, bnDigits } from "./affiliate-language.js";
 
 /* Social OAuth return: backend redirects to /#auth_token=... on this
@@ -39,14 +39,28 @@ import { t, storeLanguage, updateLanguage, displayNumber, bnDigits } from "./aff
    before boot so the dashboard renders signed-in; errors surface in
    the auth card. */
 let socialAuthError = false;
+/* Fix-wave 2: a fragment token is unverified until /auth/me confirms
+   it (like auth.js). boot() awaits this promise, so the dashboard
+   never renders or calls the API with a planted/garbage token; ANY
+   failure (401/403 or network error) drops it — never keep an
+   unverified token as the stored session. */
+let fragmentTokenVerify = null;
 (function handleSocialReturn() {
   const hash = window.location.hash || "";
   const tokenMatch = hash.match(/[#&]auth_token=([^&]+)/);
   const errorMatch = hash.match(/[#&]auth_error=([^&]+)/);
   if (!tokenMatch && !errorMatch) return;
   try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
-  if (tokenMatch) { try { setToken(decodeURIComponent(tokenMatch[1])); } catch {} }
-  else socialAuthError = true;
+  if (!tokenMatch) { socialAuthError = true; return; }
+  let token = "";
+  try { token = decodeURIComponent(tokenMatch[1]); } catch {}
+  if (!token) { socialAuthError = true; return; }
+  setToken(token);
+  fragmentTokenVerify = api("/api/v1/auth/me", { authRequired: false })
+    .catch(() => {
+      if (getToken() === token) clearToken();
+      socialAuthError = true;
+    });
 })();
 
 /* ---------------- helpers ---------------- */
@@ -926,6 +940,7 @@ registry.set("dashboard", renderDashboard);
 
 /* ---------------- boot ---------------- */
 async function boot(fetchIdentity = true) {
+  if (fragmentTokenVerify) { await fragmentTokenVerify; fragmentTokenVerify = null; }
   applyDarkMode();
   const root = document.getElementById("af-root");
   document.documentElement.lang = storeLanguage();
