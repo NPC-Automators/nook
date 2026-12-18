@@ -159,3 +159,43 @@ body.rd-home .site-footer nav a,body.rd-home .site-footer nav span{min-height:0!
 body.search-view .rd-hero{display:none!important}
 body.search-view .rd-jfy-sub{display:none}
 body.rd-home .site-footer nav span a{display:inline;margin:0}
+
+/* ==== Redesign on ALL commerce views (2026-12-18) ====
+   commerce.html body carries .rd-home so header/nav/footer match the
+   approved proposal everywhere; rules below restyle suite views. */
+body.rd-home .suite-main{max-width:none;padding:18px 24px 42px;background:#FFFBF7}
+body.rd-home .suite-main h1,body.rd-home .suite-main h2{font-family:"Plus Jakarta Sans",system-ui,sans-serif;color:var(--rd-ink)}
+body.rd-home .surface{background:#fff;border:1px solid var(--rd-line);border-radius:14px;box-shadow:0 1px 3px rgba(122,46,14,.04)}
+body.rd-home .crumb{font-size:12.5px;color:#777}
+body.rd-home .crumb a{color:#777;text-decoration:none}
+body.rd-home .crumb a:hover{color:var(--rd-orange)}
+body.rd-home .directory-search{display:flex;align-items:center;gap:14px;max-width:560px;margin:14px 0 4px;font-weight:700;font-size:13.5px}
+body.rd-home .directory-search input{flex:1;border:1.5px solid #E8D9CE;border-radius:999px;padding:11px 18px;font-size:14px;background:#fff;outline:none;min-width:0}
+body.rd-home .directory-search input:focus{border-color:var(--rd-orange)}
+body.rd-home #directory-count{font-size:12.5px;color:#888;margin:8px 0 0}
+body.rd-home .directory-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}
+body.rd-home .rd-dept-card{padding:0;overflow:hidden;display:flex;flex-direction:column}
+body.rd-home .rd-dept-media{display:block;height:118px;background:var(--rd-peach)}
+body.rd-home .rd-dept-media img{width:100%;height:100%;object-fit:cover;display:block}
+body.rd-home .rd-dept-fallback{display:grid;place-items:center;height:100%;font-size:40px;font-weight:800;color:var(--rd-orange);background:linear-gradient(120deg,#FFE9D8,#FFF3E9)}
+body.rd-home .rd-dept-card header{border:0;padding:13px 16px 4px;margin:0;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+body.rd-home .rd-dept-card h2{font-size:16.5px;margin:0}
+body.rd-home .rd-dept-card h2 a{color:var(--rd-ink);text-decoration:none}
+body.rd-home .rd-dept-card h2 a:hover{color:var(--rd-orange)}
+body.rd-home .rd-dept-card small{color:#999;font-size:11px}
+body.rd-home .dept-wholesale-link{margin-left:auto;color:var(--rd-orange);font-size:11.5px;font-weight:700;text-decoration:none}
+body.rd-home .rd-dept-subs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px 15px}
+body.rd-home .rd-dept-subs a{font-size:11.5px;color:#555;background:#FFF6EE;border:1px solid #F3E4D6;border-radius:999px;padding:4px 10px;text-decoration:none}
+body.rd-home .rd-dept-subs a:hover{color:var(--rd-orange);border-color:#F5C9AC}
+body.rd-home .rd-dept-subs a.rd-dept-more{color:var(--rd-orange);font-weight:700;background:#FFEEE2}
+body.rd-home .suite-main .solid,body.rd-home .suite-main button.solid{background:var(--rd-orange);border-color:var(--rd-orange);color:#fff;border-radius:999px}
+body.rd-home .suite-main input,body.rd-home .suite-main select,body.rd-home .suite-main textarea{border-radius:10px}
+body.rd-home .suite-footer.site-footer{margin-top:0}
+@media(max-width:1100px){body.rd-home .directory-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){
+ body.rd-home .suite-main{padding:14px 12px 36px}
+ body.rd-home .directory-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ body.rd-home .rd-dept-media{height:82px}
+ body.rd-home .directory-search{flex-direction:column;align-items:stretch;gap:7px}
+}
+@media(max-width:420px){body.rd-home .directory-grid{grid-template-columns:1fr 1fr}}

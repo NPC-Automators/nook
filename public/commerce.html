@@ -388,6 +388,7 @@
     <link rel="stylesheet" href="/market-assets/market.css" />
     <link rel="stylesheet" href="/market-assets/suite.css" />
     <link rel="stylesheet" href="/market-assets/storefront.css" />
+    <link rel="stylesheet" href="/market-assets/home-redesign.css" />
     <link rel="stylesheet" href="/market-assets/auth-modal.css" />
     <link rel="stylesheet" href="/market-assets/seller-landing.css" />
     <script type="module" src="/market-assets/suite.js"></script>
@@ -428,7 +429,7 @@
     <script type="module" src="/market-assets/api.js"></script>
     <script type="module" src="/market-assets/auth.js"></script>
   </head>
-  <body>
+  <body class="rd-home">
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled — please enable it and reload.</p></noscript>
     <a class="skip" href="#suite-main" data-i18n="Skip to content">Skip to content</a>
     <header id="suite-header"><div class="hdr-boot" aria-hidden="true"><span class="hb-logo"></span><span class="hb-search"></span><span class="hb-acts"><span></span><span></span><span></span></span><span class="hb-nav"></span></div></header>
@@ -459,22 +460,46 @@
          h4 ("Shop by brand" mega-menu) are JS-rendered in
          storefront.js — FE-2 handoff, do not demote this footer
          to h3/h4 to chase them (reopens the Loop 28 h1->h3 skip). -->
-    <footer class="suite-footer">
-      <div class="app-promo"><span class="footer-app-phone" aria-hidden="true"><svg viewBox="0 0 24 44" width="26" height="48" fill="none" stroke="#fff" stroke-width="1.6"><rect x="1" y="1" width="22" height="42" rx="4"/><rect x="9" y="4" width="6" height="2" rx="1" fill="#fff" stroke="none"/><rect x="4" y="9" width="16" height="24" rx="1.5" stroke="#b0b2b7" stroke-width="1"/><circle cx="12" cy="38" r="1.6" fill="#fff" stroke="none"/></svg></span><div><strong data-i18n="Get the Nook app">Get the Nook app</strong></div><span class="footer-app-badges"><span data-i18n="App Store — coming soon">App Store — coming soon</span><span data-i18n="Google Play — coming soon">Google Play — coming soon</span></span></div>
-      <div class="footer-trending"><h2 data-i18n="Trending searches">Trending searches</h2><div class="search-chips"><a href="/commerce.html?view=search&amp;q=headphones" data-i18n="headphones">headphones</a><a href="/commerce.html?view=search&amp;q=watch" data-i18n="watch">watch</a><a href="/commerce.html?view=search&amp;q=lipstick" data-i18n="lipstick">lipstick</a><a href="/commerce.html?view=search&amp;q=backpack" data-i18n="backpack">backpack</a><a href="/commerce.html?view=search&amp;q=perfume" data-i18n="perfume">perfume</a><a href="/commerce.html?view=search&amp;q=laptop-sleeve" data-i18n="laptop-sleeve">laptop-sleeve</a><a href="/commerce.html?view=search&amp;q=scarf" data-i18n="scarf">scarf</a></div></div>
-      <!-- Loop 41 FE-4r2 (E1 P3-5, matches FE-1 home): Sell on Nook ->
-           seller-register (Seller Center -> seller, distinct); Return &
-           refund -> returns-policy (not orders tab); footer-legal keeps
-           only links not already in the grid above; no About page exists,
-           so "What is Nook Market?" -> #footer-seo below. -->
-      <div class="footer-grid">
-        <div><h2 data-i18n="Customer service">Customer service</h2><a href="/commerce.html?view=help" data-i18n="Help center">Help center</a><a href="/commerce.html?view=protection" data-i18n="Buyer protection">Buyer protection</a><a href="/commerce.html?view=contact" data-i18n="Contact">Contact</a><a href="/shipping.html" data-i18n="Shipping Policy">Shipping Policy</a><a href="/commerce.html?view=returns-policy" data-i18n="Return &amp; refund">Return &amp; refund</a><a href="/commerce.html?view=orders" data-i18n="Track your order">Track your order</a></div>
-        <div><h2 data-i18n="Shopping with us">Shopping with us</h2><a href="/commerce.html?view=categories" data-i18n="All categories">All categories</a><a href="/?department=deals#catalogue" data-i18n="Today's deals">Today's deals</a><a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a><a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a><a href="#footer-seo" data-i18n="What is Nook Market?">What is Nook Market?</a></div>
-        <div><h2 data-i18n="Collaborate with us">Collaborate with us</h2><a href="/commerce.html?view=seller-register" data-seller-footer data-i18n="Sell on Nook">Sell on Nook</a><a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a><a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a></div>
-        <div><h2 data-i18n="Pay with">Pay with</h2><span data-i18n="Cash on delivery · Card · Mobile wallet">Cash on delivery · Card · Mobile wallet</span><span data-i18n="No live payments are collected.">No live payments are collected.</span></div>
+    <footer class="site-footer suite-footer" id="site-footer">
+      <div class="footer-main">
+        <div class="footer-brand">
+          <a href="/" class="market-logo footer-logo" aria-label="Nook Market home">nook<span>.</span></a>
+          <p class="footer-tagline" data-i18n="Affordable. Verified. Delivered.">Affordable. Verified. Delivered.</p>
+          <p class="rd-social" aria-hidden="true">f&nbsp;&nbsp;◎&nbsp;&nbsp;▶&nbsp;&nbsp;♪</p>
+        </div>
+        <nav aria-label="Shop"><h3 data-i18n="Shop">Shop</h3>
+          <a href="/commerce.html?view=categories" data-i18n="All Categories">All Categories</a>
+          <a href="/?department=deals#catalogue">SuperDeals</a>
+          <a href="/?choice=1#catalogue" data-i18n="Nook Choice">Nook Choice</a>
+          <a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a>
+          <a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a>
+        </nav>
+        <nav aria-label="Customer Care"><h3 data-i18n="Customer Care">Customer Care</h3>
+          <a href="/commerce.html?view=help" data-i18n="Help Centre">Help Centre</a>
+          <a href="/commerce.html?view=orders" data-i18n="Track Your Order">Track Your Order</a>
+          <a href="/commerce.html?view=returns-policy" data-i18n="Returns &amp; Refunds">Returns &amp; Refunds</a>
+          <a href="/shipping.html" data-i18n="Shipping Info">Shipping Info</a>
+          <a href="/commerce.html?view=contact" data-i18n="Contact Us">Contact Us</a>
+        </nav>
+        <nav aria-label="About Nook"><h3 data-i18n="About Nook">About Nook</h3>
+          <a href="#footer-seo" data-i18n="About Us">About Us</a>
+          <a href="/commerce.html?view=seller-register" data-seller-footer data-i18n="Sell on Nook">Sell on Nook</a>
+          <a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a>
+          <a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a>
+          <span><a href="/terms.html" data-i18n="Terms">Terms</a> &amp; <a href="/privacy.html" data-i18n="Privacy">Privacy</a></span>
+        </nav>
+        <div class="footer-pay-col"><h3 data-i18n="We accept">We accept</h3>
+          <p class="rd-pay"><span class="bk">bKash</span><span class="ng">Nagad</span><span class="vs">VISA</span><span class="mc">●●</span><span class="cod">COD</span></p>
+          <p class="footer-tagline" data-i18n="Secure payments across Bangladesh">Secure payments across Bangladesh</p>
+          <p class="footer-tagline" data-i18n="No live payments are collected.">No live payments are collected.</p>
+        </div>
       </div>
       <p class="footer-seo" id="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
-      <div class="footer-legal"><span data-i18n="Nook Market">Nook Market</span><a href="/commerce.html?view=ipr" data-i18n="Report: IP infringement">Report: IP infringement</a><a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a><a href="/terms.html" data-i18n="Terms of Use">Terms of Use</a><a href="/seller-terms.html" data-i18n="Seller Terms">Seller Terms</a><a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a><a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a><a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a><a href="/robots.txt" data-i18n="Robots">Robots</a></div>
+      <div class="footer-bottom footer-legal">
+        <p class="footer-base"><a href="/commerce.html?view=ipr" data-i18n="IP Protection">IP Protection</a> · <a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a> · <a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a> · <a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a> · <a href="/robots.txt" data-i18n="Robots">Robots</a></p>
+        <p class="footer-copy" data-i18n="© 2026 Nook. All rights reserved.">© 2026 Nook. All rights reserved.</p>
+        <p class="footer-made"><span data-i18n="Made for Bangladesh">Made for Bangladesh</span></p>
+      </div>
     </footer>
     <dialog id="suite-dialog">
       <div class="panel-head">

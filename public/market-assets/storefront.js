@@ -370,7 +370,10 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      header; commerce pages keep the existing header exactly. The
      utility-bar buttons reuse the delegated data-header handlers
      (delivery dialog, language panel), so no new wiring is needed. */
-  const homeHeader = home && !simpleHeader && department !== "deals";
+  /* Approved redesign (2026-12-18): the proposal header/nav is the
+     shared chrome on EVERY commerce view, not home only. Only the
+     disableNav=YES immersive mode keeps the simple header. */
+  const homeHeader = !simpleHeader;
   /* Council Loop 3 (S-FE-3, P3): the deals route (/?department=deals)
      is a commerce catalogue view — the same SuperDeals catalogue as
      commerce.html?view=superdeals — so it carries the commerce header
@@ -521,7 +524,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       </div>
       <a class="market-header-action market-wishlist" href="${url("account", { tab: "saved" })}" aria-label="${label("Wish List")}">${icon("heart")}${homeHeader ? `<span>${label("Wishlist")}</span>` : ""}</a>
       ${homeHeader ? `<a class="market-header-action market-orders-rd" href="${url("orders")}">${icon("package")}<span>${label("Orders")}<small>${t("Track & returns", "ট্র্যাক ও রিটার্ন")}</small></span></a>` : `<a class="market-header-action market-orders" href="${url("orders")}"><span><small>${label("Returns")}</small><strong>${label("& Orders")}</strong></span></a>`}
-      ${homeHeader
+      ${homeHeader && home
         ? `<button type="button" class="market-header-action market-cart" id="cart-button" data-panel="cart" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></button>`
         : `<a class="market-header-action market-cart" href="${url("cart")}" aria-label="${t(`Cart, ${count} item${count === 1 ? "" : "s"}`, `কার্ট, ${displayNumber(count)}টি পণ্য`)}">${icon("shopping-cart-simple")}<strong>${label("Cart")}</strong><b id="cart-count" aria-hidden="true">${displayNumber(count)}</b></a>`}
     </div>

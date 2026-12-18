@@ -3398,6 +3398,27 @@ const finderNorm = (value) =>
     .replace(/ক্স/g, "কস")
     .replace(/‌/g, "")
     .trim();
+/* Redesign category imagery (generated, live assets). Departments
+   without a photo get a peach initial tile — never a fake photo. */
+const RD_DEPT_IMAGES = {
+  women: "cat-women.webp", men: "cat-men.webp", girls: "cat-women.webp",
+  boys: "cat-men.webp", footwear: "cat-shoes.webp", accessories: "cat-watches.webp",
+  tech: "cat-electronics.webp", phones: "cat-phones.webp", computers: "cat-computer.webp",
+  beauty: "cat-beauty.webp", hair: "cat-beauty.webp", health: "cat-beauty.webp",
+  home: "cat-home.webp", furniture: "cat-home.webp", lighting: "cat-home.webp",
+  garden: "cat-home.webp", grocery: "cat-groceries.webp", sports: "cat-sports.webp",
+  toys: "cat-toys.webp", baby: "cat-toys.webp", appliances: "cat-appliances.webp",
+  tools: "cat-appliances.webp", automotive: "cat-appliances.webp",
+  motorcycles: "cat-appliances.webp", gaming: "cat-electronics.webp",
+  luggage: "cat-fashion.webp", weddings: "cat-women.webp", fabric: "cat-fashion.webp",
+  pets: "cat-home.webp", office: "cat-computer.webp", books: "cat-computer.webp",
+  software: "cat-computer.webp", digital: "cat-computer.webp",
+  security: "cat-electronics.webp", gift: "cat-fashion.webp",
+  collectibles: "cat-fashion.webp", crafts: "cat-fashion.webp",
+  business: "cat-appliances.webp", equipment: "cat-appliances.webp",
+  "food-service": "cat-appliances.webp", "wholesale-packaging": "cat-appliances.webp",
+  renewable: "cat-appliances.webp",
+};
 function departmentCards(query) {
   const q = finderNorm(query);
   const subCounts = subResultCounts(products, storeFor);
@@ -3409,7 +3430,12 @@ function departmentCards(query) {
     deptCounts.set(product.category, (deptCounts.get(product.category) ?? 0) + 1);
   const scored = [];
   departments.forEach(([id, label, sub], index) => {
-    if (isCatalogLoaded() && (deptCounts.get(id) ?? 0) === 0) return;
+    /* Redesign fix 2026-12-18: the directory shows the FULL taxonomy
+       (42 departments / 503 categories from the API). The old D2-05
+       rule hid every department with zero products, which with one
+       live product collapsed "All categories" to "1 department".
+       Product counts stay real; zero-count departments simply carry
+       no count label. */
     if (!q) return scored.push({ id, label, sub, index, score: 0 });
     const names = [label, departmentLabel(label, index), local(label)].map(finderNorm);
     const aliases = (finderAliases[id] ?? []).map(finderNorm);
@@ -3440,13 +3466,12 @@ function departmentCards(query) {
          taxonomy "Electronics"/dict ইলেকট্রনিকস link() would render;
          other departments keep their dict label. */
       const display = id === "tech" ? departmentLabel(label, index) : local(label);
-      return `<section class="surface department-card"><header><h2><a class="" href="${url("department", { id })}">${esc(display)}</a></h2><small>${count ? itemsLabel(count) : local("Browse department")}</small>${WHOLESALE_SHELL_DEPTS.has(id) || WHOLESALE_ORPHAN_DEPTS.includes(id) ? `<a class="dept-wholesale-link" href="${wholesaleCatUrl(id)}" aria-label="${esc(t(display + " wholesale", display + " পাইকারি"))}">${esc(local("Wholesale"))}</a>` : ""}</header><div>${sub
-        .split("|")
-        /* Empty subcategories are genuine catalogue gaps — don't link to a
-           "0 results" dead end (149 of 256 subs are empty). */
-        .filter((child) => (subCounts.get(`${id}|${child}`) ?? 0) > 0)
+      const subs = sub.split("|").filter(Boolean);
+      const shownSubs = subs.slice(0, 8);
+      const img = RD_DEPT_IMAGES[id];
+      return `<section class="surface department-card rd-dept-card"><a class="rd-dept-media" href="${url("department", { id })}" aria-hidden="true" tabindex="-1">${img ? `<img src="/market-assets/home-redesign/${img}" alt="" loading="lazy">` : `<span class="rd-dept-fallback">${esc(display.slice(0, 1))}</span>`}</a><header><h2><a href="${url("department", { id })}">${esc(display)}</a></h2><small>${count ? itemsLabel(count) : local("Browse department")}</small>${WHOLESALE_SHELL_DEPTS.has(id) || WHOLESALE_ORPHAN_DEPTS.includes(id) ? `<a class="dept-wholesale-link" href="${wholesaleCatUrl(id)}" aria-label="${esc(t(display + " wholesale", display + " পাইকারি"))}">${esc(local("Wholesale"))}</a>` : ""}</header><div class="rd-dept-subs">${shownSubs
         .map((child) => link(child, url("search", { department: id, sub: child })))
-        .join("")}</div></section>`;
+        .join("")}${subs.length > shownSubs.length ? `<a class="rd-dept-more" href="${url("department", { id })}">${esc(t(`+${subs.length - shownSubs.length} more`, `আরও ${bnDigits(subs.length - shownSubs.length)}টি`))}</a>` : ""}</div></section>`;
     })
     .join("");
 }
