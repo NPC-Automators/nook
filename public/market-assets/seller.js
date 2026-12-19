@@ -9,7 +9,8 @@ import { departments, departmentMap } from "./taxonomy.js";
 /* Loop 17 S2: the product-thumbnail placeholder is user-visible copy,
    so it goes through the Bangla dictionary (aliased — `label` and
    `local` are both taken as parameter names in this file). */
-import { label as storeLabel, t, bnDigits, storeLanguage, updateLanguage, displayNumber, itemsLabel, soldLabel, departmentLabel, reviewsLabel, followersLabel, variantNameLabel, specKeyLabel, tierLabel, removeImageLabel, totalSalesLabel, lastDaysPlacedLabel, aovNoteLabel, conversionNoteLabel, showingBuyersLabel, showingQuestionsLabel, showingReviewsLabel, helpfulLabel, businessDaysLabel, photosHintLabel, uploadedSuffixLabel, joinedProductsLabel } from "./store-language.js";
+import { fetchCategoryAttributes, attributeFieldsHTML, attributeValuesById, collectAttributeValues, missingRequiredAttributes, attrLabel, parseVariantGroups, variantMatrixHTML, variantMatrixState, readMatrixExisting, collectVariants, fetchShippingTemplates, clearShippingCache, shippingTemplatePayload, WARRANTY_TYPES, parseCsv, toCsv, downloadText, rawApi, postBulkCsv, normalizeBulkResult, bulkErrorCsv } from "./product-upload.js";
+import { label as storeLabel, t, bnDigits, storeLanguage, updateLanguage, displayNumber, itemsLabel, soldLabel, departmentLabel, reviewsLabel, followersLabel, variantNameLabel, specKeyLabel, removeImageLabel, totalSalesLabel, lastDaysPlacedLabel, aovNoteLabel, conversionNoteLabel, showingBuyersLabel, showingQuestionsLabel, showingReviewsLabel, helpfulLabel, businessDaysLabel, photosHintLabel, uploadedSuffixLabel, joinedProductsLabel } from "./store-language.js";
 import {
   esc,
   url,
@@ -808,6 +809,7 @@ const mapApiProduct = (p) => ({
   price: p.price, original: p.original > p.price ? p.original : 0,
   stock: p.stock, units: p.stock, sold: p.sold ?? 0,
   published: p.status === "active", status: p.status,
+  sellerSku: p.seller_sku ?? "", rejectReason: p.reject_reason ?? p.rejection_reason ?? "",
   freeShipping: !!p.free_shipping, choice: !!p.choice,
   brand: p.brand ?? "", rating: p.rating ?? 0, createdAt: p.created_at ?? "",
   /* L4-B P1-2: the list endpoint now carries the product's first real
@@ -1645,7 +1647,14 @@ const badge = (label, tone = false) =>
   `<span class="suite-badge ${tone === true ? "red" : BADGE_TONES.includes(tone) ? tone : ""}" style="white-space:nowrap">${esc(modalLabel(label))}</span>`;
 const orderTone = (st) => ({ placed: "attention", confirmed: "progress", shipped: "progress", delivered: "done", completed: "done", cancelled: "neutral" })[st] ?? "neutral";
 const disputeTone = (st) => ({ Open: "attention", "Waiting on buyer": "attention", Escalated: "danger", Resolved: "done", Closed: "neutral" })[st] ?? "neutral";
-const productTone = (st) => ({ Active: "progress", "In stock": "progress", "Low stock": "attention", "Out of stock": "out", Draft: "outline" })[st] ?? "neutral";
+const productTone = (st) => ({ Active: "progress", "In stock": "progress", "Low stock": "attention", "Out of stock": "out", Draft: "outline", "Pending review": "attention", Rejected: "danger" })[st] ?? "neutral";
+/* QC lifecycle (2026-12-20): pending_review / rejected are real server
+   states now, separate from the seller's own draft. */
+const productStatusLabel = (p) =>
+  p.status === "pending_review" ? t("Pending review", "পর্যালোচনার অপেক্ষায়")
+  : p.status === "rejected" ? t("Rejected", "প্রত্যাখ্যাত")
+  : p.status === "active" ? (p.stock === 0 ? storeLabel("Out of stock") : p.stock <= 5 ? storeLabel("Low stock") : storeLabel("Active"))
+  : storeLabel("Draft");
 const qualityTone = (label) => (label === "Good" ? "done" : label === "Fair" ? "neutral" : "attention");
 /* Wave 2: fmtDate on an empty/invalid stamp prints "Invalid Date" —
    list columns guard through here and show an honest dash. */
@@ -2627,7 +2636,6 @@ export function sellerRegisterPage(params) {
     <p class="muted">${storeLabel("Your store certificate / trade license is uploaded in the next step — Verification (KYC).")}</p>
     <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Continue →")}</button></div></form>`;
   else if (step === 5) {
-    const templates = shippingTemplates();
     body = `<form class="suite-form" data-form="seller-register" novalidate><input type="hidden" name="step" value="5">
     <fieldset><legend>${storeLabel("Payout method")}</legend>
     <label class="facet-check"><input type="radio" name="payoutMethod" style="width:24px;height:24px;flex:none" value="bKash" ${draft.payoutMethod !== "Nagad" && draft.payoutMethod !== "Bank transfer" ? "checked" : ""} onclick="document.getElementById('payout-mobile').style.display='';document.getElementById('payout-bank').style.display='none'"> bKash</label>
@@ -2642,7 +2650,7 @@ export function sellerRegisterPage(params) {
     <h3>${storeLabel("Shop setup checklist")}</h3>
     <label class="facet-check"><input type="checkbox" name="firstCoupon" ${draft.firstCoupon ? "checked" : ""}> ${storeLabel("Create my first store coupon (WELCOME10 — 10% off, min ৳1,000)")}</label>
     <label class="facet-check"><input type="checkbox" name="choiceOn" ${draft.choiceOn ? "checked" : ""}> ${storeLabel("Turn on Nook Choice for eligible products")}</label>
-    ${templates.length === 1 ? `<p class="muted">${storeLabel("Shipping template")}: <strong>${esc(storeLabel(templates[0].name))}</strong></p><input type="hidden" name="shippingTemplate" value="${esc(templates[0].id)}">` : `<label>${storeLabel("Shipping template")}<select name="shippingTemplate">${templates.length ? templates.map((t) => `<option value="${esc(t.id)}" ${t.id === draft.shippingTemplate ? "selected" : ""}>${esc(t.name)}</option>`).join("") : `<option value="" disabled selected>${storeLabel("No shipping templates yet")}</option>`}</select></label>`}
+    <p class="muted">${t("Shipping templates are created after your store opens (Shipping & delivery tab) and bound to each listing.", "দোকান খোলার পর ডেলিভারি টেমপ্লেট তৈরি করা হয় (ডেলিভারি ট্যাব) এবং প্রতিটি লিস্টিংয়ে যুক্ত করা হয়।")}</p>
     <div class="seller-form-actions">${back}<button class="solid">${storeLabel("Open my store")}</button></div></form>`;
   } else {
     /* Step 6 — Verification (KYC). The store already exists (step 5
@@ -2832,12 +2840,10 @@ const rowQuality = (p) => {
   const score = (p.name ? 25 : 0) + (p.stock > 0 ? 15 : 0) + (p.status === "active" ? 10 : 0);
   return { score, label: score >= 50 ? "Fair" : "Needs work", hint: "Row check only — open the listing for the full quality score (photos, description, specs)." };
 };
-/* Per-listing product extras that the seller API has no field for yet
-   (SE-18: SKU codes, weight/dimensions, tiered pricing, MOQ, processing
-   time). Saved in this browser only, keyed by product id, and labelled
-   as such wherever they are shown — never presented as server state. */
+/* Legacy browser-only product extras (pre-2026-12-20). Every such
+   field is server-saved now; this reader exists only so a save can
+   delete the stale local copy for that product. */
 const productExtras = () => read("seller-product-extras", {});
-const productExtrasFor = (id) => (id ? productExtras()[id] ?? {} : {});
 /* Diagnosis (Loop 5 G2): scores come from the server
    (GET /seller/diagnosis), which scores EVERY product in the store
    from the real listing detail (photos, description, specs,
@@ -2846,6 +2852,7 @@ const productExtrasFor = (id) => (id ? productExtras()[id] ?? {} : {});
    Products page only, so a 725-product store could never surface
    needs-work listings past page 1. */
 let diagnosisState = { key: "", data: null, loading: false, error: "" };
+let lastBulkErrors = [];
 async function loadDiagnosis(filter, page) {
   const key = `${filter}|${page}`;
   if (diagnosisState.loading || diagnosisState.key === key) return;
@@ -2940,7 +2947,7 @@ function productsPage(params) {
     return `<a class="seller-ops-chip${active ? " is-active" : ""}" href="${href}"${active ? ` aria-current="page"` : ""}>${esc(storeLabel(label))}: <strong>${typeof n === "number" ? displayNumber(n) : n}</strong></a>`;
   };
   const chipsHtml = counts
-    ? `${chipLink("Active", "active", counts.active)}${chipLink("Draft", "draft", counts.draft)}${chipLink("Low stock", "low", counts.low_stock)}${chipLink("Out of stock", "out", counts.out_of_stock)}`
+    ? `${chipLink("Active", "active", counts.active)}${chipLink("Draft", "draft", counts.draft)}${counts.pending_review != null ? chipLink("Pending review", "pending_review", counts.pending_review) : ""}${counts.rejected != null ? chipLink("Rejected", "rejected", counts.rejected) : ""}${chipLink("Low stock", "low", counts.low_stock)}${chipLink("Out of stock", "out", counts.out_of_stock)}`
     : `${chipLink("Active", "active", "…")}${chipLink("Draft", "draft", "…")}${chipLink("Low stock", "low", "…")}${chipLink("Out of stock", "out", "…")} <small class="muted">${storeLabel("Loading counts…")}</small>`;
   const filtered = !!(q || cat || status);
   return `<section class="surface pad seller-ops-card">
@@ -2950,7 +2957,7 @@ function productsPage(params) {
   <form class="seller-filters seller-ops-toolbar" action="/commerce.html"><input type="hidden" name="view" value="seller"><input type="hidden" name="tab" value="products">
   <label class="seller-ops-search">${storeLabel("Search")}<input type="search" name="q" value="${esc(params.get("q") ?? "")}" placeholder="${storeLabel("Name or SKU")}" maxlength="120" oninput="window.nookSellerFilterType(this)"></label>
   <label>${storeLabel("Department")}<select name="cat" onchange="this.form.requestSubmit()"><option value="">${storeLabel("All departments")}</option>${departments.map(([k, l], di) => `<option value="${k}" ${k === cat ? "selected" : ""}>${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
-  <label>${storeLabel("Status")}<select name="status" onchange="this.form.requestSubmit()"><option value="">${storeLabel("All")}</option>${[["active", "Active"], ["draft", "Draft"], ["low", "Low stock"], ["out", "Out of stock"]].map(([v, l]) => `<option value="${v}" ${v === status ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
+  <label>${storeLabel("Status")}<select name="status" onchange="this.form.requestSubmit()"><option value="">${storeLabel("All")}</option>${[["active", "Active"], ["draft", "Draft"], ["pending_review", "Pending review"], ["rejected", "Rejected"], ["low", "Low stock"], ["out", "Out of stock"]].map(([v, l]) => `<option value="${v}" ${v === status ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
   <label>${storeLabel("Sort")}<select name="sort" onchange="this.form.requestSubmit()">${[["newest", "Newest"], ["price-asc", "Price low → high"], ["price-desc", "Price high → low"], ["bestsellers", "Best sellers"]].map(([v, l]) => `<option value="${v}" ${v === sort ? "selected" : ""}>${storeLabel(l)}</option>`).join("")}</select></label>
   <button class="quiet" type="submit">${storeLabel("Apply")}</button>${filtered ? `<a class="quiet" href="${route("products")}">${storeLabel("Clear")}</a>` : ""}</form>
   <p class="muted seller-ops-hint"><small>${t("Filters apply as you type — or press Enter / Apply.", "টাইপ করলেই ফিল্টার হবে — অথবা এন্টার বা প্রয়োগ করুন চাপুন।")}</small></p>
@@ -2963,15 +2970,15 @@ function productsPage(params) {
   <button class="quiet seller-ops-danger-btn" type="button" data-do="seller-products-bulk" data-value="delete" data-bulk-for="sel" data-bulk-disable="1" disabled>${storeLabel("Delete selected")}</button></div>
   ${!cacheReady("products") || !rowsMatch ? (apiCache().productsError ? "" : sellerSkelRows("Loading products…")) : rows.length ? table([{ html: `<input type="checkbox" data-select-all="sel" aria-label="${esc(storeLabel("Select all"))}">` }, "Product", "Category", "Price", t("Stock", "স্টক"), "Quality", "Status", "Actions"], rows.map((p) => {
     const qs = rowQuality(p);
-    const st = !p.published ? "Draft" : p.stock === 0 ? "Out of stock" : p.stock <= 5 ? "Low stock" : "Active";
+    const st = p.status === "pending_review" ? "Pending review" : p.status === "rejected" ? "Rejected" : !p.published ? "Draft" : p.stock === 0 ? "Out of stock" : p.stock <= 5 ? "Low stock" : "Active";
     return [`<input type="checkbox" name="sel" value="${esc(p.id)}" aria-label="${t(`Select ${esc(p.name)}`, `${esc(p.name)} নির্বাচন করুন`)}">`,
-      `<div class="seller-product">${productThumb(p)}<span class="seller-ops-product-text"><strong title="${esc(p.name)}">${esc(p.name)}</strong><small class="muted">${esc(String(p.id).slice(0, 8).toUpperCase())}</small></span></div>`,
+      `<div class="seller-product">${productThumb(p)}<span class="seller-ops-product-text"><strong title="${esc(p.name)}">${esc(p.name)}</strong><small class="muted">${esc(p.sellerSku || String(p.id).slice(0, 8).toUpperCase())}</small></span></div>`,
       `<span class="seller-ops-ellipsis" title="${esc(categoryName(p))}">${esc(categoryName(p))}</span>`,
       p.original && p.original > p.price ? `<span class="seller-sale">${cash(p.price)}</span> <s class="muted">${cash(p.original)}</s> <span class="seller-sale">−${displayNumber(Math.round((1 - p.price / p.original) * 100))}%</span>` : cash(p.price),
       `<span class="seller-ops-mob-only muted">${t("Stock", "স্টক")}: </span><span class="${p.stock === 0 ? "seller-ops-stock-out" : p.stock <= 5 && p.published ? "seller-ops-stock-low" : ""}">${displayNumber(p.stock)}</span>`,
       `<span class="suite-badge ${qualityTone(qs.label)}" title="${esc(storeLabel(qs.hint))}">${storeLabel(qs.label)} ${displayNumber(qs.score)}</span>`,
-      badge(st, productTone(st)),
-      `<span class="seller-ops-row-actions">${btn("Edit", "seller-product-edit", p.id)}${p.published ? `<a class="quiet" href="${url("product", { id: p.id })}">${storeLabel("View")}</a>` : ""}${btn("Duplicate", "seller-duplicate", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span>`];
+      badge(st, productTone(st)) + (p.status === "rejected" && p.rejectReason ? `<div class="muted pu-reject-reason">${t("Reason:", "কারণ:")} ${esc(p.rejectReason)}</div>` : ""),
+      `<span class="seller-ops-row-actions">${btn("Edit", "seller-product-edit", p.id)}${p.published ? `<a class="quiet" href="${url("product", { id: p.id })}">${storeLabel("View")}</a>` : ""}${p.status === "rejected" ? btn("Resubmit", "seller-resubmit", p.id) : ""}${btn("Clone", "seller-duplicate", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span>`];
   }), 0, "products-table", ["seller-ops-check", "seller-ops-product-col", "seller-ops-cat-col", "seller-ops-num", "seller-ops-num", "seller-ops-quality-col", "", "seller-ops-action"]) : sellerOpsEmpty(filtered ? esc(t("No products match these filters.", "এই ফিল্টারে কোনো পণ্য মেলেনি।")) : esc(storeLabel("No products yet.")), filtered ? `<p><a class="quiet" href="${route("products")}">${storeLabel("Clear")}</a></p>` : `<p><button class="solid" type="button" data-do="seller-product-edit" data-value="">${storeLabel("Add your first product")}</button></p>`)}</form>${rowsMatch ? pager : ""}</section>`;
 }
 
@@ -3540,75 +3547,46 @@ function financesPage() {
 }
 
 /* ---------- shipping (§16) ---------- */
-/* Shipping templates live in this browser only (the seller API has no
-   shipping-template endpoint) — but a fresh seller had none stored, so
-   the Step-5 dropdown rendered with zero options and nothing could be
-   picked. Seed one correct default once, using the Nook rates already
-   in the codebase (Dhaka ৳60 / outside Dhaka ৳120, free over ৳1,500).
-   The seeded flag keeps a deliberate delete-all from re-seeding. */
-const DEFAULT_SHIPPING_TEMPLATE = {
-  id: "TPL-STD",
-  name: "Standard delivery",
-  zones: [
-    { zone: "Dhaka", rate: 60, window: "1–2 days" },
-    { zone: "Outside Dhaka", rate: 120, window: "2–4 days" },
-  ],
-  freeOver: 1500,
-  isDefault: true,
-};
-const shippingTemplates = () => {
-  const stored = read("seller-shipping-templates", []);
-  if (stored.length) return stored;
-  if (read("seller-shipping-templates-seeded", false)) return stored;
-  const seeded = [DEFAULT_SHIPPING_TEMPLATE];
-  write("seller-shipping-templates", seeded);
-  write("seller-shipping-templates-seeded", true);
-  return seeded;
-};
-/* Council L15 (FE-3, E4 P3-2): the seeded default template + handling
-   options rendered raw English in BN ("Standard delivery / Dhaka ৳60 ·
-   1–2 days", "1 day"). Localise at render only — stored values stay
-   English so saved templates/settings keep matching. Unknown seller
-   names/zones/windows fall back to themselves via storeLabel()/the
-   window pattern check. */
+/* Shipping templates are server records now (2026-12-20):
+   GET/POST/PUT/DELETE /api/v1/seller/shipping-templates, bound to
+   listings via shipping_template_id. The old localStorage templates
+   (and their seeded default) are gone — nothing is invented locally. */
+let serverShippingTemplates = null; /* null = not loaded yet */
+let serverShippingError = "";
+function refreshShippingTemplates() {
+  return fetchShippingTemplates({ force: true })
+    .then((templates) => { serverShippingTemplates = templates; serverShippingError = ""; })
+    .catch((err) => { serverShippingTemplates = []; serverShippingError = apiErrMessage(err); })
+    .then(() => repaintSeller());
+}
+const shippingTemplates = () => serverShippingTemplates ?? [];
 const shippingZoneLabel = (zone) => t(zone, { Dhaka: "ঢাকা", "Outside Dhaka": "ঢাকার বাইরে" }[zone] ?? storeLabel(zone));
 const shippingWindowLabel = (window_) => /^\d+(–\d+)? days?$/.test(String(window_ ?? "").trim())
   ? t(window_, bnDigits(String(window_).replace(/days?/, "দিন")))
   : window_;
 const handlingLabel = (h) => t(h, { "Same day": "একই দিনে", "1 day": "১ দিন", "2 days": "২ দিন" }[h] ?? h);
 function shippingPage() {
+  if (serverShippingTemplates === null) void refreshShippingTemplates();
   const data = shippingTemplates();
-  const settings = read("seller-shipping-settings", { handling: "1 day", shipFrom: "Dhaka", note: "" });
-  /* Wave 2 (D2 §7.3): honest logistics — templates/settings are
-     browser-local, couriers are a per-order pick-list with no live
-     connection, and the truthful shipment queue is Orders filtered
-     to Shipped. No logos, no "connected" state, no ETA/timeline.
-     The delivery note is NOT read anywhere outside seller.js
-     (verified by grep), so its label no longer claims buyers see it. */
-  const zoneCell = (tpl, zoneName) => {
-    const z = (tpl.zones ?? []).find((x) => x.zone === zoneName) ?? (tpl.zones ?? [])[zoneName === "Dhaka" ? 0 : 1];
-    return z ? `${cash(z.rate)} <span class="muted">· ${esc(shippingWindowLabel(z.window))}</span>` : "—";
-  };
-  const localNote = `<p class="muted seller-ops-local-note">${t("Saved in this browser only — buyers don't see these settings yet, and another device won't have them.", "শুধু এই ব্রাউজারেই সংরক্ষিত — ক্রেতারা এখনো এই সেটিংস দেখেন না, আর অন্য ডিভাইসেও এগুলো থাকবে না।")}</p>`;
-  return `<section class="surface pad seller-ops-card"><div class="seller-ops-head"><div><h2>${storeLabel("Shipping templates")}</h2></div><div class="seller-ops-head-actions"><button class="solid" type="button" data-do="seller-template-new" data-value="">${storeLabel("Add template")}</button></div></div>
-  ${data.length ? table(["Template", "Dhaka", "Outside Dhaka", "Free over", "Default", "Action"], data.map((tpl) => [
-    `<span class="seller-ops-cell-main">${esc(storeLabel(tpl.name))}</span>${tpl.isDefault ? ` <span class="seller-ops-default-inline">${badge("Default", "progress")}</span>` : ""}`,
-    zoneCell(tpl, "Dhaka"),
-    zoneCell(tpl, "Outside Dhaka"),
+  const zoneCell = (rate, window_) => rate === "" || rate == null ? "—"
+    : `${cash(rate)} <span class="muted">· ${esc(shippingWindowLabel(window_))}</span>`;
+  return `<section class="surface pad seller-ops-card"><div class="seller-ops-head"><div><h2>${storeLabel("Shipping templates")}</h2><p class="muted">${t("Saved on the server and bound to listings from the product form's Shipping step.", "সার্ভারে সংরক্ষিত এবং পণ্য ফর্মের ডেলিভারি ধাপ থেকে লিস্টিংয়ে যুক্ত করা হয়।")}</p></div><div class="seller-ops-head-actions"><button class="solid" type="button" data-do="seller-template-new" data-value="">${storeLabel("Add template")}</button></div></div>
+  ${serverShippingTemplates === null ? sellerSkelRows("Loading shipping templates…", 3)
+    : serverShippingError ? `<div class="seller-ops-error" role="alert"><p>${esc(serverShippingError)}</p><button class="quiet" type="button" data-do="seller-shipping-retry" data-value="">${storeLabel("Retry")}</button></div>`
+    : data.length ? table(["Template", "Dhaka", "Outside Dhaka", "Free over", "Default", "Action"], data.map((tpl) => [
+    `<span class="seller-ops-cell-main">${esc(tpl.name)}</span>${tpl.isDefault ? ` <span class="seller-ops-default-inline">${badge("Default", "progress")}</span>` : ""}`,
+    zoneCell(tpl.dhakaRate, tpl.dhakaWindow),
+    zoneCell(tpl.outsideRate, tpl.outsideWindow),
     tpl.freeOver ? cash(tpl.freeOver) : storeLabel("Never"),
     tpl.isDefault ? badge("Default", "progress") : "—",
     `<span class="seller-ops-row-actions">${btn("Edit", "seller-template-edit", tpl.id)}${btn("Delete", "seller-template-delete", tpl.id, "quiet seller-ops-danger-btn")}</span>`]),
-    0, "shipping-table", ["", "seller-ops-num", "seller-ops-num", "seller-ops-num seller-ops-hide-sm", "seller-ops-hide-sm", "seller-ops-action"]) : sellerOpsEmpty(esc(storeLabel("No shipping templates yet.")), `<p><button class="solid" type="button" data-do="seller-template-new" data-value="">${storeLabel("Add template")}</button></p>`)}
-  ${localNote}</section>
+    0, "shipping-table", ["", "seller-ops-num", "seller-ops-num", "seller-ops-num seller-ops-hide-sm", "seller-ops-hide-sm", "seller-ops-action"]) : sellerOpsEmpty(esc(storeLabel("No shipping templates yet.")), `<p><button class="solid" type="button" data-do="seller-template-new" data-value="">${storeLabel("Add template")}</button></p>`)}</section>
   <section class="surface pad seller-ops-card"><h2>${storeLabel("Courier partners")}</h2><p class="muted">${storeLabel("No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (Orders → Manage).")}</p>
   <div class="seller-ops-chips">${COURIERS.map((c) => `<span class="seller-ops-chip is-static">${esc(c)}</span>`).join("")}</div>
   <p class="muted">${t("Chosen per order in Orders → Manage. No live tracking connection.", "প্রতিটি অর্ডারে Orders → Manage থেকে বেছে নেওয়া হয়। কোনো লাইভ ট্র্যাকিং সংযোগ নেই।")}</p>
   <p><a class="quiet" href="${route("orders", { status: "shipped" })}">${t("View shipped orders", "পাঠানো অর্ডারগুলো দেখুন")}</a></p></section>
-  <section class="surface pad seller-ops-card"><h2>${storeLabel("Delivery settings")}</h2><form class="suite-form seller-ops-settings-form" data-form="seller-shipping-settings">
-  <label>${storeLabel("Handling time")}<select name="handling">${["Same day", "1 day", "2 days"].map((h) => `<option value="${h}" ${h === settings.handling ? "selected" : ""}>${handlingLabel(h)}</option>`).join("")}</select></label>
-  <label>${storeLabel("Ship from (city)")}<select name="shipFrom">${CITIES.map((c) => `<option value="${c}" ${c === settings.shipFrom ? "selected" : ""}>${storeLabel(c)}</option>`).join("")}</select></label>
-  <label class="seller-ops-settings-note">${t("Note for buyers (not shown yet)", "ক্রেতাদের জন্য নোট (এখনো দেখানো হয় না)")}<textarea name="note" rows="2" maxlength="200">${esc(settings.note)}</textarea><small class="muted">${t("Saved in this browser only — buyers don't see this note yet.", "শুধু এই ব্রাউজারেই সংরক্ষিত — ক্রেতারা এখনো এই নোট দেখেন না।")}</small></label>
-  <button class="solid">${storeLabel("Save delivery settings")}</button></form>${localNote}</section>`;
+  <section class="surface pad seller-ops-card"><h2>${storeLabel("Delivery settings")}</h2>
+  <p class="muted">${t("Processing time, package weight and dimensions are set per product in the product form's Shipping step — there is no separate store-wide setting to keep in sync.", "প্রস্তুতির সময়, প্যাকেজের ওজন ও মাপ পণ্য ফর্মের ডেলিভারি ধাপে প্রতিটি পণ্যের জন্য নির্ধারণ করা হয় — আলাদা দোকান-জুড়ে সেটিং নেই।")}</p></section>`;
 }
 
 /* ---------- performance (§17) ---------- */
@@ -3898,10 +3876,10 @@ function paymentsPage() {
 /* ---------- guides (§22), DS Centre, Developer ---------- */
 const GUIDE_SECTIONS = [
   ["Basic Rules", [["How to list your first product", "Add a clear title, at least 3 photos, a price, and stock. Publish when the listing quality score reads Good."], ["Seller performance rules", "Reply quickly, ship on time, and keep disputes low — good service keeps buyers coming back. Nook does not track response, shipping, or dispute rates yet, so there is no enforced performance threshold today."]]],
-  ["Shop Management", [["Packing & shipping checklist", "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the handling time on your shipping template (shipping templates are saved in this browser only for now)."], ["Store announcement", "Use the announcement bar on your Store profile for sales and holiday notices."]]],
+  ["Shop Management", [["Packing & shipping checklist", "Pack in a sturdy box, include the packing slip, and hand the parcel to your courier within the processing time on the listing."], ["Store announcement", "Use the announcement bar on your Store profile for sales and holiday notices."]]],
   ["Product Management", [["Listing quality", "Titles, photos, descriptions, specs, and variants all count toward the listing quality score."], ["Variants & stock", "Track stock per size or colour. Low stock is flagged at 5 units or fewer."]]],
   ["Transaction Management", [["How payouts work", "Payout requests are recorded only for now — no real money moves to bKash, Nagad, or your bank yet, and no payout timing is promised. The marketplace fee is taken from completed orders only."], ["Return & refund rules", "15-day returns for general issues (90 days for non-receipt). Refunds go back to the original payment method within 3–20 working days."]]],
-  ["Logistics Management", [["Choosing a courier", "No live courier connection exists — choose Pathao, Steadfast, or RedX per order and add the courier tracking number when you mark an order shipped."], ["Delivery windows", "Set per-zone rates and windows in Shipping templates (saved in this browser only for now). Free shipping over ৳1,500 is the default threshold."]]],
+  ["Logistics Management", [["Choosing a courier", "No live courier connection exists — choose Pathao, Steadfast, or RedX per order and add the courier tracking number when you mark an order shipped."], ["Delivery windows", "Set per-zone rates and windows in Shipping templates and bind a template to each listing. Free shipping over ৳1,500 is the default threshold."]]],
   ["Violation Penalty Rules", [["What counts as a violation", "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store."]]],
   ["Merchant Service Agreement", [["Fees on Nook", "Marketplace fee on completed orders, no listing fee. Coupons and campaign fees are shown before you confirm them."], ["Your responsibilities", "Ship on time, answer buyers, and honour the return policy on your store."]]],
   ["Rule Updates", [["Latest updates", "Nook Coins launch — buyers earn coins from the daily check-in (+20) and confirmed delivery (+5); 100 coins = ৳10 off at checkout. Campaign nominations for Nook Big Sale — dates not published yet."]]],
@@ -4192,29 +4170,35 @@ const subNameFor = (category, subId) => {
   return subsFor(category).find((name) => subIdFor(category, name) === subId) ?? "";
 };
 const detailToModalRecord = (d) => {
-  const groups = [];
-  for (const v of d.variants ?? []) {
-    const parts = String(v.name).split(/:\s*/);
-    const g = parts.length > 1 ? parts[0] : v.name;
-    const o = parts.length > 1 ? parts.slice(1).join(": ") : v.name;
-    let grp = groups.find((x) => x.name === g);
-    if (!grp) { grp = { name: g, options: [], stocks: {}, deltas: {}, ids: {} }; groups.push(grp); }
-    grp.options.push(o);
-    grp.stocks[o] = v.stock;
-    grp.deltas[o] = v.price_delta ? v.price_delta : "";
-    grp.ids[o] = v.id;
-  }
+  /* Variation matrix groups from the server variants (options object
+     when present, legacy "Size: S" names otherwise). */
+  const matrix = variantMatrixState(d.variants ?? []);
   const specs = Object.entries(d.attributes ?? {}).slice(0, 4).map(([k, v]) => ({ k, v: String(v) }));
   return { id: d.id, name: d.name, brand: d.brand ?? "", category: d.category, subcategory: d.sub ?? "", subcategoryName: subNameFor(d.category, d.sub),
     price: d.price, original: d.original, description: d.description ?? "",
-    variants: groups, variantGroups: groups, specs, photos: d.images ?? [], images: d.images ?? [],
+    variants: matrix.groups, variantGroups: matrix.groups, variantCombos: matrix.byKey,
+    rawVariants: d.variants ?? [], specs, photos: d.images ?? [], images: d.images ?? [],
     stock: d.stock, maxPerShopper: d.max_per_shopper ?? "", published: d.status === "active", status: d.status,
+    rejectReason: d.reject_reason ?? d.rejection_reason ?? "",
+    sellerSku: d.seller_sku ?? "", condition: d.condition ?? "", modelNumber: d.model_number ?? "",
+    originCountry: d.origin_country ?? "", slug: d.slug ?? "", searchKeywords: d.search_keywords ?? "",
+    videoUrl: d.video_url ?? "", saleStart: d.sale_start ?? "", saleEnd: d.sale_end ?? "",
+    warrantyType: d.warranty_type ?? "", warrantyMonths: d.warranty_months ?? "", warrantyPolicy: d.warranty_policy ?? "",
+    packageWeightG: d.package_weight_g ?? "", packageLengthCm: d.package_length_cm ?? "",
+    packageWidthCm: d.package_width_cm ?? "", packageHeightCm: d.package_height_cm ?? "",
+    processingDays: d.processing_days ?? "", shippingTemplateId: d.shipping_template_id ?? "",
+    attributeValues: d.attribute_values ?? [],
     freeShipping: d.free_shipping, choice: d.choice };
 };
 /* Last product detail opened for editing (keeps existing image URLs across
    a save — the list rows carry no images). */
 let lastProductDetail = null;
-const variantStocksFieldset = (groups, ex) => `<fieldset><legend>${storeLabel("Stock & price per variant")}</legend>${groups.flatMap((v) => v.options.map((o) => `<label>${esc(v.name)}: ${esc(o)} ${storeLabel("— stock")}<input name="vs_${esc(v.name)}:${esc(o)}" type="number" min="0" max="999999" value="${esc(v.stocks?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— price change vs base (BDT, e.g. +200 or -100)")}<input name="vp_${esc(v.name)}:${esc(o)}" type="number" min="-1000000" max="1000000" value="${esc(v.deltas?.[o] ?? "")}"></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— SKU code")}<input name="vsku_${esc(v.name)}:${esc(o)}" maxlength="50" value="${esc(ex.skus?.[`${v.name}:${o}`] ?? "")}"><small class="muted">${storeLabel("SKU codes are kept in this browser only for now.")}</small></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— weight (kg)")}<input name="vw_${esc(v.name)}:${esc(o)}" type="number" step="0.001" min="0" max="1000" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.weightKg ?? "")}"><small class="muted">${storeLabel("Variant weight is kept in this browser only for now.")}</small></label><label>${esc(v.name)}: ${esc(o)} ${storeLabel("— dimensions L × W × H (cm)")}<input name="vd_${esc(v.name)}:${esc(o)}" maxlength="40" placeholder="${t("e.g. 30 × 20 × 10", "যেমন ৩০ × ২০ × ১০")}" value="${esc(ex.variantDims?.[`${v.name}:${o}`]?.dimensions ?? "")}"><small class="muted">${storeLabel("Variant dimensions are kept in this browser only for now.")}</small></label>`)).join("")}</fieldset>`;
+/* Variation matrix (2026-12-20): combinations of up to 3 option
+   groups, each with its own price/stock/SKU/image — all saved to the
+   server. Replaces the old per-option stock/delta rows and the
+   browser-only variant SKU/weight/dimension fields. */
+const variantStocksFieldset = (groups, existing = {}, basePrice = "") =>
+  variantMatrixHTML(groups, existing, basePrice);
 /* Loop 28 FE-3 (E4 P3-2): title counter used Latin digits in BN
    (25/120 beside ৭৯–১২০) — displayNumber localises both the initial
    render and every keystroke. */
@@ -4230,8 +4214,9 @@ window.nookVariantStocks = (input) => {
   const form = input?.closest("form");
   const box = form?.querySelector("#variant-stocks");
   if (!form || !box) return;
-  const groups = [0, 1, 2].map((i) => ({ name: (form.querySelector(`[name="vname${i}"]`)?.value ?? "").trim(), options: (form.querySelector(`[name="vopts${i}"]`)?.value ?? "").split(",").map((o) => o.trim()).filter(Boolean), stocks: {}, deltas: {}, ids: {} })).filter((v) => v.name && v.options.length);
-  box.innerHTML = groups.length ? variantStocksFieldset(groups, productExtrasFor(form.querySelector('[name="id"]')?.value ?? "")) : "";
+  const groups = [0, 1, 2].map((i) => ({ name: (form.querySelector(`[name="vname${i}"]`)?.value ?? "").trim(), options: (form.querySelector(`[name="vopts${i}"]`)?.value ?? "").split(",").map((o) => o.trim()).filter(Boolean) })).filter((v) => v.name && v.options.length);
+  const existing = { ...(form._variantCombos ?? {}), ...readMatrixExisting(form) };
+  box.innerHTML = groups.length ? variantStocksFieldset(groups, existing, form.querySelector('[name="price"]')?.value ?? "") : "";
 };
 /* Full-page Add/Edit product (owner order 2026-12-10): replaces the
    right-sidebar drawer. Same field names + same sellerSubmit
@@ -4248,11 +4233,11 @@ function productTableHTML(rows) {
     return `<div class="seller-product-empty"><p><strong>${storeLabel("No products yet.")}</strong></p><p class="muted">${storeLabel("Products you add with the form above will appear here.")}</p></div>`;
   const body = list.map((p) => `<tr${p.id === lastProductDetail?.id ? ' class="is-editing"' : ""}>
     <td><div class="seller-product-cell"><span class="seller-product-thumb">${productThumb(p)}</span><span class="seller-product-cell-text"><strong>${esc(p.name)}</strong><small class="muted">${esc(categoryName(p))}${p.brand ? " · " + esc(p.brand) : ""}</small></span></div></td>
-    <td><span class="seller-badge ${p.published ? "is-active" : "is-draft"}">${storeLabel(p.published ? "Published" : "Draft")}</span></td>
+    <td><span class="seller-badge ${p.published ? "is-active" : "is-draft"}">${esc(productStatusLabel(p))}</span>${p.status === "rejected" && p.rejectReason ? `<div class="muted pu-reject-reason">${t("Reason:", "কারণ:")} ${esc(p.rejectReason)}</div>` : ""}</td>
     <td class="seller-ops-num">${cash(p.price)}</td>
     <td class="seller-ops-num">${displayNumber(p.stock ?? 0)}</td>
     <td class="seller-ops-num">${displayNumber(p.sold ?? 0)}</td>
-    <td><span class="seller-ops-row-actions">${btn("Edit", "seller-product-edit", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span></td>
+    <td><span class="seller-ops-row-actions">${btn("Edit", "seller-product-edit", p.id)}${p.status === "rejected" ? btn("Resubmit", "seller-resubmit", p.id) : ""}${btn("Clone", "seller-duplicate", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span></td>
   </tr>`).join("");
   return `<div class="table-wrap seller-product-table-wrap"><table class="commerce-table seller-product-table">
     <thead><tr><th>${storeLabel("Product")}</th><th>${storeLabel("Status")}</th><th class="seller-ops-num">${storeLabel("Price")}</th><th class="seller-ops-num">${storeLabel("Stock")}</th><th class="seller-ops-num">${storeLabel("Sold")}</th><th>${storeLabel("Actions")}</th></tr></thead>
@@ -4268,15 +4253,89 @@ function refreshProductTable() {
     })
     .catch(() => { /* cached rows stay */ });
 }
+/* Dynamic category attributes + server shipping templates for the
+   product form (2026-12-20). Loaded async and patched into the form
+   so typing is never wiped by a repaint. form._categoryAttrs is the
+   schema the submit handler validates/collects against. */
+async function loadFormAttributes(form, category, valuesById = {}) {
+  const box = form?.querySelector("[data-attr-box]");
+  if (!form || !box) return;
+  if (!category) {
+    form._categoryAttrs = [];
+    box.innerHTML = `<p class="muted">${t("Choose a department first — its required attributes will appear here.", "আগে একটি বিভাগ বেছে নিন — এর আবশ্যক অ্যাট্রিবিউট এখানে দেখা যাবে।")}</p>`;
+    return;
+  }
+  box.innerHTML = `<p class="muted" aria-busy="true">${t("Loading category attributes…", "ক্যাটাগরির অ্যাট্রিবিউট লোড হচ্ছে…")}</p>`;
+  const attrs = await fetchCategoryAttributes(category);
+  if (!form.isConnected) return;
+  if (form.querySelector('[name="category"]')?.value !== category) return; /* stale */
+  if (attrs === null) {
+    form._categoryAttrs = [];
+    box.innerHTML = `<p class="muted" role="alert">${t("Category attributes could not be loaded — check your connection and re-select the department. You can still save with the extra specification rows.", "ক্যাটাগরির অ্যাট্রিবিউট লোড করা যায়নি — সংযোগ দেখে বিভাগটি আবার বেছে নিন। অতিরিক্ত বৈশিষ্ট্যের সারি দিয়ে এখনো সংরক্ষণ করা যাবে।")}</p>`;
+    return;
+  }
+  form._categoryAttrs = attrs;
+  box.innerHTML = attributeFieldsHTML(attrs, valuesById);
+}
+async function loadFormShippingTemplates(form, selectedId = "") {
+  const select = form?.querySelector('select[name="shippingTemplateId"]');
+  if (!select) return;
+  try {
+    const templates = await fetchShippingTemplates();
+    if (!form.isConnected) return;
+    const keep = selectedId || select.value || "";
+    select.innerHTML = `<option value="">${t("No template", "টেমপ্লেট নেই")}</option>` +
+      templates.map((tpl) => `<option value="${esc(tpl.id)}" ${String(tpl.id) === String(keep) ? "selected" : ""}>${esc(tpl.name)}${tpl.isDefault ? ` (${t("default", "ডিফল্ট")})` : ""}</option>`).join("");
+    const note = form.querySelector("[data-shipping-template-note]");
+    if (note) note.textContent = templates.length ? "" : t("No shipping templates yet — create one with the button beside this field.", "এখনো কোনো ডেলিভারি টেমপ্লেট নেই — এই ফিল্ডের পাশের বোতাম দিয়ে একটি তৈরি করুন।");
+  } catch {
+    const note = form.querySelector("[data-shipping-template-note]");
+    if (note) note.textContent = t("Shipping templates could not be loaded — the product can still be saved without one.", "ডেলিভারি টেমপ্লেট লোড করা যায়নি — টেমপ্লেট ছাড়াই পণ্য সংরক্ষণ করা যাবে।");
+  }
+}
+/* The suite paint can insert the product form from a cached render
+   without re-calling productFormPage, so a light watcher guarantees
+   the attribute fields + shipping templates load for whatever form
+   is actually in the DOM. Flags on the form element keep it once. */
+if (typeof document !== "undefined" && !window.__nookPuFormWatcher) {
+  window.__nookPuFormWatcher = setInterval(() => {
+    const form = document.querySelector('form[data-form="seller-product"]');
+    if (!form) return;
+    const select = form.querySelector('select[name="shippingTemplateId"]');
+    if (select && !form._puTemplatesLoaded && select.options.length <= 1) {
+      form._puTemplatesLoaded = true;
+      void loadFormShippingTemplates(form, form.dataset.shippingTemplateId ?? "");
+    }
+    const category = form.querySelector('[name="category"]')?.value ?? "";
+    if (category && !form._puAttrsLoaded && !form._categoryAttrs) {
+      form._puAttrsLoaded = true;
+      const detail = lastProductDetail && form.querySelector('[name="id"]')?.value === lastProductDetail.id ? lastProductDetail : null;
+      void loadFormAttributes(form, category, detail ? attributeValuesById(detail) : {});
+    }
+  }, 700);
+}
 function productFormPage(id, params) {
   void refreshKyc();
   /* Paint preview/checklist/review from the loaded record once the
      returned HTML is in the DOM (sync with the form itself does not
      mark it dirty). */
-  queueMicrotask(() => {
+  const paintFormExtras = (attempt = 0) => {
     const form = document.querySelector('form[data-form="seller-product"]');
-    if (form) window.nookProductSync(form);
-  });
+    if (!form) {
+      /* The seller shell may insert this HTML after the microtask
+         runs (async tab paint) — retry a few frames so the attribute
+         fields and shipping templates still load. */
+      if (attempt < 300) setTimeout(() => paintFormExtras(attempt + 1), 100);
+      return;
+    }
+    window.nookProductSync(form);
+    const detail = lastProductDetail?.id === id ? lastProductDetail : null;
+    form._variantCombos = detail ? variantMatrixState(detail.variants ?? []).byKey : {};
+    void loadFormAttributes(form, form.querySelector('[name="category"]')?.value ?? "",
+      detail ? attributeValuesById(detail) : {});
+    void loadFormShippingTemplates(form, detail?.shipping_template_id ?? "");
+  };
+  queueMicrotask(() => paintFormExtras());
   if (id) {
     if (lastProductDetail?.id !== id) {
       if (productEditLoad.id !== id || productEditLoad.state === "idle") {
@@ -4301,11 +4360,10 @@ function productFormPage(id, params) {
    panels; only the current panel is visible, so back/forth never
    loses values. Right rail = live preview + listing checklist,
    both derived from the same field values the submit handler reads.
-   Fields with no server column (tiers, MOQ, weight/dimensions,
-   processing time, variant SKU/dims) stay browser-only and keep
-   their existing "kept in this browser only" labels — never
-   presented as saved product data. No product-level SKU and no
-   rich-text editor exist in the model, so neither is shown. */
+   2026-12-20: category attributes, variation matrix, seller SKU,
+   warranty, package/shipping-template and sale/SEO fields are all
+   server-saved; the old browser-only tier/MOQ/variant-SKU fields
+   were removed, not relabelled. */
 const PRODUCT_STEPS = ["Basic information", "Media & details", "Price & inventory", "Shipping", "Review & publish"];
 const productFieldVal = (form, name) => (form.querySelector(`[name="${name}"]`)?.value ?? "").trim();
 function productStepValid(form, step) {
@@ -4318,17 +4376,14 @@ function productStepValid(form, step) {
     const price = Number(productFieldVal(form, "price"));
     const units = Number(productFieldVal(form, "units") || "0");
     const max = productFieldVal(form, "maxPerShopper");
-    const moq = productFieldVal(form, "moq");
     if (!Number.isInteger(price) || price < 1 || price > 1000000) return false;
     if (!Number.isInteger(units) || units < 0 || units > 999999) return false;
     if (max && (!Number.isInteger(Number(max)) || Number(max) < 1 || Number(max) > 99)) return false;
-    if (moq && (!Number.isInteger(Number(moq)) || Number(moq) < 1 || Number(moq) > 99)) return false;
-    if (max && moq && Number(max) < Number(moq)) return false;
     return true;
   }
   if (step === 4) {
-    const w = productFieldVal(form, "weightKg");
-    return !w || (Number(w) >= 0 && Number(w) <= 1000);
+    const w = productFieldVal(form, "packageWeightG");
+    return !w || (Number.isInteger(Number(w)) && Number(w) >= 0 && Number(w) <= 1000000);
   }
   return [1, 2, 3, 4].every((s) => productStepValid(form, s));
 }
@@ -4338,12 +4393,9 @@ function productFirstInvalidField(form, step) {
   if (step === 3) {
     const price = Number(productFieldVal(form, "price"));
     if (!Number.isInteger(price) || price < 1 || price > 1000000) return form.querySelector('[name="price"]');
-    const max = productFieldVal(form, "maxPerShopper");
-    const moq = productFieldVal(form, "moq");
-    if (max && moq && Number(max) < Number(moq)) return form.querySelector('[name="maxPerShopper"]');
     return form.querySelector('[name="units"]');
   }
-  return form.querySelector('[name="weightKg"]');
+  return form.querySelector('[name="packageWeightG"]');
 }
 function productGoStep(form, step, focusField = false) {
   const current = Number(form.dataset.step || 1);
@@ -4485,7 +4537,7 @@ window.nookProductSync = (el) => {
     description: Boolean(val("description")),
     specs: specsDone,
     price: productStepValid(form, 3),
-    shipping: Boolean(val("weightKg") || val("dimensions")),
+    shipping: Boolean(val("packageWeightG") || val("shippingTemplateId")),
   };
   form.querySelectorAll("[data-check]").forEach((row) => {
     const done = Boolean(checks[row.dataset.check]);
@@ -4513,7 +4565,7 @@ window.nookProductSync = (el) => {
     images: src ? t("Image added", "ছবি যোগ করা হয়েছে") : storeLabel("No image yet"),
     description: [val("description") ? `${displayNumber(val("description").length)} ${storeLabel("characters")}` : "", specsText].filter(Boolean).join(" · "),
     price: [Number.isInteger(price) && price > 0 ? cash(price) : "", val("units") !== "" ? `${storeLabel("Stock")}: ${displayNumber(Number(val("units")) || 0)}` : "", variantsText].filter(Boolean).join(" · "),
-    shipping: [businessDaysLabel(Number(val("processingDays") || 1)), val("weightKg") ? `${val("weightKg")} kg` : "", val("dimensions")].filter(Boolean).join(" · "),
+    shipping: [businessDaysLabel(Number(val("processingDays") || 1)), val("packageWeightG") ? `${val("packageWeightG")} g` : "", [val("packageLengthCm"), val("packageWidthCm"), val("packageHeightCm")].filter(Boolean).join(" × ")].filter(Boolean).join(" · "),
   };
   Object.entries(review).forEach(([key, text]) => setText(`[data-review="${key}"]`, text || "—"));
   /* Primary button on step 5 names the real action. */
@@ -4527,7 +4579,6 @@ function productFormHTML(record) {
   const variants = record?.variantGroups ?? [];
   const specs = record?.specs ?? [];
   const images = record?.images ?? [];
-  const ex = productExtrasFor(record?.id);
   const stepPanel = (n, title, body) => `<section class="surface pad seller-product-section" data-product-step="${n}" ${n === 1 ? "" : "hidden"}><h2><span class="seller-product-section-bar" aria-hidden="true"></span>${storeLabel(title)}</h2><div class="seller-product-grid">${body}</div></section>`;
   const checkRow = (key, label, step, optional = false) => `<li><button type="button" class="seller-product-check" data-check="${key}" ${optional ? 'data-optional="1"' : ""} onclick="window.nookProductGoStep(this, ${step})"><span class="seller-product-check-dot" aria-hidden="true"></span><span class="seller-product-check-label">${storeLabel(label)}</span><span class="seller-product-check-state" data-check-state>${storeLabel(optional ? "Optional" : "Not completed")}</span></button></li>`;
   const reviewRow = (key, label, step) => `<div class="seller-product-review-row"><div><strong>${storeLabel(label)}</strong><p class="muted" data-review="${key}">—</p></div><button type="button" class="quiet" onclick="window.nookProductGoStep(this, ${step})">${storeLabel("Edit")}</button></div>`;
@@ -4537,7 +4588,7 @@ function productFormHTML(record) {
       <p class="muted">${record ? esc(record.name) : storeLabel("Create a new product and start selling on Nook.")}</p>
       <span class="seller-product-head-actions"><button type="button" class="quiet" onclick="window.nookProductCancel(this)">${storeLabel("Back to products")}</button><a class="quiet" href="${route("products")}">${storeLabel("Manage all products")}</a></span>
     </div>
-    <form class="suite-form seller-product-form" data-form="seller-product" data-step="1" oninput="window.nookProductSync(this)" onchange="window.nookProductSync(this)" onkeydown="window.nookProductKey(event)">
+    <form class="suite-form seller-product-form" data-form="seller-product" data-step="1" data-shipping-template-id="${esc(record?.shippingTemplateId ?? "")}" oninput="window.nookProductSync(this)" onchange="window.nookProductSync(this)" onkeydown="window.nookProductKey(event)">
     <input type="hidden" name="id" value="${esc(record?.id ?? "")}">
     <div class="seller-product-stepper-wrap">
       <ol class="seller-product-stepper">${PRODUCT_STEPS.map((label, i) => `<li><button type="button" data-product-step-btn="${i + 1}" class="${i === 0 ? "is-current" : ""}" ${i === 0 ? 'aria-current="step"' : ""} onclick="window.nookProductGoStep(this, ${i + 1})"><span class="seller-product-step-num" aria-hidden="true">${displayNumber(i + 1)}</span><span class="seller-product-step-label">${storeLabel(label)}</span></button></li>`).join("")}</ol>
@@ -4551,7 +4602,12 @@ function productFormHTML(record) {
     <label>${storeLabel("Brand")}<input name="brand" maxlength="50" placeholder="${storeLabel("Brand name, or “No Brand”")}" value="${esc(record?.brand ?? "")}"><small class="muted">${storeLabel("Use “No Brand” for unbranded goods. Selling a registered brand you do not own can get the listing removed.")}</small></label>
     <label>${storeLabel("Department / Category")} <span class="seller-product-required" aria-hidden="true">*</span><select name="category" required onchange="window.nookProductCategory(this)"><option value="" ${record?.category ? "" : "selected"}>${storeLabel("Choose a department")}</option>${departments.map(([key, label], di) => `<option value="${key}" ${key === record?.category ? "selected" : ""}>${esc(departmentLabel(label, di))}</option>`).join("")}</select></label>
     <label>${storeLabel("Subcategory")}<select name="subcategory">${record?.category ? subOptionsHTML(subsFor(record.category), record?.subcategoryName ?? "") : `<option value="">${storeLabel("Choose a department first")}</option>`}</select></label>
-    <p class="seller-product-wide"><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">${storeLabel("Suggest category from title")}</button> <small class="muted" id="cat-suggest-note"></small></p>`)}
+    <p class="seller-product-wide"><button class="quiet" type="button" onclick="window.nookSuggestCategory(this)">${storeLabel("Suggest category from title")}</button> <small class="muted" id="cat-suggest-note"></small></p>
+    <fieldset class="seller-product-wide"><legend>${t("Category attributes", "ক্যাটাগরির অ্যাট্রিবিউট")}</legend><div class="pu-attr-grid" data-attr-box><p class="muted">${record?.category ? t("Loading category attributes…", "ক্যাটাগরির অ্যাট্রিবিউট লোড হচ্ছে…") : t("Choose a department first — its required attributes will appear here.", "আগে একটি বিভাগ বেছে নিন — এর আবশ্যক অ্যাট্রিবিউট এখানে দেখা যাবে।")}</p></div></fieldset>
+    <label>${t("Seller SKU", "বিক্রেতার SKU")}<input name="sellerSku" maxlength="60" value="${esc(record?.sellerSku ?? "")}"><small class="muted">${t("Your own stock code for this product. Saved to the server.", "এই পণ্যের জন্য আপনার নিজের স্টক কোড। সার্ভারে সংরক্ষিত হবে।")}</small></label>
+    <label>${t("Condition", "অবস্থা")}<select name="condition"><option value="">${t("Choose…", "বেছে নিন…")}</option>${[["new", "New", "নতুন"], ["used", "Used", "ব্যবহৃত"], ["refurbished", "Refurbished", "সংস্কার করা"]].map(([v, en, bn]) => `<option value="${v}" ${record?.condition === v ? "selected" : ""}>${t(en, bn)}</option>`).join("")}</select></label>
+    <label>${t("Model number", "মডেল নম্বর")}<input name="modelNumber" maxlength="80" value="${esc(record?.modelNumber ?? "")}"></label>
+    <label>${t("Country of origin", "উৎপত্তির দেশ")}<input name="originCountry" maxlength="60" placeholder="${t("e.g. Bangladesh", "যেমন বাংলাদেশ")}" value="${esc(record?.originCountry ?? "")}"></label>`)}
     ${stepPanel(2, "Media & details", `
     <div class="seller-product-wide seller-product-media-grid">
       <div>
@@ -4568,9 +4624,9 @@ function productFormHTML(record) {
     </div>
     <p class="field-error seller-product-wide" data-photo-error role="alert" hidden></p>
     ${images.length ? `<div class="seller-product-wide"><span class="seller-product-field-label">${storeLabel("Current images")}</span><div class="seller-product-thumbs">${images.map((u, i) => `<figure data-existing-image="${esc(u)}"><img src="${esc(u)}" alt="">${i === 0 ? `<figcaption>${storeLabel("Main image")}</figcaption>` : ""}<label class="facet-check"><input type="checkbox" name="rmimg${i}" value="${esc(u)}">${removeImageLabel(i + 1)}</label></figure>`).join("")}</div><p class="muted"><small>${storeLabel("Tick an image to remove it on save.")}</small></p></div>` : ""}
-    <p class="muted seller-product-wide">${storeLabel("Marketing images (1:1 white-background + 3:4 scene) and product video are not supported yet.")}</p>
+    <label class="seller-product-wide">${t("Product video URL", "পণ্যের ভিডিও লিংক")}<input name="videoUrl" maxlength="500" placeholder="https://www.youtube.com/watch?v=…" value="${esc(record?.videoUrl ?? "")}"><small class="muted">${t("YouTube, Vimeo or a direct MP4/WebM link. Shown on the product page.", "YouTube, Vimeo বা সরাসরি MP4/WebM লিংক। পণ্যের পাতায় দেখানো হবে।")}</small></label>
     <label class="seller-product-wide">${storeLabel("Product description")}<textarea name="description" rows="6" maxlength="5000" placeholder="${esc(storeLabel("Describe your product…"))}">${esc(record?.description ?? "")}</textarea><small class="muted"><span id="desc-count">${displayNumber((record?.description ?? "").length)}/${displayNumber(5000)}</span> · ${storeLabel("500–5,000 characters recommended. Plain text only — no rich text, images or external links in the description yet.")}</small></label>
-    <fieldset class="seller-product-wide"><legend>${storeLabel("Specifications (up to 4 rows)")}</legend>${[0, 1, 2, 3].map((i) => `<label>${specKeyLabel(i + 1)}<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>${storeLabel("Value")}<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
+    <fieldset class="seller-product-wide"><legend>${t("Extra specifications (optional, up to 4 rows)", "অতিরিক্ত বৈশিষ্ট্য (ঐচ্ছিক, সর্বোচ্চ ৪ সারি)")}</legend><p class="muted"><small>${t("Free-text rows shown with the category attributes on the product page.", "পণ্যের পাতায় ক্যাটাগরি অ্যাট্রিবিউটের সাথে দেখানো মুক্ত লেখার সারি।")}</small></p>${[0, 1, 2, 3].map((i) => `<label>${specKeyLabel(i + 1)}<input name="skey${i}" maxlength="40" value="${esc(specs[i]?.k ?? "")}"></label><label>${storeLabel("Value")}<input name="sval${i}" maxlength="80" value="${esc(specs[i]?.v ?? "")}"></label>`).join("")}</fieldset>
     <p class="muted seller-product-wide">${storeLabel("Product instruction manuals cannot be attached yet.")}</p>`)}
     ${stepPanel(3, "Price & inventory", `
     <label>${storeLabel("Price (BDT)")} <span class="seller-product-required" aria-hidden="true">*</span><input name="price" type="number" required min="1" max="1000000" value="${esc(record?.price ?? "")}"></label>
@@ -4578,14 +4634,29 @@ function productFormHTML(record) {
     <label>${storeLabel("Available units")} <span class="seller-product-required" aria-hidden="true">*</span><input name="units" type="number" min="0" max="999999" value="${esc(record?.stock ?? 0)}" required><small class="muted">${storeLabel("Stock for this listing — saved to the server on both new and existing products.")}</small></label>
     <label>${storeLabel("Max per shopper")}<input name="maxPerShopper" type="number" min="1" max="99" value="${esc(record?.maxPerShopper ?? "")}"><small class="muted">${storeLabel("Saved to the server (1–99).")}</small></label>
     <fieldset class="seller-product-wide"><legend>${storeLabel("Variants (up to 3 — e.g. Size: S, M, L)")}</legend>${[0, 1, 2].map((i) => `<label>${variantNameLabel(i + 1)}<input name="vname${i}" maxlength="30" oninput="window.nookVariantStocks(this)" value="${esc(variants[i]?.name ?? "")}"></label><label>${storeLabel("Options (comma-separated)")}<input name="vopts${i}" maxlength="120" oninput="window.nookVariantStocks(this)" value="${esc((variants[i]?.options ?? []).join(", "))}"></label>`).join("")}</fieldset>
-    <div id="variant-stocks" class="seller-product-wide">${variants.length ? variantStocksFieldset(variants, ex) : ""}</div>
-    <fieldset class="seller-product-wide"><legend>${storeLabel("Tiered pricing (bulk discounts)")}</legend><p class="muted">${storeLabel("Tiered pricing is kept in this browser only for now.")}</p>${[0, 1].map((i) => `<label>${tierLabel(i + 1 === 1 ? 3 : 5)}<input name="tier${i}" type="number" min="1" max="1000000" value="${esc(ex.tiers?.[i] ?? "")}"></label>`).join("")}</fieldset>
-    <label>${storeLabel("Minimum order quantity")}<input name="moq" type="number" min="1" max="99" value="${esc(ex.moq ?? "")}"><small class="muted">${storeLabel("Minimum order quantity is kept in this browser only for now.")}</small></label>`)}
+    <div id="variant-stocks" class="seller-product-wide">${variants.length ? variantStocksFieldset(variants, record?.variantCombos ?? {}, record?.price ?? "") : ""}</div>
+    <details class="seller-product-wide pu-more"><summary>${t("More options — sale schedule, search keywords, URL slug", "আরও অপশন — সেলের সময়, সার্চ কীওয়ার্ড, URL স্লাগ")}</summary><div class="pu-more-grid">
+    <label>${t("Sale starts", "সেল শুরু")}<input name="saleStart" type="datetime-local" value="${esc(String(record?.saleStart ?? "").slice(0, 16))}"></label>
+    <label>${t("Sale ends", "সেল শেষ")}<input name="saleEnd" type="datetime-local" value="${esc(String(record?.saleEnd ?? "").slice(0, 16))}"></label>
+    <label>${t("Search keywords", "সার্চ কীওয়ার্ড")}<input name="searchKeywords" maxlength="200" placeholder="${t("comma-separated", "কমা দিয়ে আলাদা করুন")}" value="${esc(record?.searchKeywords ?? "")}"></label>
+    <label>${t("URL slug", "URL স্লাগ")}<input name="slug" maxlength="120" placeholder="my-product-name" value="${esc(record?.slug ?? "")}"><small class="muted">${t("Lowercase letters, numbers and hyphens. Leave empty to generate from the title.", "ছোট হাতের অক্ষর, সংখ্যা ও হাইফেন। খালি রাখলে শিরোনাম থেকে তৈরি হবে।")}</small></label>
+    </div></details>`)}
     ${stepPanel(4, "Shipping", `
-    <p class="muted seller-product-wide">${storeLabel("Shipping templates live on the Shipping & delivery tab (this browser only) and are not bound to listings yet. Declare shipment within 2 business days of payment.")}</p>
-    <label>${storeLabel("Processing / handling time")}<select name="processingDays">${["1", "2", "3", "5", "7"].map((d) => `<option value="${d}" ${String(ex.processingDays ?? "1") === d ? "selected" : ""}>${businessDaysLabel(Number(d))}</option>`).join("")}</select><small class="muted">${storeLabel("Kept in this browser only for now.")}</small></label>
-    <label>${storeLabel("Package weight (kg)")}<input name="weightKg" type="number" step="0.001" min="0" max="1000" value="${esc(ex.weightKg ?? "")}"><small class="muted">${storeLabel("Package weight is kept in this browser only for now.")}</small></label>
-    <label>${storeLabel("Package dimensions — L × W × H (cm)")}<input name="dimensions" maxlength="40" placeholder="${t("e.g. 30 × 20 × 10", "যেমন ৩০ × ২০ × ১০")}" value="${esc(ex.dimensions ?? "")}"><small class="muted">${storeLabel("Package dimensions are kept in this browser only for now.")}</small></label>`)}
+    <p class="muted seller-product-wide">${t("Package size, processing time and the shipping template are saved to the server with this listing.", "প্যাকেজের আকার, প্রস্তুতির সময় ও ডেলিভারি টেমপ্লেট এই লিস্টিংয়ের সাথে সার্ভারে সংরক্ষিত হবে।")}</p>
+    <label>${storeLabel("Processing / handling time")}<select name="processingDays">${["1", "2", "3", "5", "7"].map((d) => `<option value="${d}" ${String(record?.processingDays || "1") === d ? "selected" : ""}>${businessDaysLabel(Number(d))}</option>`).join("")}</select></label>
+    <label>${t("Package weight (grams)", "প্যাকেজের ওজন (গ্রাম)")}<input name="packageWeightG" type="number" min="0" max="1000000" placeholder="500" value="${esc(record?.packageWeightG ?? "")}"></label>
+    <label>${t("Package length (cm)", "প্যাকেজের দৈর্ঘ্য (সেমি)")}<input name="packageLengthCm" type="number" step="0.1" min="0" max="1000" value="${esc(record?.packageLengthCm ?? "")}"></label>
+    <label>${t("Package width (cm)", "প্যাকেজের প্রস্থ (সেমি)")}<input name="packageWidthCm" type="number" step="0.1" min="0" max="1000" value="${esc(record?.packageWidthCm ?? "")}"></label>
+    <label>${t("Package height (cm)", "প্যাকেজের উচ্চতা (সেমি)")}<input name="packageHeightCm" type="number" step="0.1" min="0" max="1000" value="${esc(record?.packageHeightCm ?? "")}"></label>
+    <div class="seller-product-wide pu-template-row">
+      <label>${t("Shipping template", "ডেলিভারি টেমপ্লেট")}<select name="shippingTemplateId"><option value="">${t("Loading templates…", "টেমপ্লেট লোড হচ্ছে…")}</option></select><small class="muted" data-shipping-template-note></small></label>
+      <button class="quiet" type="button" data-do="seller-template-new" data-value="">${t("Create template", "টেমপ্লেট তৈরি করুন")}</button>
+    </div>
+    <fieldset class="seller-product-wide"><legend>${t("Warranty", "ওয়ারেন্টি")}</legend>
+    <label>${t("Warranty type", "ওয়ারেন্টির ধরন")}<select name="warrantyType">${WARRANTY_TYPES.map(([v, en, bn]) => `<option value="${v}" ${(record?.warrantyType ?? "") === v ? "selected" : ""}>${t(en, bn)}</option>`).join("")}</select></label>
+    <label>${t("Warranty period (months)", "ওয়ারেন্টির মেয়াদ (মাস)")}<input name="warrantyMonths" type="number" min="0" max="120" value="${esc(record?.warrantyMonths ?? "")}"></label>
+    <label class="seller-product-wide">${t("Warranty policy", "ওয়ারেন্টি নীতি")}<textarea name="warrantyPolicy" rows="2" maxlength="500" placeholder="${t("e.g. Service centre warranty — bring the invoice.", "যেমন সার্ভিস সেন্টার ওয়ারেন্টি — ইনভয়েস আনুন।")}">${esc(record?.warrantyPolicy ?? "")}</textarea></label>
+    </fieldset>`)}
     ${stepPanel(5, "Review & publish", `
     <div class="seller-product-wide seller-product-review">
       ${reviewRow("basic", "Basic information", 1)}
@@ -4597,7 +4668,9 @@ function productFormHTML(record) {
     </div>
     <label class="facet-check"><input type="checkbox" name="freeShipping" ${record?.freeShipping ? "checked" : ""}> ${storeLabel("Free shipping (orders over ৳1,500)")}</label>
     <label class="facet-check"><input type="checkbox" name="choice" ${record?.choice ? "checked" : ""}> ${storeLabel("Nook Choice badge (needs free shipping on)")}</label>
-    <label>${storeLabel("Listing status")}<select name="published"><option value="no" ${record && !record.published ? "selected" : ""}>${storeLabel("Draft")}</option><option value="yes" ${!record ? (kycApproved() ? "selected" : "") : (record.published ? "selected" : "")}>${storeLabel("Published")}</option></select><small class="muted">${!cachedKyc() ? storeLabel("Loading…") : kycApproved() ? storeLabel("Publishing is available — your verification is approved.") : storeLabel("Publishing needs approved verification (KYC) — until then, save as Draft. Drafts can be prepared at once; publishing goes live after approval.")}</small></label>
+    ${record?.status === "rejected" ? `<p class="seller-product-wide pu-reject-banner" role="alert"><strong>${t("This listing was rejected in quality review.", "এই লিস্টিংটি মান যাচাইয়ে প্রত্যাখ্যাত হয়েছে।")}</strong>${record.rejectReason ? ` ${t("Reason:", "কারণ:")} ${esc(record.rejectReason)}` : ""} ${t("Fix the issue, then submit it for review again.", "সমস্যাটি ঠিক করে আবার পর্যালোচনার জন্য জমা দিন।")}</p>` : ""}
+    ${record?.status === "pending_review" ? `<p class="seller-product-wide muted" role="status">${t("This listing is waiting for quality review. Saving changes keeps it in the review queue.", "এই লিস্টিংটি মান যাচাইয়ের অপেক্ষায় আছে। পরিবর্তন সংরক্ষণ করলে এটি যাচাইয়ের তালিকাতেই থাকবে।")}</p>` : ""}
+    <label>${storeLabel("Listing status")}<select name="published"><option value="no" ${record && !record.published && record.status !== "pending_review" ? "selected" : ""}>${storeLabel("Draft")}</option><option value="review" ${record?.status === "pending_review" || record?.status === "rejected" ? "selected" : ""}>${t("Submit for review", "পর্যালোচনার জন্য জমা দিন")}</option><option value="yes" ${!record ? (kycApproved() ? "selected" : "") : (record.published ? "selected" : "")}>${storeLabel("Published")}</option></select><small class="muted">${!cachedKyc() ? storeLabel("Loading…") : kycApproved() ? storeLabel("Publishing is available — your verification is approved.") : storeLabel("Publishing needs approved verification (KYC) — until then, save as Draft. Drafts can be prepared at once; publishing goes live after approval.")}</small></label>
     ${record ? `<p class="muted">${storeLabel("Listing quality:")} <strong>${storeLabel(qualityScore(record).label)} ${qualityScore(record).score}/100</strong> — ${esc(storeLabel(qualityScore(record).hint))}</p>` : ""}`)}
     </div>
     <aside class="seller-product-rail">
@@ -4725,6 +4798,7 @@ window.nookProductCategory = (select) => {
   if (!form || !subSel) return;
   const subs = subsFor(select.value);
   subSel.innerHTML = subOptionsHTML(subs);
+  void loadFormAttributes(form, select.value, {});
   window.nookProductSync(select);
 };
 window.nookProductImageCheck = (input) => {
@@ -4779,6 +4853,7 @@ window.nookSuggestCategory = (btn) => {
     return word ? hasWord(word) : false;
   });
   if (subHit) subSel.value = subHit;
+  void loadFormAttributes(form, best.key, {});
   window.nookProductSync(btn);
   if (note) note.textContent = `${storeLabel("Suggested:")} ${departmentLabel(best.label, departments.findIndex(([k]) => k === best.key))}${subHit ? " / " + storeLabel(subHit) : ""} ${storeLabel("— check it fits, then save.")}`;
 };
@@ -5048,11 +5123,11 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     return true;
   }
   if (action === "seller-bulk-price") {
-    modal(storeLabel("Bulk price change"), `<p class="muted">${storeLabel("Prepare a price-change file (product ID + new price). This only prepares the file — prices are changed one listing at a time from the Products list today.")}</p><form class="suite-form" data-form="seller-bulk-price"><label>${storeLabel("Product ID, new price (BDT) — one per line")}<textarea name="rows" rows="6" maxlength="10000" placeholder="${t("f9204, 1299", "f9204, ১২৯৯")}"></textarea></label><button class="solid">${storeLabel("Download price-change CSV")}</button></form><p><button class="quiet" type="button" data-do="seller-price-template" data-value="">${storeLabel("Download Price Inventory template")}</button></p>`);
+    modal(t("Bulk price & stock update", "একসঙ্গে দাম ও স্টক হালনাগাদ"), `<p class="muted">${t("Upload or paste a CSV with product_id (or seller_sku), price and/or stock columns. Matching listings are updated on the server; rows that fail are listed with the reason.", "product_id (বা seller_sku), price এবং/অথবা stock কলামসহ CSV আপলোড বা বসান। মিলে যাওয়া লিস্টিং সার্ভারে হালনাগাদ হবে; ব্যর্থ সারি কারণসহ দেখানো হবে।")}</p><p><button class="quiet" type="button" data-do="seller-price-template" data-value="">${storeLabel("Download Price Inventory template")}</button></p><form class="suite-form" data-form="seller-bulk-price"><label>${t("CSV file", "CSV ফাইল")}<input type="file" name="csvFile" accept=".csv,text/csv"></label><label>${t("…or paste CSV", "…অথবা CSV বসান")}<textarea name="csv" rows="6" maxlength="200000" placeholder="product_id,price,stock"></textarea></label><button class="solid">${t("Update prices & stock", "দাম ও স্টক হালনাগাদ করুন")}</button></form>`);
     return true;
   }
   if (action === "seller-price-template") {
-    download("nook-price-inventory-template.csv", "product_id,price,stock\nExample: f9204,1299,25\n");
+    download("nook-price-inventory-template.csv", "product_id,seller_sku,price,stock\n,EXAMPLE-SKU,1299,25\n");
     notify(t("Price Inventory template downloaded.", "প্রাইস ইনভেন্টরি টেমপ্লেট ডাউনলোড হয়েছে।"));
     return true;
   }
@@ -5184,39 +5259,60 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     repaintSeller(true);
     return true;
   } else if (action === "seller-duplicate") {
-    /* Loop 6 H2: no local-cache gate — the button only renders on
-       displayed rows, so the cached row is the common case, but any
-       surface offering Duplicate for a row the loaded page never
-       cached (e.g. Diagnosis) silently no-op'd with no error. Use
-       the cache when it has the row, else fetch the real detail from
-       the server; a failed fetch shows an honest error, never a
-       silent return. (Same bug class Loop 5 G2 fixed for Adjust.) */
-    const duplicateFrom = (p) => {
-      /* Copy via the API as a draft — the server derives discount from
-         price/original, so only send the fields it accepts. */
-      const payload = { category: p.category, name: p.name + " (Copy)", price: p.price, status: "draft" };
-      if (p.sub) payload.sub = p.sub;
-      if (p.description) payload.description = p.description;
-      if (p.original && p.original > p.price) payload.original = p.original;
-      if (p.photos?.length) payload.images = p.photos;
-      void runSellerMutation(() => 
-        api(`${SELLER_API}/products`, { method: "POST", body: payload, auth: true })
-          .then(() => { lastFetch["tab:products"] = 0; return refreshSellerTab("products"); }),
-        { notify, paint }, t("Duplicated as draft.", "খসড়া হিসেবে অনুলিপি করা হয়েছে।"));
-    };
-    const cached = sellerListings().find((x) => x.id === value);
-    if (cached) { duplicateFrom(cached); return true; }
-    notify(storeLabel("Loading product…"));
-    api(`${SELLER_API}/products/${encodeURIComponent(value)}`, { auth: true })
-      .then((detail) => duplicateFrom({ ...detail, photos: detail.images ?? [] }))
-      .catch((err) => notify(t("Couldn’t load this product — ", "এই পণ্যটি লোড করা যায়নি — ") + apiErrMessage(err)));
+    /* Server clone (2026-12-20): full copy incl. variants, attributes
+       and images as a draft — the old frontend copy dropped most of
+       the listing. */
+    void runSellerMutation(() =>
+      api(`${SELLER_API}/products/${encodeURIComponent(value)}/clone`, { method: "POST", body: {}, auth: true })
+        .then(() => { lastFetch["tab:products"] = 0; return refreshSellerTab("products"); }),
+      { notify, paint }, t("Cloned as draft.", "খসড়া হিসেবে ক্লোন করা হয়েছে।"));
+  } else if (action === "seller-resubmit") {
+    /* Rejected -> back into the QC queue. Dedicated resubmit endpoint
+       first; a 404 falls back to the status transition. */
+    void runSellerMutation(async () => {
+      try {
+        await api(`${SELLER_API}/products/${encodeURIComponent(value)}/resubmit`, { method: "POST", body: {}, auth: true });
+      } catch (err) {
+        if (err?.status !== 404) throw err;
+        await api(`${SELLER_API}/products/${encodeURIComponent(value)}`, { method: "PATCH", body: { status: "pending_review" }, auth: true });
+      }
+      lastFetch["tab:products"] = 0;
+      return refreshSellerTab("products");
+    }, { notify, paint }, t("Resubmitted for quality review.", "মান যাচাইয়ের জন্য আবার জমা দেওয়া হয়েছে।"));
   } else if (action === "seller-delete") {
     modal(t("Delete this listing?", "এই লিস্টিংটি মুছবেন?"), `<p>${t(`“${esc(sellerListings().find((x) => x.id === value)?.name ?? value)}” will be removed. This cannot be undone. (Deleting fails if a non-cancelled order references it.)`, `“${esc(sellerListings().find((x) => x.id === value)?.name ?? value)}” সরিয়ে ফেলা হবে। এটি ফেরানো যাবে না। (বাতিল নয় এমন অর্ডারে থাকলে মুছতে ব্যর্থ হবে।)`)}</p><form class="suite-form" data-form="seller-delete"><input type="hidden" name="id" value="${esc(value)}"><div class="pdp-shortcuts seller-confirm-actions"><button class="solid">${storeLabel("Delete listing")}</button><button class="quiet" type="button" data-do="modal-close" data-value="">${storeLabel("Cancel")}</button></div></form>`);
   } else if (action === "seller-bulk-upload") {
-    modal(storeLabel("Bulk upload (CSV)"), `<p class="muted">${t("Columns: name, department, price, original, stock, description. Valid rows become Draft listings; rows with errors are skipped and counted in the confirmation.", "কলাম: name, department, price, original, stock, description। বৈধ সারিগুলো খসড়া তালিকা হবে; ভুল থাকা সারি বাদ যাবে ও নিশ্চিতকরণে গোনা হবে।")}</p><p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">${t("Download template", "টেমপ্লেট ডাউনলোড করুন")}</button> <button class="quiet" type="button" data-do="seller-price-template" data-value="">${storeLabel("Download Price Inventory template")}</button></p><form class="suite-form" data-form="seller-bulk-import"><label>${t("Paste CSV", "CSV বসান")}<textarea name="csv" rows="8" required maxlength="20000" placeholder="name,department,price,original,stock,description"></textarea></label><button class="solid">${t("Validate & import", "যাচাই করে আমদানি করুন")}</button></form>`);
+    modal(storeLabel("Bulk upload (CSV)"), `<p class="muted">${t("Pick a department, download its template (it includes that department's attribute columns), fill it in, then upload the file or paste the CSV. Valid rows become listings; every failed row is reported with its reason.", "একটি বিভাগ বেছে নিন, এর টেমপ্লেট ডাউনলোড করুন (এতে ওই বিভাগের অ্যাট্রিবিউট কলাম থাকে), পূরণ করুন, তারপর ফাইল আপলোড করুন বা CSV বসান। বৈধ সারি লিস্টিং হবে; প্রতিটি ব্যর্থ সারি কারণসহ জানানো হবে।")}</p>
+    <label>${storeLabel("Department / Category")}<select id="bulk-category" onchange="var h=document.getElementById('bulk-category-hidden');if(h)h.value=this.value;"><option value="">${t("All / generic template", "সব / সাধারণ টেমপ্লেট")}</option>${departments.map(([k, l], di) => `<option value="${k}">${esc(departmentLabel(l, di))}</option>`).join("")}</select></label>
+    <p><button class="quiet" type="button" data-do="seller-bulk-template" data-value="">${t("Download template", "টেমপ্লেট ডাউনলোড করুন")}</button></p>
+    <form class="suite-form" data-form="seller-bulk-import"><input type="hidden" name="category" id="bulk-category-hidden" value="">
+    <label>${t("CSV file", "CSV ফাইল")}<input type="file" name="csvFile" accept=".csv,text/csv"></label>
+    <label>${t("…or paste CSV", "…অথবা CSV বসান")}<textarea name="csv" rows="8" maxlength="500000" placeholder="name,category,price,original,stock,description"></textarea></label>
+    <button class="solid">${t("Validate & import", "যাচাই করে আমদানি করুন")}</button></form>
+`);
   } else if (action === "seller-bulk-template") {
-    download("nook-products-template.csv", "name,department,price,original,stock,description\nExample Kurta,women,1299,1999,25,Cotton kurta with embroidery\n");
-    notify(t("Template downloaded.", "টেমপ্লেট ডাউনলোড হয়েছে।"));
+    const category = document.getElementById("bulk-category")?.value ?? "";
+    notify(t("Preparing template…", "টেমপ্লেট তৈরি হচ্ছে…"));
+    void (async () => {
+      try {
+        const res = await rawApi(`${SELLER_API}/products/bulk-template${category ? `?category=${encodeURIComponent(category)}` : ""}`);
+        if (res.ok && res.text && !res.json) { downloadText(`nook-products-template${category ? "-" + category : ""}.csv`, res.text); notify(t("Template downloaded.", "টেমপ্লেট ডাউনলোড হয়েছে।")); return; }
+        const csv = res.json?.csv ?? res.json?.template ?? res.json?.content;
+        if (res.ok && csv) { downloadText(`nook-products-template${category ? "-" + category : ""}.csv`, csv); notify(t("Template downloaded.", "টেমপ্লেট ডাউনলোড হয়েছে।")); return; }
+        throw new Error("template unavailable");
+      } catch {
+        /* Endpoint not reachable yet: build the same-shaped template
+           from the department's attribute schema so sellers can start
+           filling rows; the import endpoint still validates. */
+        const attrs = category ? (await fetchCategoryAttributes(category)) ?? [] : [];
+        const cols = ["name", "category", "subcategory", "brand", "seller_sku", "price", "original", "stock", "description", "image_url", "condition", "model_number", "origin_country", "warranty_type", "warranty_months", "package_weight_g", "processing_days", ...attrs.map((a) => `attr_${a.code}`)];
+        downloadText(`nook-products-template${category ? "-" + category : ""}.csv`, toCsv([cols, cols.map((c) => c === "category" ? category : "")]));
+        notify(t("Template downloaded (built from the category attributes — the server template was not reachable).", "টেমপ্লেট ডাউনলোড হয়েছে (ক্যাটাগরি অ্যাট্রিবিউট থেকে তৈরি — সার্ভার টেমপ্লেট পাওয়া যায়নি)।"));
+      }
+    })();
+  } else if (action === "seller-bulk-errors") {
+    if (lastBulkErrors.length) downloadText("nook-bulk-errors.csv", bulkErrorCsv(lastBulkErrors));
+    else notify(t("No row errors to download.", "ডাউনলোড করার মতো সারির ভুল নেই।"));
   } else if (action === "seller-export-products") {
     /* Loop 9 K2: export the WHOLE store, not the loaded 20-row page —
        a 725-product store used to export 19 rows while the toast
@@ -5546,29 +5642,36 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     const store = cachedStore();
     const method = store?.payout_method ?? "bKash";
     modal(storeLabel("Request payout"), `<form class="suite-form" data-form="seller-payout"><label>${t(`Amount (BDT) — available ${cash(available)}`, `পরিমাণ (টাকা) — উপলব্ধ ${cash(available)}`)}<input name="amount" type="number" min="1" max="${available}" required></label><label>${storeLabel("Payout method")}<select name="method">${["bKash", "Nagad", "Bank transfer"].map((m) => `<option value="${esc(m)}" ${m === method ? "selected" : ""}>${esc(storeLabel(m))}</option>`).join("")}</select></label><p class="muted">${t("This records a pending withdrawal; no real money moves.", "এটি একটি অপেক্ষমাণ উত্তোলন রেকর্ড করে; আসল অর্থ সরানো হয় না।")}</p><button class="solid money">${storeLabel("Request payout")}</button></form>`);
+  } else if (action === "seller-shipping-retry") {
+    serverShippingTemplates = null;
+    void refreshShippingTemplates();
+    paint();
+    return true;
   } else if (action === "seller-template-new" || action === "seller-template-edit") {
-    const tpl = action === "seller-template-edit" ? read("seller-shipping-templates", []).find((x) => x.id === value) : null;
-    modal(tpl ? t("Edit shipping template", "ডেলিভারি টেমপ্লেট সম্পাদনা করুন") : t("Add shipping template", "ডেলিভারি টেমপ্লেট যোগ করুন"), `<p class="muted">${t("Saved in this browser only — buyers don't see these settings yet.", "শুধু এই ব্রাউজারেই সংরক্ষিত — ক্রেতারা এখনো এই সেটিংস দেখেন না।")}</p><form class="suite-form seller-ops-drawer-form" data-form="seller-template"><input type="hidden" name="id" value="${esc(tpl?.id ?? "")}">
+    const tpl = action === "seller-template-edit" ? shippingTemplates().find((x) => String(x.id) === String(value)) : null;
+    modal(tpl ? t("Edit shipping template", "ডেলিভারি টেমপ্লেট সম্পাদনা করুন") : t("Add shipping template", "ডেলিভারি টেমপ্লেট যোগ করুন"), `<p class="muted">${t("Saved on the server — bind it to listings from the product form.", "সার্ভারে সংরক্ষিত হবে — পণ্য ফর্ম থেকে লিস্টিংয়ে যুক্ত করুন।")}</p><form class="suite-form seller-ops-drawer-form" data-form="seller-template"><input type="hidden" name="id" value="${esc(tpl?.id ?? "")}">
     <label>${storeLabel("Template name")}<input name="name" required maxlength="60" value="${esc(tpl?.name ?? "")}"></label>
-    <label>${t("Dhaka rate (BDT)", "ঢাকার ভাড়া (টাকা)")}<input name="dhakaRate" type="number" min="0" max="10000" required value="${esc(tpl?.zones?.[0]?.rate ?? 60)}"></label>
-    <label>${t("Dhaka window", "ঢাকায় পৌঁছানোর সময়")}<input name="dhakaWindow" maxlength="40" value="${esc(tpl?.zones?.[0]?.window ?? "1–2 days")}"></label>
-    <label>${t("Outside Dhaka rate (BDT)", "ঢাকার বাইরের ভাড়া (টাকা)")}<input name="outsideRate" type="number" min="0" max="10000" required value="${esc(tpl?.zones?.[1]?.rate ?? 120)}"></label>
-    <label>${t("Outside Dhaka window", "ঢাকার বাইরে পৌঁছানোর সময়")}<input name="outsideWindow" maxlength="40" value="${esc(tpl?.zones?.[1]?.window ?? "2–4 days")}"></label>
+    <label>${t("Dhaka rate (BDT)", "ঢাকার ভাড়া (টাকা)")}<input name="dhakaRate" type="number" min="0" max="10000" required value="${esc(tpl?.dhakaRate ?? 60)}"></label>
+    <label>${t("Dhaka window", "ঢাকায় পৌঁছানোর সময়")}<input name="dhakaWindow" maxlength="40" value="${esc(tpl?.dhakaWindow ?? "1–2 days")}"></label>
+    <label>${t("Outside Dhaka rate (BDT)", "ঢাকার বাইরের ভাড়া (টাকা)")}<input name="outsideRate" type="number" min="0" max="10000" required value="${esc(tpl?.outsideRate ?? 120)}"></label>
+    <label>${t("Outside Dhaka window", "ঢাকার বাইরে পৌঁছানোর সময়")}<input name="outsideWindow" maxlength="40" value="${esc(tpl?.outsideWindow ?? "2–4 days")}"></label>
     <label>${t("Free shipping over (BDT, 0 = never)", "এর বেশি অর্ডারে ফ্রি ডেলিভারি (টাকা, ০ = কখনো নয়)")}<input name="freeOver" type="number" min="0" max="1000000" value="${esc(tpl?.freeOver ?? 0)}"></label>
     <label class="facet-check"><input type="checkbox" name="isDefault" ${tpl?.isDefault ? "checked" : ""}> ${storeLabel("Default template")}</label>
     <button class="solid">${t("Save template", "টেমপ্লেট সংরক্ষণ করুন")}</button></form>`);
   } else if (action === "seller-template-delete") {
-    const tpl = read("seller-shipping-templates", []).find((x) => x.id === value);
+    const tpl = shippingTemplates().find((x) => String(x.id) === String(value));
     if (!tpl) return false;
     confirmDeleteModal(modal, t("Delete shipping template?", "ডেলিভারি টেমপ্লেট মুছবেন?"),
-      t(`Delete shipping template <strong>${esc(tpl.name)}</strong>? This cannot be undone.`,
-        `ডেলিভারি টেমপ্লেট <strong>${esc(tpl.name)}</strong> মুছবেন? এটি ফেরানো যাবে না।`),
+      t(`Delete shipping template <strong>${esc(tpl.name)}</strong>? Listings using it keep their package details. This cannot be undone.`,
+        `ডেলিভারি টেমপ্লেট <strong>${esc(tpl.name)}</strong> মুছবেন? এটি ব্যবহার করা লিস্টিংয়ের প্যাকেজ তথ্য থাকবে। এটি ফেরানো যাবে না।`),
       "seller-template-delete-confirm", value, t("Delete template", "টেমপ্লেট মুছুন"));
   } else if (action === "seller-template-delete-confirm") {
-    write("seller-shipping-templates", read("seller-shipping-templates", []).filter((x) => x.id !== value));
-    document.querySelector("dialog[open]")?.close();
-    notify(t("Template deleted.", "টেমপ্লেট মুছে ফেলা হয়েছে।"));
-    paint();
+    void runSellerMutation(async () => {
+      await api(`${SELLER_API}/shipping-templates/${encodeURIComponent(value)}`, { method: "DELETE", auth: true });
+      clearShippingCache();
+      serverShippingTemplates = null;
+      await refreshShippingTemplates();
+    }, { notify, paint }, t("Template deleted.", "টেমপ্লেট মুছে ফেলা হয়েছে।"));
   } else if (action === "seller-campaign-new" || action === "seller-campaign-edit") {
     const c = action === "seller-campaign-edit" ? marketingCampaigns().find((x) => x.id === value) : null;
     modal(c ? storeLabel("Edit campaign") : storeLabel("Create campaign"), `<form class="suite-form" data-form="seller-campaign"><input type="hidden" name="id" value="${esc(c?.id ?? "")}">
@@ -6213,8 +6316,7 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
     if (!Number.isInteger(price) || price < 1 || price > 1000000) { notify(t("Enter a price between ৳1 and ৳1,000,000.", "৳১ থেকে ৳১০,০০,০০০-এর মধ্যে একটি দাম লিখুন।")); return false; }
     if (data.id && !editingKnown) { notify(t("That product could not be loaded — reopen it from the Products list and try again.", "ওই পণ্যটি লোড করা যায়নি — পণ্যের তালিকা থেকে আবার খুলে চেষ্টা করুন।")); return false; }
     if (!Number.isInteger(units) || units < 0 || units > 999999) { notify(storeLabel("Available units must be between 0 and 999,999.")); return false; }
-    const variants = [0, 1, 2].map((i) => ({ name: (data["vname" + i] || "").trim(), options: (data["vopts" + i] || "").split(",").map((o) => o.trim()).filter(Boolean) })).filter((v) => v.name && v.options.length);
-    if (variants.length > 3) return false;
+    const variantGroups = parseVariantGroups(data);
     const specs = [0, 1, 2, 3].map((i) => ({ k: (data["skey" + i] || "").trim(), v: (data["sval" + i] || "").trim() })).filter((s) => s.k && s.v);
     /* The modal's subcategory list is built for the department shown at open;
        if the seller switches department afterwards, drop a stale subcategory
@@ -6222,24 +6324,28 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
     const subcategory = subsFor(data.category).includes((data.subcategory || "").trim()) ? (data.subcategory || "").trim() : "";
     const sub = subcategory ? subIdFor(data.category, subcategory) : undefined;
     const attributes = specs.length ? Object.fromEntries(specs.map((s) => [s.k, s.v])) : undefined;
-    const variantInputs = variants.flatMap((v) => v.options.map((o) => {
-      const raw = data[`vs_${v.name}:${o}`];
-      const stock = raw === "" || raw == null ? undefined : Number(raw);
-      const deltaRaw = data[`vp_${v.name}:${o}`];
-      const delta = deltaRaw === "" || deltaRaw == null ? 0 : Number(deltaRaw);
-      return { name: `${v.name}: ${o}`, price_delta: Number.isInteger(delta) ? delta : 0, ...(stock !== undefined && Number.isInteger(stock) && stock >= 0 ? { stock } : {}) };
-    }));
-    /* Fields the seller API has no column for yet (SE-18): kept in this
-       browser only under seller-product-extras, never sent as product
-       fields. Saved after the product itself saves, once its id is known. */
-    const localExtras = {
-      skus: Object.fromEntries(Object.keys(data).filter((k) => k.startsWith("vsku_")).map((k) => [k.slice(5), data[k]])),
-      variantDims: Object.fromEntries(Object.keys(data).filter((k) => k.startsWith("vw_")).map((k) => [k.slice(3), { weightKg: data[k] || "", dimensions: data["vd_" + k.slice(3)] || "" }]).filter(([, v]) => v.weightKg || v.dimensions)),
-      tiers: [Number(data.tier0) || "", Number(data.tier1) || ""],
-      moq: data.moq || "", weightKg: data.weightKg || "", dimensions: data.dimensions || "",
-      processingDays: data.processingDays || "1",
-    };
-    const hasLocalExtras = Object.values(localExtras.skus).some(Boolean) || Object.keys(localExtras.variantDims).length > 0 || localExtras.tiers.some(Boolean) || localExtras.moq || localExtras.weightKg || localExtras.dimensions || (localExtras.processingDays && localExtras.processingDays !== "1");
+    /* Variation matrix rows (per-combination price/stock/SKU/image).
+       A single legacy group produces single-option combinations, so
+       old listings keep working through the same path. */
+    let variantInputs = collectVariants(data, price);
+    if (!variantInputs.length && variantGroups.length)
+      variantInputs = variantGroups[0].options.map((o) => ({
+        name: `${variantGroups[0].name}: ${o}`,
+        options: { [variantGroups[0].name]: o }, price,
+      }));
+    /* Category attributes: schema was loaded into the form when the
+       department was picked. Required attributes block the save with
+       the missing names, in the seller's language. */
+    const formAttrs = form?._categoryAttrs;
+    if (Array.isArray(formAttrs) && formAttrs.length) {
+      const missing = missingRequiredAttributes(data, formAttrs);
+      if (missing.length) {
+        notify(t(`Fill the required category attributes: ${missing.map(attrLabel).join(", ")}.`,
+          `আবশ্যক ক্যাটাগরি অ্যাট্রিবিউট পূরণ করুন: ${missing.map(attrLabel).join(", ")}।`));
+        if (form) productGoStep(form, 1);
+        return false;
+      }
+    }
     /* Existing images survive an edit — list rows carry none, so they come
        from the detail opened for editing (lastProductDetail). Images
        ticked "Remove" in the modal are dropped here. */
@@ -6265,7 +6371,34 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
       ...(attributes ? { attributes } : {}),
       ...(variantInputs.length ? { variants: variantInputs } : {}),
       ...(images.length ? { images } : {}),
-      status: data.published === "yes" ? "active" : "draft",
+      /* Product-upload v2 fields (2026-12-20) — all server-saved.
+         On edit, cleared fields send null so they actually clear. */
+      ...Object.fromEntries([
+        ["seller_sku", (data.sellerSku || "").trim()],
+        ["condition", (data.condition || "").trim()],
+        ["model_number", (data.modelNumber || "").trim()],
+        ["origin_country", (data.originCountry || "").trim()],
+        ["slug", (data.slug || "").trim().toLowerCase()],
+        ["search_keywords", (data.searchKeywords || "").trim()],
+        ["video_url", (data.videoUrl || "").trim()],
+        ["warranty_type", (data.warrantyType || "").trim()],
+        ["warranty_policy", (data.warrantyPolicy || "").trim()],
+        ["sale_start", (data.saleStart || "").trim()],
+        ["sale_end", (data.saleEnd || "").trim()],
+      ].filter(([, v]) => v || data.id).map(([k, v]) => [k, v || null])),
+      ...Object.fromEntries([
+        ["warranty_months", data.warrantyMonths],
+        ["package_weight_g", data.packageWeightG],
+        ["package_length_cm", data.packageLengthCm],
+        ["package_width_cm", data.packageWidthCm],
+        ["package_height_cm", data.packageHeightCm],
+        ["processing_days", data.processingDays],
+      ].filter(([, v]) => (v !== "" && v != null) || data.id)
+        .map(([k, v]) => [k, v === "" || v == null ? null : Number(v)])),
+      ...(data.shippingTemplateId
+        ? { shipping_template_id: data.shippingTemplateId }
+        : data.id ? { shipping_template_id: null } : {}),
+      status: data.published === "yes" ? "active" : data.published === "review" ? "pending_review" : "draft",
     };
     /* Publish gate (contract §4.5/§6.1): publishing requires KYC
        approved. When the KYC status is known and not approved, show the
@@ -6283,6 +6416,17 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
        product still saves with its image URL (see merge note). */
     const file = data.photoFile instanceof File && data.photoFile.size > 0 ? data.photoFile : null;
     const save = () => (async () => {
+      /* Attribute schema: use the form's copy, else fetch it now so a
+         fast submit never silently drops attribute values. */
+      let attrs = form?._categoryAttrs;
+      if (!Array.isArray(attrs)) attrs = (await fetchCategoryAttributes(data.category)) ?? [];
+      if (attrs.length) {
+        const missing = missingRequiredAttributes(data, attrs);
+        if (missing.length)
+          throw new Error(t(`Fill the required category attributes: ${missing.map(attrLabel).join(", ")}.`,
+            `আবশ্যক ক্যাটাগরি অ্যাট্রিবিউট পূরণ করুন: ${missing.map(attrLabel).join(", ")}।`));
+        payload.attribute_values = collectAttributeValues(data, attrs);
+      }
       let saved;
       if (data.id) saved = await api(`${SELLER_API}/products/${encodeURIComponent(data.id)}`, { method: "PATCH", body: payload, auth: true });
       else saved = await api(`${SELLER_API}/products`, { method: "POST", body: payload, auth: true });
@@ -6298,18 +6442,18 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
           catch (err) { uploadNote = /too large|5 ?MB/i.test(err?.message || apiErrMessage(err)) ? t(" Image was too large (max 5 MB) — the product was saved without it.", " ছবিটি খুব বড় ছিল (সর্বোচ্চ ৫ MB) — ছবি ছাড়াই পণ্যটি সংরক্ষণ করা হয়েছে।") : t(" Image upload failed — the product was saved without it.", " ছবি আপলোড ব্যর্থ হয়েছে — ছবি ছাড়াই পণ্যটি সংরক্ষণ করা হয়েছে।"); }
         }
       }
-      if (hasLocalExtras) {
-        const extras = productExtras();
-        extras[productId] = localExtras;
-        write("seller-product-extras", extras);
-      }
+      /* Browser-only extras are gone (2026-12-20): every field above
+         is server-saved now. Drop any stale local copy for this
+         product so it can never shadow the server values. */
+      const extras = productExtras();
+      if (extras[productId]) { delete extras[productId]; write("seller-product-extras", extras); }
       lastProductDetail = null;
       productEditLoad = { id: null, state: "idle", error: "" };
       history.pushState(null, "", route("products")); productTableRows = null;
       lastFetch["tab:products"] = 0;
       lastFetch["tab:inventory"] = 0;
       await refreshSellerTab("products");
-      return (data.id ? t("Product updated.", "পণ্য হালনাগাদ করা হয়েছে।") : payload.status === "active" ? t("Product saved as active.", "পণ্যটি সক্রিয় হিসেবে সংরক্ষণ করা হয়েছে।") : t("Product saved as draft.", "পণ্যটি খসড়া হিসেবে সংরক্ষণ করা হয়েছে।")) + gateNote + uploadNote;
+      return (payload.status === "pending_review" ? t("Product submitted for quality review.", "পণ্যটি মান যাচাইয়ের জন্য জমা দেওয়া হয়েছে।") : data.id ? t("Product updated.", "পণ্য হালনাগাদ করা হয়েছে।") : payload.status === "active" ? t("Product saved as active.", "পণ্যটি সক্রিয় হিসেবে সংরক্ষণ করা হয়েছে।") : t("Product saved as draft.", "পণ্যটি খসড়া হিসেবে সংরক্ষণ করা হয়েছে।")) + gateNote + uploadNote;
     })();
     return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-coupon-delete-confirm") {
@@ -6335,42 +6479,33 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
       return t("Listing deleted.", "লিস্টিং মুছে ফেলা হয়েছে।");
     })();
     return runSellerMutation(save, { notify, paint });
-  } else if (type === "seller-bulk-import") {
-    const lines = String(data.csv || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const errors = [];
-    const valid = [];
-    lines.slice(0, 1)[0]?.toLowerCase().startsWith("name,") && lines.shift();
-    for (const line of lines) {
-      const [name, dept, price, original, stock, ...descParts] = line.split(",");
-      const p = Number(price);
-      const deptKey = Object.keys(departmentMap).find((k) => k.toLowerCase() === (dept || "").trim().toLowerCase());
-      if (!name || !deptKey || !Number.isInteger(p) || p < 1 || p > 1000000) { errors.push(line); continue; }
-      const orig = Number(original) || 0;
-      valid.push({ category: deptKey, name: name.trim(), price: p, ...(orig > p ? { original: orig } : {}), stock: Math.max(0, Math.min(999999, Number(stock) || 0)), description: descParts.join(",").trim().slice(0, 500) || undefined, status: "draft" });
-    }
-    if (!valid.length) { notify(errors.length ? t(`${errors.length} row(s) had errors and were skipped.`, `${bnDigits(errors.length)}টি সারিতে ভুল ছিল এবং সেগুলো বাদ দেওয়া হয়েছে।`) : t("No valid rows found.", "কোনো বৈধ সারি পাওয়া যায়নি।")); return false; }
+  } else if (type === "seller-bulk-import" || type === "seller-bulk-price") {
+    const isImport = type === "seller-bulk-import";
     const save = () => (async () => {
-      const res = await api(`${SELLER_API}/products/bulk`, { method: "POST", body: { products: valid }, auth: true });
-      const failed = errors.length + (res.failed?.length ?? 0);
+      let csvText = String(data.csv || "").trim();
+      if (data.csvFile instanceof File && data.csvFile.size > 0) csvText = await data.csvFile.text();
+      if (!csvText) throw new Error(t("Choose a CSV file or paste CSV rows first.", "আগে একটি CSV ফাইল বেছে নিন বা CSV সারি বসান।"));
+      const rows = parseCsv(csvText);
+      if (rows.length < 2) throw new Error(t("The CSV needs a header row and at least one product row.", "CSV-তে হেডার সারি ও কমপক্ষে একটি পণ্যের সারি লাগবে।"));
+      const path = isImport ? `${SELLER_API}/products/bulk-import` : `${SELLER_API}/products/bulk-update`;
+      const res = await postBulkCsv(path, csvText, data.category ? { category: data.category } : {});
+      if (!res.ok && !res.json?.errors && !res.json?.failed)
+        throw new Error(res.json?.error?.message || t(`Bulk ${isImport ? "import" : "update"} failed (HTTP ${res.status}).`, `একসঙ্গে ${isImport ? "আমদানি" : "হালনাগাদ"} ব্যর্থ হয়েছে (HTTP ${bnDigits(res.status)})।`));
+      const result = normalizeBulkResult(res.json);
+      lastBulkErrors = result.errors;
       lastFetch["tab:products"] = 0;
+      lastFetch["tab:inventory"] = 0;
       await refreshSellerTab("products");
-      return t(`${res.created?.length ?? valid.length} row(s) imported as drafts${failed ? `; ${failed} row(s) had errors and were skipped.` : "."}`, `${bnDigits(res.created?.length ?? valid.length)}টি সারি খসড়া হিসেবে আমদানি করা হয়েছে${failed ? `; ${bnDigits(failed)}টি সারিতে ভুল ছিল এবং সেগুলো বাদ দেওয়া হয়েছে।` : "।"}`);
+      const done = isImport ? result.created : result.updated;
+      const summary = isImport
+        ? t(`${done} row(s) imported${result.failed ? `; ${result.failed} row(s) failed.` : "."}`, `${bnDigits(done)}টি সারি আমদানি হয়েছে${result.failed ? `; ${bnDigits(result.failed)}টি সারি ব্যর্থ হয়েছে।` : "।"}`)
+        : t(`${done} listing(s) updated${result.failed ? `; ${result.failed} row(s) failed.` : "."}`, `${bnDigits(done)}টি লিস্টিং হালনাগাদ হয়েছে${result.failed ? `; ${bnDigits(result.failed)}টি সারি ব্যর্থ হয়েছে।` : "।"}`);
+      modal(isImport ? t("Bulk import result", "একসঙ্গে আমদানির ফলাফল") : t("Bulk update result", "একসঙ্গে হালনাগাদের ফলাফল"),
+        `<p>${esc(summary)}</p>${result.errors.length ? `<div class="table-wrap pu-bulk-errors"><table class="commerce-table"><thead><tr><th>${t("Row", "সারি")}</th><th>${t("Error", "ভুল")}</th></tr></thead><tbody>${result.errors.slice(0, 100).map((e) => `<tr><td>${esc(displayNumber(e.row))}</td><td>${esc(e.error)}</td></tr>`).join("")}</tbody></table></div><p><button class="quiet" type="button" data-do="seller-bulk-errors" data-value="">${t("Download error CSV", "ভুলের CSV ডাউনলোড করুন")}</button></p>` : ""}<p><button class="solid" type="button" data-do="modal-close" data-value="">${t("Done", "সম্পন্ন")}</button></p>`);
+      return summary;
     })();
-    return runSellerMutation(save, { notify, paint });
-  } else if (type === "seller-bulk-price") {
-    /* Prepare-only (SE-20): no bulk price-change endpoint exists, so this
-       downloads the file instead of pretending prices were changed. */
-    const rows = [csvRow(["product_id", "price"])];
-    let bad = 0;
-    for (const line of String(data.rows || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)) {
-      const [id, price] = line.split(",").map((x) => x.trim());
-      const p = Number(price);
-      if (!id || !Number.isInteger(p) || p < 1 || p > 1000000) { bad++; continue; }
-      rows.push(csvRow([id, p]));
-    }
-    if (rows.length < 2) { notify(bad ? t("No valid rows — use “product ID, new price”, one per line.", "কোনো বৈধ সারি নেই — প্রতি লাইনে “পণ্যের আইডি, নতুন দাম” লিখুন।") : t("Add at least one product ID and new price.", "কমপক্ষে একটি পণ্যের আইডি ও নতুন দাম যোগ করুন।")); return false; }
-    download("nook-price-changes.csv", rows.join("\n"));
-    notify(t(`Price-change file downloaded (${rows.length - 1} row(s)${bad ? `, ${bad} skipped` : ""}). Prices were NOT changed — bulk price changes are applied one listing at a time.`, `দাম বদলের ফাইল ডাউনলোড হয়েছে (${bnDigits(rows.length - 1)}টি সারি${bad ? `, ${bnDigits(bad)}টি বাদ দেওয়া হয়েছে` : ""})। দাম বদলানো হয়নি — একসঙ্গে দাম বদল একবারে একটি লিস্টিংয়েই করা হয়।`));
+    /* keepModal: the save opens the result panel itself. */
+    return runSellerMutation(save, { notify, paint }, "", { keepModal: true });
   } else if (type === "seller-products-bulk") {
     const ids = String(data.ids || "").split(",").filter(Boolean);
     if (!ids.length) return false;
@@ -6685,19 +6820,42 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
     })();
     return runSellerMutation(save, { notify, paint });
   } else if (type === "seller-template") {
-    const templates = read("seller-shipping-templates", []);
-    const t = {
-      id: data.id || recordId("TPL"),
+    const tpl = {
       name: (data.name || "").trim(),
-      zones: [{ zone: "Dhaka", rate: Number(data.dhakaRate), window: data.dhakaWindow || "1–2 days" }, { zone: "Outside Dhaka", rate: Number(data.outsideRate), window: data.outsideWindow || "2–4 days" }],
-      freeOver: Number(data.freeOver) || 0,
-      isDefault: data.isDefault === "on",
+      dhakaRate: Number(data.dhakaRate), dhakaWindow: data.dhakaWindow || "1–2 days",
+      outsideRate: Number(data.outsideRate), outsideWindow: data.outsideWindow || "2–4 days",
+      freeOver: Number(data.freeOver) || 0, isDefault: data.isDefault === "on",
     };
-    if (!t.name || t.zones.some((z) => !Number.isInteger(z.rate) || z.rate < 0 || z.rate > 10000)) return false;
-    const rest = templates.filter((x) => x.id !== data.id).map((x) => (t.isDefault ? { ...x, isDefault: false } : x));
-    write("seller-shipping-templates", [t, ...rest]);
-  } else if (type === "seller-shipping-settings") {
-    write("seller-shipping-settings", { handling: data.handling, shipFrom: data.shipFrom, note: (data.note || "").slice(0, 200) });
+    if (!tpl.name || ![tpl.dhakaRate, tpl.outsideRate].every((r) => Number.isInteger(r) && r >= 0 && r <= 10000)) {
+      notify(t("Template needs a name and valid Dhaka / outside-Dhaka rates.", "টেমপ্লেটের নাম ও সঠিক ঢাকা / ঢাকার বাইরের ভাড়া লাগবে।"));
+      return false;
+    }
+    const productForm = document.querySelector('form[data-form="seller-product"]');
+    const saveTemplate = async () => {
+      const body = shippingTemplatePayload(tpl);
+      const saved = data.id
+        ? await api(`${SELLER_API}/shipping-templates/${encodeURIComponent(data.id)}`, { method: "PUT", body, auth: true })
+        : await api(`${SELLER_API}/shipping-templates`, { method: "POST", body, auth: true });
+      clearShippingCache();
+      serverShippingTemplates = null;
+      void refreshShippingTemplates();
+      return saved;
+    };
+    if (productForm) {
+      /* Created from inside the product form: never repaint the form
+         (typed input would be lost) — close the modal, refresh the
+         template select in place and select the new template. */
+      void saveTemplate()
+        .then((saved) => {
+          document.querySelector("dialog[open]")?.close();
+          return loadFormShippingTemplates(productForm, saved?.id ?? data.id ?? "");
+        })
+        .then(() => notify(t("Shipping template saved.", "ডেলিভারি টেমপ্লেট সংরক্ষিত হয়েছে।")))
+        .catch((err) => notify(apiErrMessage(err)));
+      return false;
+    }
+    return runSellerMutation(async () => { await saveTemplate(); },
+      { notify, paint }, t("Shipping template saved.", "ডেলিভারি টেমপ্লেট সংরক্ষিত হয়েছে।"));
   } else if (type === "seller-campaign") {
     const budget = Number(data.budget);
     if (!data.name?.trim() || !Number.isInteger(budget) || budget < 500 || budget > 1000000) {

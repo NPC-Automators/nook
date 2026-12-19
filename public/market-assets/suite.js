@@ -49,6 +49,7 @@ import {
   getStoreFeedbackSummary,
 } from "./suite-data.js";
 import { fetchCatalogPage, fetchProductDetail, fetchRelatedProducts, fetchProductReviews, fetchSearchSuggestions, getApi } from "./catalog.js";
+import { warrantyText, videoEmbedHTML } from "./product-upload.js";
 /* L29 FE-2 (E8 P2 payload): seller.js (500,974 B) + contact.js
    (26,602 B) were static imports paid by EVERY commerce view.
    Lazy-load only on seller/seller-register/contact views (both are
@@ -2654,8 +2655,12 @@ function pdpVariantOptions(entry) {
     ? real.map((v) => ({
         id: v.id ?? null,
         name: v.name,
-        priceDelta: v.priceDelta ?? 0,
+        price: typeof v.price === "number" ? v.price : null,
+        priceDelta: typeof v.price === "number" ? v.price - (entry?.price ?? 0) : (v.priceDelta ?? 0),
         stock: typeof v.stock === "number" ? v.stock : null,
+        options: v.options ?? null,
+        sku: v.sku ?? null,
+        image: v.image ?? null,
       }))
     : variantsFor(entry).map((name) => ({
         id: null,
@@ -2721,6 +2726,46 @@ function pdpVariantDimension(options) {
   if (options.every((o) => sizeLike(o.name))) return "Size";
   if (options.every((o) => colorLike(o.name))) return "Color";
   return "Variant";
+}
+/* Variation combinations (2026-12-20): when variants carry an options
+   object ({Size:"M",Color:"Red"}), render one chip row per group.
+   A chip is disabled when no in-stock combination matches it together
+   with the other groups' current picks — unavailable combinations
+   can never be selected. Legacy flat variants keep the single row. */
+function pdpVariantGroups(options) {
+  const groups = [];
+  for (const opt of options) {
+    if (!opt.options) return [];
+    for (const [name, value] of Object.entries(opt.options)) {
+      let g = groups.find((x) => x.name === name);
+      if (!g) { g = { name, values: [] }; groups.push(g); }
+      if (!g.values.includes(value)) g.values.push(value);
+    }
+  }
+  return groups;
+}
+function pdpVariantSelectorHTML(entry, options) {
+  const groups = pdpVariantGroups(options);
+  if (!groups.length) {
+    const dimension = pdpVariantDimension(options);
+    return `<p class="choice-heading">${local(dimension)} <strong id="selected-variant">${esc(local(chosen))}</strong>${dimension === "Size" ? ` <button type="button" class="quiet size-guide-link" data-do="size-guide" style="margin-left:8px">${local("Size guide")}</button>` : ""}</p>
+      <div class="variant-row" aria-label="${local("Product variants")}">${options.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${opt.image || image(entry) ? `<span class="pdpx-variant-thumb"><img src="${esc(opt.image || image(entry))}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(opt.name))}${variantDeltaLabel(opt)}${opt.stock === 0 ? " — " + local("sold out") : ""}</span></button>`).join("")}</div>
+      ${options.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">${local("View More")}</button>` : ""}`;
+  }
+  const selected = chosenVariant?.options ?? {};
+  return groups.map((g) => `<p class="choice-heading">${esc(local(g.name))} <strong>${esc(local(selected[g.name] ?? ""))}</strong></p>
+    <div class="variant-row" role="group" aria-label="${esc(local(g.name))}">${g.values.map((value) => {
+      /* A value is unavailable only when every combination carrying
+         it is out of stock. Disabling against the current other-group
+         pick would deadlock (L only in Blue, Blue only in L: both
+         chips disabled) — clicking instead switches the other group
+         to the nearest in-stock combination. */
+      const compatible = options.filter((o) => o.options[g.name] === value);
+      const available = compatible.some((o) => o.stock !== 0);
+      const thumb = compatible.find((o) => o.image)?.image;
+      return `<button class="variant${available ? "" : " variant-out"}" type="button" data-do="variant-group" data-value="${esc(g.name)}|${esc(value)}" aria-pressed="${selected[g.name] === value}"${available ? "" : " disabled"}>${thumb ? `<span class="pdpx-variant-thumb"><img src="${esc(thumb)}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(value))}${available ? "" : " — " + local("sold out")}</span></button>`;
+    }).join("")}</div>`).join("") +
+    `<p class="muted pu-variant-meta" id="selected-variant">${esc(local(chosen))}${chosenVariant?.sku ? ` · SKU ${esc(chosenVariant.sku)}` : ""}${chosenVariant?.stock != null ? ` · ${t(`${chosenVariant.stock} in stock`, `স্টকে ${bnDigits(chosenVariant.stock)}টি`)}` : ""}</p>`;
 }
 const pdpPrice = (entry) =>
   (entry?.price ?? 0) + (chosenVariant?.priceDelta ?? 0);
@@ -3842,11 +3887,11 @@ function productPage() {
         apiCoupons: [...(item.apiCoupons ?? []), ...detailCoupons],
       })}
       <div class="pdp-divider"></div>
-      <p class="choice-heading">${local(variantDimension)} <strong id="selected-variant">${esc(local(chosen))}</strong>${variantDimension === "Size" ? ` <button type="button" class="quiet size-guide-link" data-do="size-guide" style="margin-left:8px">${local("Size guide")}</button>` : ""}</p>
-      <div class="variant-row" aria-label="${local("Product variants")}">${variantOptions.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${image(item) ? `<span class="pdpx-variant-thumb"><img src="${esc(image(item))}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(opt.name))}${variantDeltaLabel(opt)}${opt.stock === 0 ? " — " + local("sold out") : ""}</span></button>`).join("")}</div>
-      ${variantOptions.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">${local("View More")}</button>` : ""}
+      <div id="pdp-variant-selector">${pdpVariantSelectorHTML(item, variantOptions)}</div>
       <p class="choice-heading">${local("Product details")}</p>
       <p class="muted">${stripProvenance(item.description) ? esc(stripProvenance(item.description)) : local("Compare delivery, returns and bulk options.")}</p>
+      ${warrantyText(item) ? `<p class="pu-warranty-line"><strong>${t("Warranty:", "ওয়ারেন্টি:")}</strong> ${esc(warrantyText(item))}</p>` : ""}
+      ${item.videoUrl && !/\.(mp4|webm)(\?|$)/i.test(item.videoUrl) ? videoEmbedHTML(item.videoUrl) : ""}
       <div class="pdp-shortcuts pdpx-actions">${button("See specifications", "product-tab", "specs")}<button type="button" class="quiet pdp-wishlist-btn" data-do="save" data-value="${esc(item.id)}" aria-pressed="${saved.has(item.id)}">${ico("heart")} ${esc(local(saved.has(item.id) ? "Saved to wishlist" : "Save to wishlist"))}</button>${button(compared.has(item.id) ? "Remove from comparison" : "Compare product", "compare", item.id)}${link(t("View comparison", "তুলনা দেখুন"), url("compare"), "quiet")}${button("Share", "share-sns", item.id)}${button("Copy product link", "share")}<button type="button" class="quiet" data-do="report-fraud" data-value="${esc(item.id)}">${local("Report this item")}</button></div>
     </div>
     <aside class="surface buy-box" aria-label="${local("Purchase options")}">
@@ -4289,14 +4334,30 @@ function refreshDeliveryUI(city) {
 function productTab(which) {
   const store = storeFor(item);
   if (which === "specs") {
-    const attrRows = Object.entries(item.attributes || {}).map(([k, v]) => {
-      const [tk, tv] = translateAttributeParts(k, v);
-      return `<div><dt>${esc(tk ? tk[0].toUpperCase() + tk.slice(1) : "—")}</dt><dd>${esc(tv)}</dd></div>`;
+    /* Category attribute values (with EN/BN labels) first, then the
+       seller's extra free-text specs that don't duplicate them. */
+    const attrValueRows = (item.attributeValues ?? []).map((row) => {
+      const labelText = storeLanguage() === "bn" ? row.label_bn || row.label_en : row.label_en;
+      const valueText = (storeLanguage() === "bn" && row.value_bn ? row.value_bn : row.value) + (row.unit ? ` ${row.unit}` : "");
+      return `<div><dt>${esc(labelText)}</dt><dd>${esc(valueText)}</dd></div>`;
     });
-    const rowCount = 5 + attrRows.length;
-    /* AE shows a two-column table with "View more" — the first 5 rows
-       render, the rest expand on click. */
-    return `<h2>${local("Specifications")}</h2><dl class="facts"><div><dt>${local("Product")}</dt><dd>${esc(item.name)}</dd></div><div><dt>${local("Category")}</dt><dd>${esc(categoryName(item))}</dd></div><div><dt>SKU</dt><dd title="${esc(item.id.toUpperCase())}">${esc(skuDisplay(item.id))}</dd></div><div><dt>${local("Variants")}</dt><dd>${esc(pdpVariantOptions(item).map((o) => local(o.name)).join(", "))}</dd></div><div><dt>${local("Supplier")}</dt><dd>${esc(store.name)}</dd></div><span class="specs-extra"${specsExpandedFor === item.id ? "" : " hidden"}>${attrRows.join("")}</span></dl>${attrRows.length && specsExpandedFor !== item.id ? `<button type="button" class="quiet" data-do="specs-more">${t(`View more (${rowCount} specifications)`, `আরও দেখুন (${bnDigits(rowCount)}টি বৈশিষ্ট্য)`)}</button>` : ""}`;
+    const covered = new Set((item.attributeValues ?? []).flatMap((r) => [r.code, r.label_en].filter(Boolean).map((x) => String(x).toLowerCase())));
+    const attrRows = Object.entries(item.attributes || {})
+      .filter(([k]) => !covered.has(String(k).toLowerCase()))
+      .map(([k, v]) => {
+        const [tk, tv] = translateAttributeParts(k, v);
+        return `<div><dt>${esc(tk ? tk[0].toUpperCase() + tk.slice(1) : "—")}</dt><dd>${esc(tv)}</dd></div>`;
+      });
+    const extraRows = [
+      ...(item.sellerSku ? [`<div><dt>${t("Seller SKU", "বিক্রেতার SKU")}</dt><dd>${esc(item.sellerSku)}</dd></div>`] : []),
+      ...(item.condition ? [`<div><dt>${t("Condition", "অবস্থা")}</dt><dd>${esc(local(item.condition[0].toUpperCase() + item.condition.slice(1)))}</dd></div>`] : []),
+      ...(item.modelNumber ? [`<div><dt>${t("Model number", "মডেল নম্বর")}</dt><dd>${esc(item.modelNumber)}</dd></div>`] : []),
+      ...(item.originCountry ? [`<div><dt>${t("Country of origin", "উৎপত্তির দেশ")}</dt><dd>${esc(item.originCountry)}</dd></div>`] : []),
+      ...(warrantyText(item) ? [`<div><dt>${t("Warranty", "ওয়ারেন্টি")}</dt><dd>${esc(warrantyText(item))}</dd></div>`] : []),
+    ];
+    const allRows = [...attrValueRows, ...extraRows, ...attrRows];
+    const rowCount = 5 + allRows.length;
+    return `<h2>${local("Specifications")}</h2><dl class="facts"><div><dt>${local("Product")}</dt><dd>${esc(item.name)}</dd></div><div><dt>${local("Category")}</dt><dd>${esc(categoryName(item))}</dd></div><div><dt>SKU</dt><dd title="${esc(item.id.toUpperCase())}">${esc(item.sellerSku || skuDisplay(item.id))}</dd></div><div><dt>${local("Variants")}</dt><dd>${esc(pdpVariantOptions(item).map((o) => local(o.name)).join(", "))}</dd></div><div><dt>${local("Supplier")}</dt><dd>${esc(store.name)}</dd></div><span class="specs-extra"${specsExpandedFor === item.id ? "" : " hidden"}>${allRows.join("")}</span></dl>${allRows.length && specsExpandedFor !== item.id ? `<button type="button" class="quiet" data-do="specs-more">${t(`View more (${rowCount} specifications)`, `আরও দেখুন (${bnDigits(rowCount)}টি বৈশিষ্ট্য)`)}</button>` : ""}`;
   }
   if (which === "shipping")
     return `<h2>${local("Shipping & returns")}</h2><dl class="facts"><div><dt>${local("Standard delivery")}</dt><dd>${t("3–5 days to Dhaka; 5–7 days elsewhere.", "ঢাকায় ৩–৫ দিন; অন্য জায়গায় ৫–৭ দিন।")}</dd></div><div><dt>${local("Shipping fee")}</dt><dd>${local("Shown at checkout — the server prices it from your address.")}</dd></div><div><dt>${local("Returns")}</dt><dd>${local("Open a dispute from the order within the buyer-protection window after delivery — 15 days for general issues, 90 days for non-receipt.")}</dd></div></dl>${actionLink("Read buyer protection", url("protection"))}`;
@@ -8832,25 +8893,45 @@ document.addEventListener("click", (event) => {
         ? `<img class="zoom-image" src="${esc(pdpGallerySrc(item))}" alt="${esc(item.name)}" width="1200" height="1200" data-nook-hero="1">`
         : `${noImageTile()}`,
     );
-  else if (action === "variant") {
-    /* PK-D: selection updates label + price + stock. The variant has
-       no own image (no backend field), so the gallery stays; the buy
-       box re-renders so its price, stock line, subtotal and qty cap
-       follow the variant. */
-    const opt = pdpVariantOptions(item).find((o) => (o.id ?? o.name) === value);
+  else if (action === "variant" || action === "variant-group") {
+    /* Selection updates label + price + stock + variant image. The
+       buy box re-renders so its price, stock line, subtotal and qty
+       cap follow the variant. Combination chips re-render in place
+       so unavailable combinations disable against the new pick. */
+    let opt = null;
+    if (action === "variant") {
+      opt = pdpVariantOptions(item).find((o) => (o.id ?? o.name) === value);
+    } else {
+      const [group, picked] = String(value).split("|");
+      const selected = { ...(chosenVariant?.options ?? {}), [group]: picked };
+      const pool = pdpVariantOptions(item).filter((o) =>
+        o.options && Object.entries(selected).every(([g, v]) => o.options[g] === v));
+      opt = pool.find((o) => o.stock !== 0) ?? pool[0] ??
+        pdpVariantOptions(item).find((o) => o.options?.[group] === picked && o.stock !== 0);
+    }
     if (!opt) return;
     chosenVariant = opt;
     chosen = opt.name;
     pdpVariantUserPicked = true;
-    $("selected-variant").textContent = local(opt.name);
-    document
-      .querySelectorAll(".variant-row .variant")
-      .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
+    const selectorBox = $("pdp-variant-selector");
+    if (selectorBox && pdpVariantGroups(pdpVariantOptions(item)).length)
+      selectorBox.innerHTML = pdpVariantSelectorHTML(item, pdpVariantOptions(item));
+    else {
+      const labelEl = $("selected-variant");
+      if (labelEl) labelEl.textContent = local(opt.name);
+      document
+        .querySelectorAll(".variant-row .variant")
+        .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
+    }
+    /* Variant image swap: main photo + first mobile slide. */
+    if (opt.image) {
+      const mainPhoto = $("main-photo");
+      if (mainPhoto) mainPhoto.src = opt.image;
+      const slideImg = document.querySelector("#pdp-swipe .pdp-slide img");
+      if (slideImg) slideImg.src = opt.image;
+    }
     const priceEl = $("pdp-price-value");
     if (priceEl) priceEl.textContent = cash(pdpPrice(item));
-    /* Council L2 (S-FE-2): the save line + % badge recompute from the
-       newly selected variant — the same pdpSaveFigures() math as the
-       render, so L/XL no longer keep the base-price figures. */
     const { save: vSave, pct: vPct } = pdpSaveFigures(item);
     const saveEl = $("pdp-save-line");
     if (saveEl) {
@@ -8858,16 +8939,7 @@ document.addEventListener("click", (event) => {
       else saveEl.hidden = true;
     }
     const discountBadge = $("pdp-discount-badge");
-    /* Council L4 (S-FE-2): a variant priced at/above the MRP must not
-       show a negative "% off" — hide the badge (the save line already
-       hides via vSave <= 0). .suite-badge[hidden] needs the CSS rule
-       in suite.css: the class sets display:inline-flex, which would
-       otherwise override the UA [hidden] rule. */
     if (discountBadge) { discountBadge.textContent = pctOffLabel(vPct); discountBadge.hidden = vPct <= 0; }
-    /* Council L5 (S-FE-2, E2-P1-1/P1-2): the struck MRP follows the
-       variant too — hide it when this variant costs >= its MRP — and
-       "Current offer" recomputes from the newly selected variant
-       (currentOfferText, same math as the buy box). */
     const struck = $("pdp-original-price");
     if (struck) struck.hidden = !showStruck(item, pdpPrice(item));
     const offer = $("current-offer");

@@ -6100,3 +6100,28 @@ body.is-pdp .store-card .pdp-shortcuts a.solid{border-radius:999px;border:1px so
 @media (prefers-reduced-motion:reduce){
   .rtn-chev{transition:none}
 }
+
+/* Product-upload v2 (2026-12-20): category attributes, variation
+   matrix, warranty/video on PDP, bulk results, QC badges. */
+.pu-attr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.pu-attr-grid>label{display:grid;gap:8px;align-content:start;min-width:0;font-size:14px;font-weight:550}
+.pu-attr-grid .seller-product-wide{grid-column:1/-1}
+.pu-check-row{display:flex;flex-wrap:wrap;gap:8px 18px}
+.pu-variant-matrix .table-wrap{overflow-x:auto}
+.pu-matrix-table{min-width:540px}
+.pu-matrix-table td input{width:100%;min-width:64px;box-sizing:border-box}
+.pu-combo-name{font-weight:600;white-space:nowrap}
+.pu-more{border:1px solid var(--line,#e7e2de);border-radius:12px;padding:12px 16px}
+.pu-more summary{cursor:pointer;font-weight:600}
+.pu-more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+.pu-more-grid>label{display:grid;gap:8px;align-content:start;font-size:14px;font-weight:550}
+.pu-template-row{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
+.pu-template-row>label{display:grid;gap:8px;flex:1 1 260px;font-size:14px;font-weight:550}
+.pu-reject-banner{background:var(--red-soft,#fdecea);border:1px solid var(--red,#f45116);border-radius:12px;padding:12px 16px}
+.pu-reject-reason{font-size:12px;max-width:260px;margin-top:4px}
+.pu-bulk-errors{max-height:320px;overflow:auto;margin:12px 0}
+.pu-warranty-line{margin:8px 0}
+.pu-video{position:relative;aspect-ratio:16/9;margin:12px 0;border-radius:12px;overflow:hidden;background:#000}
+.pu-video iframe,.pu-video video{position:absolute;inset:0;width:100%;height:100%;border:0}
+.pu-variant-meta{margin:6px 0 0}
+@media (max-width:640px){.pu-attr-grid,.pu-more-grid{grid-template-columns:1fr}}
