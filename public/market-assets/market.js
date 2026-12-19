@@ -2003,6 +2003,7 @@ async function render() {
   /* Reduced footer variant on SuperDeals-type pages (homepage footer
      only — the commerce footer lives in commerce.html, PK-F's file). */
   document.body.classList.toggle("reduced-footer", isDealsView);
+  document.body.classList.toggle("deals-view", isDealsView);
   /* No catalogue, no filters: the facet form lists demo-only values
      from discovery.js, so it hides with the empty state. Loop 2 W4:
      use catalogEmpty (live server total), not the stale hydration

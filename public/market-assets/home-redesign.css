@@ -306,3 +306,9 @@ body.rd-home .catdir-reset{background:var(--rd-orange);color:#fff;border:0;borde
 @media(max-width:760px){.rd-slider{height:320px}.rd-slide .rd-hero-copy{max-width:82%}.rd-slide .rd-trust>span{padding:5px 10px 5px 6px}}
 @media(max-width:760px){.rd-slider{height:392px}.rd-slide .rd-hero-sub{max-width:250px}}
 
+
+/* Deals page cards ~20% smaller (Mahin 2026-12-19): 6 -> 7 columns */
+body.deals-view .product-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:18px}
+@media(max-width:1210px){body.deals-view .product-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}}
+@media(max-width:1010px){body.deals-view .product-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}}
+@media(max-width:760px){body.deals-view .product-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}}
