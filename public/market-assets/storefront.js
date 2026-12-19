@@ -414,9 +414,6 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <a href="${homeUrl("grocery")}">${label("Groceries")}</a>
       <a href="${homeUrl("sports")}">${label("Sports & Fitness")}</a>
       <span class="nav-spacer"></span>
-      <a href="${url("seller")}" class="nav-sell" data-seller-cta>▣ <span data-seller-cta-full>${isSeller ? t("Seller", "সেলার") : label("Sell on Nook")}</span> →</a>
-      <a class="nav-help" href="${url("help")}">${label("Help")}</a>
-      <a class="nav-help" href="${url("orders")}">${label("Track Order")}</a>
       <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`;
   /* Search-bar restore (2026-12-08, user order): the 2026-12-06 homepage
