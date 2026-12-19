@@ -288,3 +288,20 @@ body.rd-home .catdir-reset{background:var(--rd-orange);color:#fff;border:0;borde
  body.rd-home .catdir-heading{font-size:20px}
 }
 @media(prefers-reduced-motion:reduce){body.rd-home .catdir-card{transition:none}}
+
+/* hero ads slider (2026-12-19) */
+.rd-slider{padding:0}
+.rd-slide{position:absolute;inset:0;padding:18px 28px;box-sizing:border-box;opacity:0;visibility:hidden;transition:opacity .6s ease,visibility .6s}
+.rd-slide.is-active{opacity:1;visibility:visible;z-index:1}
+.rd-slide .rd-hero-img-wide{width:62%}
+.rd-slide-title{font-size:37px;line-height:1.08;letter-spacing:-1px;margin:10px 0 6px;font-weight:800;font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+.rd-slide-title .rd-dot{color:var(--rd-orange)}
+.rd-slider .rd-dots{z-index:3;right:auto;left:28px;bottom:12px}
+.rd-slider .rd-dots button{width:7px;height:7px;border:0;padding:0;border-radius:99px;background:#E8C4AC;cursor:pointer;transition:width .3s,background .3s}
+.rd-slider .rd-dots button.is-active{width:24px;background:var(--rd-orange)}
+@media(max-width:760px){.rd-slide{padding:16px 18px}.rd-slide-title{font-size:28px}.rd-slider .rd-dots{left:18px}}
+@media(prefers-reduced-motion:reduce){.rd-slide{transition:none}}
+@media(max-width:1100px){.rd-slider{height:302px}}
+@media(max-width:760px){.rd-slider{height:320px}.rd-slide .rd-hero-copy{max-width:82%}.rd-slide .rd-trust>span{padding:5px 10px 5px 6px}}
+@media(max-width:760px){.rd-slider{height:392px}.rd-slide .rd-hero-sub{max-width:250px}}
+@media(max-width:760px){.rd-slider .rd-dots{left:auto;right:16px}}
