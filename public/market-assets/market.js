@@ -673,7 +673,7 @@ const bootIsBrowse = Boolean(state.query || state.category !== "all" || state.or
   state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
 const bootIsCouponsView = new URLSearchParams(location.search).get("view") === "coupons";
 if (!bootIsBrowse && !bootIsCouponsView) {
-  get("deals-row").innerHTML = skeletonGridHTML(6);
+  get("deals-row").innerHTML = skeletonGridHTML(7);
   get("category-cards").innerHTML = Array.from(
     { length: 4 },
     () => `<div class="skeleton skeleton-cat-tile" aria-hidden="true"></div>`,
@@ -1119,9 +1119,9 @@ async function renderTodayDeals() {
   const deals = [...products]
     .filter((item) => item.discount > 0 && stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id))
     .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
-    .slice(0, 6);
+    .slice(0, 7);
   hasDealCards = deals.length > 0;
-  get("deals-row").innerHTML = deals.map((item) => cleanCardHTML(item)).join("") + Array.from({length: Math.max(0, 6 - deals.length)}, () => `<div class="rd-empty-card">${t("More deals coming soon", "আরও ডিল শীঘ্রই আসছে")}</div>`).join(""); hasDealCards = true;
+  get("deals-row").innerHTML = deals.map((item) => cleanCardHTML(item)).join("") + Array.from({length: Math.max(0, 7 - deals.length)}, () => `<div class="rd-empty-card">${t("More deals coming soon", "আরও ডিল শীঘ্রই আসছে")}</div>`).join(""); hasDealCards = true;
   markSaved();
 }
 /* G4 — SuperDeals view (department=deals, discount ≥ 25%). Live AliExpress
