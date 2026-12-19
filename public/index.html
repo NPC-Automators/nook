@@ -200,6 +200,7 @@
              free-shipping strips are gone — the reference has none. -->
         <div class="rd-hero" id="hero-row">
           <section class="rd-hero-main rd-slider" id="rd-slider" aria-label="Where Bangladesh Trades" aria-roledescription="carousel">
+           <div class="rd-track" id="rd-track">
             <div class="rd-slide is-active">
               <img class="rd-hero-img" src="/market-assets/home-redesign/hero.webp" alt="" fetchpriority="high">
               <div class="rd-hero-copy">
@@ -259,6 +260,7 @@
                 <a class="rd-btn" href="/commerce.html?view=seller"><span data-i18n="Start Selling">Start Selling</span> →</a>
               </div>
             </div>
+           </div>
             <div class="rd-dots" role="tablist" aria-label="Hero slides"></div>
           </section>
           <div class="rd-tiles">
@@ -468,20 +470,60 @@
     <script defer src="/market-assets/shortcuts.js"></script>
     <script defer src="/market-assets/affiliate-track.js"></script>
   <script>
-(function(){var root=document.getElementById("rd-slider");if(!root)return;var slides=[].slice.call(root.querySelectorAll(".rd-slide"));var dotsBox=root.querySelector(".rd-dots");var i=0,timer=null;var reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-slides.forEach(function(_,n){var b=document.createElement("button");b.type="button";b.setAttribute("aria-label","Slide "+(n+1));if(n===0)b.className="is-active";b.addEventListener("click",function(){go(n);restart();});dotsBox.appendChild(b);});
+(function(){var root=document.getElementById("rd-slider");if(!root)return;
+var track=document.getElementById("rd-track");
+var slides=[].slice.call(track.querySelectorAll(".rd-slide"));
+var dotsBox=root.querySelector(".rd-dots");
+var N=slides.length;if(!N)return;
+var reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/* clones for seamless infinite loop: [last, ...slides, first] */
+function cloneOf(s){var c=s.cloneNode(true);c.classList.remove("is-active");c.setAttribute("aria-hidden","true");
+[].forEach.call(c.querySelectorAll("[id]"),function(el){el.removeAttribute("id");});
+[].forEach.call(c.querySelectorAll("a,button"),function(el){el.setAttribute("tabindex","-1");});return c;}
+track.insertBefore(cloneOf(slides[N-1]),slides[0]);
+track.appendChild(cloneOf(slides[0]));
+var pos=1,timer=null,animating=false; /* pos = index into track children */
+function realIndex(){return ((pos-1)%N+N)%N;}
+function render(animate){
+  track.style.transition=(animate&&!reduced)?"":"none";
+  track.style.transform="translateX("+(-pos*100)+"%)";
+  var r=realIndex();
+  slides.forEach(function(s,n){s.classList.toggle("is-active",n===r);});
+  dots.forEach(function(d,n){d.classList.toggle("is-active",n===r);});
+}
+slides.forEach(function(_,n){var b=document.createElement("button");b.type="button";b.setAttribute("aria-label","Slide "+(n+1));b.addEventListener("click",function(){goTo(n);restart();});dotsBox.appendChild(b);});
 var dots=[].slice.call(dotsBox.children);
-function go(n){slides[i].classList.remove("is-active");dots[i].classList.remove("is-active");i=(n+slides.length)%slides.length;slides[i].classList.add("is-active");dots[i].classList.add("is-active");}
-function next(){go(i+1);}
-function start(){if(reduced||timer)return;timer=setInterval(next,4000);}
+function step(dir){if(animating)return;pos+=dir;animating=!reduced;render(true);if(reduced)fixWrap();}
+function goTo(n){if(animating||n===realIndex())return;pos=n+1;animating=!reduced;render(true);}
+function fixWrap(){ /* landed on a clone -> jump to the real slide, no animation */
+  if(pos===0){pos=N;render(false);}
+  else if(pos===N+1){pos=1;render(false);}
+  animating=false;
+}
+track.addEventListener("transitionend",function(e){if(e.propertyName==="transform")fixWrap();});
+/* safety: if transitionend never fires, unlock */
+setInterval(function(){if(animating&&!track.getAnimations().length)fixWrap();},700);
+function start(){if(reduced||timer)return;timer=setInterval(function(){step(1);},4000);}
 function stop(){if(timer){clearInterval(timer);timer=null;}}
 function restart(){stop();start();}
 root.addEventListener("mouseenter",stop);root.addEventListener("mouseleave",start);
 root.addEventListener("focusin",stop);root.addEventListener("focusout",start);
-var x0=null;root.addEventListener("touchstart",function(e){x0=e.touches[0].clientX;stop();},{passive:true});
-root.addEventListener("touchend",function(e){if(x0===null)return;var dx=e.changedTouches[0].clientX-x0;if(Math.abs(dx)>40)go(i+(dx<0?1:-1));x0=null;start();},{passive:true});
 document.addEventListener("visibilitychange",function(){document.hidden?stop():start();});
-start();})();
+/* drag / swipe: banner follows finger, then slides left or right */
+var x0=null,dx=0,dragged=false;
+root.addEventListener("pointerdown",function(e){if(animating)return;x0=e.clientX;dx=0;dragged=false;stop();});
+root.addEventListener("pointermove",function(e){if(x0===null)return;dx=e.clientX-x0;
+  if(Math.abs(dx)>6){dragged=true;track.style.transition="none";
+    track.style.transform="translateX(calc("+(-pos*100)+"% + "+dx+"px))";}});
+function endDrag(){if(x0===null)return;var w=root.clientWidth||1;
+  if(Math.abs(dx)>Math.min(60,w*0.15)){pos+=(dx<0?1:-1);animating=!reduced;render(true);if(reduced)fixWrap();}
+  else render(true);
+  x0=null;dx=0;start();}
+root.addEventListener("pointerup",endDrag);
+root.addEventListener("pointercancel",endDrag);
+root.addEventListener("click",function(e){if(dragged){e.preventDefault();e.stopPropagation();dragged=false;}},true);
+root.querySelectorAll("img").forEach(function(img){img.setAttribute("draggable","false");});
+render(false);start();})();
 </script>
 </body>
 </html>
