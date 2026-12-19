@@ -3358,18 +3358,109 @@ document.addEventListener("scroll", (e) => {
   const sb = e.target?.closest?.(".seller-sidebar");
   if (sb) syncSellerSidebarEnd(sb);
 }, true);
+/* All Categories redesign 2026-12-19 (spec v1.0, design 1 tab+3col,
+   full-width override): grouped directory, compact horizontal cards,
+   group tabs, wholesale filter, category+subcategory search.
+   Header/footer untouched (shared homepage chrome). */
+const CAT_GROUPS = [
+  ["fashion", "Fashion & Accessories", "ফ্যাশন ও আনুষঙ্গিক", ["women", "men", "girls", "boys", "footwear", "accessories", "luggage", "hair", "weddings", "gift", "fabric"]],
+  ["electronics", "Electronics & Technology", "ইলেকট্রনিকস ও প্রযুক্তি", ["tech", "phones", "computers", "gaming", "software", "digital"]],
+  ["home", "Home & Living", "বাড়ি ও জীবনযাপন", ["home", "furniture", "lighting", "appliances", "tools", "garden", "security"]],
+  ["essentials", "Beauty, Health & Essentials", "বিউটি, স্বাস্থ্য ও প্রয়োজনীয়", ["beauty", "health", "grocery", "baby", "pets"]],
+  ["sports", "Sports, Hobbies & Entertainment", "খেলাধুলা, শখ ও বিনোদন", ["sports", "toys", "books", "crafts", "collectibles"]],
+  ["automotive", "Automotive & Mobility", "অটোমোটিভ ও যানবাহন", ["automotive", "motorcycles"]],
+  ["business", "Business & Industrial", "ব্যবসা ও শিল্প", ["office", "business", "food-service", "equipment", "renewable", "wholesale-packaging"]],
+];
+const CAT_TABS = [
+  ["all", "All departments", "সব বিভাগ"],
+  ["fashion", "Fashion", "ফ্যাশন"],
+  ["electronics", "Electronics", "ইলেকট্রনিকস"],
+  ["home", "Home & Living", "বাড়ি ও জীবনযাপন"],
+  ["essentials", "Essentials", "প্রয়োজনীয়"],
+  ["sports", "Sports & Hobbies", "খেলাধুলা ও শখ"],
+  ["automotive", "Automotive", "অটোমোটিভ"],
+  ["business", "Business", "ব্যবসা"],
+];
+let catDirGroup = "all", catDirWholesale = false, catDirQuery = "";
+const catGroupOf = (id) => CAT_GROUPS.find((g) => g[3].includes(id))?.[0] ?? "other";
+const catWholesale = (id) => WHOLESALE_SHELL_DEPTS.has(id) || WHOLESALE_ORPHAN_DEPTS.includes(id);
+/* Relevant thumbnails only (spec 26/27): departments without a
+   relevant photo get the peach fallback, never an unrelated image. */
+const CAT_IMAGES = {
+  women: "cat-women.webp", men: "cat-men.webp", footwear: "cat-shoes.webp",
+  accessories: "cat-watches.webp", tech: "cat-electronics.webp",
+  phones: "cat-phones.webp", computers: "cat-computer.webp",
+  home: "cat-home.webp", furniture: "cat-home.webp",
+  appliances: "cat-appliances.webp", beauty: "cat-beauty.webp",
+  grocery: "cat-groceries.webp", sports: "cat-sports.webp",
+  toys: "cat-toys.webp", luggage: "cat-fashion.webp",
+  girls: "cat2-girls.webp", boys: "cat2-boys.webp", gift: "cat2-gift.webp",
+  weddings: "cat2-weddings.webp", hair: "cat2-hair.webp", fabric: "cat2-fabric.webp",
+  gaming: "cat2-gaming.webp", software: "cat2-software.webp", digital: "cat2-digital.webp",
+  lighting: "cat2-lighting.webp", tools: "cat2-tools.webp", garden: "cat2-garden.webp",
+  security: "cat2-security.webp", health: "cat2-health.webp", baby: "cat2-baby.webp",
+  pets: "cat2-pets.webp", crafts: "cat2-crafts.webp", books: "cat2-books.webp",
+  collectibles: "cat2-collectibles.webp", automotive: "cat2-automotive.webp",
+  motorcycles: "cat2-motorcycles.webp", office: "cat2-office.webp",
+  business: "cat2-business.webp", "food-service": "cat2-food-service.webp",
+  equipment: "cat2-equipment.webp", renewable: "cat2-renewable.webp",
+  "wholesale-packaging": "cat2-wholesale-packaging.webp",
+};
+function catCard(id, label, sub, index) {
+  const display = id === "tech" ? departmentLabel(label, index) : local(label);
+  const subs = sub.split("|").filter(Boolean);
+  const shown = subs.slice(0, 3);
+  const rest = subs.length - shown.length;
+  const img = CAT_IMAGES[id];
+  const href = catDirWholesale && catWholesale(id) ? wholesaleCatUrl(id) : url("department", { id });
+  return `<a class="catdir-card department-card" href="${href}"><span class="catdir-thumb">${img ? `<img src="/market-assets/home-redesign/${img}" alt="" width="88" height="88" loading="lazy">` : `<span class="catdir-fallback" aria-hidden="true">${esc(display.slice(0, 1))}</span>`}</span><span class="catdir-body"><span class="catdir-title">${esc(display)}</span>${shown.length ? `<span class="catdir-preview">${esc(shown.map((c) => local(c)).join(", "))}</span>` : ""}${rest > 0 ? `<span class="catdir-more">${esc(t(`+${rest} more`, `আরও ${bnDigits(rest)}টি`))}</span>` : ""}</span><span class="catdir-chev" aria-hidden="true">›</span></a>`;
+}
+function catDirectoryHTML() {
+  const q = finderNorm(catDirQuery);
+  let rows = departments.map(([id, label, sub], index) => ({ id, label, sub, index }));
+  if (catDirGroup !== "all") rows = rows.filter((r) => catGroupOf(r.id) === catDirGroup);
+  if (catDirWholesale) rows = rows.filter((r) => catWholesale(r.id));
+  if (q) {
+    const deptHits = [], subHits = [];
+    for (const r of rows) {
+      const names = [r.label, departmentLabel(r.label, r.index), local(r.label)].map(finderNorm);
+      const aliases = (finderAliases[r.id] ?? []).map(finderNorm);
+      if (names.includes(q) || names.some((n) => n.includes(q)) || aliases.some((a) => a.includes(q))) { deptHits.push(r); continue; }
+      for (const child of r.sub.split("|").filter(Boolean)) {
+        if (finderNorm(child).includes(q) || finderNorm(local(child)).includes(q))
+          subHits.push({ ...r, child });
+      }
+    }
+    const total = deptHits.length + subHits.length;
+    if (!total)
+      return `<div class="catdir-empty"><h2>${esc(t("No categories found", "কোনো ক্যাটাগরি পাওয়া যায়নি"))}</h2><p>${esc(t("Try a different keyword or browse all departments.", "অন্য শব্দ দিয়ে চেষ্টা করুন বা সব বিভাগ দেখুন।"))}</p><button type="button" class="catdir-reset" data-catdir-reset>${esc(t("Browse all categories", "সব ক্যাটাগরি দেখুন"))}</button></div>`;
+    return `<section class="catdir-section"><h2 class="catdir-heading">${esc(t("Search results", "খোঁজার ফলাফল"))} <span>(${esc(storeLanguage() === "bn" ? bnDigits(total) : total)})</span></h2><div class="catdir-grid">${deptHits.map((r) => catCard(r.id, r.label, r.sub, r.index)).join("")}${subHits.map((r) => {
+      const display = r.id === "tech" ? departmentLabel(r.label, r.index) : local(r.label);
+      const img = CAT_IMAGES[r.id];
+      return `<a class="catdir-card department-card" href="${url("search", { department: r.id, sub: r.child })}"><span class="catdir-thumb">${img ? `<img src="/market-assets/home-redesign/${img}" alt="" width="88" height="88" loading="lazy">` : `<span class="catdir-fallback" aria-hidden="true">${esc(display.slice(0, 1))}</span>`}</span><span class="catdir-body"><span class="catdir-title">${esc(local(r.child))}</span><span class="catdir-preview">${esc(display)}</span></span><span class="catdir-chev" aria-hidden="true">›</span></a>`;
+    }).join("")}</div></section>`;
+  }
+  if (!rows.length)
+    return `<div class="catdir-empty"><h2>${esc(t("No matching departments", "মিলে যাওয়া বিভাগ নেই"))}</h2><p>${esc(t("Try changing your filters to discover more departments.", "আরও বিভাগ দেখতে ফিল্টার বদলে দেখুন।"))}</p><button type="button" class="catdir-reset" data-catdir-reset>${esc(t("Clear filters", "ফিল্টার মুছুন"))}</button></div>`;
+  const groups = CAT_GROUPS.map(([gid, en, bn]) => [gid, en, bn, rows.filter((r) => catGroupOf(r.id) === gid)]);
+  const other = rows.filter((r) => catGroupOf(r.id) === "other");
+  if (other.length) groups.push(["other", "Other Departments", "অন্যান্য বিভাগ", other]);
+  return groups.filter((g) => g[3].length).map(([, en, bn, list]) =>
+    `<section class="catdir-section"><h2 class="catdir-heading">${esc(t(en, bn))} <span>(${esc(storeLanguage() === "bn" ? bnDigits(list.length) : list.length)})</span></h2><div class="catdir-grid">${list.map((r) => catCard(r.id, r.label, r.sub, r.index)).join("")}</div></section>`
+  ).join("");
+}
 function categoriesPage() {
-  /* D2-05: first paint rendered cards/count from the unsettled
-     catalogue (42 → 47 flip, empty cards jumping). Hold a skeleton
-     until the catalogue settles; boot repaints with real cards. */
   const pending = !isCatalogLoaded() && !catalogLoadError();
+  const total = departments.length;
   return (
     crumb("All categories") +
-    heading("All categories", "Explore departments and their subcategories.") +
-    (isSaleLive() && maxDiscount() > 0 ? `<div class="bf-banner"><strong>${local("Big Sale")}</strong><span>${t(`Up to ${maxDiscount()}% off`, `${bnDigits(maxDiscount())}% পর্যন্ত ছাড়`)}</span>${actionLink("Shop deals", "/?department=deals#catalogue")}</div>` : "") +
+    `<div class="catdir-intro"><div><h1>${esc(t("All categories", "সকল ক্যাটাগরি"))}</h1><p>${esc(t(`Explore ${total} departments`, `${bnDigits(total)}টি বিভাগ ঘুরে দেখুন`))}</p></div>` +
+    `<div class="catdir-search"><span aria-hidden="true">⌕</span><input type="search" id="department-search" value="${esc(catDirQuery)}" placeholder="${esc(t("Search categories and subcategories...", "ক্যাটাগরি ও সাবক্যাটাগরি খুঁজুন..."))}" aria-label="${esc(t("Search categories and subcategories", "ক্যাটাগরি ও সাবক্যাটাগরি খুঁজুন"))}"><button type="button" class="catdir-clear" data-catdir-clear aria-label="${esc(t("Clear search", "খোঁজা মুছুন"))}" ${catDirQuery ? "" : "hidden"}>×</button></div></div>` +
+    `<div class="catdir-tabs" role="navigation" aria-label="${esc(t("Category groups", "ক্যাটাগরি গ্রুপ"))}">${CAT_TABS.map(([gid, en, bn]) => `<button type="button" class="catdir-tab${catDirGroup === gid ? " active" : ""}" data-catdir-group="${gid}" aria-pressed="${catDirGroup === gid}">${esc(t(en, bn))}</button>`).join("")}<label class="catdir-wholesale"><input type="checkbox" id="catdir-wholesale" ${catDirWholesale ? "checked" : ""}> ${esc(t("Wholesale available", "পাইকারি কেনাকাটা"))}</label></div>` +
+    `<p id="directory-count" class="catdir-count" role="status"></p>` +
     (pending
-      ? `<div class="directory-grid" id="departments" aria-busy="true">${skeletonGridHTML(6)}</div>`
-      : `<label class="directory-search"><span>${local("Find a category")}</span><input type="search" id="department-search" placeholder="${local("Try electronics, fashion, or home")}"></label><p id="directory-count" class="muted" role="status"></p><div class="directory-grid" id="departments">${departmentCards("")}</div>`)
+      ? `<div id="departments" aria-busy="true"><div class="catdir-grid">${skeletonGridHTML(6)}</div></div>`
+      : `<div id="departments">${catDirectoryHTML()}</div>`)
   );
 }
 /* Loop 38 FE-2r2 (F1-1): the finder matched only the English
@@ -9508,12 +9599,43 @@ document.addEventListener(
   true,
 );
 
+const catDirRefresh = () => {
+  const host = $("departments"); if (!host) return;
+  host.innerHTML = catDirectoryHTML();
+  const count = $("directory-count");
+  if (count) count.textContent = departmentsLabel(host.querySelectorAll(".department-card").length);
+  document.querySelectorAll("[data-catdir-group]").forEach((b) => {
+    const on = b.dataset.catdirGroup === catDirGroup;
+    b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+  });
+  const clear = document.querySelector("[data-catdir-clear]");
+  if (clear) clear.hidden = !catDirQuery;
+};
 document.addEventListener("input", (event) => {
   if (event.target.id === "department-search") {
-    $("departments").innerHTML = departmentCards(event.target.value);
-    $("directory-count").textContent = departmentsLabel(
-      $("departments").querySelectorAll(".department-card").length,
-    );
+    catDirQuery = event.target.value;
+    catDirRefresh();
+  }
+});
+document.addEventListener("click", (event) => {
+  const tab = event.target.closest?.("[data-catdir-group]");
+  if (tab) { catDirGroup = tab.dataset.catdirGroup; catDirRefresh(); return; }
+  if (event.target.closest?.("[data-catdir-clear]")) {
+    catDirQuery = "";
+    const input = $("department-search"); if (input) { input.value = ""; input.focus(); }
+    catDirRefresh(); return;
+  }
+  if (event.target.closest?.("[data-catdir-reset]")) {
+    catDirQuery = ""; catDirGroup = "all"; catDirWholesale = false;
+    const input = $("department-search"); if (input) input.value = "";
+    const box = $("catdir-wholesale"); if (box) box.checked = false;
+    catDirRefresh();
+  }
+});
+document.addEventListener("change", (event) => {
+  if (event.target.id === "catdir-wholesale") {
+    catDirWholesale = event.target.checked;
+    catDirRefresh();
   }
 });
 document.addEventListener("change", (event) => {
