@@ -998,9 +998,9 @@ export function bindStorefrontHeader(container, onDelivery) {
     if (!trigger) return;
     const kind = trigger.dataset.header;
     if (kind === "categories") {
-      if (hoverOpened === "mega" && event.detail !== 0) return;
-      closeMoreMenu(container);
-      toggleMegaMenu(menu, event.detail === 0);
+      /* Owner order 2026-12-19: All Categories click goes to the
+         categories page; hover still opens the mega menu. */
+      location.href = url("categories");
       return;
     }
     if (kind === "more") {
