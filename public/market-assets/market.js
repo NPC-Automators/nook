@@ -632,7 +632,7 @@ function catalogueTitleText(st) {
     : category === "deals"
       ? local("Recommended")
       : category === "all"
-        ? local("Just for you")
+        ? local("More to love")
         : /* Loop 15 FE-1: BN h1/title showed the raw English sub
              ("Dress Shoes"); sub names are in the dictionary. */
           (sub ? local(sub) : "") || departmentLabel(categories[category]?.[0] ?? departmentMap[category].name, departments.findIndex(([id]) => id === category));
@@ -759,7 +759,7 @@ get("search").value = state.query;
 /* SFE1 (Loop 2 CLS): paint the final catalogue title now, not after
    the first fetch — see catalogueTitleText above. */
 get("catalogue-title").textContent = catalogueTitleText(state);
-get("deals-title").textContent = "SuperDeals";
+get("deals-title").textContent = local("Today’s Deals");
 /* Homepage rebuild (2026-12-06): the static copy in index.html now
    carries data-i18n attributes, translated by applyStaticLabels() on
    every render(). Only the bits without that hook are set here.
@@ -1017,16 +1017,54 @@ function bindHomeChrome() {
    leave a grey icon in the card). A group with no local-image
    product at all hides its card rather than rendering placeholders. */
 function renderDepartmentTiles() {
-  const cats = [
-    ["Fashion","fashion","cat-fashion"],["Electronics","electronics","cat-electronics"],
-    ["Home & Living","home-living","cat-home"],["Beauty","beauty-health","cat-beauty"],
-    ["Phones","phones","cat-phones"],["Computer","computers","cat-computer"],
-    ["Shoes","footwear","cat-shoes"],["Watches","accessories","cat-watches"],
-    ["Groceries","grocery","cat-groceries"],["Sports","sports","cat-sports"],
-  ];
-  hasDeptTiles = true;
-  get("category-cards").innerHTML = cats.map(([name, dept, img]) =>
-    `<a class="rd-cat" href="/?department=${dept}#catalogue"><img src="/market-assets/home-redesign/${img}.webp" alt="" loading="lazy"><span>${local(name)}</span></a>`).join("");
+  const tiles = departmentGroups
+    .map(([tileTitle, group]) => {
+      const groupCats = groupDepartments(group) ?? [group];
+      const seenSubs = new Set();
+      const thumbs = [...products]
+        .filter((item) => groupCats.includes(item.category) && stockFor(item) > 0 && hasLocalImage(item))
+        .sort((a, b) => salesFor(b) - salesFor(a))
+        .filter((item) => {
+          const sub = item.sub || "";
+          if (seenSubs.has(sub)) return false;
+          seenSubs.add(sub);
+          return true;
+        })
+        .slice(0, 4)
+        .map((item) => `<a class="category-thumb" href="/commerce.html?view=product&id=${item.id}" aria-label="${esc(item.name)}">${photo(item)}</a>`);
+      if (!thumbs.length) return "";
+      /* D1-08: always 4 slots — a group with 3 local-image subs left
+         an empty 4th cell (Home & Living). Pad with the shared
+         no-image tile, aria-hidden (not a link, no fake product). */
+      while (thumbs.length < 4)
+        thumbs.push(`<span class="category-thumb" aria-hidden="true">${noImageTile()}</span>`);
+      return `
+  <article class="category-card" tabindex="0" aria-label="${esc(local(tileTitle))}">
+    <div class="category-copy">
+      <h3>${local(tileTitle)}</h3>
+      <a class="category-explore" href="${categoryUrl(group)}">${local("Explore now")} →</a>
+    </div>
+    <div class="category-thumbs">${thumbs.join("")}</div>
+  </article>`;
+    })
+    .filter(Boolean)
+    .join("");
+  hasDeptTiles = Boolean(tiles);
+  const cardsBox = get("category-cards");
+  cardsBox.innerHTML = tiles;
+  /* D1-08: the whole card is click-handled; make it keyboard
+     operable too (Enter/Space follows the card's Explore link,
+     same target as the click handler). Bound once. */
+  if (!cardsBox.dataset.keyBound) {
+    cardsBox.dataset.keyBound = "1";
+    cardsBox.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const card = event.target.closest?.(".category-card");
+      if (!card || event.target !== card) return;
+      const link = card.querySelector(".category-explore");
+      if (link) { event.preventDefault(); location.href = link.href; }
+    });
+  }
 }
 /* L22-Y1 (P2): sold counts use the shared translated soldLabel from
    store-language.js ("266 sold" / "৫০০০+ বিক্রি") instead of a local
@@ -1095,7 +1133,6 @@ function cleanCardHTML(item) {
       <div class="product-info">
         <h3><button class="product-title" type="button" data-product="${item.id}"><span class="product-title-text">${esc(item.name)}</span></button></h3>
         <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
-        ${(() => { const r = ratingFor(item); const sold = salesFor(item); return (r || sold) ? `<p class="rd-meta"><span>${r ? `<span class="rd-stars">★★★★★</span> ${r}` : ""}</span><span>${sold ? `${displayNumber(sold)} ${local("sold")}` : ""}</span></p>` : ""; })()}${item.freeShipping || item.freeship ? `<p class="rd-free">▣ ${local("Free Shipping")}</p>` : ""}
         <p class="coins-note"${(!state.bulk && !available(item)) || item.choice ? "" : ` aria-hidden="true"`}>${!state.bulk && !available(item) ? `<button class="result-action result-action--inline" type="button" data-product="${item.id}">${local("Check availability")}</button>` : item.choice ? local("Pay with coins at checkout") : ""}</p>
         ${state.bulk ? `<button class="result-action result-bulk" type="button" data-product="${item.id}">${local("See wholesale pricing")}</button>` : ""}
       </div>
@@ -1120,7 +1157,7 @@ async function renderTodayDeals() {
     .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
     .slice(0, 6);
   hasDealCards = deals.length > 0;
-  get("deals-row").innerHTML = deals.map((item) => cleanCardHTML(item)).join("") + Array.from({length: Math.max(0, 6 - deals.length)}, () => `<div class="rd-empty-card">${t("More deals coming soon", "আরও ডিল শীঘ্রই আসছে")}</div>`).join(""); hasDealCards = true;
+  get("deals-row").innerHTML = deals.map((item) => cleanCardHTML(item)).join("");
   markSaved();
 }
 /* G4 — SuperDeals view (department=deals, discount ≥ 25%). Live AliExpress
@@ -3013,6 +3050,3 @@ window.addEventListener("focus", () => {
   }
 });
 
-
-/* Redesign SuperDeals countdown: ends at local midnight. */
-(() => { const tick = () => { const now = new Date(); const end = new Date(now); end.setHours(23,59,59,999); let s = Math.max(0, Math.floor((end-now)/1000)); const set=(id,v)=>{const el=document.getElementById(id); if(el) el.firstChild.textContent=String(v).padStart(2,"0");}; set("rd-h",Math.floor(s/3600)); set("rd-m",Math.floor(s%3600/60)); set("rd-s",s%60); }; tick(); setInterval(tick,1000); })();
