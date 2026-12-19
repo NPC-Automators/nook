@@ -3018,3 +3018,18 @@ window.addEventListener("focus", () => {
 
 /* Redesign SuperDeals countdown: ends at local midnight. */
 (() => { const tick = () => { const now = new Date(); const end = new Date(now); end.setHours(23,59,59,999); let s = Math.max(0, Math.floor((end-now)/1000)); const set=(id,v)=>{const el=document.getElementById(id); if(el) el.firstChild.textContent=String(v).padStart(2,"0");}; set("rd-h",Math.floor(s/3600)); set("rd-m",Math.floor(s%3600/60)); set("rd-s",s%60); }; tick(); setInterval(tick,1000); })();
+
+/* Circular chevron arrows for overflowing chip rows (Mahin 2026-12-19) */
+(function(){function addArrows(el){if(!el||el.dataset.arrowed)return;el.dataset.arrowed="1";
+ var wrap=document.createElement("div");wrap.className="scroll-arrow-wrap";el.parentNode.insertBefore(wrap,el);wrap.appendChild(el);
+ ["prev","next"].forEach(function(dir){var b=document.createElement("button");b.type="button";
+  b.className="scroll-arrow scroll-arrow-"+dir;b.textContent=dir==="prev"?"‹":"›";
+  b.setAttribute("aria-label",dir==="prev"?"Scroll left":"Scroll right");
+  b.addEventListener("click",function(){el.scrollBy({left:(dir==="prev"?-1:1)*el.clientWidth*0.8,behavior:"smooth"});});
+  wrap.appendChild(b);});
+ function sync(){var max=el.scrollWidth-el.clientWidth;var over=max>10;
+  wrap.querySelector(".scroll-arrow-prev").disabled=!over||el.scrollLeft<=4;
+  wrap.querySelector(".scroll-arrow-next").disabled=!over||el.scrollLeft>=max-4;}
+ el.addEventListener("scroll",sync,{passive:true});window.addEventListener("resize",sync);setTimeout(sync,300);sync();}
+ function scan(){document.querySelectorAll(".deal-pills,.filters,.catdir-tabs").forEach(addArrows);}
+ new MutationObserver(scan).observe(document.body,{childList:true,subtree:true});scan();})();

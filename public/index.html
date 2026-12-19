@@ -261,7 +261,7 @@
               </div>
             </div>
            </div>
-            <div class="rd-dots" role="tablist" aria-label="Hero slides"></div>
+            <button type="button" class="rd-hero-arrow rd-hero-prev" aria-label="Previous slide">‹</button><button type="button" class="rd-hero-arrow rd-hero-next" aria-label="Next slide">›</button><div class="rd-dots" role="tablist" aria-label="Hero slides"></div>
           </section>
           <div class="rd-tiles">
             <a class="rd-tile" href="/?department=fashion#catalogue"><img src="/market-assets/home-redesign/tile-fashion.webp" alt=""><span class="rd-tile-copy"><h3 data-i18n="Fashion">Fashion</h3><p data-i18n="New season styles">New season styles</p><span class="rd-arrow">→</span></span></a>
@@ -523,7 +523,7 @@ root.addEventListener("pointerup",endDrag);
 root.addEventListener("pointercancel",endDrag);
 root.addEventListener("click",function(e){if(dragged){e.preventDefault();e.stopPropagation();dragged=false;}},true);
 root.querySelectorAll("img").forEach(function(img){img.setAttribute("draggable","false");});
-render(false);start();})();
+root.querySelector(".rd-hero-prev").addEventListener("click",function(){step(-1);restart();});root.querySelector(".rd-hero-next").addEventListener("click",function(){step(1);restart();});render(false);start();})();
 </script>
 </body>
 </html>
