@@ -232,7 +232,7 @@ function methodsHTML() {
       .map(
         (m) => `<li class="ctc-method"><span class="ctc-method-icon">${glyph(m.icon)}</span><div class="ctc-method-body">
           <h3>${esc(m.title)}</h3><p>${esc(m.body)}</p>
-          <a href="${m.href}">${esc(m.link)} <span aria-hidden="true">→</span></a></div></li>`,
+          <a href="${m.href}">${esc(m.link)} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a></div></li>`,
       )
       .join("")}</ul>
   </section>`;
@@ -284,7 +284,7 @@ function formHTML() {
         t("At least 20 characters. Do not include passwords or payment details.",
           "কমপক্ষে ২০ অক্ষর। পাসওয়ার্ড বা পেমেন্টের তথ্য লিখবেন না।"), true)}
       <div class="contact-status ctc-field-wide" data-contact-status data-kind="${esc(lastStatusKind)}" role="status" aria-live="polite"${lastStatusHTML ? "" : " hidden"}>${lastStatusHTML}</div>
-      <div class="ctc-field-wide"><button class="solid ctc-submit" type="submit" data-contact-submit>${CTC_ICONS.send}${t("Send message", "বার্তা পাঠান")} <span aria-hidden="true">→</span></button></div>
+      <div class="ctc-field-wide"><button class="solid ctc-submit" type="submit" data-contact-submit>${CTC_ICONS.send}${t("Send message", "বার্তা পাঠান")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></div>
       </div>
     </form>
   </section>`;
@@ -395,7 +395,7 @@ export function contactPage() {
   ensureContactCSS();
   ensureContactFooter();
   return `<div class="ctc-page" data-contact-root>
-    <nav class="crumb" aria-label="${esc(local("Breadcrumb"))}"><a href="/">${esc(local("Home"))}</a><span aria-hidden="true">›</span><span>${t("Contact", "যোগাযোগ")}</span></nav>
+    <nav class="crumb" aria-label="${esc(local("Breadcrumb"))}"><a href="/">${esc(local("Home"))}</a><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg><span>${t("Contact", "যোগাযোগ")}</span></nav>
     <section class="ctc-hero"><div class="ctc-hero-copy"><h1>${t("Contact Nook", "Nook-এর সঙ্গে যোগাযোগ")}</h1><p>${t(
       "We're here to help! Reach out to us for any questions, support, or feedback.",
       "আমরা সাহায্যের জন্য আছি! যেকোনো প্রশ্ন, সহায়তা বা মতামতের জন্য আমাদের সঙ্গে যোগাযোগ করুন।",
@@ -406,7 +406,7 @@ export function contactPage() {
         "For a specific order, opening a dispute from that order is the fastest route. For general questions, send a message using the form above.",
         "নির্দিষ্ট অর্ডারের জন্য সেই অর্ডার থেকে বিরোধ খোলাই সবচেয়ে দ্রুত পথ। সাধারণ প্রশ্নের জন্য উপরের ফর্মে বার্তা পাঠান।",
       )}</p></div>
-      <button type="button" class="ctc-support-cta" data-ctc-scroll>${t("Contact Support", "সাপোর্টে যোগাযোগ করুন")} <span aria-hidden="true">→</span></button>
+      <button type="button" class="ctc-support-cta" data-ctc-scroll>${t("Contact Support", "সাপোর্টে যোগাযোগ করুন")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
       <div class="ctc-support-agent"><span class="ctc-support-bubble">${t("We're here to help!", "আমরা সাহায্যের জন্য আছি!")}</span><img class="ctc-support-img" src="/market-assets/contact-support-agent-cutout.webp" alt="${esc(t("Nook customer support agent wearing an orange uniform and headset", "কমলা পোশাক ও হেডসেট পরা Nook গ্রাহক সাপোর্ট এজেন্ট"))}" width="558" height="640" loading="lazy"></div>
     </section>
   </div>`;

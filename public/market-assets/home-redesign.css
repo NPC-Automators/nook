@@ -341,3 +341,21 @@ body.search-view .catalogue-body .product-grid{grid-template-columns:repeat(6,mi
 .pdp-rail-wrap .rail-arrow:hover{background:rgb(25 25 25/.75)}
 @media(max-width:1210px){.product-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media(max-width:1010px){.product-grid{grid-template-columns:repeat(5,minmax(0,1fr))}.suite-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+
+/* Premium arrow system (Mahin 2026-12-19): SVG arrows, no text glyphs */
+.nk-arrow{width:1.05em;height:1.05em;vertical-align:-.16em;flex:none;transition:transform .18s ease}
+.nk-chev{width:.92em;height:.92em;vertical-align:-.12em;flex:none;transition:transform .18s ease}
+a:hover .nk-arrow,button:hover .nk-arrow{transform:translateX(2px)}
+a:hover .nk-arrow-back,button:hover .nk-arrow-back{transform:translateX(-2px)}
+a:hover .nk-arrow-up{transform:translate(1.5px,-1.5px)}
+.rd-btn{transition:background .18s ease,box-shadow .18s ease,transform .18s ease;box-shadow:0 6px 16px rgba(244,81,22,.22)}
+.rd-btn:hover{box-shadow:0 8px 20px rgba(244,81,22,.3);transform:translateY(-1px)}
+.rd-arrow{width:30px;height:30px;box-shadow:0 5px 14px rgba(244,81,22,.3);transition:transform .18s ease,box-shadow .18s ease}
+.rd-arrow .nk-arrow{width:15px;height:15px;vertical-align:0}
+.rd-tile:hover .rd-arrow{transform:scale(1.08);box-shadow:0 7px 18px rgba(244,81,22,.38)}
+.rd-viewall,.text-button.view-all{display:inline-flex;align-items:center;gap:6px}
+.rd-hero-arrow{display:grid;place-items:center}
+.rd-hero-arrow .nk-chev{width:20px;height:20px;vertical-align:0}
+.rail-arrow,.scroll-arrow{display:grid;place-items:center}
+.rail-arrow .nk-chev,.scroll-arrow .nk-chev{width:18px;height:18px;vertical-align:0}
+@media(prefers-reduced-motion:reduce){.nk-arrow,.nk-chev,.rd-arrow,.rd-btn{transition:none}a:hover .nk-arrow,button:hover .nk-arrow,.rd-tile:hover .rd-arrow{transform:none}}

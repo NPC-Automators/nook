@@ -1665,6 +1665,9 @@ const labels = {
   "All products": "সব পণ্য",
   "Top Selling": "সর্বাধিক বিক্রীত",
   "‹ Previous": "‹ আগের",
+  "Previous": "আগের",
+  "Next": "পরের",
+  "Prev": "আগের",
   "Next ›": "পরের ›",
   "No seller details listed yet.": "এখনো কোনো বিক্রেতার বিবরণ দেওয়া হয়নি।",
   /* Loop 23 F3 P3-2: static-footer strings that had no data-i18n key

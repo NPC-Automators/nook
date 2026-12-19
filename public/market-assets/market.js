@@ -410,7 +410,7 @@ function renderCouponCenterView(show) {
     <header class="coupon-center-head">
       <h2>${local("Coupon Center")}</h2>
       <p>${local("Coupons are copy-code tiles — copy a code and enter it at checkout. You can stack up to 3 codes: at most one Platform coupon, one Store coupon and one Select coupon. The server refuses two codes from the same bucket.")}</p>
-      <p><a href="/commerce.html?view=account&amp;tab=coupons">${local("Coupons in your wallet")} ›</a></p>
+      <p><a href="/commerce.html?view=account&amp;tab=coupons">${local("Coupons in your wallet")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></p>
     </header>
     ${!coupons.length ? `<p class="empty">${local("No coupons right now — check back when stores add new codes.")}${loggedIn ? "" : " " + local("Sign in to see the coupons saved to your account.")}</p>` : `
     ${platform.length ? `<section aria-labelledby="cc-platform"><h3 id="cc-platform">${local("Platform coupons")}</h3><div class="coupon-tiles">${platform.map(couponTileHTML).join("")}</div></section>` : ""}
@@ -1329,19 +1329,19 @@ function renderDealsView() {
     ${coupons.length ? `<div class="coupon-carousel" aria-label="${local("Deal coupons")}">
       ${coupons.map((coupon) => `<span class="coupon-chip"><code>${esc(coupon.code)}</code> ${coupon.off ? t(`${price(coupon.off)} OFF`, `${price(coupon.off)} ছাড়`) : pctOffLabel(coupon.percent)}${coupon.product ? t(` · on ${esc(coupon.productName)}`, ` · ${esc(coupon.productName)} পণ্যে`) : coupon.store ? storeScopeSuffix(coupon.storeName ?? coupon.store) : coupon.min ? t(` · over ${price(coupon.min)}`, ` · ${price(coupon.min)}-এর বেশি অর্ডারে`) : coupon.cap ? t(` · max ${price(coupon.cap)} off`, ` · সর্বোচ্চ ${price(coupon.cap)} ছাড়`) : ""}${coupon.expires_at ? t(` · Valid until ${esc(String(coupon.expires_at).slice(0, 10))}`, ` · ${esc(String(coupon.expires_at).slice(0, 10))} পর্যন্ত বৈধ`) : ""} <button type="button" data-copy="${esc(coupon.code)}">${local("Copy")}</button></span>`).join("")}
     </div>
-    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} ›</a></p>` : couponPlaceholder ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
+    <p class="coupon-center-link"><a href="/?view=coupons#catalogue">${local("See all coupons in the Coupon Center")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></p>` : couponPlaceholder ? `<div class="coupon-carousel" aria-hidden="true"><span class="skeleton deals-skel-chip"></span><span class="skeleton deals-skel-chip"></span></div>
     <p class="coupon-center-link" aria-hidden="true"><span class="skeleton deals-skel-link"></span></p>` : ""}
     ${deals.length ? `<div class="deal-pills" role="group" aria-label="${local("Deal categories")}">${dealPills()}</div>
     <h3 class="deals-subhead">${local("Today's deals")}</h3>
     <div class="rail"><div class="rail-body">
-      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous deals")}">‹</button>
+      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous deals")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
       <div class="rail-track deals-carousel">${shown.map((item) => cleanCardHTML(item)).join("") || `<p class="empty">No deals in this category right now.</p>`}</div>
-      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next deals")}">›</button>
+      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next deals")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     </div></div>` : ""}
     ${bundles.length ? `<h3 class="deals-subhead">${local("Bundle deals")}</h3><div class="rail"><div class="rail-body">
-      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous bundle deals")}">‹</button>
+      <button type="button" class="rail-arrow rail-prev" data-rail-prev aria-label="${local("Previous bundle deals")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
       <div class="rail-track deals-carousel">${bundles.map((item) => cleanCardHTML(item)).join("")}</div>
-      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next bundle deals")}">›</button>
+      <button type="button" class="rail-arrow rail-next" data-rail-next aria-label="${local("Next bundle deals")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
     </div></div>` : ""}`);
 }
 /* Loop 13 FE-1: start the wallet/public coupon fetch at boot, in
@@ -3023,7 +3023,7 @@ window.addEventListener("focus", () => {
 (function(){function addArrows(el){if(!el||el.dataset.arrowed)return;el.dataset.arrowed="1";
  var wrap=document.createElement("div");wrap.className="scroll-arrow-wrap";el.parentNode.insertBefore(wrap,el);wrap.appendChild(el);
  ["prev","next"].forEach(function(dir){var b=document.createElement("button");b.type="button";
-  b.className="scroll-arrow scroll-arrow-"+dir;b.textContent=dir==="prev"?"‹":"›";
+  b.className="scroll-arrow scroll-arrow-"+dir;b.innerHTML=dir==="prev"?'<svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>':'<svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>';
   b.setAttribute("aria-label",dir==="prev"?"Scroll left":"Scroll right");
   b.addEventListener("click",function(){el.scrollBy({left:(dir==="prev"?-1:1)*el.clientWidth*0.8,behavior:"smooth"});});
   wrap.appendChild(b);});

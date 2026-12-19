@@ -2748,3 +2748,10 @@ body:not(.search-view) .catalogue-head #result-count { display: none; }
 .seller-product-head-actions :is(.quiet) { min-height: 44px; }
 .tile-arrow, .review-page-num { min-width: 44px; min-height: 44px; }
 body.is-pdp .qty-stepper .qty-btn { width: 44px; min-height: 44px; }
+
+/* Premium arrow system (shared with home-redesign.css) */
+.nk-arrow{width:1.05em;height:1.05em;vertical-align:-.16em;flex:none;transition:transform .18s ease}
+.nk-chev{width:.92em;height:.92em;vertical-align:-.12em;flex:none;transition:transform .18s ease}
+a:hover .nk-arrow,button:hover .nk-arrow{transform:translateX(2px)}
+a:hover .nk-arrow-back,button:hover .nk-arrow-back{transform:translateX(-2px)}
+@media(prefers-reduced-motion:reduce){.nk-arrow,.nk-chev{transition:none}a:hover .nk-arrow,button:hover .nk-arrow{transform:none}}

@@ -591,7 +591,7 @@ const POPULAR = [
 const crumbHTML = (trail) =>
   `<nav class="help-crumb" aria-label="${local("Breadcrumb")}"><a href="${helpUrl()}">${local("Help Center")}</a>${trail
     .map(([label, href]) =>
-      href ? ` › <a href="${href}">${esc(local(label))}</a>` : ` › <span>${esc(local(label))}</span>`,
+      href ? ` <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg> <a href="${href}">${esc(local(label))}</a>` : ` <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg> <span>${esc(local(label))}</span>`,
     )
     .join("")}</nav>`;
 const signInNote = (what) =>
@@ -846,7 +846,7 @@ const hlpHeadsetArt = (cls) => `<svg class="${cls}" viewBox="0 0 220 170" fill="
 
 function helpHomeHTML() {
   return `<div class="help-root hlp-home" data-help-root>
-  <nav class="help-crumb hlp-crumb" aria-label="${local("Breadcrumb")}"><a href="/">${local("Home")}</a> <span aria-hidden="true">›</span> <span aria-current="page">${local("Help Center")}</span></nav>
+  <nav class="help-crumb hlp-crumb" aria-label="${local("Breadcrumb")}"><a href="/">${local("Home")}</a> <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg> <span aria-current="page">${local("Help Center")}</span></nav>
   <section class="help-hero hlp-hero">
     <div class="hlp-hero-art">${hlpHeadsetArt("hlp-hero-svg")}</div>
     <div class="hlp-hero-copy">
@@ -866,16 +866,16 @@ function helpHomeHTML() {
     </div>
   </section>
   <section class="help-section hlp-section" aria-labelledby="help-popular">
-    <div class="hlp-section-head"><h2 id="help-popular">${local("Popular solutions")}</h2><a class="hlp-browse" href="${helpUrl({ section: "index" })}">${local("Browse all topics")} <span aria-hidden="true">→</span></a></div>
+    <div class="hlp-section-head"><h2 id="help-popular">${local("Popular solutions")}</h2><a class="hlp-browse" href="${helpUrl({ section: "index" })}">${local("Browse all topics")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a></div>
     <div class="help-popular hlp-popular">${POPULAR.map(
-      (s) => `<a class="help-popular-btn hlp-tile" href="${articleUrl(s.id)}"><span class="hlp-tile-icon">${hlpIcon(HLP_ICONS[s.id] || "")}</span><span class="hlp-tile-label">${esc(local(s.label))}</span><span class="hlp-tile-chev" aria-hidden="true">›</span></a>`,
+      (s) => `<a class="help-popular-btn hlp-tile" href="${articleUrl(s.id)}"><span class="hlp-tile-icon">${hlpIcon(HLP_ICONS[s.id] || "")}</span><span class="hlp-tile-label">${esc(local(s.label))}</span><span class="hlp-tile-chev" aria-hidden="true"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></a>`,
     ).join("")}</div>
   </section>
   <section class="help-section hlp-section hlp-faq-card" aria-labelledby="help-faq">
-    <div class="help-faq-head hlp-faq-head"><div><h2 id="help-faq">${local("FAQs")}</h2><p class="hlp-faq-sub">${local("Find quick answers to common questions")}</p></div><a class="hlp-browse" href="${helpUrl({ section: "index" })}">${local("More topics")} <span aria-hidden="true">→</span></a></div>
+    <div class="help-faq-head hlp-faq-head"><div><h2 id="help-faq">${local("FAQs")}</h2><p class="hlp-faq-sub">${local("Find quick answers to common questions")}</p></div><a class="hlp-browse" href="${helpUrl({ section: "index" })}">${local("More topics")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a></div>
     <div class="help-faqs hlp-faqs">${FAQ_TOPICS.map(
       ([topic, qs], i) => `<div class="help-faq-topic hlp-faq-topic">
-        <button type="button" class="help-faq-topic-btn hlp-faq-btn" data-help-faq-topic="${i}" aria-expanded="false" aria-controls="help-faq-topic-${i}"><span>${esc(local(topic))}</span> <span class="hlp-faq-chev" aria-hidden="true">›</span></button>
+        <button type="button" class="help-faq-topic-btn hlp-faq-btn" data-help-faq-topic="${i}" aria-expanded="false" aria-controls="help-faq-topic-${i}"><span>${esc(local(topic))}</span> <span class="hlp-faq-chev" aria-hidden="true"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></button>
         <div class="help-faq-qs" id="help-faq-topic-${i}" hidden>
           ${qs
             .map(
@@ -939,9 +939,9 @@ function articleHTML(id) {
   } else if (a.kind === "recovery") {
     body = `<p>${local("Choose how to find your account:")}</p>
       <div class="help-recovery">
-        <button type="button" class="help-recovery-row" data-help-recovery="email">${local("By email address")} <span aria-hidden="true">›</span></button>
-        <button type="button" class="help-recovery-row" data-help-recovery="phone">${local("By phone number")} <span aria-hidden="true">›</span></button>
-        <button type="button" class="help-recovery-row" data-help-recovery="order">${local("By order information")} <span aria-hidden="true">›</span></button>
+        <button type="button" class="help-recovery-row" data-help-recovery="email">${local("By email address")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+        <button type="button" class="help-recovery-row" data-help-recovery="phone">${local("By phone number")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+        <button type="button" class="help-recovery-row" data-help-recovery="order">${local("By order information")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
       </div>
       <div class="help-recovery-detail" id="help-recovery-detail"></div>`;
   } else {
@@ -951,7 +951,7 @@ function articleHTML(id) {
     ${crumbHTML([[local(a.group), helpUrl({ section: "index" })], [local(a.title)]])}
     <h1>${esc(local(a.title))}</h1>
     ${body}
-    <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
+    <p><a href="${helpUrl()}"><svg class="nk-arrow nk-arrow-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg> ${local("Back to the Help Center")}</a></p>
   </div>`;
 }
 
@@ -1036,7 +1036,7 @@ function sectionHTML(group) {
   <div class="help-index-main">
     <ul>${(ids ?? []).map((id) => `<li><a href="${articleUrl(id)}">${esc(local(articleTitle(id)))}</a></li>`).join("")}</ul>
   </div>
-  <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
+  <p><a href="${helpUrl()}"><svg class="nk-arrow nk-arrow-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg> ${local("Back to the Help Center")}</a></p>
 </div>`;
 }
 
@@ -1051,7 +1051,7 @@ function recordsHTML() {
   ${crumbHTML([[local("Eva chat history")]])}
   <h1>${local("Eva chat history")}</h1>
   <div data-service-records><p class="muted">${local("Loading your service records…")}</p></div>
-  <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
+  <p><a href="${helpUrl()}"><svg class="nk-arrow nk-arrow-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg> ${local("Back to the Help Center")}</a></p>
 </div>`;
 }
 async function renderServiceRecords(host) {
@@ -1263,7 +1263,7 @@ function evaFullHTML() {
     }
   })();
   return `<div class="help-root" data-help-root>
-  <p><a href="${helpUrl()}">${local("← Back to the Help Center")}</a></p>
+  <p><a href="${helpUrl()}"><svg class="nk-arrow nk-arrow-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H5M11 6l-6 6 6 6"/></svg> ${local("Back to the Help Center")}</a></p>
   <section class="eva-full">
     <header class="eva-full-head">
       <span class="eva-avatar" aria-hidden="true">E</span>
