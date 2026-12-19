@@ -1226,7 +1226,10 @@ const PRODUCT_COLS: &str = "p.id, p.store_id, p.category, p.sub, p.name, \
     p.description, p.price, p.original, p.discount, p.rating, p.reviews_count, \
     p.sold, p.stock, p.brand, p.choice, p.free_shipping, p.image_path, \
     p.created_at, p.deleted, p.status, p.moderation_reason, p.moderated_at, \
-    p.moderated_by, p.hidden_by_suspension, \
+    p.moderated_by, p.hidden_by_suspension, p.reject_reason, p.seller_sku, \
+    p.slug, p.warranty_type, p.warranty_months, p.condition, p.model_number, \
+    p.origin_country, p.video_url, p.package_weight_g, p.processing_days, \
+    p.shipping_template_id, \
     (SELECT st.name FROM stores st WHERE st.id = p.store_id) AS store_name";
 
 fn product_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
@@ -1247,6 +1250,18 @@ fn product_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
         "moderated_at": os(r, "moderated_at")?,
         "moderated_by": os(r, "moderated_by")?,
         "hidden_by_suspension": i(r, "hidden_by_suspension")? != 0,
+        "reject_reason": os(r, "reject_reason")?,
+        "seller_sku": os(r, "seller_sku")?,
+        "slug": os(r, "slug")?,
+        "warranty_type": os(r, "warranty_type")?,
+        "warranty_months": r.try_get::<Option<i64>, _>("warranty_months").unwrap_or(None),
+        "condition": os(r, "condition")?,
+        "model_number": os(r, "model_number")?,
+        "origin_country": os(r, "origin_country")?,
+        "video_url": os(r, "video_url")?,
+        "package_weight_g": r.try_get::<Option<i64>, _>("package_weight_g").unwrap_or(None),
+        "processing_days": r.try_get::<Option<i64>, _>("processing_days").unwrap_or(None),
+        "shipping_template_id": os(r, "shipping_template_id")?,
     }))
 }
 
@@ -1256,7 +1271,11 @@ async fn list_products(
     Query(q): Query<ListQuery>,
 ) -> Result<Json<Paginated<Value>>> {
     admin(&auth)?;
-    let status = check_filter(&q.status, &["active", "draft"], "status")?;
+    let status = check_filter(
+        &q.status,
+        &["active", "draft", "pending_review", "rejected"],
+        "status",
+    )?;
     let category = clean(&q.category);
     let store_id = clean(&q.store_id);
     let pat = like(&q.q);
@@ -1339,7 +1358,8 @@ async fn get_product(
     }
     product["images"] = json!(images);
     let rows = sqlx::query(
-        "SELECT id, name, price_delta, stock FROM product_variants WHERE product_id = ? LIMIT 500",
+        "SELECT id, name, price_delta, stock, sku, image_path, options_json, weight_g \
+         FROM product_variants WHERE product_id = ? LIMIT 500",
     )
     .bind(&id)
     .fetch_all(&state.pool)
@@ -1349,9 +1369,16 @@ async fn get_product(
         variants.push(json!({
             "id": s(r, "id")?, "name": s(r, "name")?,
             "price_delta": i(r, "price_delta")?, "stock": i(r, "stock")?,
+            "sku": os(r, "sku")?, "image_path": os(r, "image_path")?,
+            "options": os(r, "options_json")?
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok()),
+            "weight_g": r.try_get::<Option<i64>, _>("weight_g").unwrap_or(None),
         }));
     }
     product["variants"] = json!(variants);
+    product["attribute_values"] = json!(
+        crate::product_ext::attribute_values_for_product(&state.pool, &id).await?
+    );
     Ok(Json(ApiResponse::new(product)))
 }
 
@@ -1371,9 +1398,13 @@ async fn patch_product_status(
 ) -> Result<Json<ApiResponse<Value>>> {
     admin(&auth)?;
     let next = body.status.trim().to_ascii_lowercase();
-    if !matches!(next.as_str(), "active" | "draft") {
+    if !matches!(
+        next.as_str(),
+        "active" | "draft" | "pending_review" | "rejected"
+    ) {
         return Err(ApiError::BadRequest(
-            "status must be active (approve/publish) or draft (unpublish)".into(),
+            "status must be active (approve/publish), draft (unpublish), \
+             pending_review or rejected".into(),
         ));
     }
     let why = reason(&body.reason)?;
@@ -1420,12 +1451,18 @@ async fn patch_product_status(
     }
     sqlx::query(
         "UPDATE products SET status = ?, moderation_reason = ?, \
+         reject_reason = CASE WHEN ? = 'rejected' THEN ? \
+                              WHEN ? = 'active' THEN NULL \
+                              ELSE reject_reason END, \
          moderated_at = datetime('now'), moderated_by = ?, \
          hidden_by_suspension = 0 \
          WHERE id = ? AND status = ?",
     )
     .bind(&next)
     .bind(&why)
+    .bind(&next)
+    .bind(&why)
+    .bind(&next)
     .bind(&auth.user_id)
     .bind(&id)
     .bind(&current)
@@ -4453,6 +4490,8 @@ async fn settings_json(pool: &SqlitePool) -> Value {
         "free_shipping_threshold": crate::settings::free_shipping_threshold(pool).await,
         "buyer_protection_days": crate::settings::buyer_protection_days(pool).await,
         "non_receipt_days": crate::settings::non_receipt_days(pool).await,
+        "qc_required": crate::product_ext::qc_required(pool).await,
+        "qc_auto_approve": !crate::product_ext::qc_required(pool).await,
         "affiliate_commission_rate": Value::Null,
         "currency": "BDT",
         "payment_gateway": Value::Null,
@@ -4487,8 +4526,27 @@ struct SettingsBody {
     buyer_protection_days: Option<i64>,
     #[serde(default)]
     non_receipt_days: Option<i64>,
+    /// 058 QC switch: publish -> pending_review until admin approves.
+    #[serde(default)]
+    qc_required: Option<Value>,
+    /// Inverse spelling of the same switch (auto-approve = no QC).
+    #[serde(default)]
+    qc_auto_approve: Option<Value>,
     #[serde(default)]
     reason: Option<String>,
+}
+
+fn setting_bool(v: &Value) -> Option<bool> {
+    match v {
+        Value::Bool(b) => Some(*b),
+        Value::Number(n) => n.as_i64().map(|n| n != 0),
+        Value::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" => Some(true),
+            "0" | "false" | "no" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 async fn put_settings(
@@ -4530,6 +4588,26 @@ async fn put_settings(
             ));
         }
         updates.push(("non_receipt_days", v.to_string()));
+    }
+    if let Some(v) = &body.qc_required {
+        let on = setting_bool(v).ok_or_else(|| {
+            ApiError::BadRequest("qc_required must be true or false".into())
+        })?;
+        updates.push(("qc_required", if on { "1".into() } else { "0".into() }));
+        updates.push((
+            "qc_auto_approve",
+            if on { "0".into() } else { "1".into() },
+        ));
+    }
+    if let Some(v) = &body.qc_auto_approve {
+        let on = setting_bool(v).ok_or_else(|| {
+            ApiError::BadRequest("qc_auto_approve must be true or false".into())
+        })?;
+        updates.push((
+            "qc_auto_approve",
+            if on { "1".into() } else { "0".into() },
+        ));
+        updates.push(("qc_required", if on { "0".into() } else { "1".into() }));
     }
     if updates.is_empty() {
         return Err(ApiError::BadRequest(
@@ -4593,6 +4671,7 @@ async fn public_platform_settings(
             crate::settings::buyer_protection_days(&state.pool).await,
         "non_receipt_days":
             crate::settings::non_receipt_days(&state.pool).await,
+        "qc_required": crate::product_ext::qc_required(&state.pool).await,
     }))))
 }
 
@@ -8141,6 +8220,8 @@ mod tests {
                 free_shipping_threshold: None,
                 buyer_protection_days: None,
                 non_receipt_days: None,
+                qc_required: None,
+                qc_auto_approve: None,
                 reason: None,
             }),
         )
@@ -8156,6 +8237,8 @@ mod tests {
                 free_shipping_threshold: Some(2000),
                 buyer_protection_days: Some(20),
                 non_receipt_days: None,
+                qc_required: None,
+                qc_auto_approve: None,
                 reason: Some("policy change".into()),
             }),
         )

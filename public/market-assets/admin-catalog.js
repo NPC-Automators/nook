@@ -57,6 +57,7 @@
   function statusLabel(s) {
     var map = {
       active: ['Active', 'সক্রিয়'], draft: ['Draft', 'ড্রাফট'],
+      pending_review: ['Pending review', 'পর্যালোচনার অপেক্ষায়'],
       received: ['Received', 'গৃহীত'], under_review: ['Under review', 'পর্যালোচনাধীন'],
       action_taken: ['Action taken', 'ব্যবস্থা নেওয়া হয়েছে'],
       rejected: ['Rejected', 'প্রত্যাখ্যাত'], closed: ['Closed', 'বন্ধ']
@@ -367,8 +368,8 @@
       '<td class="adm-num" style="text-align:right;white-space:nowrap">' + esc(fmtTk(pick(p, ['price']) || 0)) + '</td>' +
       '<td class="adm-num" style="text-align:right">' + esc(fmtNum(pick(p, ['stock', 'inventory']) || 0)) + '</td>' +
       '<td>' + badgeHtml(p.status) +
-      (p.moderation_reason ? '<div class="adm-muted" style="font-size:12px;max-width:220px">' +
-        esc(L('Moderation:', 'মডারেশন:')) + ' ' + esc(p.moderation_reason) + '</div>' : '') + '</td>' +
+      ((p.reject_reason || p.moderation_reason) ? '<div class="adm-muted" style="font-size:12px;max-width:220px">' +
+        esc(L('Reason:', 'কারণ:')) + ' ' + esc(p.reject_reason || p.moderation_reason) + '</div>' : '') + '</td>' +
       '<td style="white-space:nowrap">' + esc(fmtDate(pick(p, ['created_at', 'created']))) + '</td>' +
       '<td><div class="adm-actions" style="display:flex;gap:6px;flex-wrap:wrap">' + actionsHtml + '</div></td></tr>';
   }
@@ -561,49 +562,96 @@
     load();
   }
 
-  /* products/moderation — draft queue.
-     Honest scope note: the backend has no separate "pending review"
-     state; draft also covers listings a seller unpublished themselves. */
+  /* products/moderation — QC queue (2026-12-20).
+     Pending review is its own server state now: approve/reject go to
+     POST /admin/products/{id}/approve|reject (reject carries the
+     seller-visible reason). The draft queue stays as a second tab for
+     listings sellers unpublished themselves. */
+  function qcDecision(product, decision, onDone) {
+    var isReject = decision === 'reject';
+    formModal({
+      title: isReject ? L('Reject listing', 'লিস্টিং প্রত্যাখ্যান করুন') : L('Approve listing', 'লিস্টিং অনুমোদন করুন'),
+      bodyText: (pick(product, ['name', 'title']) || '') + ' — ' + (isReject
+        ? L('The seller sees your reason and can fix the listing and resubmit it.', 'বিক্রেতা আপনার কারণ দেখতে পাবেন এবং লিস্টিং ঠিক করে আবার জমা দিতে পারবেন।')
+        : L('The listing goes live on the storefront.', 'লিস্টিংটি স্টোরফ্রন্টে লাইভ হবে।')),
+      danger: isReject,
+      confirmLabel: isReject ? L('Reject', 'প্রত্যাখ্যান') : L('Approve', 'অনুমোদন'),
+      fieldsHtml: reasonField(isReject, isReject
+        ? L('Why is this listing rejected? The seller sees this.', 'কেন এই লিস্টিং প্রত্যাখ্যাত? বিক্রেতা এটি দেখতে পাবেন।')
+        : L('Optional note recorded with the decision.', 'সিদ্ধান্তের সাথে সংরক্ষিত ঐচ্ছিক নোট।')),
+      onSubmit: function (root) {
+        var reason = readReason(root, isReject);
+        var body = isReject ? { reason: reason, reject_reason: reason } : (reason ? { reason: reason } : {});
+        return apiCall('/products/' + encodeURIComponent(product.id) + '/' + decision, { method: 'POST', body: body })
+          .catch(function (err) {
+            if (err && err.status === 404)
+              return setProductStatus(product, isReject ? 'draft' : 'active', reason || 'QC decision');
+            throw err;
+          })
+          .then(function () {
+            toast(isReject ? L('Listing rejected — reason sent to the seller.', 'লিস্টিং প্রত্যাখ্যাত — কারণ বিক্রেতাকে পাঠানো হয়েছে।')
+              : L('Listing approved and live.', 'লিস্টিং অনুমোদিত ও লাইভ হয়েছে।'), 'success');
+            if (onDone) onDone();
+          });
+      }
+    });
+  }
   function viewModeration(container) {
     var s = scaffold(container, 'products/moderation',
-      L('Product Approval & Moderation', 'পণ্য অনুমোদন ও মডারেশন'),
-      L('Draft listings waiting to go live.', 'লাইভ হওয়ার অপেক্ষায় থাকা ড্রাফট লিস্টিং।'));
-    var state = { q: '', page: 1 };
+      L('Product Approval & Moderation (QC)', 'পণ্য অনুমোদন ও মডারেশন (QC)'),
+      L('Listings waiting for quality review, plus the draft queue.', 'মান যাচাইয়ের অপেক্ষায় থাকা লিস্টিং এবং ড্রাফট তালিকা।'));
+    var state = { q: '', page: 1, tab: 'pending_review' };
     s.body.innerHTML =
-      noteBanner(L('Draft is the only unpublished state in the backend — this queue also includes listings sellers unpublished themselves. Approving publishes the listing; keeping it in draft records your reason.',
-        'ব্যাকএন্ডে ড্রাফটই একমাত্র অপ্রকাশিত অবস্থা — সেলার নিজে সরিয়ে নেওয়া লিস্টিংও এই তালিকায় থাকতে পারে। অনুমোদন করলে লিস্টিং প্রকাশিত হবে; ড্রাফটে রাখলে আপনার কারণ সংরক্ষিত হবে।')) +
-      filterBarHtml(searchInput(L('Search draft products…', 'ড্রাফট পণ্য খুঁজুন…'), '') + resetBtn()) +
+      '<div class="adm-actions" style="display:flex;gap:8px;margin-bottom:14px" role="tablist">' +
+      '<button type="button" class="adm-btn adm-btn-primary" data-tab="pending_review">' + esc(L('Pending review (QC)', 'পর্যালোচনার অপেক্ষায় (QC)')) + '</button>' +
+      '<button type="button" class="adm-btn adm-btn-ghost" data-tab="draft">' + esc(L('Drafts', 'ড্রাফট')) + '</button></div>' +
+      filterBarHtml(searchInput(L('Search products…', 'পণ্য খুঁজুন…'), '') + resetBtn()) +
       '<div data-role="list"></div><div data-role="pager"></div>';
     var listEl = s.body.querySelector('[data-role="list"]');
     var pagerEl = s.body.querySelector('[data-role="pager"]');
     var qEl = s.body.querySelector('[data-role="q"]');
     var byId = {};
-
     function load() {
       if (!s.alive()) return;
       showSkeleton(listEl); pagerEl.innerHTML = '';
-      apiCall('/products' + qs({ q: state.q, status: 'draft', page: state.page, per_page: PER_PAGE }))
+      apiCall('/products' + qs({ q: state.q, status: state.tab, page: state.page, per_page: PER_PAGE }))
         .then(function (res) {
           if (!s.alive()) return;
           var data = listOf(res, state.page, PER_PAGE);
           byId = {};
           data.items.forEach(function (p) { byId[p.id] = p; });
           if (!data.items.length) {
-            showEmpty(listEl, L('No draft products waiting. The queue is clear.', 'কোনো ড্রাফট পণ্য অপেক্ষায় নেই। তালিকা খালি।'));
+            showEmpty(listEl, state.tab === 'pending_review'
+              ? L('No listings waiting for review. The QC queue is clear.', 'পর্যালোচনার অপেক্ষায় কোনো লিস্টিং নেই। QC তালিকা খালি।')
+              : L('No draft products waiting. The queue is clear.', 'কোনো ড্রাফট পণ্য অপেক্ষায় নেই। তালিকা খালি।'));
             return;
           }
           listEl.innerHTML = tableHtml(PRODUCT_HEADERS(), data.items.map(function (p) {
-            return productRow(p,
-              '<button type="button" class="adm-btn adm-btn-ghost" data-action="view" data-id="' + esc(p.id) + '">' + esc(L('View', 'দেখুন')) + '</button>' +
-              '<button type="button" class="adm-btn adm-btn-primary" data-action="approve" data-id="' + esc(p.id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
-              '<button type="button" class="adm-btn adm-btn-danger" data-action="keep" data-id="' + esc(p.id) + '">' + esc(L('Reject (keep draft)', 'প্রত্যাখ্যান (ড্রাফটে রাখুন)')) + '</button>');
+            var actions = '<button type="button" class="adm-btn adm-btn-ghost" data-action="view" data-id="' + esc(p.id) + '">' + esc(L('View', 'দেখুন')) + '</button>';
+            if (state.tab === 'pending_review') {
+              actions += '<button type="button" class="adm-btn adm-btn-primary" data-action="qc-approve" data-id="' + esc(p.id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
+                '<button type="button" class="adm-btn adm-btn-danger" data-action="qc-reject" data-id="' + esc(p.id) + '">' + esc(L('Reject', 'প্রত্যাখ্যান')) + '</button>';
+            } else {
+              actions += '<button type="button" class="adm-btn adm-btn-primary" data-action="approve" data-id="' + esc(p.id) + '">' + esc(L('Approve', 'অনুমোদন')) + '</button>' +
+                '<button type="button" class="adm-btn adm-btn-danger" data-action="keep" data-id="' + esc(p.id) + '">' + esc(L('Reject (keep draft)', 'প্রত্যাখ্যান (ড্রাফটে রাখুন)')) + '</button>';
+            }
+            return productRow(p, actions);
           }).join(''));
           showPager(pagerEl, data.page, data.perPage, data.total, function (pg) { state.page = pg; load(); });
         }).catch(function (err) { if (s.alive()) showError(listEl, err, load); });
     }
+    s.body.querySelectorAll('[data-tab]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.tab = btn.dataset.tab; state.page = 1;
+        s.body.querySelectorAll('[data-tab]').forEach(function (b) {
+          b.className = 'adm-btn ' + (b === btn ? 'adm-btn-primary' : 'adm-btn-ghost');
+        });
+        load();
+      });
+    });
     qEl.addEventListener('input', debounce(function () { state.q = qEl.value.trim(); state.page = 1; load(); }, 300));
     s.body.querySelector('[data-role="reset"]').addEventListener('click', function () {
-      state = { q: '', page: 1 }; qEl.value = ''; load();
+      state.q = ''; state.page = 1; qEl.value = ''; load();
     });
     listEl.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-action]');
@@ -611,13 +659,10 @@
       var p = byId[btn.dataset.id];
       if (!p) return;
       if (btn.dataset.action === 'view') { openProductDrawer(p.id, load); return; }
-      if (btn.dataset.action === 'approve') {
-        productStatusDialog(p, 'active', load, 'approve');
-        return;
-      }
-      if (btn.dataset.action === 'keep') {
-        productStatusDialog(p, 'draft', load, 'reject');
-      }
+      if (btn.dataset.action === 'qc-approve') { qcDecision(p, 'approve', load); return; }
+      if (btn.dataset.action === 'qc-reject') { qcDecision(p, 'reject', load); return; }
+      if (btn.dataset.action === 'approve') { productStatusDialog(p, 'active', load, 'approve'); return; }
+      if (btn.dataset.action === 'keep') productStatusDialog(p, 'draft', load, 'reject');
     });
     load();
   }
@@ -809,7 +854,10 @@
         '<button type="button" class="adm-btn adm-btn-primary" data-role="add-brand">' +
         esc(L('Add brand', 'ব্র্যান্ড যোগ করুন')) + '</button>') +
       '<div data-role="brands"></div><div data-role="pager"></div>' +
-      '<h3 style="margin:26px 0 12px;font-size:16px">' + esc(L('Attributes', 'অ্যাট্রিবিউট')) + '</h3>' +
+      '<h3 style="margin:26px 0 12px;font-size:16px">' + esc(L('Category attributes (builder)', 'ক্যাটাগরি অ্যাট্রিবিউট (বিল্ডার)')) + '</h3>' +
+      '<p class="adm-muted" style="margin:0 0 12px;font-size:13px">' + esc(L('Attributes defined here appear in the seller product form for that category; filterable ones become catalogue filters.', 'এখানে নির্ধারিত অ্যাট্রিবিউট ওই ক্যাটাগরির বিক্রেতা পণ্য ফর্মে দেখা যাবে; ফিল্টারযোগ্যগুলো ক্যাটালগ ফিল্টার হবে।')) + '</p>' +
+      filterBarHtml('<select class="adm-select" data-role="attr-category" aria-label="' + esc(L('Category', 'ক্যাটাগরি')) + '"><option value="">' + esc(L('All categories', 'সব ক্যাটাগরি')) + '</option></select>' +
+        '<button type="button" class="adm-btn adm-btn-primary" data-role="add-attr">' + esc(L('Add attribute', 'অ্যাট্রিবিউট যোগ করুন')) + '</button>') +
       '<div data-role="attrs"></div><div data-role="attr-pager"></div>';
     var brandsEl = s.body.querySelector('[data-role="brands"]');
     var pagerEl = s.body.querySelector('[data-role="pager"]');
@@ -865,46 +913,169 @@
           showPager(pagerEl, data.page, data.perPage, data.total, function (pg) { state.page = pg; loadBrands(); });
         }).catch(function (err) { if (s.alive()) showError(brandsEl, err, loadBrands); });
     }
+    var attrById = {};
+    var attrCategories = [];
+    function loadAttrCategories() {
+      return apiCall('/categories' + qs({ page: 1, per_page: 200 })).then(function (res) {
+        attrCategories = listOf(res, 1, 200).items;
+        var sel = s.body.querySelector('[data-role="attr-category"]');
+        if (sel) {
+          var keep = sel.value;
+          sel.innerHTML = '<option value="">' + esc(L('All categories', 'সব ক্যাটাগরি')) + '</option>' +
+            attrCategories.map(function (c) {
+              return '<option value="' + esc(c.id) + '">' + esc(pick(c, ['name', 'title']) || c.id) + '</option>';
+            }).join('');
+          sel.value = keep;
+        }
+      }).catch(function () { /* filter stays "all categories" */ });
+    }
+    function categoryNameOf(id) {
+      var c = attrCategories.find(function (x) { return String(x.id) === String(id); });
+      return c ? (pick(c, ['name', 'title']) || id) : (id || '—');
+    }
     function loadAttrs() {
       if (!s.alive()) return;
       showSkeleton(attrsEl); attrPagerEl.innerHTML = '';
-      apiCall('/attributes' + qs({ page: state.attrPage, per_page: 100 })).then(function (res) {
-        if (!s.alive()) return;
-        var attrData = listOf(res, state.attrPage, 100);
-        var items = attrData.items;
-        /* Also accept an object map {key: [values]}. */
-        if (!items.length && res && typeof res === 'object' && !Array.isArray(res)) {
-          items = Object.keys(res).filter(function (k) { return Array.isArray(res[k]); })
-            .map(function (k) { return { key: k, values: res[k] }; });
-        }
-        if (!items.length) {
-          showEmpty(attrsEl, L('No product attributes in use yet.', 'এখনো কোনো পণ্য অ্যাট্রিবিউট ব্যবহৃত হচ্ছে না।'));
-          return;
-        }
-        attrsEl.innerHTML = tableHtml([
-          { label: L('Attribute', 'অ্যাট্রিবিউট') }, { label: L('Values', 'মানসমূহ') },
-          { label: L('Distinct values', 'ভিন্ন মান'), num: true },
-          { label: L('Used by products', 'ব্যবহারকারী পণ্য'), num: true }
-        ], items.map(function (a) {
-          var key = typeof a === 'string' ? a : (pick(a, ['key', 'name', 'attribute']) || '—');
-          var values = typeof a === 'string' ? [] : (a.values || a.options || []);
-          if (typeof values === 'string') values = values.split(',').map(function (v) { return v.trim(); }).filter(Boolean);
-          var usage = typeof a === 'string' ? null : pick(a, ['usage', 'usage_count', 'product_count', 'count', 'used_by']);
-          var distinct = typeof a === 'string' ? null : pick(a, ['distinct_values']);
-          var chips = (Array.isArray(values) ? values : []).map(function (v) {
-            var label = typeof v === 'string' ? v : (pick(v, ['value', 'name', 'label']) || String(v));
-            var vc = typeof v === 'object' && v ? pick(v, ['count', 'usage_count']) : null;
-            return '<span class="adm-chip" style="display:inline-block;margin:0 6px 6px 0">' + esc(label) +
-              (vc != null ? ' (' + esc(fmtNum(vc)) + ')' : '') + '</span>';
-          }).join('');
-          return '<tr><td style="font-weight:600">' + esc(key) + '</td>' +
-            '<td>' + (chips || '<span class="adm-muted">—</span>') + '</td>' +
-            '<td class="adm-num" style="text-align:right">' + esc(distinct != null ? fmtNum(distinct) : '—') + '</td>' +
-            '<td class="adm-num" style="text-align:right">' + esc(usage != null ? fmtNum(usage) : '—') + '</td></tr>';
-        }).join(''));
-        showPager(attrPagerEl, attrData.page, 100, attrData.total, function (pg) { state.attrPage = pg; loadAttrs(); });
-      }).catch(function (err) { if (s.alive()) showError(attrsEl, err, loadAttrs); });
+      var catSel = s.body.querySelector('[data-role="attr-category"]');
+      var category = catSel ? catSel.value : '';
+      apiCall('/category-attributes' + qs({ category: category, category_id: category, page: state.attrPage, per_page: 100 }))
+        .then(function (res) {
+          if (!s.alive()) return;
+          var attrData = listOf(res, state.attrPage, 100);
+          var items = attrData.items;
+          attrById = {};
+          items.forEach(function (a) { attrById[a.id] = a; });
+          if (!items.length) {
+            showEmpty(attrsEl, L('No category attributes defined yet. Add the first one — sellers will see it in the product form for that category.',
+              'এখনো কোনো ক্যাটাগরি অ্যাট্রিবিউট নির্ধারণ করা হয়নি। প্রথমটি যোগ করুন — বিক্রেতারা ওই ক্যাটাগরির পণ্য ফর্মে এটি দেখবেন।'));
+            return;
+          }
+          attrsEl.innerHTML = tableHtml([
+            { label: L('Attribute', 'অ্যাট্রিবিউট') }, { label: L('Category', 'ক্যাটাগরি') },
+            { label: L('Type', 'ধরন') }, { label: L('Required', 'আবশ্যক') },
+            { label: L('Filterable', 'ফিল্টারযোগ্য') }, { label: L('Options', 'অপশন') },
+            { label: L('Actions', 'কাজ') }
+          ], items.map(function (a) {
+            var options = Array.isArray(a.options) ? a.options : [];
+            var chips = options.map(function (o) {
+              var label = typeof o === 'string' ? o : (o.value_en || o.value || '');
+              return '<span class="adm-chip" style="display:inline-block;margin:0 6px 6px 0">' + esc(label) + '</span>';
+            }).join('');
+            return '<tr><td style="font-weight:600">' + esc(a.label_en || a.code || '—') +
+              (a.label_bn ? '<div class="adm-muted" style="font-size:12px">' + esc(a.label_bn) + '</div>' : '') +
+              '<div class="adm-muted" style="font-size:12px">' + esc(a.code || '') + (a.unit ? ' · ' + esc(a.unit) : '') + '</div></td>' +
+              '<td>' + esc(categoryNameOf(a.category_id || a.category)) + '</td>' +
+              '<td>' + esc(a.input_type || a.type || 'text') + '</td>' +
+              '<td>' + (a.required ? badgeHtml('active') : '<span class="adm-muted">—</span>') + '</td>' +
+              '<td>' + (a.filterable ? badgeHtml('active') : '<span class="adm-muted">—</span>') + '</td>' +
+              '<td>' + (chips || '<span class="adm-muted">—</span>') + '</td>' +
+              '<td><div class="adm-actions" style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="adm-btn adm-btn-ghost" data-attr-action="edit" data-id="' + esc(a.id) + '">' + esc(L('Edit', 'সম্পাদনা')) + '</button>' +
+              '<button type="button" class="adm-btn adm-btn-danger" data-attr-action="delete" data-id="' + esc(a.id) + '">' + esc(L('Delete', 'মুছুন')) + '</button>' +
+              '</div></td></tr>';
+          }).join(''));
+          showPager(attrPagerEl, attrData.page, 100, attrData.total, function (pg) { state.attrPage = pg; loadAttrs(); });
+        }).catch(function (err) { if (s.alive()) showError(attrsEl, err, loadAttrs); });
     }
+    function attrForm(attr) {
+      var isEdit = !!attr;
+      var optionsText = (attr && Array.isArray(attr.options) ? attr.options : []).map(function (o) {
+        if (typeof o === 'string') return o;
+        return (o.value_en || o.value || '') + (o.value_bn && o.value_bn !== o.value_en ? ' | ' + o.value_bn : '');
+      }).join('\n');
+      var field = function (label, inner) {
+        return '<label style="display:block;font-size:13px;font-weight:600;margin:12px 0 6px">' + esc(label) + '</label>' + inner;
+      };
+      var input = function (role, value, extra) {
+        return '<input type="text" class="adm-input" data-role="' + role + '" value="' + esc(value || '') +
+          '" style="width:100%;box-sizing:border-box" ' + (extra || '') + '>';
+      };
+      formModal({
+        title: isEdit ? L('Edit attribute', 'অ্যাট্রিবিউট সম্পাদনা করুন') : L('Add attribute', 'অ্যাট্রিবিউট যোগ করুন'),
+        confirmLabel: isEdit ? L('Save attribute', 'অ্যাট্রিবিউট সংরক্ষণ করুন') : L('Add attribute', 'অ্যাট্রিবিউট যোগ করুন'),
+        fieldsHtml:
+          field(L('Category', 'ক্যাটাগরি') + ' *',
+            '<select class="adm-select" data-role="attr-cat" style="width:100%;box-sizing:border-box">' +
+            '<option value="">' + esc(L('Choose a category', 'একটি ক্যাটাগরি বেছে নিন')) + '</option>' +
+            attrCategories.map(function (c) {
+              return '<option value="' + esc(c.id) + '"' +
+                (attr && String(attr.category_id || attr.category) === String(c.id) ? ' selected' : '') + '>' +
+                esc(pick(c, ['name', 'title']) || c.id) + '</option>';
+            }).join('') + '</select>') +
+          field(L('Code (used in filters, e.g. fabric)', 'কোড (ফিল্টারে ব্যবহৃত, যেমন fabric)') + ' *',
+            input('attr-code', attr && attr.code, 'maxlength="60" placeholder="fabric"')) +
+          field(L('Label (English)', 'লেবেল (ইংরেজি)') + ' *', input('attr-label-en', attr && attr.label_en, 'maxlength="120"')) +
+          field(L('Label (Bangla)', 'লেবেল (বাংলা)'), input('attr-label-bn', attr && attr.label_bn, 'maxlength="120"')) +
+          field(L('Input type', 'ইনপুটের ধরন'),
+            '<select class="adm-select" data-role="attr-type" style="width:100%;box-sizing:border-box">' +
+            ['select', 'multiselect', 'text', 'number', 'boolean'].map(function (tp) {
+              return '<option value="' + tp + '"' + (attr && (attr.input_type || attr.type) === tp ? ' selected' : '') + '>' + tp + '</option>';
+            }).join('') + '</select>') +
+          field(L('Unit (optional, e.g. cm, kg)', 'একক (ঐচ্ছিক, যেমন cm, kg)'), input('attr-unit', attr && attr.unit, 'maxlength="20"')) +
+          field(L('Options — one per line, "English | Bangla"', 'অপশন — প্রতি লাইনে একটি, "English | বাংলা"'),
+            '<textarea class="adm-input" data-role="attr-options" rows="5" style="width:100%;box-sizing:border-box" placeholder="Cotton | সুতি\nPolyester | পলিয়েস্টার">' + esc(optionsText) + '</textarea>') +
+          '<label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:13px;font-weight:600">' +
+          '<input type="checkbox" data-role="attr-required"' + (attr && attr.required ? ' checked' : '') + '> ' +
+          esc(L('Required in the seller form', 'বিক্রেতা ফর্মে আবশ্যক')) + '</label>' +
+          '<label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px;font-weight:600">' +
+          '<input type="checkbox" data-role="attr-filterable"' + (attr && attr.filterable ? ' checked' : '') + '> ' +
+          esc(L('Filterable in the catalogue', 'ক্যাটালগে ফিল্টারযোগ্য')) + '</label>',
+        onSubmit: function (root) {
+          var val = function (role) { return root.querySelector('[data-role="' + role + '"]').value.trim(); };
+          var categoryId = val('attr-cat');
+          var code = val('attr-code').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+          var labelEn = val('attr-label-en');
+          if (!categoryId) throw { validation: L('Choose a category.', 'একটি ক্যাটাগরি বেছে নিন।') };
+          if (!code) throw { validation: L('An attribute code is required.', 'অ্যাট্রিবিউট কোড আবশ্যক।') };
+          if (!labelEn) throw { validation: L('An English label is required.', 'ইংরেজি লেবেল আবশ্যক।') };
+          var inputType = val('attr-type');
+          var options = val('attr-options').split(/\r?\n/).map(function (line) {
+            var parts = line.split('|').map(function (x) { return x.trim(); });
+            return parts[0] ? { value_en: parts[0], value_bn: parts[1] || parts[0] } : null;
+          }).filter(Boolean);
+          if ((inputType === 'select' || inputType === 'multiselect') && !options.length)
+            throw { validation: L('Select attributes need at least one option.', 'সিলেক্ট অ্যাট্রিবিউটে কমপক্ষে একটি অপশন লাগবে।') };
+          var body = {
+            category_id: categoryId, code: code,
+            label_en: labelEn, label_bn: val('attr-label-bn') || labelEn,
+            input_type: inputType, unit: val('attr-unit') || null,
+            required: root.querySelector('[data-role="attr-required"]').checked,
+            filterable: root.querySelector('[data-role="attr-filterable"]').checked,
+            options: options
+          };
+          var req = isEdit
+            ? apiCall('/category-attributes/' + encodeURIComponent(attr.id), { method: 'PUT', body: body })
+            : apiCall('/category-attributes', { method: 'POST', body: body });
+          return req.then(function () {
+            toast(isEdit ? L('Attribute saved.', 'অ্যাট্রিবিউট সংরক্ষিত হয়েছে।') : L('Attribute added.', 'অ্যাট্রিবিউট যোগ হয়েছে।'), 'success');
+            loadAttrs();
+          });
+        }
+      });
+    }
+    s.body.querySelector('[data-role="add-attr"]').addEventListener('click', function () { attrForm(null); });
+    s.body.querySelector('[data-role="attr-category"]').addEventListener('change', function () {
+      state.attrPage = 1; loadAttrs();
+    });
+    attrsEl.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-attr-action]');
+      if (!btn) return;
+      var attr = attrById[btn.dataset.id];
+      if (!attr) return;
+      if (btn.dataset.attrAction === 'edit') { attrForm(attr); return; }
+      confirmDlg({
+        title: L('Delete attribute?', 'অ্যাট্রিবিউট মুছে ফেলবেন?'),
+        body: (attr.label_en || attr.code || '') + '. ' + L('Sellers will no longer see it in the product form. This cannot be undone.',
+          'বিক্রেতারা পণ্য ফর্মে এটি আর দেখবেন না। এটি ফেরানো যাবে না।'),
+        confirmLabel: L('Delete', 'মুছুন'), danger: true
+      }).then(function (ok) {
+        if (!ok) return;
+        setPending(btn, true);
+        apiCall('/category-attributes/' + encodeURIComponent(attr.id), { method: 'DELETE' })
+          .then(function () { toast(L('Attribute deleted.', 'অ্যাট্রিবিউট মুছে ফেলা হয়েছে।'), 'success'); loadAttrs(); })
+          .catch(function (err) { setPending(btn, false); toast(errMsg(err), 'error'); });
+      });
+    });
     qEl.addEventListener('input', debounce(function () { state.q = qEl.value.trim(); state.page = 1; loadBrands(); }, 300));
     s.body.querySelector('[data-role="reset"]').addEventListener('click', function () {
       state.q = ''; state.page = 1; qEl.value = ''; loadBrands();
@@ -957,7 +1128,7 @@
       });
     });
     loadBrands();
-    loadAttrs();
+    void loadAttrCategories().then(loadAttrs);
   }
 
   /* ---------- IPR reports ---------- */
@@ -1098,6 +1269,8 @@
     a.register('products/moderation', viewModeration);
     a.register('products/categories', viewCategories);
     a.register('products/brands', viewBrands);
+    a.register('products/attributes', viewBrands);
+    a.register('products/qc', viewModeration);
     a.register('products/reports', viewReports);
   }
   if (window.NookAdmin && window.NookAdmin.register) registerAll();

@@ -63,6 +63,10 @@ pub struct CartLineRow {
     pub max_per_shopper: Option<i64>,
     pub free_shipping: bool,
     pub choice: bool,
+    // 058 shipping-template inputs (checkout fee calc).
+    pub shipping_template_id: Option<String>,
+    pub package_weight_g: Option<i64>,
+    pub variant_weight_g: Option<i64>,
 }
 
 impl CartLineRow {
@@ -142,10 +146,12 @@ where
                 p.store_id, s.name AS store_name, p.name AS product_name,
                 p.image_path, p.price, p.bundle_qty, p.bundle_unit,
                 p.stock, p.max_per_shopper, p.free_shipping, p.choice,
+                p.shipping_template_id, p.package_weight_g,
                 p.deleted, p.status, s.status AS store_status,
                 s.owner_user_id AS store_owner_user_id,
                 v.id AS variant_row_id,
-                v.name AS variant_name, v.price_delta, v.stock AS variant_stock
+                v.name AS variant_name, v.price_delta, v.stock AS variant_stock,
+                v.weight_g AS variant_weight_g
          FROM carts c
          LEFT JOIN products p ON p.id = c.product_id
          LEFT JOIN stores s ON s.id = p.store_id
@@ -222,6 +228,9 @@ where
             max_per_shopper: r.try_get("max_per_shopper")?,
             free_shipping: r.try_get::<Option<i64>, _>("free_shipping")?.unwrap_or(0) != 0,
             choice: r.try_get::<Option<i64>, _>("choice")?.unwrap_or(0) != 0,
+            shipping_template_id: r.try_get("shipping_template_id").unwrap_or(None),
+            package_weight_g: r.try_get("package_weight_g").unwrap_or(None),
+            variant_weight_g: r.try_get("variant_weight_g").unwrap_or(None),
         });
     }
     Ok((out, unavailable))

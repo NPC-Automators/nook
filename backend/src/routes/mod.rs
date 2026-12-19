@@ -13,6 +13,7 @@ pub mod coins;
 pub mod contact;
 pub mod coupons;
 pub mod disputes;
+pub mod gapfix;
 pub mod notifications;
 pub mod orders;
 pub mod products;

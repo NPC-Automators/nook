@@ -162,6 +162,10 @@ pub fn router() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(PRODUCT_IMAGE_BODY_LIMIT));
     let bulk = Router::new()
         .route("/products/bulk", post(bulk_products))
+        // 058 CSV bulk import/update (raw CSV, JSON {csv} or
+        // multipart file; same 8 MiB envelope as JSON bulk).
+        .route("/products/bulk-import", post(bulk_import_csv))
+        .route("/products/bulk-update", post(bulk_update_csv))
         .layer(DefaultBodyLimit::max(BULK_JSON_BODY_LIMIT));
     let json = Router::new()
         .route("/store", get(get_store).patch(update_store))
@@ -176,6 +180,9 @@ pub fn router() -> Router<AppState> {
         .route("/reviews", get(list_seller_reviews))
         .route("/qa", get(list_seller_qa))
         .route("/products", get(list_products).post(create_product))
+        .route("/products/bulk-template", get(bulk_template_csv))
+        .route("/products/:id/clone", post(clone_product))
+        .route("/products/:id/resubmit", post(resubmit_product))
         .route("/diagnosis", get(list_diagnosis))
         .route(
             "/products/:id",
@@ -1813,7 +1820,10 @@ async fn unpublish_store_products_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     store_id: &str,
 ) -> Result<()> {
-    sqlx::query("UPDATE products SET status = 'draft' WHERE store_id = ? AND status = 'active'")
+    sqlx::query(
+        "UPDATE products SET status = 'draft' WHERE store_id = ? \
+         AND status IN ('active', 'pending_review')",
+    )
         .bind(store_id)
         .execute(&mut **tx)
         .await?;
@@ -3052,10 +3062,119 @@ fn product_row_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<ProductRow> {
         sold: row.try_get("sold")?,
         rating: row.try_get("rating")?,
         created_at: row.try_get("created_at")?,
+        // 058 fields; `try_get` with defaults so a partial SELECT
+        // (none today) degrades to empty instead of 500ing.
+        seller_sku: row.try_get("seller_sku").unwrap_or(None),
+        slug: row.try_get("slug").unwrap_or(None),
+        reject_reason: row.try_get("reject_reason").unwrap_or(None),
+        video_url: row.try_get("video_url").unwrap_or(None),
+        search_keywords: row.try_get("search_keywords").unwrap_or(None),
+        condition: row.try_get("condition").unwrap_or(None),
+        model_number: row.try_get("model_number").unwrap_or(None),
+        origin_country: row.try_get("origin_country").unwrap_or(None),
+        sale_start: row.try_get("sale_start").unwrap_or(None),
+        sale_end: row.try_get("sale_end").unwrap_or(None),
+        warranty_type: row
+            .try_get::<Option<String>, _>("warranty_type")
+            .unwrap_or(None)
+            .unwrap_or_else(|| "none".to_string()),
+        warranty_months: row.try_get("warranty_months").unwrap_or(None),
+        warranty_policy: row.try_get("warranty_policy").unwrap_or(None),
+        package_weight_g: row.try_get("package_weight_g").unwrap_or(None),
+        package_length_cm: row.try_get("package_length_cm").unwrap_or(None),
+        package_width_cm: row.try_get("package_width_cm").unwrap_or(None),
+        package_height_cm: row.try_get("package_height_cm").unwrap_or(None),
+        processing_days: row.try_get("processing_days").unwrap_or(None),
+        shipping_template_id: row.try_get("shipping_template_id").unwrap_or(None),
+        attribute_values: Vec::new(),
         // Only list_products selects this column (first-image
         // subquery); every other caller gets None.
         image_url: row.try_get("image_url").unwrap_or(None),
     })
+}
+
+/// Seller variant view from a `product_variants` row (058 matrix
+/// fields included; `price` = absolute when product price known).
+fn variant_view_from_row(
+    row: &sqlx::sqlite::SqliteRow,
+    product_price: Option<i64>,
+) -> Result<VariantView> {
+    let price_delta: i64 = row.try_get("price_delta")?;
+    let options_json: Option<String> = row.try_get("options_json").unwrap_or(None);
+    Ok(VariantView {
+        id: row.try_get("id")?,
+        name: row.try_get("name")?,
+        price_delta,
+        stock: row.try_get("stock")?,
+        sku: row.try_get("sku").unwrap_or(None),
+        image_path: row.try_get("image_path").unwrap_or(None),
+        options: options_json
+            .as_deref()
+            .and_then(|t| serde_json::from_str(t).ok()),
+        weight_g: row.try_get("weight_g").unwrap_or(None),
+        price: product_price.map(|p| p + price_delta),
+    })
+}
+
+/// Trimmed non-empty text or None (058 clearable-field normaliser).
+fn clean_opt(v: Option<&str>) -> Option<String> {
+    v.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+/// A shipping template may only be bound to its owner's products.
+async fn require_own_shipping_template(
+    pool: &SqlitePool,
+    store_id: &str,
+    template_id: Option<&str>,
+) -> Result<()> {
+    let Some(template_id) = template_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let owner: Option<String> =
+        sqlx::query_scalar("SELECT store_id FROM shipping_templates WHERE id = ?")
+            .bind(template_id)
+            .fetch_optional(pool)
+            .await?;
+    match owner {
+        None => Err(ApiError::BadRequest(format!(
+            "unknown shipping_template_id '{template_id}'"
+        ))),
+        Some(owner) if owner != store_id => Err(ApiError::BadRequest(
+            "shipping_template_id belongs to another store".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Seller SKU uniqueness within the store (058 partial unique index
+/// is the backstop; this gives the friendly 409 first).
+async fn require_seller_sku_free(
+    pool: &SqlitePool,
+    store_id: &str,
+    seller_sku: Option<&str>,
+    exclude_product_id: Option<&str>,
+) -> Result<()> {
+    let Some(sku) = seller_sku.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let taken: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM products WHERE store_id = ? AND seller_sku = ? \
+         AND deleted = 0 AND (? IS NULL OR id <> ?)",
+    )
+    .bind(store_id)
+    .bind(sku)
+    .bind(exclude_product_id)
+    .bind(exclude_product_id)
+    .fetch_one(pool)
+    .await?;
+    if taken > 0 {
+        return Err(ApiError::Conflict(format!(
+            "seller_sku '{sku}' is already used by another product in your store"
+        )));
+    }
+    Ok(())
 }
 
 /// Normalise a coupon `expires_at` for storage (seller P2: expiry
@@ -3197,13 +3316,53 @@ async fn insert_product(
     // (create + bulk) rewrite `req.status` to the *effective* status
     // through the KYC publish gate first — an omitted status reaches
     // here as `draft` for an unapproved seller, never as `active`.
-    let status = req.status.clone().unwrap_or_else(|| "active".to_string());
+    // 058 QC: `active`/`pending_review` are publish intent; the
+    // stored status is `pending_review` while QC is required
+    // (platform setting), else `active`. Draft stays draft.
+    let requested = req.status.clone().unwrap_or_else(|| "active".to_string());
+    let publish_intent = matches!(requested.as_str(), "active" | "pending_review");
+    let status = if publish_intent {
+        crate::product_ext::publish_status(pool).await.to_string()
+    } else {
+        "draft".to_string()
+    };
+    // 058: dynamic category attributes — validated against the
+    // category schema; required attributes are enforced on publish
+    // (drafts may be incomplete), bulk publish reports the row error.
+    let attribute_values = crate::product_ext::validate_attribute_values(
+        pool,
+        &req.category,
+        sub.as_deref(),
+        req.attribute_values.as_deref().unwrap_or(&[]),
+        publish_intent,
+    )
+    .await?;
+    require_own_shipping_template(pool, store_id, req.shipping_template_id.as_deref()).await?;
+    require_seller_sku_free(pool, store_id, req.seller_sku.as_deref(), None).await?;
+    // Slug: seller-supplied must be free (409); absent auto-generates
+    // from the name, uniquified with -2, -3, ...
+    let slug = match clean_opt(req.slug.as_deref()) {
+        Some(wanted) => {
+            let taken: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE slug = ?")
+                    .bind(&wanted)
+                    .fetch_one(pool)
+                    .await?;
+            if taken > 0 {
+                return Err(ApiError::Conflict(format!(
+                    "slug '{wanted}' is already used by another product"
+                )));
+            }
+            wanted
+        }
+        None => crate::product_ext::unique_slug(pool, req.name.trim(), None).await?,
+    };
     let id = Uuid::new_v4().to_string();
     // BEGIN IMMEDIATE: publish-gate recheck, image-ownership check
     // and the insert are atomic against KYC/suspension decisions
     // and rival image references (2026-12-18 races).
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    if status == "active" {
+    if publish_intent {
         require_publish_allowed_tx(&mut tx, store_id).await?;
     }
     if let Some(images) = &req.images {
@@ -3212,8 +3371,13 @@ async fn insert_product(
     sqlx::query(
         "INSERT INTO products
          (id, store_id, category, sub, name, description, price, original, discount,
-          stock, brand, choice, free_shipping, max_per_shopper, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          stock, brand, choice, free_shipping, max_per_shopper, status,
+          seller_sku, slug, search_keywords, condition, model_number, origin_country,
+          sale_start, sale_end, video_url, warranty_type, warranty_months,
+          warranty_policy, package_weight_g, package_length_cm, package_width_cm,
+          package_height_cm, processing_days, shipping_template_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                 ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&id)
     .bind(store_id)
@@ -3241,24 +3405,52 @@ async fn insert_product(
     .bind(req.free_shipping.unwrap_or(false))
     .bind(req.max_per_shopper)
     .bind(&status)
+    .bind(clean_opt(req.seller_sku.as_deref()))
+    .bind(&slug)
+    .bind(clean_opt(req.search_keywords.as_deref()))
+    .bind(normalize_condition(req.condition.as_deref()))
+    .bind(clean_opt(req.model_number.as_deref()))
+    .bind(clean_opt(req.origin_country.as_deref()))
+    .bind(clean_opt(req.sale_start.as_deref()))
+    .bind(clean_opt(req.sale_end.as_deref()))
+    .bind(clean_opt(req.video_url.as_deref()))
+    .bind(
+        clean_opt(req.warranty_type.as_deref())
+            .map(|v| v.to_ascii_lowercase())
+            .unwrap_or_else(|| "none".to_string()),
+    )
+    .bind(req.warranty_months)
+    .bind(clean_opt(req.warranty_policy.as_deref()))
+    .bind(req.package_weight_g)
+    .bind(req.package_length_cm)
+    .bind(req.package_width_cm)
+    .bind(req.package_height_cm)
+    .bind(req.processing_days)
+    .bind(clean_opt(req.shipping_template_id.as_deref()))
     .execute(&mut *tx)
     .await?;
     if let Some(variants) = &req.variants {
         for v in variants {
             sqlx::query(
-                "INSERT INTO product_variants (id, product_id, name, price_delta, stock)
-                 VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO product_variants
+                 (id, product_id, name, price_delta, stock, sku, image_path, options_json, weight_g)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(Uuid::new_v4().to_string())
             .bind(&id)
-            .bind(v.name.trim())
-            .bind(v.price_delta.unwrap_or(0))
+            .bind(v.effective_name())
+            .bind(v.effective_delta(req.price))
             .bind(v.stock.unwrap_or(0))
+            .bind(clean_opt(v.sku.as_deref()))
+            .bind(clean_opt(v.image_path.as_deref()))
+            .bind(v.options.as_ref().map(|o| o.to_string()))
+            .bind(v.weight_g)
             .execute(&mut *tx)
             .await?;
         }
     }
     insert_attributes(&mut tx, &id, req.attributes.as_ref()).await?;
+    crate::product_ext::replace_attribute_values_tx(&mut tx, &id, &attribute_values).await?;
     // Price history (migration 054): the birth price/original is
     // the first evidence row for future was-price claims.
     sqlx::query(
@@ -3320,7 +3512,10 @@ async fn insert_product(
         .bind(&id)
         .fetch_one(pool)
         .await?;
-    product_row_from_row(&row)
+    let mut product = product_row_from_row(&row)?;
+    product.attribute_values =
+        crate::product_ext::attribute_values_for_product(pool, &id).await?;
+    Ok(product)
 }
 
 async fn insert_attributes(
@@ -3387,12 +3582,7 @@ async fn fetch_product_detail(pool: &SqlitePool, product_id: &str) -> Result<Pro
             .await?;
     let mut variants = Vec::new();
     for v in &variant_rows {
-        variants.push(VariantView {
-            id: v.try_get("id")?,
-            name: v.try_get("name")?,
-            price_delta: v.try_get("price_delta")?,
-            stock: v.try_get("stock")?,
-        });
+        variants.push(variant_view_from_row(v, Some(base.price))?);
     }
     let attr_rows =
         sqlx::query("SELECT key, value FROM product_attributes WHERE product_id = ? ORDER BY key")
@@ -3414,6 +3604,9 @@ async fn fetch_product_detail(pool: &SqlitePool, product_id: &str) -> Result<Pro
         .iter()
         .map(|r| r.try_get("url"))
         .collect::<std::result::Result<_, _>>()?;
+    let mut base = base;
+    base.attribute_values =
+        crate::product_ext::attribute_values_for_product(pool, product_id).await?;
     Ok(ProductDetail {
         row: base,
         description,
@@ -3450,6 +3643,11 @@ async fn list_products(
     // the inventory filter). Stock 0 is out of stock, never low stock.
     let (status_sql, stock_sql): (String, String) = match filter.status.as_deref() {
         Some("draft") => ("AND status = 'draft'".to_string(), String::new()),
+        Some("pending_review") => (
+            "AND status = 'pending_review'".to_string(),
+            String::new(),
+        ),
+        Some("rejected") => ("AND status = 'rejected'".to_string(), String::new()),
         Some("out_of_stock") => (String::new(), "AND stock = 0".to_string()),
         Some("low_stock") => (
             // Loop 6: active-only, like the dashboard — a draft is not
@@ -3468,7 +3666,8 @@ async fn list_products(
         ),
         Some(other) => {
             return Err(ApiError::BadRequest(format!(
-                "unknown status filter '{other}' (active|draft|out_of_stock|low_stock)"
+                "unknown status filter '{other}' \
+                 (active|draft|pending_review|rejected|out_of_stock|low_stock)"
             )));
         }
         None => (String::new(), String::new()),
@@ -3486,7 +3685,9 @@ async fn list_products(
            SUM(CASE WHEN status = 'active' AND stock > 0 AND (stock <= {LOW_STOCK_THRESHOLD} OR EXISTS \
              (SELECT 1 FROM product_variants v WHERE v.product_id = products.id \
               AND v.stock > 0 AND v.stock <= {LOW_STOCK_THRESHOLD})) THEN 1 ELSE 0 END),
-           SUM(CASE WHEN stock = 0 THEN 1 ELSE 0 END)
+           SUM(CASE WHEN stock = 0 THEN 1 ELSE 0 END),
+           SUM(CASE WHEN status = 'pending_review' THEN 1 ELSE 0 END),
+           SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END)
          FROM products WHERE deleted = 0 {store_sql}"
     );
     let mut counts_q = sqlx::query(&counts_sql);
@@ -3499,6 +3700,8 @@ async fn list_products(
         draft: counts_row.try_get::<i64, _>(1).unwrap_or(0).max(0) as u64,
         low_stock: counts_row.try_get::<i64, _>(2).unwrap_or(0).max(0) as u64,
         out_of_stock: counts_row.try_get::<i64, _>(3).unwrap_or(0).max(0) as u64,
+        pending_review: counts_row.try_get::<i64, _>(4).unwrap_or(0).max(0) as u64,
+        rejected: counts_row.try_get::<i64, _>(5).unwrap_or(0).max(0) as u64,
     };
     // L4-B P1-3: search / department / sort run on the server, so a
     // filtered list paginates correctly instead of filtering one
@@ -3516,7 +3719,10 @@ async fn list_products(
             .replace('%', "\\%")
             .replace('_', "\\_");
         search_like = Some(format!("%{escaped}%"));
-        extra_sql.push_str(" AND (name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\')");
+        extra_sql.push_str(
+            " AND (name LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\' \
+             OR seller_sku LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\')",
+        );
     }
     let mut category: Option<&str> = None;
     if let Some(c) = filter.category.as_deref().filter(|c| !c.is_empty()) {
@@ -3542,7 +3748,7 @@ async fn list_products(
         count_q = count_q.bind(s);
     }
     if let Some(like) = &search_like {
-        count_q = count_q.bind(like).bind(like);
+        count_q = count_q.bind(like).bind(like).bind(like).bind(like);
     }
     if let Some(c) = category {
         count_q = count_q.bind(c);
@@ -3558,7 +3764,7 @@ async fn list_products(
         list_q = list_q.bind(s);
     }
     if let Some(like) = &search_like {
-        list_q = list_q.bind(like).bind(like);
+        list_q = list_q.bind(like).bind(like).bind(like).bind(like);
     }
     if let Some(c) = category {
         list_q = list_q.bind(c);
@@ -3571,6 +3777,13 @@ async fn list_products(
     let mut items = Vec::new();
     for r in &rows {
         items.push(product_row_from_row(r)?);
+    }
+    // 058: attribute values for the page in one batch query.
+    let page_ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    let mut attr_map =
+        crate::product_ext::attribute_values_for_products(&state.pool, &page_ids).await?;
+    for item in &mut items {
+        item.attribute_values = attr_map.remove(&item.id).unwrap_or_default();
     }
     let _ = page;
     Ok(Json(
@@ -3692,7 +3905,9 @@ async fn list_diagnosis(
     let diagnosis_sql = format!(
         "SELECT p.id, p.name, LENGTH(COALESCE(p.description, '')) AS desc_len,
            (SELECT COUNT(*) FROM product_images i WHERE i.product_id = p.id) AS img_n,
-           (SELECT COUNT(*) FROM product_attributes a WHERE a.product_id = p.id) AS attr_n,
+           ((SELECT COUNT(*) FROM product_attributes a WHERE a.product_id = p.id)
+            + (SELECT COUNT(*) FROM product_attribute_values pav
+               WHERE pav.product_id = p.id)) AS attr_n,
            (SELECT COUNT(*) FROM product_variants v WHERE v.product_id = p.id) AS var_n
          FROM products p WHERE p.deleted = 0 {store_sql} ORDER BY p.name"
     );
@@ -3790,7 +4005,7 @@ async fn create_product(
             }
         }
     };
-    if effective == "active" {
+    if matches!(effective.as_str(), "active" | "pending_review") {
         require_publish_allowed(&state.pool, &store_id).await?;
     }
     // Loop 17 (BE-C): creation rate, charged after validation and
@@ -3856,7 +4071,7 @@ async fn bulk_products(
                 }
             }
         };
-        if effective == "active" && !approved {
+        if matches!(effective.as_str(), "active" | "pending_review") && !approved {
             failed.push(BulkFailed {
                 index: i,
                 error: KYC_GATE_MESSAGE.to_string(),
@@ -3877,6 +4092,876 @@ async fn bulk_products(
         created,
         failed,
     })))
+}
+
+// ---------------------------------------------------------------------------
+// 058: CSV bulk import/update/template, clone, resubmit
+// ---------------------------------------------------------------------------
+
+/// Extract CSV text from a bulk request body: raw CSV, JSON
+/// `{"csv": "..."}` (or `content`), or a multipart form with a
+/// `file` field. XLSX is honestly rejected (no XLSX crate in the
+/// tree; adding one for this was judged riskier than CSV-only).
+fn extract_csv_body(headers: &axum::http::HeaderMap, body: &Bytes) -> Result<String> {
+    if body.starts_with(b"PK\x03\x04") {
+        return Err(ApiError::BadRequest(
+            "XLSX upload is not supported yet; save the sheet as CSV and upload that".into(),
+        ));
+    }
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if content_type.contains("multipart/form-data") {
+        let boundary = content_type
+            .split("boundary=")
+            .nth(1)
+            .map(|b| b.trim().trim_matches('"').to_string())
+            .ok_or_else(|| ApiError::BadRequest("multipart boundary missing".into()))?;
+        let text = String::from_utf8_lossy(body);
+        let marker = format!("--{boundary}");
+        for part in text.split(&marker) {
+            let Some((part_headers, part_body)) = part.split_once("\r\n\r\n") else {
+                continue;
+            };
+            let part_headers_lower = part_headers.to_ascii_lowercase();
+            if part_headers_lower.contains("name=\"file\"")
+                || part_headers_lower.contains("filename=")
+                || part_headers_lower.contains("name=\"csv\"")
+            {
+                let content = part_body
+                    .strip_suffix("\r\n")
+                    .unwrap_or(part_body)
+                    .strip_suffix("--")
+                    .unwrap_or(part_body.strip_suffix("\r\n").unwrap_or(part_body));
+                return Ok(content.to_string());
+            }
+        }
+        return Err(ApiError::BadRequest(
+            "multipart body has no file field".into(),
+        ));
+    }
+    let text = String::from_utf8(body.to_vec())
+        .map_err(|_| ApiError::BadRequest("CSV body must be UTF-8 text".into()))?;
+    if content_type.contains("application/json") || text.trim_start().starts_with('{') {
+        let value: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|_| ApiError::BadRequest("invalid JSON body".into()))?;
+        for key in ["csv", "content", "data"] {
+            if let Some(csv) = value.get(key).and_then(|v| v.as_str()) {
+                return Ok(csv.to_string());
+            }
+        }
+        return Err(ApiError::BadRequest(
+            "JSON body must carry the CSV text in a \"csv\" field".into(),
+        ));
+    }
+    Ok(text)
+}
+
+#[derive(Debug, Serialize)]
+struct BulkRowError {
+    row: usize,
+    error: String,
+}
+
+#[derive(Debug, Serialize)]
+struct BulkImportResponse {
+    created: usize,
+    created_count: usize,
+    created_ids: Vec<String>,
+    errors: Vec<BulkRowError>,
+    /// Alias of `errors` (the JSON bulk endpoint's naming).
+    failed: Vec<BulkRowError>,
+    total: usize,
+}
+
+fn csv_cell<'a>(row: &'a [String], idx: Option<usize>) -> Option<&'a str> {
+    idx.and_then(|i| row.get(i))
+        .map(|v| v.trim())
+        .filter(|v| !v.is_empty())
+}
+
+fn parse_csv_i64(
+    row: &[String],
+    idx: Option<usize>,
+    label: &str,
+) -> std::result::Result<Option<i64>, String> {
+    match csv_cell(row, idx) {
+        None => Ok(None),
+        Some(v) => v
+            .replace(',', "")
+            .parse::<i64>()
+            .map(Some)
+            .map_err(|_| format!("{label} '{v}' is not a whole number")),
+    }
+}
+
+/// `POST /api/v1/seller/products/bulk-import` — CSV bulk create.
+/// Columns: the template's (see `bulk_template_csv`); `attr_<code>`
+/// columns feed dynamic category attributes, `attributes` is
+/// `Key=Value;Key2=Value2` legacy specs, `variants` is
+/// `Name|price_delta|stock|sku;...`. Status defaults to draft;
+/// `active`/`pending_review` rows go through the KYC gate, required
+/// attributes and QC exactly like single create. Per-row errors are
+/// reported with their CSV line number (header = row 1); good rows
+/// still import.
+async fn bulk_import_csv(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Result<Json<ApiResponse<BulkImportResponse>>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    require_store_not_suspended(&state.pool, &store_id).await?;
+    let text = extract_csv_body(&headers, &body)?;
+    let rows = crate::product_ext::parse_csv(&text).map_err(ApiError::BadRequest)?;
+    let Some((header_row, data_rows)) = rows.split_first() else {
+        return Err(ApiError::BadRequest("CSV is empty".into()));
+    };
+    let headers_norm: Vec<String> = header_row
+        .iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .collect();
+    let col = |name: &str| headers_norm.iter().position(|h| h == name);
+    for required in ["name", "category", "price"] {
+        if col(required).is_none() {
+            return Err(ApiError::BadRequest(format!(
+                "CSV header is missing the '{required}' column (download the bulk template)"
+            )));
+        }
+    }
+    let data: Vec<(usize, &Vec<String>)> = data_rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (i + 2, r))
+        .filter(|(_, r)| r.iter().any(|c| !c.trim().is_empty()))
+        .collect();
+    if data.is_empty() {
+        return Err(ApiError::BadRequest("CSV has no product rows".into()));
+    }
+    if data.len() > 500 {
+        return Err(ApiError::BadRequest(
+            "at most 500 products per bulk import".into(),
+        ));
+    }
+    check_rate_window_n(
+        "seller-product-create",
+        &store_id,
+        PRODUCT_CREATES_PER_DAY,
+        std::time::Duration::from_secs(24 * 3600),
+        data.len() as u32,
+    )?;
+    let approved = kyc_approved(&state.pool, &store_id).await?;
+    let mut created_ids: Vec<String> = Vec::new();
+    let mut errors: Vec<BulkRowError> = Vec::new();
+    for (row_no, row) in &data {
+        let build = |row: &[String]| -> std::result::Result<CreateProductRequest, String> {
+            let price = parse_csv_i64(row, col("price"), "price")?
+                .ok_or_else(|| "price is required".to_string())?;
+            let mut attribute_values = Vec::new();
+            for (i, h) in headers_norm.iter().enumerate() {
+                if let Some(code) = h.strip_prefix("attr_") {
+                    if let Some(v) = csv_cell(row, Some(i)) {
+                        attribute_values.push(crate::product_ext::AttributeValueInput {
+                            attribute_id: None,
+                            code: Some(code.to_string()),
+                            value: Some(serde_json::Value::String(v.to_string())),
+                        });
+                    }
+                }
+            }
+            let attributes = csv_cell(row, col("attributes")).map(|raw| {
+                let mut map = serde_json::Map::new();
+                for pair in raw.split(';') {
+                    if let Some((k, v)) = pair.split_once('=') {
+                        map.insert(
+                            k.trim().to_string(),
+                            serde_json::Value::String(v.trim().to_string()),
+                        );
+                    }
+                }
+                serde_json::Value::Object(map)
+            });
+            let variants = match csv_cell(row, col("variants")) {
+                None => None,
+                Some(raw) => {
+                    let mut out = Vec::new();
+                    for part in raw.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+                        let fields: Vec<&str> = part.split('|').map(str::trim).collect();
+                        out.push(VariantInput {
+                            name: fields.first().copied().unwrap_or("").to_string(),
+                            price_delta: fields
+                                .get(1)
+                                .filter(|v| !v.is_empty())
+                                .map(|v| {
+                                    v.parse::<i64>().map_err(|_| {
+                                        format!("variant price_delta '{v}' is not a number")
+                                    })
+                                })
+                                .transpose()?,
+                            stock: fields
+                                .get(2)
+                                .filter(|v| !v.is_empty())
+                                .map(|v| {
+                                    v.parse::<i64>()
+                                        .map_err(|_| format!("variant stock '{v}' is not a number"))
+                                })
+                                .transpose()?,
+                            sku: fields
+                                .get(3)
+                                .filter(|v| !v.is_empty())
+                                .map(|v| v.to_string()),
+                            ..Default::default()
+                        });
+                    }
+                    Some(out)
+                }
+            };
+            let images = csv_cell(row, col("image_url"))
+                .or_else(|| csv_cell(row, col("image")))
+                .map(|raw| {
+                    raw.split(';')
+                        .map(|u| u.trim().to_string())
+                        .filter(|u| !u.is_empty())
+                        .collect::<Vec<_>>()
+                });
+            let free_shipping = csv_cell(row, col("free_shipping")).map(|v| {
+                matches!(v.to_ascii_lowercase().as_str(), "true" | "yes" | "1")
+            });
+            Ok(CreateProductRequest {
+                category: csv_cell(row, col("category")).unwrap_or("").to_string(),
+                sub: csv_cell(row, col("sub")).map(str::to_string),
+                name: csv_cell(row, col("name")).unwrap_or("").to_string(),
+                description: csv_cell(row, col("description")).map(str::to_string),
+                price,
+                original: parse_csv_i64(row, col("original"), "original")?,
+                stock: parse_csv_i64(row, col("stock"), "stock")?,
+                brand: csv_cell(row, col("brand")).map(str::to_string),
+                free_shipping,
+                attributes,
+                variants,
+                images,
+                status: Some(
+                    csv_cell(row, col("status"))
+                        .unwrap_or("draft")
+                        .to_ascii_lowercase(),
+                ),
+                attribute_values: if attribute_values.is_empty() {
+                    None
+                } else {
+                    Some(attribute_values)
+                },
+                seller_sku: csv_cell(row, col("seller_sku"))
+                    .or_else(|| csv_cell(row, col("sku")))
+                    .map(str::to_string),
+                search_keywords: csv_cell(row, col("search_keywords")).map(str::to_string),
+                condition: csv_cell(row, col("condition")).map(str::to_string),
+                model_number: csv_cell(row, col("model_number")).map(str::to_string),
+                origin_country: csv_cell(row, col("origin_country")).map(str::to_string),
+                video_url: csv_cell(row, col("video_url")).map(str::to_string),
+                warranty_type: csv_cell(row, col("warranty_type")).map(str::to_string),
+                warranty_months: parse_csv_i64(row, col("warranty_months"), "warranty_months")?,
+                warranty_policy: csv_cell(row, col("warranty_policy")).map(str::to_string),
+                package_weight_g: parse_csv_i64(row, col("package_weight_g"), "package_weight_g")?,
+                processing_days: parse_csv_i64(row, col("processing_days"), "processing_days")?,
+                shipping_template_id: csv_cell(row, col("shipping_template_id"))
+                    .map(str::to_string),
+                ..Default::default()
+            })
+        };
+        let req = match build(row) {
+            Ok(req) => req,
+            Err(error) => {
+                errors.push(BulkRowError {
+                    row: *row_no,
+                    error,
+                });
+                continue;
+            }
+        };
+        if matches!(req.status.as_deref(), Some("active") | Some("pending_review"))
+            && !approved
+        {
+            errors.push(BulkRowError {
+                row: *row_no,
+                error: KYC_GATE_MESSAGE.to_string(),
+            });
+            continue;
+        }
+        match insert_product(&state.pool, &store_id, &req).await {
+            Ok(product) => created_ids.push(product.id),
+            Err(e) => errors.push(BulkRowError {
+                row: *row_no,
+                error: e.message().to_string(),
+            }),
+        }
+    }
+    let failed: Vec<BulkRowError> = errors
+        .iter()
+        .map(|e| BulkRowError {
+            row: e.row,
+            error: e.error.clone(),
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(BulkImportResponse {
+        created: created_ids.len(),
+        created_count: created_ids.len(),
+        created_ids,
+        errors,
+        failed,
+        total: data.len(),
+    })))
+}
+
+#[derive(Debug, Deserialize)]
+struct BulkTemplateQuery {
+    category: Option<String>,
+}
+
+/// `GET /api/v1/seller/products/bulk-template?category=<dept>` —
+/// CSV template whose columns include `attr_<code>` for every
+/// attribute of the category (required ones marked in the example
+/// row), plus one example row. No category = base columns only.
+async fn bulk_template_csv(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Query(q): Query<BulkTemplateQuery>,
+) -> Result<impl IntoResponse> {
+    require_seller(&auth)?;
+    let mut columns: Vec<String> = [
+        "name",
+        "category",
+        "sub",
+        "brand",
+        "description",
+        "price",
+        "original",
+        "stock",
+        "seller_sku",
+        "status",
+        "free_shipping",
+        "image_url",
+        "video_url",
+        "warranty_type",
+        "warranty_months",
+        "package_weight_g",
+        "processing_days",
+        "condition",
+        "model_number",
+        "origin_country",
+        "search_keywords",
+        "attributes",
+        "variants",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let category = q
+        .category
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let mut example: Vec<String> = vec![
+        "Example product".into(),
+        category.clone().unwrap_or_else(|| "women".into()),
+        "".into(),
+        "".into(),
+        "Product description".into(),
+        "1000".into(),
+        "1200".into(),
+        "10".into(),
+        "SKU-001".into(),
+        "draft".into(),
+        "false".into(),
+        "".into(),
+        "".into(),
+        "seller".into(),
+        "12".into(),
+        "500".into(),
+        "2".into(),
+        "new".into(),
+        "".into(),
+        "Bangladesh".into(),
+        "".into(),
+        "Material=Cotton".into(),
+        "Size: M|0|5|SKU-001-M".into(),
+    ];
+    if let Some(category) = &category {
+        let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM categories WHERE id = ?")
+            .bind(category)
+            .fetch_one(&state.pool)
+            .await?;
+        if exists == 0 {
+            return Err(ApiError::BadRequest(format!(
+                "unknown category '{category}'"
+            )));
+        }
+        let defs =
+            crate::product_ext::applicable_attributes(&state.pool, category, None).await?;
+        for def in &defs {
+            columns.push(format!("attr_{}", def.code));
+            let options = crate::product_ext::attribute_options(&state.pool, &def.id).await?;
+            example.push(
+                options
+                    .first()
+                    .map(|o| o.value_en.clone())
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    let body = format!(
+        "{}\n{}\n",
+        crate::product_ext::csv_row(&columns),
+        crate::product_ext::csv_row(&example)
+    );
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"nook-bulk-template.csv\"".to_string(),
+            ),
+        ],
+        body,
+    ))
+}
+
+#[derive(Debug, Serialize)]
+struct BulkUpdateResponse {
+    updated: usize,
+    updated_count: usize,
+    errors: Vec<BulkRowError>,
+    failed: Vec<BulkRowError>,
+    total: usize,
+}
+
+/// `POST /api/v1/seller/products/bulk-update` — CSV price/stock
+/// update that actually applies. Columns: `sku` (seller_sku or
+/// variant sku) or `id` (product id), plus `price` and/or `stock`.
+/// A variant-sku row updates that variant (price = absolute variant
+/// price); a product row updates the product (discount recomputes;
+/// original is raised to the new price when it would fall below).
+async fn bulk_update_csv(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> Result<Json<ApiResponse<BulkUpdateResponse>>> {
+    require_seller(&auth)?;
+    let store_id = require_own_store(&state.pool, &auth).await?;
+    require_store_not_suspended(&state.pool, &store_id).await?;
+    check_seller_heavy_write(&store_id)?;
+    let text = extract_csv_body(&headers, &body)?;
+    let rows = crate::product_ext::parse_csv(&text).map_err(ApiError::BadRequest)?;
+    let Some((header_row, data_rows)) = rows.split_first() else {
+        return Err(ApiError::BadRequest("CSV is empty".into()));
+    };
+    let headers_norm: Vec<String> = header_row
+        .iter()
+        .map(|h| h.trim().to_ascii_lowercase())
+        .collect();
+    let col = |name: &str| headers_norm.iter().position(|h| h == name);
+    if col("sku").is_none() && col("seller_sku").is_none() && col("id").is_none() {
+        return Err(ApiError::BadRequest(
+            "CSV header needs a 'sku' or 'id' column".into(),
+        ));
+    }
+    if col("price").is_none() && col("stock").is_none() {
+        return Err(ApiError::BadRequest(
+            "CSV header needs a 'price' and/or 'stock' column".into(),
+        ));
+    }
+    let data: Vec<(usize, &Vec<String>)> = data_rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (i + 2, r))
+        .filter(|(_, r)| r.iter().any(|c| !c.trim().is_empty()))
+        .collect();
+    if data.len() > 1000 {
+        return Err(ApiError::BadRequest(
+            "at most 1000 rows per bulk update".into(),
+        ));
+    }
+    let mut updated = 0usize;
+    let mut errors: Vec<BulkRowError> = Vec::new();
+    for (row_no, row) in &data {
+        let apply = async {
+            let price = parse_csv_i64(row, col("price"), "price")
+                .map_err(ApiError::BadRequest)?;
+            let stock = parse_csv_i64(row, col("stock"), "stock")
+                .map_err(ApiError::BadRequest)?;
+            if price.is_none() && stock.is_none() {
+                return Err(ApiError::BadRequest(
+                    "row has neither price nor stock".into(),
+                ));
+            }
+            if let Some(p) = price {
+                if !(1..=1_000_000).contains(&p) {
+                    return Err(ApiError::BadRequest(
+                        "price must be between 1 and 1,000,000 BDT".into(),
+                    ));
+                }
+            }
+            if let Some(st) = stock {
+                if !(0..=999_999).contains(&st) {
+                    return Err(ApiError::BadRequest("stock must be 0-999,999".into()));
+                }
+            }
+            let sku = csv_cell(row, col("sku"))
+                .or_else(|| csv_cell(row, col("seller_sku")));
+            let id = csv_cell(row, col("id")).or_else(|| csv_cell(row, col("product_id")));
+            // Resolve: product by id, else product by seller_sku,
+            // else variant by sku — all scoped to the seller's store.
+            let mut product: Option<(String, i64, i64)> = None; // id, price, original
+            if let Some(id) = id {
+                product = sqlx::query_as(
+                    "SELECT id, price, original FROM products \
+                     WHERE id = ? AND store_id = ? AND deleted = 0",
+                )
+                .bind(id)
+                .bind(&store_id)
+                .fetch_optional(&state.pool)
+                .await?;
+                if product.is_none() {
+                    return Err(ApiError::BadRequest(format!(
+                        "product id '{id}' not found in your store"
+                    )));
+                }
+            } else if let Some(sku) = sku {
+                product = sqlx::query_as(
+                    "SELECT id, price, original FROM products \
+                     WHERE seller_sku = ? AND store_id = ? AND deleted = 0",
+                )
+                .bind(sku)
+                .bind(&store_id)
+                .fetch_optional(&state.pool)
+                .await?;
+                if product.is_none() {
+                    // Variant SKU?
+                    let variant: Option<(String, String, i64)> = sqlx::query_as(
+                        "SELECT v.id, v.product_id, p.price FROM product_variants v \
+                         JOIN products p ON p.id = v.product_id \
+                         WHERE v.sku = ? AND p.store_id = ? AND p.deleted = 0",
+                    )
+                    .bind(sku)
+                    .bind(&store_id)
+                    .fetch_optional(&state.pool)
+                    .await?;
+                    let Some((variant_id, _pid, product_price)) = variant else {
+                        return Err(ApiError::BadRequest(format!(
+                            "sku '{sku}' not found in your store"
+                        )));
+                    };
+                    if let Some(p) = price {
+                        sqlx::query(
+                            "UPDATE product_variants SET price_delta = ? WHERE id = ?",
+                        )
+                        .bind(p - product_price)
+                        .bind(&variant_id)
+                        .execute(&state.pool)
+                        .await?;
+                    }
+                    if let Some(st) = stock {
+                        sqlx::query("UPDATE product_variants SET stock = ? WHERE id = ?")
+                            .bind(st)
+                            .bind(&variant_id)
+                            .execute(&state.pool)
+                            .await?;
+                    }
+                    return Ok(());
+                }
+            } else {
+                return Err(ApiError::BadRequest("row has neither sku nor id".into()));
+            }
+            let (product_id, current_price, current_original) = product.unwrap();
+            let new_price = price.unwrap_or(current_price);
+            let new_original = current_original.max(new_price);
+            let discount = if new_original > new_price {
+                ((new_original - new_price) as i128 * 100 / new_original as i128) as i64
+            } else {
+                0
+            };
+            let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+            if price.is_some() {
+                sqlx::query(
+                    "UPDATE products SET price = ?, original = ?, discount = ? WHERE id = ?",
+                )
+                .bind(new_price)
+                .bind(new_original)
+                .bind(discount)
+                .bind(&product_id)
+                .execute(&mut *tx)
+                .await?;
+                let status: String =
+                    sqlx::query_scalar("SELECT status FROM products WHERE id = ?")
+                        .bind(&product_id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                sqlx::query(
+                    "INSERT INTO product_price_history (id, product_id, price, original, status) \
+                     VALUES (?, ?, ?, ?, ?)",
+                )
+                .bind(Uuid::new_v4().to_string())
+                .bind(&product_id)
+                .bind(new_price)
+                .bind(new_original)
+                .bind(&status)
+                .execute(&mut *tx)
+                .await?;
+            }
+            if let Some(st) = stock {
+                sqlx::query("UPDATE products SET stock = ? WHERE id = ?")
+                    .bind(st)
+                    .bind(&product_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            tx.commit().await?;
+            Ok::<(), ApiError>(())
+        };
+        match apply.await {
+            Ok(()) => updated += 1,
+            Err(e) => errors.push(BulkRowError {
+                row: *row_no,
+                error: e.message().to_string(),
+            }),
+        }
+    }
+    let failed: Vec<BulkRowError> = errors
+        .iter()
+        .map(|e| BulkRowError {
+            row: e.row,
+            error: e.error.clone(),
+        })
+        .collect();
+    Ok(Json(ApiResponse::new(BulkUpdateResponse {
+        updated,
+        updated_count: updated,
+        errors,
+        failed,
+        total: data.len(),
+    })))
+}
+
+/// `POST /api/v1/seller/products/:id/clone` — full server-side copy
+/// as a draft: variants (matrix fields), legacy + dynamic
+/// attributes, images and all 058 fields. Sold/rating reset, Choice
+/// cleared, fresh slug; seller_sku gets a `-COPY` suffix (uniquified)
+/// so the clone never collides with the original.
+async fn clone_product(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<(StatusCode, Json<ApiResponse<ProductDetail>>)> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = product_store_id(&state.pool, &id).await?;
+    let Some(s) = store else {
+        return Err(ApiError::NotFound("product not found".into()));
+    };
+    check_store_ownership(&auth, &own, &Some(s.clone()))?;
+    require_seller_not_suspended(&auth, &state.pool, &s).await?;
+    check_rate_window_n(
+        "seller-product-create",
+        &s,
+        PRODUCT_CREATES_PER_DAY,
+        std::time::Duration::from_secs(24 * 3600),
+        1,
+    )?;
+    let source = fetch_product_detail(&state.pool, &id).await?;
+    let new_id = Uuid::new_v4().to_string();
+    let slug = crate::product_ext::unique_slug(
+        &state.pool,
+        &format!("{} copy", source.row.name),
+        None,
+    )
+    .await?;
+    let seller_sku = match &source.row.seller_sku {
+        None => None,
+        Some(sku) => {
+            let mut candidate = format!("{sku}-COPY");
+            let mut n = 2;
+            loop {
+                let taken: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM products WHERE store_id = ? AND seller_sku = ? AND deleted = 0",
+                )
+                .bind(&s)
+                .bind(&candidate)
+                .fetch_one(&state.pool)
+                .await?;
+                if taken == 0 {
+                    break;
+                }
+                candidate = format!("{sku}-COPY{n}");
+                n += 1;
+            }
+            Some(candidate)
+        }
+    };
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "INSERT INTO products
+         (id, store_id, category, sub, name, description, price, original, discount,
+          stock, brand, choice, free_shipping, max_per_shopper, status, image_path,
+          seller_sku, slug, search_keywords, condition, model_number, origin_country,
+          sale_start, sale_end, video_url, warranty_type, warranty_months,
+          warranty_policy, package_weight_g, package_length_cm, package_width_cm,
+          package_height_cm, processing_days, shipping_template_id)
+         SELECT ?, store_id, category, sub, name, description, price, original, discount,
+          stock, brand, 0, free_shipping, max_per_shopper, 'draft', image_path,
+          ?, ?, search_keywords, condition, model_number, origin_country,
+          sale_start, sale_end, video_url, warranty_type, warranty_months,
+          warranty_policy, package_weight_g, package_length_cm, package_width_cm,
+          package_height_cm, processing_days, shipping_template_id
+         FROM products WHERE id = ?",
+    )
+    .bind(&new_id)
+    .bind(&seller_sku)
+    .bind(&slug)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    let variant_rows =
+        sqlx::query("SELECT * FROM product_variants WHERE product_id = ? ORDER BY rowid")
+            .bind(&id)
+            .fetch_all(&mut *tx)
+            .await?;
+    for v in &variant_rows {
+        sqlx::query(
+            "INSERT INTO product_variants
+             (id, product_id, name, price_delta, stock, sku, image_path, options_json, weight_g)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&new_id)
+        .bind(v.try_get::<String, _>("name")?)
+        .bind(v.try_get::<i64, _>("price_delta")?)
+        .bind(v.try_get::<i64, _>("stock")?)
+        .bind(v.try_get::<Option<String>, _>("sku").unwrap_or(None))
+        .bind(v.try_get::<Option<String>, _>("image_path").unwrap_or(None))
+        .bind(v.try_get::<Option<String>, _>("options_json").unwrap_or(None))
+        .bind(v.try_get::<Option<i64>, _>("weight_g").unwrap_or(None))
+        .execute(&mut *tx)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO product_attributes (product_id, key, value) \
+         SELECT ?, key, value FROM product_attributes WHERE product_id = ?",
+    )
+    .bind(&new_id)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO product_attribute_values (product_id, attribute_id, value_text) \
+         SELECT ?, attribute_id, value_text FROM product_attribute_values WHERE product_id = ?",
+    )
+    .bind(&new_id)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO product_images (id, product_id, url, position) \
+         SELECT lower(hex(randomblob(16))), ?, url, position \
+         FROM product_images WHERE product_id = ?",
+    )
+    .bind(&new_id)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO product_price_history (id, product_id, price, original, status) \
+         VALUES (?, ?, ?, ?, 'draft')",
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(&new_id)
+    .bind(source.row.price)
+    .bind(source.row.original)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(
+            fetch_product_detail(&state.pool, &new_id).await?,
+        )),
+    ))
+}
+
+/// `POST /api/v1/seller/products/:id/resubmit` — submit a draft or
+/// QC-rejected product for review: KYC gate + required attributes
+/// enforced, lands in `pending_review` (or `active` when QC
+/// auto-approve is on), reject_reason cleared.
+async fn resubmit_product(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+) -> Result<Json<ApiResponse<ProductDetail>>> {
+    require_seller(&auth)?;
+    let own = own_store_id(&state.pool, &auth).await?;
+    let store = product_store_id(&state.pool, &id).await?;
+    let Some(s) = store else {
+        return Err(ApiError::NotFound("product not found".into()));
+    };
+    check_store_ownership(&auth, &own, &Some(s.clone()))?;
+    require_seller_not_suspended(&auth, &state.pool, &s).await?;
+    let current = fetch_product_detail(&state.pool, &id).await?;
+    if !matches!(current.row.status.as_str(), "draft" | "rejected") {
+        return Err(ApiError::Conflict(format!(
+            "only a draft or rejected product can be resubmitted (status is '{}')",
+            current.row.status
+        )));
+    }
+    require_publish_allowed(&state.pool, &s).await?;
+    if !is_admin(&auth) && product_moderation_held(&state.pool, &id).await? {
+        return Err(ApiError::Forbidden(
+            "this product was rejected by moderation and cannot be republished \
+             until Nook approves it"
+                .into(),
+        ));
+    }
+    // Required attributes against the stored values.
+    let stored: Vec<crate::product_ext::AttributeValueInput> = current
+        .row
+        .attribute_values
+        .iter()
+        .map(|v| crate::product_ext::AttributeValueInput {
+            attribute_id: Some(v.attribute_id.clone()),
+            code: None,
+            value: Some(serde_json::Value::String(v.value.clone())),
+        })
+        .collect();
+    crate::product_ext::validate_attribute_values(
+        &state.pool,
+        &current.row.category,
+        current.row.sub.as_deref(),
+        &stored,
+        true,
+    )
+    .await?;
+    let next = crate::product_ext::publish_status(&state.pool).await;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    require_publish_allowed_tx(&mut tx, &s).await?;
+    let done = sqlx::query(
+        "UPDATE products SET status = ?, reject_reason = NULL \
+         WHERE id = ? AND status IN ('draft', 'rejected')",
+    )
+    .bind(next)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::Conflict(
+            "product status changed; reload and try again".into(),
+        ));
+    }
+    tx.commit().await?;
+    Ok(Json(ApiResponse::new(
+        fetch_product_detail(&state.pool, &id).await?,
+    )))
 }
 
 async fn get_product(
@@ -4156,9 +5241,9 @@ async fn update_product(
         }
     }
     if let Some(status) = &req.status {
-        if status != "active" && status != "draft" {
+        if !matches!(status.as_str(), "active" | "draft" | "pending_review") {
             return Err(ApiError::BadRequest(
-                "status must be 'active' or 'draft'".into(),
+                "status must be 'active', 'pending_review' or 'draft'".into(),
             ));
         }
     }
@@ -4178,7 +5263,11 @@ async fn update_product(
     // A price-only (or any non-status) edit on an already-live product
     // is allowed, and a draft stays editable — the gate never strands
     // a seller mid-edit.
-    if req.status.as_deref() == Some("active") && current.row.status != "active" {
+    let publish_transition = matches!(
+        req.status.as_deref(),
+        Some("active") | Some("pending_review")
+    ) && current.row.status != "active";
+    if publish_transition {
         require_publish_allowed(&state.pool, &s).await?;
         // Moderation hold (logical scan 2026-12-14, seller P1):
         // admin reject stored draft + moderation_reason and the
@@ -4276,9 +5365,63 @@ async fn update_product(
                     name: v.name.clone(),
                     price_delta: Some(v.price_delta),
                     stock: Some(v.stock),
+                    sku: v.sku.clone(),
+                    image_path: v.image_path.clone(),
+                    options: v.options.clone(),
+                    weight_g: v.weight_g,
+                    price: None,
                 })
                 .collect(),
         ),
+    };
+    // 058 merged extension fields (absent keeps, explicit null
+    // clears clearable text; numeric null keeps).
+    let merge_text = |patch: &Option<Option<String>>, current: &Option<String>| -> Option<String> {
+        match patch {
+            None => current.clone(),
+            Some(v) => clean_opt(v.as_deref()),
+        }
+    };
+    let merged_seller_sku = merge_text(&req.seller_sku, &current.row.seller_sku);
+    let merged_search_keywords =
+        merge_text(&req.search_keywords, &current.row.search_keywords);
+    let merged_condition = normalize_condition(
+        merge_text(&req.condition, &current.row.condition).as_deref(),
+    );
+    let merged_model_number = merge_text(&req.model_number, &current.row.model_number);
+    let merged_origin_country =
+        merge_text(&req.origin_country, &current.row.origin_country);
+    let merged_sale_start = merge_text(&req.sale_start, &current.row.sale_start);
+    let merged_sale_end = merge_text(&req.sale_end, &current.row.sale_end);
+    let merged_video_url = merge_text(&req.video_url, &current.row.video_url);
+    let merged_warranty_type = clean_opt(req.warranty_type.as_deref())
+        .map(|v| v.to_ascii_lowercase())
+        .unwrap_or_else(|| current.row.warranty_type.clone());
+    let merged_warranty_months = req.warranty_months.or(current.row.warranty_months);
+    let merged_warranty_policy =
+        merge_text(&req.warranty_policy, &current.row.warranty_policy);
+    let merged_package_weight_g = req.package_weight_g.or(current.row.package_weight_g);
+    let merged_package_length_cm = req.package_length_cm.or(current.row.package_length_cm);
+    let merged_package_width_cm = req.package_width_cm.or(current.row.package_width_cm);
+    let merged_package_height_cm = req.package_height_cm.or(current.row.package_height_cm);
+    let merged_processing_days = req.processing_days.or(current.row.processing_days);
+    let merged_shipping_template_id =
+        merge_text(&req.shipping_template_id, &current.row.shipping_template_id);
+    // Slug: supplied wins (uniqueness checked below), explicit clear
+    // regenerates from the (merged) name, absent keeps — and a
+    // legacy NULL slug backfills on any update.
+    let merged_name = req.name.clone().unwrap_or_else(|| current.row.name.clone());
+    let merged_slug = match &req.slug {
+        Some(Some(v)) if !v.trim().is_empty() => v.trim().to_string(),
+        Some(_) => {
+            crate::product_ext::unique_slug(&state.pool, &merged_name, Some(&id)).await?
+        }
+        None => match &current.row.slug {
+            Some(existing) => existing.clone(),
+            None => {
+                crate::product_ext::unique_slug(&state.pool, &merged_name, Some(&id)).await?
+            }
+        },
     };
     validate_product(&CreateProductRequest {
         category: merged_category.clone(),
@@ -4297,8 +5440,100 @@ async fn update_product(
         variants: merged_variants,
         images: req.images.clone(),
         coupon: None,
-        status: req.status.clone().or(Some(current.row.status.clone())),
+        // A rejected product being edited validates as a draft
+        // (the seller is fixing it); active/pending keep the
+        // publish gates.
+        status: Some(
+            req.status.clone().unwrap_or_else(|| {
+                if current.row.status == "rejected" {
+                    "draft".to_string()
+                } else {
+                    current.row.status.clone()
+                }
+            }),
+        ),
+        attribute_values: req.attribute_values.clone(),
+        seller_sku: merged_seller_sku.clone(),
+        slug: Some(merged_slug.clone()),
+        search_keywords: merged_search_keywords.clone(),
+        condition: merged_condition.clone(),
+        model_number: merged_model_number.clone(),
+        origin_country: merged_origin_country.clone(),
+        sale_start: merged_sale_start.clone(),
+        sale_end: merged_sale_end.clone(),
+        video_url: merged_video_url.clone(),
+        warranty_type: Some(merged_warranty_type.clone()),
+        warranty_months: merged_warranty_months,
+        warranty_policy: merged_warranty_policy.clone(),
+        package_weight_g: merged_package_weight_g,
+        package_length_cm: merged_package_length_cm,
+        package_width_cm: merged_package_width_cm,
+        package_height_cm: merged_package_height_cm,
+        processing_days: merged_processing_days,
+        shipping_template_id: merged_shipping_template_id.clone(),
     })?;
+    // 058: slug/SKU/template ownership + attribute schema.
+    if merged_slug != current.row.slug.clone().unwrap_or_default() {
+        let taken: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM products WHERE slug = ? AND id <> ?",
+        )
+        .bind(&merged_slug)
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+        if taken > 0 {
+            return Err(ApiError::Conflict(format!(
+                "slug '{merged_slug}' is already used by another product"
+            )));
+        }
+    }
+    require_seller_sku_free(&state.pool, &s, merged_seller_sku.as_deref(), Some(&id)).await?;
+    require_own_shipping_template(
+        &state.pool,
+        &s,
+        merged_shipping_template_id.as_deref(),
+    )
+    .await?;
+    // Attribute values: supplied values replace the stored set
+    // (required enforced when the product is/becomes publishable);
+    // a publish transition without supplied values enforces
+    // required against the stored set. A price-only edit on a
+    // legacy active product is never blocked by new required attrs.
+    let validated_attribute_values: Option<Vec<(String, String)>> =
+        match &req.attribute_values {
+            Some(inputs) => Some(
+                crate::product_ext::validate_attribute_values(
+                    &state.pool,
+                    &merged_category,
+                    merged_sub.as_deref(),
+                    inputs,
+                    publish_transition || current.row.status == "active",
+                )
+                .await?,
+            ),
+            None if publish_transition => {
+                let stored: Vec<crate::product_ext::AttributeValueInput> = current
+                    .row
+                    .attribute_values
+                    .iter()
+                    .map(|v| crate::product_ext::AttributeValueInput {
+                        attribute_id: Some(v.attribute_id.clone()),
+                        code: None,
+                        value: Some(serde_json::Value::String(v.value.clone())),
+                    })
+                    .collect();
+                crate::product_ext::validate_attribute_values(
+                    &state.pool,
+                    &merged_category,
+                    merged_sub.as_deref(),
+                    &stored,
+                    true,
+                )
+                .await?;
+                None
+            }
+            None => None,
+        };
     // Brand-impersonation guard on the MERGED brand, before any
     // write (slice_b4): a price-only edit keeping a now-registered
     // brand the store may not claim is refused, not silently kept.
@@ -4348,22 +5583,35 @@ async fn update_product(
             )));
         }
     }
-    let merged_status = req
-        .status
-        .clone()
-        .unwrap_or_else(|| current.row.status.clone());
+    // 058 QC: publish intent from a non-active state lands in
+    // pending_review while QC is required; an already-active
+    // product stays active on edit (no re-QC of live listings);
+    // no status in the patch keeps the current status (including
+    // rejected, until resubmit/publish).
+    let merged_status = match req.status.as_deref() {
+        None => current.row.status.clone(),
+        Some("draft") => "draft".to_string(),
+        Some(_) if current.row.status == "active" => "active".to_string(),
+        Some(_) => crate::product_ext::publish_status(&state.pool)
+            .await
+            .to_string(),
+    };
     // A seller voluntarily unpublishing clears the moderation
     // record, so an old admin-approve reason cannot later read as
     // a rejection hold. Draft->draft edits keep it (the hold).
     let clear_moderation =
         !is_admin(&auth) && current.row.status == "active" && merged_status == "draft";
+    // Reject reason clears when the product leaves `rejected`
+    // (resubmit/publish or back to draft).
+    let clear_reject_reason =
+        current.row.status == "rejected" && merged_status != "rejected";
     // BEGIN IMMEDIATE + in-transaction rechecks (2026-12-18
     // publish gate race / P1 #12): the pool-level gate checks
     // above are fast-fail only; KYC rejection, suspension, a
     // moderation hold or a rival image reference landing between
     // them and this write must not publish/steal.
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    if merged_status == "active" && current.row.status != "active" {
+    if publish_transition {
         require_publish_allowed_tx(&mut tx, &s).await?;
         if !is_admin(&auth) {
             let held: i64 = sqlx::query_scalar(
@@ -4403,6 +5651,12 @@ async fn update_product(
         "UPDATE products SET category = ?, sub = ?, name = ?, description = ?, price = ?,
          original = ?, discount = ?, stock = ?, brand = ?, choice = ?, free_shipping = ?,
          max_per_shopper = ?, status = ?,
+         seller_sku = ?, slug = ?, search_keywords = ?, condition = ?,
+         model_number = ?, origin_country = ?, sale_start = ?, sale_end = ?,
+         video_url = ?, warranty_type = ?, warranty_months = ?, warranty_policy = ?,
+         package_weight_g = ?, package_length_cm = ?, package_width_cm = ?,
+         package_height_cm = ?, processing_days = ?, shipping_template_id = ?,
+         reject_reason = CASE WHEN ? THEN NULL ELSE reject_reason END,
          moderation_reason = CASE WHEN ? THEN NULL ELSE moderation_reason END,
          moderated_at = CASE WHEN ? THEN NULL ELSE moderated_at END,
          moderated_by = CASE WHEN ? THEN NULL ELSE moderated_by END
@@ -4421,6 +5675,25 @@ async fn update_product(
     .bind(req.free_shipping.unwrap_or(current.row.free_shipping))
     .bind(merged_max_per_shopper)
     .bind(&merged_status)
+    .bind(&merged_seller_sku)
+    .bind(&merged_slug)
+    .bind(&merged_search_keywords)
+    .bind(&merged_condition)
+    .bind(&merged_model_number)
+    .bind(&merged_origin_country)
+    .bind(&merged_sale_start)
+    .bind(&merged_sale_end)
+    .bind(&merged_video_url)
+    .bind(&merged_warranty_type)
+    .bind(merged_warranty_months)
+    .bind(&merged_warranty_policy)
+    .bind(merged_package_weight_g)
+    .bind(merged_package_length_cm)
+    .bind(merged_package_width_cm)
+    .bind(merged_package_height_cm)
+    .bind(merged_processing_days)
+    .bind(&merged_shipping_template_id)
+    .bind(clear_reject_reason)
     .bind(clear_moderation)
     .bind(clear_moderation)
     .bind(clear_moderation)
@@ -4442,28 +5715,45 @@ async fn update_product(
         // Genuinely new variants beyond the old count get fresh UUIDs,
         // and a duplicate name in one patch reuses the id only once.
         for v in variants {
-            if v.name.trim().is_empty() {
-                return Err(ApiError::BadRequest("variant name is required".into()));
+            if v.effective_name().is_empty() {
+                return Err(ApiError::BadRequest(
+                    "variant name or options is required".into(),
+                ));
             }
         }
         let mut ids_by_name: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let mut ids_by_sku: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         for v in &current.variants {
             ids_by_name
                 .entry(v.name.clone())
                 .or_insert_with(|| v.id.clone());
+            if let Some(sku) = &v.sku {
+                ids_by_sku
+                    .entry(sku.to_lowercase())
+                    .or_insert_with(|| v.id.clone());
+            }
         }
         let old_ids: std::collections::HashSet<String> =
             current.variants.iter().map(|v| v.id.clone()).collect();
         let mut reused: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut leftover_old: Vec<String> = current.variants.iter().map(|v| v.id.clone()).collect();
         for v in variants {
-            let keep_id = ids_by_name
-                .get(v.name.trim())
-                .filter(|vid| reused.insert((*vid).clone()));
+            // Match by SKU first (a renamed matrix variant keeps its
+            // UUID), then by effective name.
+            let keep_id = clean_opt(v.sku.as_deref())
+                .and_then(|sku| ids_by_sku.get(&sku.to_lowercase()).cloned())
+                .filter(|vid| reused.insert(vid.clone()))
+                .or_else(|| {
+                    ids_by_name
+                        .get(&v.effective_name())
+                        .filter(|vid| reused.insert((*vid).clone()))
+                        .cloned()
+                });
             let variant_id = match keep_id {
                 Some(vid) => {
-                    leftover_old.retain(|id| id != vid);
+                    leftover_old.retain(|id| *id != vid);
                     vid.clone()
                 }
                 // No name match: pair with the next leftover old variant
@@ -4480,24 +5770,34 @@ async fn update_product(
             };
             if old_ids.contains(&variant_id) {
                 sqlx::query(
-                    "UPDATE product_variants SET name = ?, price_delta = ?, stock = ? WHERE id = ?",
+                    "UPDATE product_variants SET name = ?, price_delta = ?, stock = ?, \
+                     sku = ?, image_path = ?, options_json = ?, weight_g = ? WHERE id = ?",
                 )
-                .bind(v.name.trim())
-                .bind(v.price_delta.unwrap_or(0))
+                .bind(v.effective_name())
+                .bind(v.effective_delta(price))
                 .bind(v.stock.unwrap_or(0))
+                .bind(clean_opt(v.sku.as_deref()))
+                .bind(clean_opt(v.image_path.as_deref()))
+                .bind(v.options.as_ref().map(|o| o.to_string()))
+                .bind(v.weight_g)
                 .bind(&variant_id)
                 .execute(&mut *tx)
                 .await?;
             } else {
                 sqlx::query(
-                    "INSERT INTO product_variants (id, product_id, name, price_delta, stock)
-                     VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO product_variants
+                     (id, product_id, name, price_delta, stock, sku, image_path, options_json, weight_g)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 )
                 .bind(variant_id)
                 .bind(&id)
-                .bind(v.name.trim())
-                .bind(v.price_delta.unwrap_or(0))
+                .bind(v.effective_name())
+                .bind(v.effective_delta(price))
                 .bind(v.stock.unwrap_or(0))
+                .bind(clean_opt(v.sku.as_deref()))
+                .bind(clean_opt(v.image_path.as_deref()))
+                .bind(v.options.as_ref().map(|o| o.to_string()))
+                .bind(v.weight_g)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -4518,6 +5818,9 @@ async fn update_product(
             .execute(&mut *tx)
             .await?;
         insert_attributes(&mut tx, &id, Some(attrs)).await?;
+    }
+    if let Some(values) = &validated_attribute_values {
+        crate::product_ext::replace_attribute_values_tx(&mut tx, &id, values).await?;
     }
     if let Some(images) = &req.images {
         let images = dedupe_image_urls(images);
@@ -4730,12 +6033,7 @@ async fn list_inventory(
             variants_by_product
                 .entry(pid)
                 .or_default()
-                .push(VariantView {
-                    id: v.try_get("id")?,
-                    name: v.try_get("name")?,
-                    price_delta: v.try_get("price_delta")?,
-                    stock: v.try_get("stock")?,
-                });
+                .push(variant_view_from_row(v, None)?);
         }
     }
     let mut out = Vec::new();
@@ -4833,12 +6131,7 @@ async fn update_inventory(
             .await?;
     let mut variants = Vec::new();
     for v in &variant_rows {
-        variants.push(VariantView {
-            id: v.try_get("id")?,
-            name: v.try_get("name")?,
-            price_delta: v.try_get("price_delta")?,
-            stock: v.try_get("stock")?,
-        });
+        variants.push(variant_view_from_row(v, None)?);
     }
     let low_stock = stock > 0
         && (stock <= LOW_STOCK_THRESHOLD
@@ -4901,12 +6194,7 @@ async fn update_variant_stock(
         .bind(&variant_id)
         .fetch_one(&state.pool)
         .await?;
-    Ok(Json(ApiResponse::new(VariantView {
-        id: row.try_get("id")?,
-        name: row.try_get("name")?,
-        price_delta: row.try_get("price_delta")?,
-        stock: row.try_get("stock")?,
-    })))
+    Ok(Json(ApiResponse::new(variant_view_from_row(&row, None)?)))
 }
 
 // ---------------------------------------------------------------------------
@@ -7523,6 +8811,23 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        // 058 defaults ON in production: QC pending_review on
+        // publish + required category attributes. The pre-058
+        // seller-flow tests publish straight to active without
+        // attribute values, so the fixture opts out exactly like
+        // coupons above; dedicated 058 tests flip these back on /
+        // seed their own required attribute.
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value) VALUES ('qc_auto_approve', '1') \
+             ON CONFLICT(key) DO UPDATE SET value = '1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE category_attributes SET required = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
         (pool, TestDir(dir))
     }
 
@@ -7693,6 +8998,7 @@ mod tests {
                 images: None,
                 coupon: None,
                 status: None,
+                ..Default::default()
             }),
         )
         .await
@@ -8737,6 +10043,7 @@ mod tests {
                 images: None,
                 coupon: None,
                 status: None,
+                ..Default::default()
             }),
         )
         .await
@@ -8768,6 +10075,7 @@ mod tests {
             attributes: None,
             variants: None,
             images: None,
+            ..Default::default()
         };
         let mut bad = base();
         bad.stock = Some(-5);
@@ -8786,6 +10094,7 @@ mod tests {
             name: "XL".into(),
             price_delta: Some(-999_999),
             stock: Some(5),
+            ..Default::default()
         }]);
         assert!(matches!(
             patch(bad).await.unwrap_err(),
@@ -8844,6 +10153,7 @@ mod tests {
                 images: None,
                 coupon: None,
                 status: None,
+                ..Default::default()
             }),
         )
         .await
@@ -9971,6 +11281,7 @@ mod tests {
                 images: None,
                 coupon: None,
                 status: None,
+                ..Default::default()
             }),
         )
         .await
@@ -10149,6 +11460,7 @@ mod tests {
             images: None,
             coupon: None,
             status: status.map(|s| s.to_string()),
+            ..Default::default()
         }
     }
 
@@ -10250,6 +11562,7 @@ mod tests {
             name: "Size: M".into(),
             price_delta: None,
             stock: Some(5),
+            ..Default::default()
         }]);
         let (_, created) = create_product(State(state.clone()), seller.clone(), Json(full))
             .await
@@ -11224,6 +12537,7 @@ mod tests {
             attributes: None,
             variants: None,
             images: None,
+            ..Default::default()
         };
         let err = update_product(
             State(state.clone()),
@@ -11278,6 +12592,7 @@ mod tests {
                 attributes: None,
                 variants: None,
                 images: None,
+                ..Default::default()
             }),
         )
         .await
@@ -11308,11 +12623,13 @@ mod tests {
                 name: "S".into(),
                 price_delta: Some(0),
                 stock: Some(5),
+                ..Default::default()
             },
             VariantInput {
                 name: "M".into(),
                 price_delta: Some(100),
                 stock: Some(3),
+                ..Default::default()
             },
         ]);
         req.images = Some(vec!["https://example.com/a.jpg".into()]);
@@ -11358,17 +12675,20 @@ mod tests {
                         name: "Small".into(),
                         price_delta: Some(0),
                         stock: Some(7),
+                        ..Default::default()
                     },
                     VariantInput {
                         name: "L".into(),
                         price_delta: Some(200),
                         stock: Some(2),
+                        ..Default::default()
                     },
                 ]),
                 images: Some(vec![
                     "https://example.com/b.jpg".into(),
                     "https://example.com/c.jpg".into(),
                 ]),
+                ..Default::default()
             }),
         )
         .await
@@ -11448,6 +12768,7 @@ mod tests {
                 attributes: None,
                 variants: None,
                 images: None,
+                ..Default::default()
             }),
         )
         .await
@@ -13097,16 +14418,19 @@ mod tests {
                         name: "Red".into(),
                         price_delta: Some(0),
                         stock: Some(5),
+                        ..Default::default()
                     },
                     VariantInput {
                         name: "Blue".into(),
                         price_delta: Some(0),
                         stock: Some(5),
+                        ..Default::default()
                     },
                 ]),
                 images: None,
                 coupon: None,
                 status: None,
+                ..Default::default()
             }),
         )
         .await
@@ -13198,14 +14522,17 @@ mod tests {
                         // Current post-order stock: the PATCH renames only,
                         // it must not reset the stock to the pre-order 5.
                         stock: Some(3),
+                        ..Default::default()
                     },
                     VariantInput {
                         name: "Blue".into(),
                         price_delta: Some(0),
                         stock: Some(5),
+                        ..Default::default()
                     },
                 ]),
                 images: None,
+                ..Default::default()
             }),
         )
         .await
@@ -14415,6 +15742,7 @@ mod tests {
             attributes: None,
             variants: None,
             images: None,
+            ..Default::default()
         }
     }
 
@@ -15702,6 +17030,7 @@ mod tests {
             stock: Some(5), brand: None, choice: None, free_shipping: None,
             max_per_shopper: None, attributes: None, variants: None,
             images: None, coupon: None, status: Some("active".into()),
+            ..Default::default()
         };
         // P1 #14: fake 10x was-price rejected; 2x claim passes.
         let mut fake = base.clone();
@@ -15741,6 +17070,7 @@ mod tests {
         let mut variant = base.clone();
         variant.variants = Some(vec![VariantInput {
             name: "Adult toys pack".into(), price_delta: None, stock: Some(1),
+            ..Default::default()
         }]);
         assert!(create_product(State(state.clone()), a.clone(), Json(variant))
             .await.is_err());
@@ -15786,6 +17116,215 @@ mod tests {
             "SELECT status FROM seller_kyc WHERE store_id = ?",
         ).bind(&a_store).fetch_one(&pool).await.unwrap();
         assert_eq!(kyc, "under_review");
+    }
+
+    // --- 058 product-upload gap-fix tests ---
+
+    #[tokio::test]
+    async fn gapfix_qc_required_attrs_variant_matrix_and_clone() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (uid, store) = make_seller(&pool, "qc@nook.test", "qc-store").await;
+        sqlx::query("INSERT INTO seller_kyc (store_id, status) VALUES (?, 'approved')")
+            .bind(&store).execute(&pool).await.unwrap();
+        let seller = auth(&uid, "qc@nook.test", "seller");
+        // Production defaults back on: QC + required women size/color.
+        sqlx::query(
+            "UPDATE platform_settings SET value = '0' WHERE key = 'qc_auto_approve'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE platform_settings SET value = '1' WHERE key = 'qc_required'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE category_attributes SET required = 1 \
+             WHERE category_id = 'women' AND code IN ('size', 'color')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let base = |status: &str| CreateProductRequest {
+            category: "women".into(),
+            name: "QC Kurta".into(),
+            price: 1500,
+            stock: Some(10),
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        // Publish without required attributes -> 400.
+        let err = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(base("active")),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        // Draft without them is fine.
+        let (_, draft) = create_product(
+            State(state.clone()),
+            seller.clone(),
+            Json(base("draft")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(draft.data.status, "draft");
+
+        // Publish with attribute values + variant matrix -> QC queue.
+        let mut req = base("active");
+        req.seller_sku = Some("SKU-QC-1".into());
+        req.warranty_type = Some("brand".into());
+        req.warranty_months = Some(12);
+        req.attribute_values = Some(vec![
+            crate::product_ext::AttributeValueInput {
+                attribute_id: None,
+                code: Some("size".into()),
+                value: Some(json!("M")),
+            },
+            crate::product_ext::AttributeValueInput {
+                attribute_id: None,
+                code: Some("color".into()),
+                value: Some(json!("Red")),
+            },
+        ]);
+        req.variants = Some(vec![VariantInput {
+            sku: Some("VAR-QC-1".into()),
+            options: Some(json!({"Size": "M", "Color": "Red"})),
+            price: Some(1600),
+            stock: Some(5),
+            weight_g: Some(300),
+            ..Default::default()
+        }]);
+        let (_, created) =
+            create_product(State(state.clone()), seller.clone(), Json(req))
+                .await
+                .unwrap();
+        assert_eq!(created.data.status, "pending_review");
+        assert!(created.data.slug.as_deref().is_some_and(|s| !s.is_empty()));
+        assert_eq!(created.data.warranty_type, "brand");
+        assert_eq!(created.data.attribute_values.len(), 2);
+        let pid = created.data.id.clone();
+        let detail = get_product(
+            State(state.clone()),
+            seller.clone(),
+            Path(pid.clone()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(detail.data.variants.len(), 1);
+        assert_eq!(detail.data.variants[0].sku.as_deref(), Some("VAR-QC-1"));
+        assert_eq!(detail.data.variants[0].price, Some(1600));
+
+        // Duplicate seller_sku in the same store -> 409.
+        let mut dup = base("draft");
+        dup.seller_sku = Some("SKU-QC-1".into());
+        let err = create_product(State(state.clone()), seller.clone(), Json(dup))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
+
+        // Clone: full copy as draft with fresh sku/slug.
+        let (_, cloned) =
+            clone_product(State(state.clone()), seller.clone(), Path(pid.clone()))
+                .await
+                .unwrap();
+        assert_eq!(cloned.data.row.status, "draft");
+        assert_ne!(cloned.data.row.id, pid);
+        assert!(cloned
+            .data
+            .row
+            .seller_sku
+            .as_deref()
+            .is_some_and(|s| s.contains("COPY")));
+        assert_eq!(cloned.data.variants.len(), 1);
+        assert_eq!(cloned.data.row.attribute_values.len(), 2);
+
+        // Reject -> seller sees reason -> resubmit clears it, back to QC.
+        sqlx::query(
+            "UPDATE products SET status = 'rejected', reject_reason = 'blurry photos' \
+             WHERE id = ?",
+        )
+        .bind(&pid)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let resubmitted =
+            resubmit_product(State(state.clone()), seller.clone(), Path(pid))
+                .await
+                .unwrap();
+        assert_eq!(resubmitted.data.row.status, "pending_review");
+        assert!(resubmitted.data.row.reject_reason.is_none());
+    }
+
+    #[tokio::test]
+    async fn gapfix_bulk_csv_template_import_and_update() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (uid, store) = make_seller(&pool, "bulk@nook.test", "bulk-store").await;
+        sqlx::query("INSERT INTO seller_kyc (store_id, status) VALUES (?, 'approved')")
+            .bind(&store).execute(&pool).await.unwrap();
+        let seller = auth(&uid, "bulk@nook.test", "seller");
+
+        // Template for women carries attribute columns.
+        let resp = bulk_template_csv(
+            State(state.clone()),
+            seller.clone(),
+            Query(BulkTemplateQuery {
+                category: Some("women".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        let bytes = axum::body::to_bytes(resp.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let template = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(template.contains("attr_size"), "{template}");
+        assert!(template.contains("attr_color"), "{template}");
+
+        // Import: quoted comma name, one bad row, one good row.
+        let csv = "name,category,price,stock,seller_sku,attr_size,attr_color,status\n\
+                   \"Kurta, Red\",women,1200,7,SKU-B1,M,Red,draft\n\
+                   Broken,women,not-a-price,3,SKU-B2,M,Red,draft\n\
+                   Saree,women,2500,4,SKU-B3,L,Blue,active\n";
+        let out = bulk_import_csv(
+            State(state.clone()),
+            seller.clone(),
+            axum::http::HeaderMap::new(),
+            Bytes::from(csv),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.data.created, 2, "{:?}", out.data.errors.len());
+        assert_eq!(out.data.errors.len(), 1);
+        assert_eq!(out.data.errors[0].row, 3);
+
+        // Bulk update actually applies by seller_sku; unknown sku errors.
+        let upd = "sku,price,stock\nSKU-B1,999,11\nNOPE-1,100,1\n";
+        let out = bulk_update_csv(
+            State(state.clone()),
+            seller.clone(),
+            axum::http::HeaderMap::new(),
+            Bytes::from(upd),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.data.updated, 1);
+        assert_eq!(out.data.errors.len(), 1);
+        let (price, stock): (i64, i64) = sqlx::query_as(
+            "SELECT price, stock FROM products WHERE seller_sku = 'SKU-B1'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((price, stock), (999, 11));
     }
 
 }

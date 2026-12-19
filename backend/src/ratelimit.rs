@@ -528,6 +528,10 @@ const READ_ROUTE_TEMPLATES: &[&str] = &[
     "/api/v1/seller/orders/:id",
     "/api/v1/seller/disputes/:id",
     "/api/v1/seller/disputes/:id/messages",
+    // routes/gapfix.rs (058)
+    "/api/v1/categories/:id/attributes",
+    "/api/v1/admin/category-attributes/:id",
+    "/api/v1/seller/shipping-templates/:id",
 ];
 
 /// The one bucket every unmatched read path shares per IP
@@ -600,6 +604,10 @@ const READ_STATIC_PATHS: &[&str] = &[
     "/api/v1/public/stats",
     "/api/v1/users/me/service-records",
     "/api/v1/admin/contact-messages",
+    // routes/gapfix.rs + seller bulk (058)
+    "/api/v1/admin/category-attributes",
+    "/api/v1/seller/shipping-templates",
+    "/api/v1/seller/products/bulk-template",
 ];
 
 /// Normalize a concrete read path to its route template for use as

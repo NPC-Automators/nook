@@ -2067,9 +2067,12 @@ mod tests {
         // pre-cutoff account with no row is grandfathered.
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
+        // Fixture seeds a verified row; flip it to the explicit
+        // unverified shape password registration records.
         sqlx::query(
-            "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
-             VALUES ('u-buyer', 'b@t.test', NULL, 'password')",
+            "UPDATE user_email_verification \
+             SET verified_at = NULL, method = 'password' \
+             WHERE user_id = 'u-buyer'",
         )
         .execute(&pool)
         .await

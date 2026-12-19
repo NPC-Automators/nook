@@ -10,6 +10,7 @@ pub mod etag;
 pub mod models;
 pub mod notif_templates;
 pub mod pricing;
+pub mod product_ext;
 pub mod ratelimit;
 pub mod routes;
 pub mod seed;

@@ -22,7 +22,43 @@ pub async fn connect_and_migrate(database_url: &str) -> Result<SqlitePool, sqlx:
         .max_connections(5)
         .connect_with(options)
         .await?;
-    sqlx::migrate!("./migrations").run(&pool).await?;
+    // Migration 058 rebuilds `products` (status CHECK gains
+    // pending_review/rejected). SQLite's table-rebuild procedure
+    // requires foreign_keys OFF during the DROP, otherwise inbound
+    // ON DELETE CASCADE children (product_variants, product_images,
+    // carts, ...) are wiped. sqlx-sqlite always wraps a migration
+    // in a transaction (ignoring `-- no-transaction`) and the
+    // pragma is a no-op inside one, so run the migrator on a
+    // dedicated connection with FK enforcement off, then verify
+    // integrity and restore enforcement before the connection
+    // returns to the pool.
+    {
+        let mut conn = pool.acquire().await?;
+        sqlx::query("PRAGMA foreign_keys = OFF")
+            .execute(&mut *conn)
+            .await?;
+        let migrated = sqlx::migrate!("./migrations").run(&mut *conn).await;
+        let checked = match &migrated {
+            Ok(()) => {
+                sqlx::query("PRAGMA foreign_key_check")
+                    .fetch_all(&mut *conn)
+                    .await
+                    .map(|rows| rows.len())
+            }
+            Err(_) => Ok(0),
+        };
+        // Always restore enforcement, even on failure.
+        sqlx::query("PRAGMA foreign_keys = ON")
+            .execute(&mut *conn)
+            .await?;
+        migrated?;
+        let violations = checked?;
+        if violations > 0 {
+            return Err(sqlx::Error::Protocol(format!(
+                "foreign_key_check found {violations} violation(s) after migrations"
+            )));
+        }
+    }
     Ok(pool)
 }
 

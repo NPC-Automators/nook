@@ -215,6 +215,11 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/admin/products/:id", "GET,HEAD"),
     ("/api/v1/admin/products/:id/choice", "PATCH"),
     ("/api/v1/admin/products/:id/status", "PATCH"),
+    ("/api/v1/admin/products/:id/approve", "POST"),
+    ("/api/v1/admin/products/:id/reject", "POST"),
+    ("/api/v1/admin/category-attributes", "GET,HEAD,POST,PUT"),
+    ("/api/v1/admin/category-attributes/:id", "GET,HEAD,PUT,PATCH,DELETE"),
+    ("/api/v1/categories/:id/attributes", "GET,HEAD"),
     ("/api/v1/admin/reviews", "GET,HEAD"),
     ("/api/v1/admin/reviews/:id", "PATCH,DELETE"),
     ("/api/v1/admin/settings", "GET,HEAD,PUT"),
@@ -373,6 +378,13 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/seller/products/:id", "GET,HEAD,PATCH,DELETE"),
     ("/api/v1/seller/products/:id/images", "POST"),
     ("/api/v1/seller/products/bulk", "POST"),
+    ("/api/v1/seller/products/bulk-import", "POST"),
+    ("/api/v1/seller/products/bulk-update", "POST"),
+    ("/api/v1/seller/products/bulk-template", "GET,HEAD"),
+    ("/api/v1/seller/products/:id/clone", "POST"),
+    ("/api/v1/seller/products/:id/resubmit", "POST"),
+    ("/api/v1/seller/shipping-templates", "GET,HEAD,POST"),
+    ("/api/v1/seller/shipping-templates/:id", "GET,HEAD,PUT,PATCH,DELETE"),
     ("/api/v1/seller/qa", "GET,HEAD"),
     ("/api/v1/seller/register", "POST"),
     ("/api/v1/seller/register/draft", "POST,GET,HEAD"),
@@ -1658,6 +1670,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::affiliate_plus::router())
         .merge(nook_backend::routes::affiliate_studio::router())
         .merge(nook_backend::routes::admin::router())
+        .merge(nook_backend::routes::gapfix::router())
         .merge(nook_backend::routes::contact::router())
         .fallback(fallback_404)
         // Loop 54 (E7 P3-3): named-field / Bangla-digit query

@@ -373,6 +373,11 @@ pub struct ListCounts {
     pub draft: u64,
     pub low_stock: u64,
     pub out_of_stock: u64,
+    /// 058 QC queue counts (additive).
+    #[serde(default)]
+    pub pending_review: u64,
+    #[serde(default)]
+    pub rejected: u64,
 }
 
 impl<T> Paginated<T> {

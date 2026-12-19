@@ -513,31 +513,152 @@ fn store_subtotals(lines: &[CartLineRow]) -> Vec<(String, i64)> {
 /// shipping at ৳0, and cancelling the first store made the rest
 /// free. Preview and checkout both price through here, so the
 /// previewed total is the charged total.
-fn shipping_fee_for_lines(
+/// Per-store STANDARD shipping fees (058 template-aware).
+///
+/// A store whose lines carry no shipping template keeps the exact
+/// legacy fee (city + free-shipping threshold), so demo/legacy
+/// checkout totals are unchanged. Template lines group by template
+/// (one parcel per template): base fee covers the first kg,
+/// per-kg fee each additional started kg, weight = qty x (variant
+/// weight, else package weight, else 0); free at the template's
+/// `free_over` or, when unset, the platform threshold. Lines
+/// without a template in a mixed store pay the legacy fee on their
+/// own subtotal. A template group whose lines are all
+/// `free_shipping` ships free.
+async fn standard_shipping_by_store<'e, E>(
+    executor: E,
     lines: &[CartLineRow],
     city: &str,
-    shipping_method: &str,
     threshold: i64,
-) -> i64 {
-    store_subtotals(lines)
-        .iter()
-        .map(|(_, sub)| {
-            shipping_fee_for_with_threshold(*sub, city, shipping_method, threshold)
-        })
-        .sum()
+) -> Result<Vec<(String, i64)>>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    // Load every referenced template once.
+    let template_ids: Vec<String> = {
+        let mut ids: Vec<String> = lines
+            .iter()
+            .filter_map(|l| l.shipping_template_id.clone())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    };
+    let mut templates: std::collections::HashMap<String, (i64, i64, Option<i64>)> =
+        std::collections::HashMap::new();
+    if !template_ids.is_empty() {
+        let placeholders = template_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!(
+            "SELECT id, base_fee, per_kg_fee, free_over FROM shipping_templates \
+             WHERE id IN ({placeholders})"
+        );
+        let mut q = sqlx::query(&sql);
+        for id in &template_ids {
+            q = q.bind(id);
+        }
+        for r in &q.fetch_all(executor).await? {
+            templates.insert(
+                r.try_get("id")?,
+                (
+                    r.try_get("base_fee")?,
+                    r.try_get("per_kg_fee")?,
+                    r.try_get("free_over")?,
+                ),
+            );
+        }
+    }
+    let mut out: Vec<(String, i64)> = Vec::new();
+    for (store_id, store_subtotal) in store_subtotals(lines) {
+        let store_lines: Vec<&CartLineRow> =
+            lines.iter().filter(|l| l.store_id == store_id).collect();
+        let has_template = store_lines
+            .iter()
+            .any(|l| l.shipping_template_id.as_ref().is_some_and(|id| templates.contains_key(id)));
+        if !has_template {
+            out.push((
+                store_id,
+                shipping_fee_for_with_threshold(store_subtotal, city, "standard", threshold),
+            ));
+            continue;
+        }
+        let mut fee = 0i64;
+        // Template groups.
+        let mut group_ids: Vec<String> = store_lines
+            .iter()
+            .filter_map(|l| l.shipping_template_id.clone())
+            .filter(|id| templates.contains_key(id))
+            .collect();
+        group_ids.sort();
+        group_ids.dedup();
+        for template_id in &group_ids {
+            let group: Vec<&&CartLineRow> = store_lines
+                .iter()
+                .filter(|l| l.shipping_template_id.as_deref() == Some(template_id.as_str()))
+                .collect();
+            if group.iter().all(|l| l.free_shipping) {
+                continue;
+            }
+            let weight_g: i64 = group
+                .iter()
+                .map(|l| {
+                    l.qty.max(0)
+                        * l.variant_weight_g
+                            .or(l.package_weight_g)
+                            .unwrap_or(0)
+                            .max(0)
+                })
+                .sum();
+            let (base_fee, per_kg_fee, free_over) = templates[template_id];
+            fee += crate::product_ext::template_shipping_fee(
+                base_fee,
+                per_kg_fee,
+                free_over,
+                weight_g,
+                store_subtotal,
+                "standard",
+                threshold,
+            );
+        }
+        // Non-template lines in a mixed store: legacy fee on their
+        // own subtotal.
+        let plain_subtotal: i64 = store_lines
+            .iter()
+            .filter(|l| {
+                l.shipping_template_id
+                    .as_ref()
+                    .is_none_or(|id| !templates.contains_key(id))
+            })
+            .map(|l| l.line_total())
+            .sum();
+        if plain_subtotal > 0
+            || store_lines.iter().any(|l| {
+                l.shipping_template_id
+                    .as_ref()
+                    .is_none_or(|id| !templates.contains_key(id))
+            })
+        {
+            fee += shipping_fee_for_with_threshold(plain_subtotal, city, "standard", threshold);
+        }
+        out.push((store_id, fee));
+    }
+    Ok(out)
 }
 
-/// All three shipping fees for this cart + city (Loop 4, S4-BE-2),
-/// per-store summed like [`shipping_fee_for_lines`].
-fn shipping_options_for(
-    lines: &[CartLineRow],
-    city: &str,
-    threshold: i64,
-) -> ShippingOptions {
+/// Method adjustment on a per-store standard fee, mirroring the
+/// legacy rules: express = standard + 90 per store (never free),
+/// economy = standard.
+fn method_fee(standard_by_store: &[(String, i64)], method: &str) -> i64 {
+    match method.trim().to_ascii_lowercase().as_str() {
+        "express" => standard_by_store.iter().map(|(_, fee)| fee + 90).sum(),
+        _ => standard_by_store.iter().map(|(_, fee)| *fee).sum(),
+    }
+}
+
+fn shipping_options_from(standard_by_store: &[(String, i64)]) -> ShippingOptions {
     ShippingOptions {
-        standard: shipping_fee_for_lines(lines, city, "standard", threshold),
-        express: shipping_fee_for_lines(lines, city, "express", threshold),
-        economy: shipping_fee_for_lines(lines, city, "economy", threshold),
+        standard: method_fee(standard_by_store, "standard"),
+        express: method_fee(standard_by_store, "express"),
+        economy: method_fee(standard_by_store, "economy"),
     }
 }
 
@@ -766,17 +887,17 @@ async fn build_breakdown(
         }
     };
     let threshold = crate::settings::free_shipping_threshold(pool).await;
-    let shipping_fee = shipping_fee_for_lines(lines, city, shipping_method, threshold);
-    let shipping_by_store = store_subtotals(lines)
+    let standard_by_store = standard_shipping_by_store(pool, lines, city, threshold).await?;
+    let shipping_fee = method_fee(&standard_by_store, shipping_method);
+    let shipping_by_store = standard_by_store
         .iter()
-        .map(|(store_id, sub)| StoreShipping {
+        .map(|(store_id, standard)| StoreShipping {
             store_id: store_id.clone(),
-            shipping_fee: shipping_fee_for_with_threshold(
-                *sub,
-                city,
-                shipping_method,
-                threshold,
-            ),
+            shipping_fee: if shipping_method.eq_ignore_ascii_case("express") {
+                standard + 90
+            } else {
+                *standard
+            },
         })
         .collect();
     // Self-buy: preview must say unplaceable (checkout 403s) when
@@ -800,7 +921,7 @@ async fn build_breakdown(
         shipping_fee,
         shipping_by_store,
         shipping_method: shipping_method.to_string(),
-        shipping_options: shipping_options_for(lines, city, threshold),
+        shipping_options: shipping_options_from(&standard_by_store),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),
@@ -2043,17 +2164,18 @@ async fn build_breakdown_in_tx(
     .await?
     .flatten()
     .unwrap_or(crate::settings::DEFAULT_FREE_SHIPPING_THRESHOLD);
-    let shipping_fee = shipping_fee_for_lines(lines, city, shipping_method, threshold);
-    let shipping_by_store = store_subtotals(lines)
+    let standard_by_store =
+        standard_shipping_by_store(&mut **tx, lines, city, threshold).await?;
+    let shipping_fee = method_fee(&standard_by_store, shipping_method);
+    let shipping_by_store = standard_by_store
         .iter()
-        .map(|(store_id, sub)| StoreShipping {
+        .map(|(store_id, standard)| StoreShipping {
             store_id: store_id.clone(),
-            shipping_fee: shipping_fee_for_with_threshold(
-                *sub,
-                city,
-                shipping_method,
-                threshold,
-            ),
+            shipping_fee: if shipping_method.eq_ignore_ascii_case("express") {
+                standard + 90
+            } else {
+                *standard
+            },
         })
         .collect();
     let total = grand_total(cart_subtotal, discount_total, coins.discount, shipping_fee);
@@ -2067,7 +2189,7 @@ async fn build_breakdown_in_tx(
         shipping_fee,
         shipping_by_store,
         shipping_method: shipping_method.to_string(),
-        shipping_options: shipping_options_for(lines, city, threshold),
+        shipping_options: shipping_options_from(&standard_by_store),
         city: city.to_string(),
         total,
         item_count: lines.iter().map(|l| l.qty).sum(),

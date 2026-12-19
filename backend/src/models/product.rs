@@ -62,6 +62,29 @@ pub struct ProductSummary {
     pub free_shipping: bool,
     pub image_path: Option<String>,
     pub created_at: String,
+    // --- 058 product-upload gap-fix fields (additive) ---
+    pub slug: Option<String>,
+    pub seller_sku: Option<String>,
+    pub status: String,
+    pub video_url: Option<String>,
+    pub search_keywords: Option<String>,
+    pub condition: Option<String>,
+    pub model_number: Option<String>,
+    pub origin_country: Option<String>,
+    pub sale_start: Option<String>,
+    pub sale_end: Option<String>,
+    pub warranty_type: String,
+    pub warranty_months: Option<i64>,
+    pub warranty_policy: Option<String>,
+    pub package_weight_g: Option<i64>,
+    pub package_length_cm: Option<f64>,
+    pub package_width_cm: Option<f64>,
+    pub package_height_cm: Option<f64>,
+    pub processing_days: Option<i64>,
+    pub shipping_template_id: Option<String>,
+    /// Dynamic category-attribute values with labels (058); empty
+    /// for legacy/demo products. Filled by list/detail handlers.
+    pub attribute_values: Vec<crate::product_ext::AttributeValueView>,
 }
 
 impl ProductSummary {
@@ -91,6 +114,7 @@ impl ProductSummary {
         bundle_percent: Option<i64>,
         image_path: Option<String>,
         created_at: String,
+        ext: ProductExtRow,
     ) -> Self {
         let bundle = match (bundle_qty, bundle_unit) {
             (Some(qty), Some(unit)) => Some(BundleInfo {
@@ -124,8 +148,53 @@ impl ProductSummary {
             free_shipping,
             image_path,
             created_at,
+            slug: ext.slug,
+            seller_sku: ext.seller_sku,
+            status: ext.status,
+            video_url: ext.video_url,
+            search_keywords: ext.search_keywords,
+            condition: ext.condition,
+            model_number: ext.model_number,
+            origin_country: ext.origin_country,
+            sale_start: ext.sale_start,
+            sale_end: ext.sale_end,
+            warranty_type: ext.warranty_type,
+            warranty_months: ext.warranty_months,
+            warranty_policy: ext.warranty_policy,
+            package_weight_g: ext.package_weight_g,
+            package_length_cm: ext.package_length_cm,
+            package_width_cm: ext.package_width_cm,
+            package_height_cm: ext.package_height_cm,
+            processing_days: ext.processing_days,
+            shipping_template_id: ext.shipping_template_id,
+            attribute_values: Vec::new(),
         }
     }
+}
+
+/// The 058 extension columns of a product row, grouped so
+/// `ProductSummary::from_row` does not grow another 18 parameters.
+#[derive(Debug, Clone, Default)]
+pub struct ProductExtRow {
+    pub slug: Option<String>,
+    pub seller_sku: Option<String>,
+    pub status: String,
+    pub video_url: Option<String>,
+    pub search_keywords: Option<String>,
+    pub condition: Option<String>,
+    pub model_number: Option<String>,
+    pub origin_country: Option<String>,
+    pub sale_start: Option<String>,
+    pub sale_end: Option<String>,
+    pub warranty_type: String,
+    pub warranty_months: Option<i64>,
+    pub warranty_policy: Option<String>,
+    pub package_weight_g: Option<i64>,
+    pub package_length_cm: Option<f64>,
+    pub package_width_cm: Option<f64>,
+    pub package_height_cm: Option<f64>,
+    pub processing_days: Option<i64>,
+    pub shipping_template_id: Option<String>,
 }
 
 /// SQL fragment selecting every `ProductSummary` column, joined to the
@@ -133,7 +202,11 @@ impl ProductSummary {
 pub const PRODUCT_COLUMNS: &str = "p.id, p.store_id, s.name AS store_name, p.category, p.sub, \
     p.name, p.description, p.price, p.original, p.discount, p.rating, p.reviews_count, \
     p.sold, p.stock, p.max_per_shopper, p.brand, p.choice, p.free_shipping, \
-    p.bundle_qty, p.bundle_unit, p.bundle_percent, p.image_path, p.created_at";
+    p.bundle_qty, p.bundle_unit, p.bundle_percent, p.image_path, p.created_at, \
+    p.slug, p.seller_sku, p.status, p.video_url, p.search_keywords, p.condition, \
+    p.model_number, p.origin_country, p.sale_start, p.sale_end, p.warranty_type, \
+    p.warranty_months, p.warranty_policy, p.package_weight_g, p.package_length_cm, \
+    p.package_width_cm, p.package_height_cm, p.processing_days, p.shipping_template_id";
 
 /// Row shape for `PRODUCT_COLUMNS` (bundle fields kept raw so
 /// `ProductSummary::from_row` can compute `bundle_unit_price` / `bundle`).
@@ -162,6 +235,25 @@ pub struct ProductRow {
     pub bundle_percent: Option<i64>,
     pub image_path: Option<String>,
     pub created_at: String,
+    pub slug: Option<String>,
+    pub seller_sku: Option<String>,
+    pub status: String,
+    pub video_url: Option<String>,
+    pub search_keywords: Option<String>,
+    pub condition: Option<String>,
+    pub model_number: Option<String>,
+    pub origin_country: Option<String>,
+    pub sale_start: Option<String>,
+    pub sale_end: Option<String>,
+    pub warranty_type: String,
+    pub warranty_months: Option<i64>,
+    pub warranty_policy: Option<String>,
+    pub package_weight_g: Option<i64>,
+    pub package_length_cm: Option<f64>,
+    pub package_width_cm: Option<f64>,
+    pub package_height_cm: Option<f64>,
+    pub processing_days: Option<i64>,
+    pub shipping_template_id: Option<String>,
 }
 
 impl From<ProductRow> for ProductSummary {
@@ -190,6 +282,27 @@ impl From<ProductRow> for ProductSummary {
             r.bundle_percent,
             r.image_path,
             r.created_at,
+            ProductExtRow {
+                slug: r.slug,
+                seller_sku: r.seller_sku,
+                status: r.status,
+                video_url: r.video_url,
+                search_keywords: r.search_keywords,
+                condition: r.condition,
+                model_number: r.model_number,
+                origin_country: r.origin_country,
+                sale_start: r.sale_start,
+                sale_end: r.sale_end,
+                warranty_type: r.warranty_type,
+                warranty_months: r.warranty_months,
+                warranty_policy: r.warranty_policy,
+                package_weight_g: r.package_weight_g,
+                package_length_cm: r.package_length_cm,
+                package_width_cm: r.package_width_cm,
+                package_height_cm: r.package_height_cm,
+                processing_days: r.processing_days,
+                shipping_template_id: r.shipping_template_id,
+            },
         )
     }
 }
@@ -200,6 +313,21 @@ pub struct ProductVariant {
     pub name: String,
     pub price_delta: i64,
     pub stock: i64,
+    // --- 058 variation-matrix fields (additive) ---
+    pub sku: Option<String>,
+    pub image_path: Option<String>,
+    /// Parsed `options_json` (e.g. {"Size":"XL","Color":"Red"});
+    /// null for legacy name-only variants. Filled by the detail
+    /// handler from `options_json_raw`.
+    #[sqlx(skip)]
+    pub options: Option<serde_json::Value>,
+    #[serde(skip)]
+    pub options_json_raw: Option<String>,
+    pub weight_g: Option<i64>,
+    /// Absolute variant price (product price + price_delta);
+    /// filled by the detail handler, null elsewhere.
+    #[sqlx(skip)]
+    pub price: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, FromRow)]

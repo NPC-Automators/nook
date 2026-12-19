@@ -2,6 +2,7 @@ import { label, t, displayNumber, bnDigits } from "./store-language.js";
 import { departments, departmentMap, normalizeApiDepartments, applyApiDepartments, apiSubCounts } from "./taxonomy.js";
 import { esc, stores, read, bulkUnitPrice, products, ensureCatalog, storeFor, isCatalogLoaded } from "./suite-data.js";
 import { getApi, noteApiError, fetchCatalogPage, PRICE_CAP } from "./catalog.js";
+import { fetchCategoryAttributes, attrLabel, optionLabel } from "./product-upload.js";
 
 const known = new Set(departments.map(([id]) => id));
 /* Homepage rebuild (2026-12-06): the reference nav groups several
@@ -138,15 +139,54 @@ export function attrState(params) {
   for (const [key, value] of params.entries()) {
     if (!key.startsWith("attr_") || !value) continue;
     const attr = key.slice(5);
+    if (!/^[\w][\w -]*$/.test(attr)) continue;
+    /* Server attribute filter (?attr_<code>=<value>): the catalogue
+       list rows carry no attributes to validate against, so the
+       value passes through and the API decides what matches. Legacy
+       keys still normalise to catalogue casing when known. */
     const hit = [...attrValues(attr)].find(
       (v) => v.toLowerCase() === value.toLowerCase(),
-    );
-    if (!hit) continue;
+    ) ?? value;
     attrs[attr] ??= [];
     if (!attrs[attr].includes(hit)) attrs[attr].push(hit);
   }
   for (const list of Object.values(attrs)) list.sort();
   return attrs;
+}
+/* Filterable category attributes for the facet rail (2026-12-20).
+   searchFilters() is synchronous, so the schema is cached per
+   department and patched into the painted facet form when it lands;
+   later renders include it directly. */
+const attrFacetCache = new Map();
+function attrFacetGroups(state) {
+  const dept = state.category;
+  if (!dept || dept === "all" || dept === "deals" || isCategoryGroup(dept)) return "";
+  const cached = attrFacetCache.get(dept);
+  if (cached === undefined) {
+    attrFacetCache.set(dept, null);
+    void fetchCategoryAttributes(dept).then((attrs) => {
+      const filterable = (attrs ?? []).filter((a) => a.filterable && a.options.length);
+      attrFacetCache.set(dept, filterable);
+      if (!filterable.length || typeof document === "undefined") return;
+      document.querySelectorAll("form.search-facets").forEach((form) => {
+        if (form.querySelector("[data-attr-facets]")) return;
+        const holder = document.createElement("div");
+        holder.dataset.attrFacets = dept;
+        holder.innerHTML = attrFacetHTML(filterable, state);
+        const price = form.querySelector(".facet-price");
+        if (price) form.insertBefore(holder, price); else form.appendChild(holder);
+      });
+    });
+    return "";
+  }
+  if (!cached?.length) return "";
+  return `<div data-attr-facets="${esc(dept)}">${attrFacetHTML(cached, state)}</div>`;
+}
+function attrFacetHTML(attrs, state) {
+  return attrs.map((a) => `<details class="facet-group" open><summary>${esc(attrLabel(a))}</summary><div class="facet-options">${[
+    `<label class="facet-radio"><input type="radio" name="attr_${esc(a.code)}" value="" ${!(state.attrs?.[a.code] ?? []).length ? "checked" : ""}> ${label("All")}</label>`,
+    ...a.options.map((o) => `<label class="facet-radio"><input type="radio" name="attr_${esc(a.code)}" value="${esc(o.value_en)}" ${(state.attrs?.[a.code] ?? []).includes(o.value_en) ? "checked" : ""}> ${esc(optionLabel(o))}</label>`),
+  ].join("")}</div></details>`).join("");
 }
 /* PK-C (Phase 2, Wave 2 slot 1): per-category filter sets, in the
    verbatim AliExpress group order where a live list was recorded
@@ -801,6 +841,7 @@ export function searchFilters(state, opts = {}) {
  ${brandHtml}
  <details class="facet-group facet-seller" open><summary>${label("Seller")}</summary><div class="facet-options"><label class="facet-seller-label"><span class="sr-only">${label("Seller")}</span><select class="facet-seller-select" name="seller"><option value="">${label("All sellers")}</option>${stores.filter((s) => (s.product_count ?? 0) > 0 || s.id === state.seller).map((s) => `<option value="${s.id}" ${s.id === state.seller ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label></div></details>
  ${attrHtml}
+ ${attrFacetGroups(state)}
  <fieldset class="facet-group facet-price"><legend>${label("Price (BDT)")}</legend><div class="facet-options">${PRICE_PRESETS.map(
    (p) =>
      /* Loop 7 (I2): preset labels go through label() — "Under ৳500"
@@ -824,10 +865,10 @@ export function applyFilters(state, form) {
   for (const [key, value] of f.entries()) {
     if (!key.startsWith("attr_") || !value) continue;
     const attr = key.slice(5);
+    if (!/^[\w][\w -]*$/.test(attr)) continue;
     const hit = [...attrValues(attr)].find(
       (v) => v.toLowerCase() === String(value).toLowerCase(),
-    );
-    if (!hit) continue;
+    ) ?? String(value);
     attrs[attr] ??= [];
     if (!attrs[attr].includes(hit)) attrs[attr].push(hit);
   }
@@ -1151,12 +1192,12 @@ export async function findResultsRemote(
      B1 (Loop 1) — products.rs maps sort=discount to p.discount DESC —
      so it must NOT force the hydrated path; findResultsRemote below
      sends sort=discount to the API. */
+  const hasAttrs = Object.values(state.attrs ?? {}).some((values) => values.length);
   const needsHydrated =
     state.category === "deals" ||
     isCategoryGroup(state.category) ||
     state.deal ||
-    state.bulk ||
-    Object.values(state.attrs ?? {}).some((values) => values.length);
+    state.bulk;
   const hydrated = async () => {
     /* Sub matching resolves stored ids through the departments map
        (home-home-d-cor → "Home Décor"); make sure that map has landed
@@ -1177,7 +1218,26 @@ export async function findResultsRemote(
     }
     return { ...findResults(pool, state, sellerOf), source: "api", ok: true };
   };
-  if (needsHydrated) return hydrated();
+  if (needsHydrated && !hasAttrs) return hydrated();
+  if (needsHydrated && hasAttrs) {
+    /* Attribute filtering is server-side (?attr_<code>=) but deals /
+       groups / bulk are client predicates over rows that carry no
+       attributes — fetch the attribute-filtered set from the API,
+       then run the predicate with attrs stripped. */
+    const attrQuery = {
+      ...(state.query ? { q: state.query } : {}),
+      ...(!isCategoryGroup(state.category) && state.category !== "all" && state.category !== "deals"
+        ? { category: state.category } : {}),
+      ...(state.sub ? { sub: state.sub } : {}),
+      page: 1, per_page: 200,
+    };
+    for (const [code, values] of Object.entries(state.attrs ?? {}))
+      for (const v of values) attrQuery[`attr_${code}`] = v;
+    const page = await fetchCatalogPage(attrQuery);
+    if (!page.ok) return { total: 0, pages: 1, start: 0, rows: [], source: "api", ok: false };
+    const local = findResults(page.items, { ...state, attrs: {} }, sellerOf);
+    return { ...local, source: "api", ok: true };
+  }
   const query = {
     ...(state.query ? { q: state.query } : {}),
     ...(state.category !== "all" ? { category: state.category } : {}),
@@ -1194,6 +1254,8 @@ export async function findResultsRemote(
     page: state.page,
     per_page: size,
   };
+  for (const [code, values] of Object.entries(state.attrs ?? {}))
+    for (const v of values) query[`attr_${code}`] = v;
   let page = await fetchCatalogPage(query);
   if (
     page.ok &&

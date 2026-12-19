@@ -121,9 +121,36 @@ export function normalizeApiDetail(detail) {
   item.variants = (detail.variants ?? []).map((v) => ({
     id: v.id,
     name: v.name,
+    /* Absolute per-combination price (2026-12-20 matrix) wins over
+       the legacy price_delta; the PDP derives the delta from it. */
+    price: typeof v.price === "number" ? v.price : null,
     priceDelta: v.price_delta ?? 0,
     stock: typeof v.stock === "number" ? v.stock : null,
+    options: v.options && typeof v.options === "object" && !Array.isArray(v.options) ? v.options : null,
+    sku: v.sku ?? null,
+    image: v.image_path ?? v.image ?? null,
   }));
+  /* Product-upload v2 detail fields (2026-12-20). */
+  item.attributeValues = (detail.attribute_values ?? []).map((row) => ({
+    attribute_id: row.attribute_id ?? row.id ?? null,
+    code: row.code ?? "",
+    label_en: row.label_en ?? row.label ?? row.code ?? "",
+    label_bn: row.label_bn ?? row.label_en ?? row.label ?? row.code ?? "",
+    value: String(row.value ?? row.value_en ?? ""),
+    value_bn: row.value_bn ? String(row.value_bn) : "",
+    unit: row.unit ?? "",
+  })).filter((row) => row.value);
+  item.sellerSku = detail.seller_sku ?? null;
+  item.condition = detail.condition ?? null;
+  item.modelNumber = detail.model_number ?? null;
+  item.originCountry = detail.origin_country ?? null;
+  item.warranty_type = detail.warranty_type ?? null;
+  item.warranty_months = detail.warranty_months ?? null;
+  item.warranty_policy = detail.warranty_policy ?? null;
+  item.videoUrl = detail.video_url ?? null;
+  /* The gallery video thumb plays a direct file; YouTube/Vimeo URLs
+     embed in the info column instead (suite.js videoEmbedHTML). */
+  if (item.videoUrl && /\.(mp4|webm)(\?|$)/i.test(item.videoUrl)) item.video = item.videoUrl;
   item.images = detail.images ?? [];
   item.store = detail.store ?? null;
   /* Round-2 B2-02/B2-04: `sample_review_summary` is the mean/count over

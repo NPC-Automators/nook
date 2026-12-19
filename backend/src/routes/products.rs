@@ -2486,7 +2486,7 @@ fn apply_q_filter<'a>(qb: &mut QueryBuilder<'a, Sqlite>, f: &'a ListFilters, des
         // patterns that do not merge node-by-node.
         match search_plan(q) {
             SearchPlan::Tree(expr) => {
-                push_search_tree_filter(qb, &expr, &["p.name", "p.brand", desc_field]);
+                push_search_tree_filter(qb, &expr, &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", desc_field]);
             }
             SearchPlan::Dnf(patterns) => {
                 // Branch-index -> union of that branch's exclusions
@@ -2526,13 +2526,13 @@ fn apply_q_filter<'a>(qb: &mut QueryBuilder<'a, Sqlite>, f: &'a ListFilters, des
                             push_token_match_sneaker_sub(
                                 qb,
                                 tok,
-                                &["p.name", "p.brand", desc_field],
+                                &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", desc_field],
                                 group.tokens.len() > 1,
                             );
                         }
                         for tok in branch_excluded(g) {
                             qb.push(" AND NOT ");
-                            push_token_match(qb, tok, &["p.name", "p.brand", desc_field]);
+                            push_token_match(qb, tok, &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", desc_field]);
                         }
                         qb.push(")");
                     }
@@ -2609,7 +2609,10 @@ fn apply_non_q_filters<'a>(
     // value) table, not a JSON column. One EXISTS per key; repeated
     // values for the same key are OR, different keys are AND.
     for (key, values) in &f.attrs {
-        qb.push(" AND EXISTS (SELECT 1 FROM product_attributes pa WHERE pa.product_id = p.id AND LOWER(pa.key) = LOWER(");
+        // Legacy free-text specs OR 058 dynamic category attributes
+        // (`attr_<code>=<value>`); multiselect values are stored
+        // comma-joined, so membership is tested with comma bounds.
+        qb.push(" AND (EXISTS (SELECT 1 FROM product_attributes pa WHERE pa.product_id = p.id AND LOWER(pa.key) = LOWER(");
         qb.push_bind(key.clone());
         qb.push(") AND LOWER(pa.value) IN (");
         for (i, v) in values.iter().enumerate() {
@@ -2620,7 +2623,22 @@ fn apply_non_q_filters<'a>(
             qb.push_bind(v.clone());
             qb.push(")");
         }
-        qb.push("))");
+        qb.push(")) OR EXISTS (SELECT 1 FROM product_attribute_values pav \
+                 JOIN category_attributes ca ON ca.id = pav.attribute_id \
+                 WHERE pav.product_id = p.id AND LOWER(ca.code) = LOWER(");
+        qb.push_bind(key.clone());
+        qb.push(") AND (");
+        for (i, v) in values.iter().enumerate() {
+            if i > 0 {
+                qb.push(" OR ");
+            }
+            qb.push("LOWER(pav.value_text) = LOWER(");
+            qb.push_bind(v.clone());
+            qb.push(") OR (',' || REPLACE(LOWER(pav.value_text), ', ', ',') || ',') LIKE ('%,' || LOWER(");
+            qb.push_bind(v.clone());
+            qb.push(") || ',%')");
+        }
+        qb.push(")))");
     }
     qb
 }
@@ -3068,13 +3086,16 @@ async fn list_products_page(
             qb.build_query_scalar().fetch_one(pool).await?
         }
     };
-    Ok(Paginated::new(
-        rows.into_iter()
-            .map(|row| ProductSummary::from(row.product))
-            .collect(),
-        total.max(0) as u64,
-        pagination,
-    ))
+    let mut items: Vec<ProductSummary> =
+        rows.into_iter().map(|row| ProductSummary::from(row.product)).collect();
+    // 058: dynamic attribute values for the page in one batch query.
+    let page_ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    let mut attr_map =
+        crate::product_ext::attribute_values_for_products(pool, &page_ids).await?;
+    for item in &mut items {
+        item.attribute_values = attr_map.remove(&item.id).unwrap_or_default();
+    }
+    Ok(Paginated::new(items, total.max(0) as u64, pagination))
 }
 
 async fn list_products(
@@ -3504,9 +3525,10 @@ async fn product_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<Product
     // raw path value.
     sqlx::query_as::<_, ProductRow>(&format!(
         "SELECT {PRODUCT_COLUMNS} FROM products p JOIN stores s ON s.id = p.store_id \
-         WHERE {PUBLIC_PRODUCT} AND p.id = ? COLLATE NOCASE \
+         WHERE {PUBLIC_PRODUCT} AND (p.id = ? COLLATE NOCASE OR p.slug = ?) \
          ORDER BY (p.id = ?) DESC LIMIT 1"
     ))
+    .bind(id)
     .bind(id)
     .bind(id)
     .fetch_optional(pool)
@@ -3616,10 +3638,13 @@ async fn get_product(
     crate::models::validate_query_params(&raw_query, &[])?;
     let row = product_row_or_404(&state.pool, &id).await?;
     let id = row.id.clone(); // canonical case (Loop 39 B3)
-    let summary = ProductSummary::from(row);
+    let mut summary = ProductSummary::from(row);
+    summary.attribute_values =
+        crate::product_ext::attribute_values_for_product(&state.pool, &id).await?;
     let mut variants: Vec<ProductVariant> = sqlx::query_as(
-        "SELECT id, name, price_delta, stock FROM product_variants \
-         WHERE product_id = ? ORDER BY name",
+        "SELECT id, name, price_delta, stock, sku, image_path, \
+                options_json AS options_json_raw, weight_g \
+         FROM product_variants WHERE product_id = ? ORDER BY name",
     )
     .bind(&id)
     .fetch_all(&state.pool)
@@ -3646,6 +3671,11 @@ async fn get_product(
         // A negative delta larger than the price must not serve a
         // negative variant price (checkout floors unit price at 0).
         v.price_delta = v.price_delta.max(-summary.price.max(0));
+        v.options = v
+            .options_json_raw
+            .as_deref()
+            .and_then(|t| serde_json::from_str(t).ok());
+        v.price = Some(summary.price + v.price_delta);
     }
     let attributes = sqlx::query_as::<_, crate::models::product::ProductAttribute>(
         "SELECT key, value FROM product_attributes WHERE product_id = ? ORDER BY key",
@@ -3874,9 +3904,15 @@ async fn related_products(
     qb.push_bind(&row.id); // canonical case (Loop 39 B3)
     qb.push(" ORDER BY p.sold DESC, p.id ASC LIMIT 12");
     let rows: Vec<ProductRow> = qb.build_query_as().fetch_all(&state.pool).await?;
-    Ok(Json(ApiResponse::new(
-        rows.into_iter().map(ProductSummary::from).collect(),
-    )))
+    let mut items: Vec<ProductSummary> =
+        rows.into_iter().map(ProductSummary::from).collect();
+    let page_ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+    let mut attr_map =
+        crate::product_ext::attribute_values_for_products(&state.pool, &page_ids).await?;
+    for item in &mut items {
+        item.attribute_values = attr_map.remove(&item.id).unwrap_or_default();
+    }
+    Ok(Json(ApiResponse::new(items)))
 }
 
 // ---------------------------------------------------------------------------
@@ -4288,13 +4324,13 @@ async fn suggestion_pass(
         push_token_match_sneaker_sub(
             &mut qb,
             tok,
-            &["p.name", "p.brand", "p._desc"],
+            &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", "p._desc"],
             tokens.len() > 1,
         );
     }
     for tok in excluded {
         qb.push(" AND NOT ");
-        push_token_match(&mut qb, tok, &["p.name", "p.brand", "p._desc"]);
+        push_token_match(&mut qb, tok, &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", "p._desc"]);
     }
     qb.push(" ORDER BY ");
     push_best_match_order(&mut qb, &tokens.join(" "), "p._desc");

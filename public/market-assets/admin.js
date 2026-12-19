@@ -198,6 +198,7 @@ const NAV = [
     ["products/moderation", "Product Approval & Moderation", "পণ্য অনুমোদন ও মডারেশন"],
     ["products/categories", "Categories & Subcategories", "ক্যাটাগরি ও সাবক্যাটাগরি"],
     ["products/brands", "Brands & Product Attributes", "ব্র্যান্ড ও পণ্যের বৈশিষ্ট্য"],
+    ["products/attributes", "Category Attribute Builder", "ক্যাটাগরি অ্যাট্রিবিউট বিল্ডার"],
     ["products/reports", "Product Reports & Complaints", "পণ্যের রিপোর্ট ও অভিযোগ"],
   ]},
   { id: "orders", icon: "cart", en: "Order Management", bn: "অর্ডার ব্যবস্থাপনা", children: [

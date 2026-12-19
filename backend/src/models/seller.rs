@@ -692,13 +692,63 @@ pub struct AdminKycList {
 // Products
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct VariantInput {
+    /// Legacy display name. May be omitted when `options` is given
+    /// (the name is then derived, e.g. "Color: Red / Size: XL").
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub price_delta: Option<i64>,
     #[serde(default)]
     pub stock: Option<i64>,
+    // --- 058 variation-matrix fields ---
+    #[serde(default)]
+    pub sku: Option<String>,
+    #[serde(default, alias = "image")]
+    pub image_path: Option<String>,
+    /// Option combination, e.g. {"Size":"XL","Color":"Red"}.
+    #[serde(default)]
+    pub options: Option<serde_json::Value>,
+    #[serde(default)]
+    pub weight_g: Option<i64>,
+    /// Absolute variant price; when given it wins over
+    /// `price_delta` (stored delta = price - product price).
+    #[serde(default)]
+    pub price: Option<i64>,
+}
+
+impl VariantInput {
+    /// Display name: the supplied name, else derived from options.
+    pub fn effective_name(&self) -> String {
+        let name = self.name.trim();
+        if !name.is_empty() {
+            return name.to_string();
+        }
+        if let Some(serde_json::Value::Object(map)) = &self.options {
+            let parts: Vec<String> = map
+                .iter()
+                .map(|(k, v)| {
+                    format!(
+                        "{k}: {}",
+                        v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())
+                    )
+                })
+                .collect();
+            if !parts.is_empty() {
+                return parts.join(" / ");
+            }
+        }
+        String::new()
+    }
+
+    /// Stored price_delta for a product priced `product_price`.
+    pub fn effective_delta(&self, product_price: i64) -> i64 {
+        match self.price {
+            Some(price) => price - product_price,
+            None => self.price_delta.unwrap_or(0),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -721,7 +771,7 @@ pub struct CouponInput {
     pub is_select: Option<bool>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct CreateProductRequest {
     pub category: String,
     #[serde(default)]
@@ -752,9 +802,51 @@ pub struct CreateProductRequest {
     pub images: Option<Vec<String>>,
     #[serde(default)]
     pub coupon: Option<CouponInput>,
-    /// "active" (default) or "draft".
+    /// "active" (publish intent; becomes pending_review while QC
+    /// is on), "pending_review" (submit for QC) or "draft".
     #[serde(default)]
     pub status: Option<String>,
+    // --- 058 product-upload gap-fix fields (all optional) ---
+    /// Dynamic category-attribute values [{attribute_id|code, value}].
+    #[serde(default)]
+    pub attribute_values: Option<Vec<crate::product_ext::AttributeValueInput>>,
+    #[serde(default)]
+    pub seller_sku: Option<String>,
+    #[serde(default)]
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub search_keywords: Option<String>,
+    #[serde(default)]
+    pub condition: Option<String>,
+    #[serde(default)]
+    pub model_number: Option<String>,
+    #[serde(default)]
+    pub origin_country: Option<String>,
+    #[serde(default)]
+    pub sale_start: Option<String>,
+    #[serde(default)]
+    pub sale_end: Option<String>,
+    #[serde(default)]
+    pub video_url: Option<String>,
+    /// none | seller | brand | nook
+    #[serde(default)]
+    pub warranty_type: Option<String>,
+    #[serde(default)]
+    pub warranty_months: Option<i64>,
+    #[serde(default)]
+    pub warranty_policy: Option<String>,
+    #[serde(default)]
+    pub package_weight_g: Option<i64>,
+    #[serde(default)]
+    pub package_length_cm: Option<f64>,
+    #[serde(default)]
+    pub package_width_cm: Option<f64>,
+    #[serde(default)]
+    pub package_height_cm: Option<f64>,
+    #[serde(default)]
+    pub processing_days: Option<i64>,
+    #[serde(default)]
+    pub shipping_template_id: Option<String>,
 }
 
 /// A product image URL is safe to store and render: an `http(s)` URL,
@@ -972,9 +1064,9 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
         }
     }
     if let Some(status) = &req.status {
-        if status != "active" && status != "draft" {
+        if !matches!(status.as_str(), "active" | "draft" | "pending_review") {
             return Err(ApiError::BadRequest(
-                "status must be 'active' or 'draft'".into(),
+                "status must be 'active', 'pending_review' or 'draft'".into(),
             ));
         }
     }
@@ -984,7 +1076,7 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
     // seller can save and fix the listing; every publish path
     // (create/bulk/update) funnels the EFFECTIVE status through
     // this validation, so omitting `status` cannot dodge it.
-    if req.status.as_deref() == Some("active") {
+    if matches!(req.status.as_deref(), Some("active") | Some("pending_review")) {
         // Fix-wave-2: attribute keys/values and variant names are
         // listing text too — a clean title with a "replicas"
         // attribute or a "sex toys" variant must not publish.
@@ -1010,7 +1102,7 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             collect_strings(attrs, &mut extra);
         }
         if let Some(variants) = &req.variants {
-            extra.extend(variants.iter().map(|v| v.name.clone()));
+            extra.extend(variants.iter().map(|v| v.effective_name()));
         }
         let haystack = format!(
             "{} {} {} {}",
@@ -1121,28 +1213,93 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
         }
     }
     if let Some(variants) = &req.variants {
-        if variants.len() > 20 {
-            return Err(ApiError::BadRequest("at most 20 variants".into()));
+        if variants.len() > 100 {
+            return Err(ApiError::BadRequest("at most 100 variants".into()));
         }
         let mut seen_variant_names: Vec<String> = Vec::new();
+        let mut seen_variant_skus: Vec<String> = Vec::new();
         for v in variants {
-            if v.name.trim().is_empty() {
-                return Err(ApiError::BadRequest("variant name is required".into()));
+            let eff_name = v.effective_name();
+            if eff_name.is_empty() {
+                return Err(ApiError::BadRequest(
+                    "variant name or options is required".into(),
+                ));
             }
             // Duplicate variant names make the update path's
             // name-matching ambiguous (one row silently wins).
-            let norm = v.name.trim().to_lowercase();
+            let norm = eff_name.to_lowercase();
             if seen_variant_names.contains(&norm) {
                 return Err(ApiError::BadRequest(format!(
-                    "duplicate variant name '{}'",
-                    v.name.trim()
+                    "duplicate variant name '{eff_name}'"
                 )));
             }
             seen_variant_names.push(norm);
-            if v.name.chars().count() > 80 {
+            if eff_name.chars().count() > 160 {
                 return Err(ApiError::BadRequest(
-                    "variant name must be at most 80 characters".into(),
+                    "variant name must be at most 160 characters".into(),
                 ));
+            }
+            if let Some(sku) = v.sku.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if sku.chars().count() > 64 {
+                    return Err(ApiError::BadRequest(
+                        "variant sku must be at most 64 characters".into(),
+                    ));
+                }
+                let norm_sku = sku.to_lowercase();
+                if seen_variant_skus.contains(&norm_sku) {
+                    return Err(ApiError::BadRequest(format!(
+                        "duplicate variant sku '{sku}'"
+                    )));
+                }
+                seen_variant_skus.push(norm_sku);
+            }
+            if let Some(img) = v.image_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                if !valid_product_image_url(img) {
+                    return Err(ApiError::BadRequest(
+                        "variant image_path must be an http(s) URL or a site-relative /uploads/ path".into(),
+                    ));
+                }
+            }
+            if let Some(opts) = &v.options {
+                let Some(map) = opts.as_object() else {
+                    return Err(ApiError::BadRequest(
+                        "variant options must be an object like {\"Size\": \"XL\"}".into(),
+                    ));
+                };
+                if map.len() > 5 {
+                    return Err(ApiError::BadRequest(
+                        "variant options may have at most 5 option groups".into(),
+                    ));
+                }
+                for (k, val) in map {
+                    if k.trim().is_empty() || k.chars().count() > 40 {
+                        return Err(ApiError::BadRequest(
+                            "variant option name must be 1-40 characters".into(),
+                        ));
+                    }
+                    match val.as_str() {
+                        Some(s) if !s.trim().is_empty() && s.chars().count() <= 80 => {}
+                        _ => {
+                            return Err(ApiError::BadRequest(format!(
+                                "variant option '{k}' value must be text (1-80 characters)"
+                            )))
+                        }
+                    }
+                }
+            }
+            if let Some(w) = v.weight_g {
+                if !(0..=1_000_000).contains(&w) {
+                    return Err(ApiError::BadRequest(
+                        "variant weight_g must be 0-1,000,000".into(),
+                    ));
+                }
+            }
+            if let Some(price) = v.price {
+                if !(1..=1_000_000).contains(&price) {
+                    return Err(ApiError::BadRequest(
+                        "variant price must be between 1 and 1,000,000".into(),
+                    ));
+                }
             }
             if let Some(d) = v.price_delta {
                 if !(-1_000_000..=1_000_000).contains(&d) {
@@ -1153,7 +1310,7 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
                 // The variant's effective price (price + delta) must stay
                 // a valid product price — a −999,999 delta on a ৳1,000
                 // product is not a real variant (B4-07).
-                let effective = req.price + d;
+                let effective = req.price + v.effective_delta(req.price);
                 if !(1..=1_000_000).contains(&effective) {
                     return Err(ApiError::BadRequest(
                         "variant price (price + price_delta) must be between 1 and 1,000,000"
@@ -1170,10 +1327,128 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
             }
         }
     }
+    validate_product_ext_fields(req)?;
     if let Some(c) = &req.coupon {
         validate_coupon_input(c, None)?;
     }
     Ok(())
+}
+
+/// 058 extension-field validation (warranty / package / slug / SEO /
+/// sale window / video). Pure checks only; category-attribute
+/// schema validation needs the DB (`product_ext`).
+fn validate_product_ext_fields(req: &CreateProductRequest) -> Result<(), ApiError> {
+    let bad = |msg: &str| ApiError::BadRequest(msg.to_string());
+    if let Some(sku) = req.seller_sku.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if sku.chars().count() > 64 {
+            return Err(bad("seller_sku must be at most 64 characters"));
+        }
+    }
+    if let Some(slug) = req.slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !crate::product_ext::valid_slug(slug) {
+            return Err(bad(
+                "slug must be lowercase letters, digits and single hyphens (max 100)",
+            ));
+        }
+    }
+    for (value, max, label) in [
+        (req.search_keywords.as_deref(), 500, "search_keywords"),
+        (req.model_number.as_deref(), 80, "model_number"),
+        (req.origin_country.as_deref(), 80, "origin_country"),
+        (req.warranty_policy.as_deref(), 2000, "warranty_policy"),
+    ] {
+        if value.is_some_and(|v| v.chars().count() > max) {
+            return Err(ApiError::BadRequest(format!(
+                "{label} must be at most {max} characters"
+            )));
+        }
+    }
+    if let Some(condition) = req.condition.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !matches!(
+            condition.to_ascii_lowercase().as_str(),
+            "new" | "brand_new" | "used" | "refurbished" | "open_box"
+        ) {
+            return Err(bad("condition must be new, used, refurbished or open_box"));
+        }
+    }
+    if let Some(wt) = req.warranty_type.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if !matches!(wt.to_ascii_lowercase().as_str(), "none" | "seller" | "brand" | "nook") {
+            return Err(bad("warranty_type must be none, seller, brand or nook"));
+        }
+    }
+    if let Some(m) = req.warranty_months {
+        if !(0..=240).contains(&m) {
+            return Err(bad("warranty_months must be 0-240"));
+        }
+    }
+    if let Some(w) = req.package_weight_g {
+        if !(0..=1_000_000).contains(&w) {
+            return Err(bad("package_weight_g must be 0-1,000,000"));
+        }
+    }
+    for (value, label) in [
+        (req.package_length_cm, "package_length_cm"),
+        (req.package_width_cm, "package_width_cm"),
+        (req.package_height_cm, "package_height_cm"),
+    ] {
+        if let Some(v) = value {
+            if !v.is_finite() || !(0.0..=1000.0).contains(&v) {
+                return Err(ApiError::BadRequest(format!(
+                    "{label} must be 0-1000"
+                )));
+            }
+        }
+    }
+    if let Some(d) = req.processing_days {
+        if !(0..=90).contains(&d) {
+            return Err(bad("processing_days must be 0-90"));
+        }
+    }
+    if let Some(url) = req.video_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        let lower = url.to_ascii_lowercase();
+        let ok = url.chars().count() <= 2048
+            && !url.chars().any(|c| c.is_control() || c == '"' || c == '\'' || c == '<' || c == '>' || c == ' ')
+            && (lower.starts_with("https://")
+                || lower.starts_with("http://")
+                || lower.starts_with("/uploads/"));
+        if !ok {
+            return Err(bad("video_url must be an http(s) URL or a site-relative /uploads/ path"));
+        }
+    }
+    let parse_when = |label: &str, v: &Option<String>| -> Result<Option<DateTime<Utc>>, ApiError> {
+        match v.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(s) => parse_coupon_expires(s).map(Some).ok_or_else(|| {
+                ApiError::BadRequest(format!(
+                    "{label} must be RFC 3339, YYYY-MM-DD HH:MM:SS, YYYY-MM-DDTHH:MM:SS or a bare date (YYYY-MM-DD)"
+                ))
+            }),
+        }
+    };
+    let sale_start = parse_when("sale_start", &req.sale_start)?;
+    let sale_end = parse_when("sale_end", &req.sale_end)?;
+    if let (Some(start), Some(end)) = (sale_start, sale_end) {
+        if end <= start {
+            return Err(bad("sale_end must be after sale_start"));
+        }
+    }
+    if let Some(values) = &req.attribute_values {
+        if values.len() > 50 {
+            return Err(bad("at most 50 attribute_values"));
+        }
+    }
+    Ok(())
+}
+
+/// Normalise a condition value for storage (`brand_new` -> `new`).
+pub fn normalize_condition(v: Option<&str>) -> Option<String> {
+    match v.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) => {
+            let lower = s.to_ascii_lowercase();
+            Some(if lower == "brand_new" { "new".to_string() } else { lower })
+        }
+    }
 }
 
 /// Parse a coupon `expires_at` value. Accepts exactly the formats the
@@ -1280,7 +1555,7 @@ where
     Ok(Some(Option::deserialize(deserializer)?))
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 pub struct UpdateProductRequest {
     #[serde(default)]
     pub category: Option<String>,
@@ -1321,6 +1596,47 @@ pub struct UpdateProductRequest {
     pub variants: Option<Vec<VariantInput>>,
     #[serde(default)]
     pub images: Option<Vec<String>>,
+    // --- 058 fields. Clearable text fields are double-options
+    // (absent = keep, explicit null/"" = clear); numeric fields
+    // keep on null.
+    #[serde(default)]
+    pub attribute_values: Option<Vec<crate::product_ext::AttributeValueInput>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub seller_sku: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub slug: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub search_keywords: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub condition: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub model_number: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub origin_country: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub sale_start: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub sale_end: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub video_url: Option<Option<String>>,
+    #[serde(default)]
+    pub warranty_type: Option<String>,
+    #[serde(default)]
+    pub warranty_months: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub warranty_policy: Option<Option<String>>,
+    #[serde(default)]
+    pub package_weight_g: Option<i64>,
+    #[serde(default)]
+    pub package_length_cm: Option<f64>,
+    #[serde(default)]
+    pub package_width_cm: Option<f64>,
+    #[serde(default)]
+    pub package_height_cm: Option<f64>,
+    #[serde(default)]
+    pub processing_days: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub shipping_template_id: Option<Option<String>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1329,6 +1645,13 @@ pub struct VariantView {
     pub name: String,
     pub price_delta: i64,
     pub stock: i64,
+    // --- 058 variation-matrix fields ---
+    pub sku: Option<String>,
+    pub image_path: Option<String>,
+    pub options: Option<serde_json::Value>,
+    pub weight_g: Option<i64>,
+    /// Absolute variant price when the product price is known.
+    pub price: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1349,6 +1672,27 @@ pub struct ProductRow {
     pub sold: i64,
     pub rating: f64,
     pub created_at: String,
+    // --- 058 fields ---
+    pub seller_sku: Option<String>,
+    pub slug: Option<String>,
+    pub reject_reason: Option<String>,
+    pub video_url: Option<String>,
+    pub search_keywords: Option<String>,
+    pub condition: Option<String>,
+    pub model_number: Option<String>,
+    pub origin_country: Option<String>,
+    pub sale_start: Option<String>,
+    pub sale_end: Option<String>,
+    pub warranty_type: String,
+    pub warranty_months: Option<i64>,
+    pub warranty_policy: Option<String>,
+    pub package_weight_g: Option<i64>,
+    pub package_length_cm: Option<f64>,
+    pub package_width_cm: Option<f64>,
+    pub package_height_cm: Option<f64>,
+    pub processing_days: Option<i64>,
+    pub shipping_template_id: Option<String>,
+    pub attribute_values: Vec<crate::product_ext::AttributeValueView>,
     /// First image for the product (lowest `position` in
     /// `product_images`: a `/uploads/...` URL or a remote https URL),
     /// or `None` when the product has no images. List endpoints carry
@@ -1802,6 +2146,7 @@ mod tests {
             images: None,
             coupon: None,
             status: None,
+            ..Default::default()
         };
         assert!(validate_product(&base).is_ok());
         // original < price → 400.
@@ -1828,6 +2173,7 @@ mod tests {
                 name: "XL".into(),
                 price_delta: Some(-999_999),
                 stock: Some(5),
+                ..Default::default()
             }]),
             ..base.clone()
         };
@@ -1960,6 +2306,7 @@ mod tests {
             free_shipping: None, max_per_shopper: None, attributes: None,
             variants: None, images: None, coupon: None,
             status: Some("active".into()),
+            ..Default::default()
         };
         assert!(validate_product(&active).is_ok());
         for bad in [
@@ -1977,6 +2324,7 @@ mod tests {
                 variants: Some(vec![VariantInput {
                     name: "Adult toys pack".into(),
                     price_delta: None, stock: Some(1),
+                    ..Default::default()
                 }]),
                 ..active.clone()
             },

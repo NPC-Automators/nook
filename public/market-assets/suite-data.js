@@ -626,7 +626,12 @@ export function normalizeApiProduct(p) {
     bundle_unit_price: p.bundle_unit_price ?? p.bundle?.unit ?? null,
     maxPerShopper: p.max_per_shopper ?? null,
     attributes: {},
-    video: null,
+    sellerSku: p.seller_sku ?? null,
+    warranty_type: p.warranty_type ?? null,
+    warranty_months: p.warranty_months ?? null,
+    warranty_policy: p.warranty_policy ?? null,
+    videoUrl: p.video_url ?? null,
+    video: p.video_url && /\.(mp4|webm)(\?|$)/i.test(p.video_url) ? p.video_url : null,
     coupon: null,
     image_path: p.image_path ?? null,
   };
