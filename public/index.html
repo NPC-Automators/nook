@@ -186,7 +186,11 @@
       window.addEventListener("nook:auth-changed", gateWelcomeTitle);
       window.addEventListener("focus", gateWelcomeTitle);
     </script>
-  </head>
+      <link rel="stylesheet" href="/market-assets/design-v2.css" />
+    <link rel="stylesheet" href="/market-assets/design-v2-commerce.css" />
+    <link rel="stylesheet" href="/market-assets/design-v2-shop.css" />
+    <link rel="stylesheet" href="/market-assets/design-v2-account.css" />
+</head>
   <body class="rd-home">
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled to browse the catalogue — please enable it and reload.</p></noscript>
     <a class="skip" href="#main">Skip to products</a>
@@ -224,7 +228,6 @@
         <section id="deals" class="deals" aria-labelledby="deals-title">
           <div class="rd-sec-head">
             <span class="rd-flame" aria-hidden="true">🔥</span><h2 id="deals-title">SuperDeals</h2>
-            <span class="rd-ends"><span data-i18n="Ends in">Ends in</span><span class="rd-count" id="rd-h">12<small>Hrs</small></span>:<span class="rd-count" id="rd-m">45<small>Min</small></span>:<span class="rd-count" id="rd-s">08<small>Sec</small></span></span>
             <a class="rd-viewall" href="/?department=deals#catalogue"><span data-i18n="View all">View all</span> →</a>
           </div>
           <div class="deals-row" id="deals-row"></div>

@@ -3014,5 +3014,4 @@ window.addEventListener("focus", () => {
 });
 
 
-/* Redesign SuperDeals countdown: ends at local midnight. */
-(() => { const tick = () => { const now = new Date(); const end = new Date(now); end.setHours(23,59,59,999); let s = Math.max(0, Math.floor((end-now)/1000)); const set=(id,v)=>{const el=document.getElementById(id); if(el) el.firstChild.textContent=String(v).padStart(2,"0");}; set("rd-h",Math.floor(s/3600)); set("rd-m",Math.floor(s%3600/60)); set("rd-s",s%60); }; tick(); setInterval(tick,1000); })();
+/* Design v2: fake midnight countdown removed (spec: no fake countdowns; no real deal expiry data). */

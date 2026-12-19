@@ -74,7 +74,7 @@
    this worker's ignoreSearch shell match + the CF cache), pwa.js
    registers /sw.js?v=nook-v85 with updateViaCache:"none" + update(),
    and SHELL_FILES below use the same versioned paths. */
-const CACHE_VERSION = "nook-v174"; // commerce redesign re-applied (c76d5f8 state) after revert, 2026-12-19 (was v173 revert)
+const CACHE_VERSION = "nook-v175"; // Design v2 frontend overhaul (full-width), 2026-12-19 (was v174)
 const SHELL_CACHE = `nook-shell-${CACHE_VERSION}`;
 const IMAGE_CACHE = `nook-images-${CACHE_VERSION}`;
 
@@ -109,6 +109,10 @@ const SHELL_FILES = [
   asset("market.css"),
   asset("suite.css"),
   asset("home-redesign.css"),
+  asset("design-v2.css"),
+  asset("design-v2-commerce.css"),
+  asset("design-v2-shop.css"),
+  asset("design-v2-account.css"),
   asset("api.js"),
   asset("auth.js"),
   asset("pwa.js"),

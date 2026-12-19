@@ -2,7 +2,6 @@
 :root{--rd-orange:#F45116;--rd-ink:#19191F;--rd-peach:#FFF1E7;--rd-peach2:#FFE7D6;--rd-line:#F0E2D8}
 body.rd-home{background:#FFFBF7;color:var(--rd-ink);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
 body.rd-home .workspace{max-width:none;padding:0 24px}
-body.rd-home .utility-bar{display:none!important}
 body.rd-home .market-header{background:#fff;border-bottom:1px solid #F3E7DD}
 body.rd-home .market-header-main{max-width:none;padding:10px 24px 8px;display:flex;align-items:center;gap:22px}
 body.rd-home .market-logo{font-size:40px;font-weight:800;letter-spacing:-2px;line-height:.9;color:var(--rd-ink);text-decoration:none;position:relative;padding-bottom:12px}
@@ -28,9 +27,9 @@ body.rd-home .market-cart small{display:block;color:#666;font-size:11px}
 body.rd-home .home-nav{max-width:none;padding:0 24px;height:40px;display:flex;align-items:center;gap:30px;border-top:1px solid #FAEEE4;font-size:13.5px;font-weight:600;overflow:hidden;white-space:nowrap}
 body.rd-home .home-nav a{color:var(--rd-ink);text-decoration:none}
 body.rd-home .home-nav .all-categories-btn{background:none;border:0;font:inherit;font-weight:700;cursor:pointer;display:flex;gap:8px;align-items:center}
-body.rd-home .nav-super{color:var(--rd-orange)!important}
+body.rd-home .nav-super{color:var(--rd-orange)}
 body.rd-home .nav-spacer{flex:1}
-body.rd-home .nav-sell{color:var(--rd-orange)!important}
+body.rd-home .nav-sell{color:var(--rd-orange)}
 body.rd-home .nav-help{font-weight:500;color:#444!important}
 /* hero */
 .rd-hero{display:grid;grid-template-columns:54.5% 1fr;gap:14px;margin:14px 0 6px;height:302px}
@@ -146,7 +145,7 @@ body.rd-home .footer-logo{padding-bottom:0}
 .rd-hero-sub{margin:0 0 12px;line-height:1.35}
 body.rd-home .site-footer nav{display:block}
 body.rd-home .footer-main{align-items:start}
-body.rd-home .site-footer nav a,body.rd-home .site-footer nav span{min-height:0!important;height:auto!important;padding:0!important}
+body.rd-home .site-footer nav a,body.rd-home .site-footer nav span{min-height:0;height:auto;padding:0}
 .rd-dots{bottom:10px;right:38%}
 @media(max-width:760px){
  .rd-hero{height:auto}.rd-hero-main{height:auto;min-height:0}
