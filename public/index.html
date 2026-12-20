@@ -276,7 +276,11 @@
             <span class="rd-ends"><span data-i18n="Ends in">Ends in</span><span class="rd-count" id="rd-h">12<small>Hrs</small></span>:<span class="rd-count" id="rd-m">45<small>Min</small></span>:<span class="rd-count" id="rd-s">08<small>Sec</small></span></span>
             <a class="rd-viewall" href="/?department=deals#catalogue"><span data-i18n="View all">View all</span> <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
           </div>
-          <div class="deals-row" id="deals-row"></div>
+          <div class="deals-carousel-wrap" id="deals-carousel-wrap">
+            <div class="deals-row" id="deals-row"></div>
+            <button type="button" class="rd-hero-arrow deals-arrow deals-prev" id="deals-prev" aria-label="Scroll SuperDeals left" hidden><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+            <button type="button" class="rd-hero-arrow deals-arrow deals-next" id="deals-next" aria-label="Scroll SuperDeals right" hidden><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+          </div>
         </section>
         <section id="shop-by-category" class="shop-by-category" aria-labelledby="category-title">
           <div class="section-head">
@@ -602,7 +606,49 @@ root.addEventListener("pointerup",endDrag);
 root.addEventListener("pointercancel",endDrag);
 root.addEventListener("click",function(e){if(dragged){e.preventDefault();e.stopPropagation();dragged=false;}},true);
 root.querySelectorAll("img").forEach(function(img){img.setAttribute("draggable","false");});
-root.querySelector(".rd-hero-prev").addEventListener("click",function(){step(-1);restart();});root.querySelector(".rd-hero-next").addEventListener("click",function(){step(1);restart();});render(false);start();}loadAds();})();
+root.querySelector(".rd-hero-prev").addEventListener("click",function(){step(-1);restart();});root.querySelector(".rd-hero-next").addEventListener("click",function(){step(1);restart();});render(false);start();}
+/* SuperDeals carousel (Mahin 2026-12-20): ONE line, hero-style arrows on
+   the row sides, auto-advance like hero, pause on hover/focus/touch.
+   Empty state (no real product cards) -> arrows stay hidden. */
+(function initDealsCarousel(){
+var row=document.getElementById("deals-row");if(!row)return;
+var wrap=document.getElementById("deals-carousel-wrap");
+var prev=document.getElementById("deals-prev"),next=document.getElementById("deals-next");
+var reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var timer=null,paused=false;
+function realCards(){return row.querySelectorAll(".product-card").length;}
+function maxScroll(){return Math.max(0,row.scrollWidth-row.clientWidth);}
+function update(){
+  var show=realCards()>0&&maxScroll()>8;
+  prev.hidden=!show;next.hidden=!show;
+  if(!show)return;
+  prev.disabled=row.scrollLeft<=4;
+  next.disabled=row.scrollLeft>=maxScroll()-4;
+}
+function stepPx(){var c=row.firstElementChild;if(!c)return row.clientWidth;
+  var gap=parseFloat(getComputedStyle(row).gap)||28;
+  return c.getBoundingClientRect().width+gap;}
+function go(dir){row.scrollBy({left:dir*stepPx(),behavior:reduced?"auto":"smooth"});}
+prev.addEventListener("click",function(){go(-1);restart();});
+next.addEventListener("click",function(){go(1);restart();});
+row.addEventListener("scroll",update,{passive:true});
+window.addEventListener("resize",update);
+new MutationObserver(function(){update();restart();}).observe(row,{childList:true});
+function tick(){if(paused||document.hidden||realCards()===0||maxScroll()<=8)return;
+  if(row.scrollLeft>=maxScroll()-4)row.scrollTo({left:0,behavior:reduced?"auto":"smooth"});
+  else go(1);}
+function start(){if(reduced||timer)return;timer=setInterval(tick,4000);}
+function stop(){if(timer){clearInterval(timer);timer=null;}}
+function restart(){stop();start();}
+wrap.addEventListener("mouseenter",function(){paused=true;});
+wrap.addEventListener("mouseleave",function(){paused=false;});
+wrap.addEventListener("focusin",function(){paused=true;});
+wrap.addEventListener("focusout",function(){paused=false;});
+wrap.addEventListener("touchstart",function(){paused=true;},{passive:true});
+wrap.addEventListener("touchend",function(){setTimeout(function(){paused=false;},3000);},{passive:true});
+update();start();
+})();
+loadAds();})();
 </script>
 </body>
 </html>
