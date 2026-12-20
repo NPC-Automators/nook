@@ -75,6 +75,68 @@ export function getToken() {
     return null;
   }
 }
+/* Seller email OTP step-up (2026-12-20): separate short seller session
+   in sessionStorage (tab-scoped, 2h). Buyer token never opens seller APIs. */
+const SELLER_TOKEN_KEY = "nook-seller-token";
+export function getSellerToken() {
+  try {
+    const t = sessionStorage.getItem(SELLER_TOKEN_KEY);
+    if (!t) return null;
+    const exp = decodeJwtExp(t);
+    if (exp && exp * 1000 - Date.now() < 30000) { sessionStorage.removeItem(SELLER_TOKEN_KEY); return null; }
+    // Must belong to current account
+    if (tokenSubject(t) !== tokenSubject(getToken())) return null;
+    return t;
+  } catch { return null; }
+}
+export function clearSellerToken() { try { sessionStorage.removeItem(SELLER_TOKEN_KEY); } catch {} }
+const isSellerApiPath = (path) => path.startsWith("/api/v1/seller/") &&
+  !path.startsWith("/api/v1/seller/register") && !path.startsWith("/api/v1/seller/admin/");
+let sellerOtpPromise = null;
+export async function ensureSellerToken(force = false) {
+  if (!force) { const t = getSellerToken(); if (t) return t; }
+  if (!getToken()) return null;
+  if (sellerOtpPromise) return sellerOtpPromise;
+  sellerOtpPromise = (async () => {
+    const bn = (() => { try { return localStorage.getItem("nook-market-store-language") === "bn"; } catch { return false; } })();
+    const L = (en, b) => bn ? b : en;
+    const req = await fetch("/api/v1/auth/seller-otp/request", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }, body: "{}" });
+    const reqJson = await req.json().catch(() => null);
+    if (!req.ok) throw new ApiError(req.status, reqJson?.error?.code || "seller_otp", reqJson?.error?.message || "seller otp required");
+    return await new Promise((resolve, reject) => {
+      const box = document.createElement("div");
+      box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+      box.style.cssText = "position:fixed;inset:0;z-index:100000;background:rgba(25,25,31,.55);display:flex;align-items:center;justify-content:center;padding:16px";
+      box.innerHTML = `<div style="background:#fff;color:#19191F;border-radius:16px;padding:24px;max-width:380px;width:100%;font-family:'Plus Jakarta Sans',system-ui">
+        <div style="font-weight:800;font-size:22px">nook<span style="color:#F45116">.</span></div>
+        <h2 style="margin:12px 0 8px;font-size:20px">${L("Seller Center verification", "সেলার সেন্টার যাচাই")}</h2>
+        <p style="margin:0 0 16px;color:#555">${L("A 6-digit code was sent to your account email. It expires in 5 minutes.", "আপনার অ্যাকাউন্ট ইমেইলে ৬-সংখ্যার কোড পাঠানো হয়েছে। ৫ মিনিটে মেয়াদ শেষ হবে।")}</p>
+        <input id="nook-seller-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" aria-label="${L("6-digit code", "৬-সংখ্যার কোড")}" style="width:100%;box-sizing:border-box;font-size:24px;letter-spacing:8px;text-align:center;padding:12px;border:1px solid #ddd;border-radius:10px">
+        <p id="nook-seller-otp-err" role="alert" style="color:#C62828;min-height:20px;margin:8px 0"></p>
+        <button id="nook-seller-otp-ok" type="button" style="width:100%;min-height:48px;background:#F45116;color:#fff;border:0;border-radius:10px;font-weight:700">${L("Verify and open Seller Center", "যাচাই করে সেলার সেন্টার খুলুন")}</button>
+        <button id="nook-seller-otp-cancel" type="button" style="width:100%;min-height:44px;background:none;border:0;margin-top:6px">${L("Cancel", "বাতিল")}</button></div>`;
+      document.body.appendChild(box);
+      const input = box.querySelector("#nook-seller-otp");
+      const err = box.querySelector("#nook-seller-otp-err");
+      input.focus();
+      input.addEventListener("input", () => { input.value = input.value.replace(/\D/g, "").slice(0, 6); });
+      const done = (fn, v) => { box.remove(); fn(v); };
+      box.querySelector("#nook-seller-otp-cancel").onclick = () => done(reject, new ApiError(401, "seller_otp_required", "seller otp required"));
+      box.querySelector("#nook-seller-otp-ok").onclick = async () => {
+        err.textContent = "";
+        try {
+          const res = await fetch("/api/v1/auth/seller-otp/verify", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${getToken()}` }, body: JSON.stringify({ code: input.value }) });
+          const j = await res.json().catch(() => null);
+          if (!res.ok || !j?.data?.token) throw new Error(j?.error?.message || "invalid otp code");
+          try { sessionStorage.setItem(SELLER_TOKEN_KEY, j.data.token); } catch {}
+          done(resolve, j.data.token);
+        } catch (e) { err.textContent = /expired/i.test(e.message) ? L("Code expired. Reload to get a new code.", "কোডের মেয়াদ শেষ। নতুন কোডের জন্য রিলোড করুন।") : L("Wrong code. Check your email and try again.", "ভুল কোড। ইমেইল দেখে আবার চেষ্টা করুন।"); input.select(); }
+      };
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") box.querySelector("#nook-seller-otp-ok").click(); });
+    });
+  })();
+  try { return await sellerOtpPromise; } finally { sellerOtpPromise = null; }
+}
 
 /* P2 (logical scan): sensitive device data must not survive a session
    end or leak to the next user on a shared device. Seller state
@@ -144,6 +206,7 @@ export function setToken(t) {
 
 /** Remove the stored JWT. */
 export function clearToken() {
+  clearSellerToken();
   /* L18 FE-2: logout / dead-session clear drops any shared
      GET /auth/me entry with the token. */
   invalidateAuthMe();
@@ -252,7 +315,7 @@ export async function refreshToken() {
    verdicts too ("current password is required to change the payout
    destination", "set an account password first …") — the session is
    still valid, so they must not clear the token or pop sign-in. */
-const CREDENTIAL_401_RE = /current password is incorrect|current password is required to change the payout|set an account password first/i;
+const CREDENTIAL_401_RE = /current password is incorrect|current password is required to change the payout|set an account password first|seller otp/i;
 
 /* Friendly fallback for errors that carry no usable backend message
    (bare `http_<status>` codes / statusText). Real backend messages are
@@ -317,14 +380,18 @@ async function apiRequest(path, { method = "GET", body, auth = true, headers = {
      need sign-in for a logged-out user already open it explicitly
      via requireAuth(). */
   const hadToken = auth && Boolean(getToken());
-  if (auth) {
+  const sellerPath = auth && isSellerApiPath(path);
+  if (sellerPath && getToken()) {
+    const st = await ensureSellerToken();
+    if (st) requestHeaders.Authorization = `Bearer ${st}`;
+  } else if (auth) {
     const token = getToken();
     if (token) requestHeaders.Authorization = `Bearer ${token}`;
   }
   /* FX1: proactive refresh — a token with <5 min left is renewed
      before the request, so a long seller session never dies mid-task.
      Best-effort: a failed refresh still sends the old token. */
-  if (auth && !skipProactiveRefresh && getToken()) {
+  if (auth && !sellerPath && !skipProactiveRefresh && getToken()) {
     const exp = decodeJwtExp(getToken());
     if (exp && exp * 1000 - Date.now() < 5 * 60 * 1000) {
       await refreshToken().catch(() => null);
@@ -408,6 +475,11 @@ async function apiRequest(path, { method = "GET", body, auth = true, headers = {
        and replaying would 401 again on a still-valid token, so skip
        both the refresh and the session clear and let the caller show
        the server's message. */
+    if (res.status === 401 && sellerPath && /seller otp reverify/i.test(message) && !_retried) {
+      clearSellerToken();
+      await ensureSellerToken(true);
+      return apiRequest(path, { method, body, auth, headers, authRequired, keepalive, skipProactiveRefresh, _retried: true });
+    }
     const isCredential401 =
       res.status === 401 && CREDENTIAL_401_RE.test(message);
     if (res.status === 401 && authRequired && hadToken && !_retried && !isCredential401) {
@@ -627,7 +699,7 @@ export async function uploadKycDocument(kind, file) {
   form.append("kind", kind);
   form.append("file", file);
   for (let attempt = 0; attempt < 2; attempt++) {
-    const token = getToken();
+    const token = await ensureSellerToken().catch(() => null);
     let res;
     try {
       res = await fetch(`${API_BASE}/api/v1/seller/kyc/documents`, {
@@ -651,17 +723,9 @@ export async function uploadKycDocument(kind, file) {
         friendlyStatusMessage(res.status) ||
         res.statusText ||
         `Upload failed with status ${res.status}`;
-      if (res.status === 401 && token && attempt === 0) {
-        const freshToken = await refreshToken().catch(() => null);
-        if (freshToken) continue;
-      }
+      if (res.status === 401 && /seller otp/i.test(message)) clearSellerToken();
       /* Same rule as api(): a 401 with no token is a logged-out probe,
          not an expired session — never pop the sign-in modal for it. */
-      if (res.status === 401 && token) {
-        clearToken();
-        window.dispatchEvent(new CustomEvent("nook:auth-required"));
-        import("./auth.js").then((m) => m.showLogin()).catch(() => {});
-      }
       throw new ApiError(res.status, errBody?.code || `http_${res.status}`, message);
     }
     return json && typeof json === "object" && "data" in json ? json.data : json;

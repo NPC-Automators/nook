@@ -79,6 +79,8 @@ pub fn router() -> Router<AppState> {
         .route("/facebook/callback", get(facebook_callback))
         .route("/admin-otp/verify", post(admin_otp_verify))
         .route("/admin-otp/resend", post(admin_otp_resend))
+        .route("/seller-otp/request", post(seller_otp_request))
+        .route("/seller-otp/verify", post(seller_otp_verify))
         .route("/refresh", post(refresh))
         .route("/me", get(get_me).patch(update_me))
         .route("/change-password", post(change_password))
@@ -1126,6 +1128,10 @@ pub async fn refresh(
     let age_secs = chrono::Utc::now().timestamp() - claims.iat as i64;
     if age_secs > JWT_MAX_SESSION_SECS {
         return Err(ApiError::Unauthorized("invalid token".into()));
+    }
+    if claims.scope.as_deref() == Some(crate::admin_otp::SELLER_OTP_VERIFIED_SCOPE) {
+        // Short seller session never refreshes; email OTP again.
+        return Err(ApiError::Unauthorized("seller otp required".into()));
     }
     let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
     let token = issue_refresh_token(&state, &user, claims.iat as i64, claims.scope.as_deref())?;
@@ -3940,6 +3946,174 @@ fn admin_login_step(
 }
 
 // ---------------------------------------------------------------------------
+// Seller email OTP step-up (2026-12-20, owner approved; Gmail/email OTP,
+// no SMS cost). Buyer/main token -> request code to account email ->
+// verify -> short 2h seller-scoped session. Extractor rejects
+// non-seller-scoped tokens on /api/v1/seller/* (register exempt).
+// ---------------------------------------------------------------------------
+async fn ensure_seller_otp_schema(state: &AppState) -> Result<()> {
+    sqlx::query("CREATE TABLE IF NOT EXISTS seller_login_otps (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, failed_attempts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)")
+        .execute(&state.pool).await?;
+    Ok(())
+}
+async fn seller_otp_user(state: &AppState, auth: &AuthUser) -> Result<User> {
+    let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
+    let has_store: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM stores WHERE owner_user_id = ?)")
+            .bind(&user.id)
+            .fetch_one(&state.pool)
+            .await?;
+    if !has_store && user.role != "seller" && user.role != ROLE_ADMIN {
+        return Err(ApiError::Forbidden(
+            "no seller account for this email".into(),
+        ));
+    }
+    Ok(user)
+}
+pub async fn seller_otp_request(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<AdminOtpResendResponse>>> {
+    ensure_seller_otp_schema(&state).await?;
+    let user = seller_otp_user(&state, &auth).await?;
+    if admin_otp_config().is_none() {
+        return Err(ApiError::Internal("otp not configured".into()));
+    }
+    let now = chrono::Utc::now().timestamp();
+    let failures: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(failed_attempts),0) FROM seller_login_otps WHERE user_id=? AND created_at>?")
+        .bind(&user.id).bind(now-3600).fetch_one(&state.pool).await?;
+    if failures >= OTP_CUMULATIVE_MAX_FAILURES {
+        return Err(ApiError::TooManyRequests(
+            "otp locked after too many failed attempts".into(),
+            3600,
+        ));
+    }
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT MAX(created_at) FROM seller_login_otps WHERE user_id=?")
+            .bind(&user.id)
+            .fetch_one(&state.pool)
+            .await?;
+    if let Some(last) = last {
+        let wait = OTP_RESEND_COOLDOWN_SECS - (now - last);
+        if wait > 0 {
+            return Err(ApiError::TooManyRequests(
+                "otp resend cooldown".into(),
+                wait as u64,
+            ));
+        }
+    }
+    let code = generate_otp_code();
+    let hash = hash_password_async(code.clone()).await?;
+    let id = Uuid::new_v4().to_string();
+    sqlx::query(
+        "UPDATE seller_login_otps SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL",
+    )
+    .bind(now)
+    .bind(&user.id)
+    .execute(&state.pool)
+    .await?;
+    sqlx::query("INSERT INTO seller_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,consumed_at,created_at) VALUES (?,?,?,0,0,?,NULL,?)")
+        .bind(&id).bind(&user.id).bind(&hash).bind(now+OTP_TTL_SECS).bind(now).execute(&state.pool).await?;
+    let text = format!("Your Nook Seller Center code is {code}.\n\nIt expires in 5 minutes. If you did not try to open Seller Center, ignore this email and change your password.\n");
+    if crate::admin_otp::send_email(&user.email, "Nook Seller Center code", &text)
+        .await
+        .is_err()
+    {
+        let _ = sqlx::query("UPDATE seller_login_otps SET consumed_at=? WHERE id=?")
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+        return Err(ApiError::Internal("otp email could not be sent".into()));
+    }
+    Ok(Json(ApiResponse::new(AdminOtpResendResponse {
+        ok: true,
+        cooldown_secs: OTP_RESEND_COOLDOWN_SECS,
+    })))
+}
+#[derive(Debug, Deserialize)]
+pub struct SellerOtpVerifyRequest {
+    pub code: String,
+}
+pub async fn seller_otp_verify(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<SellerOtpVerifyRequest>,
+) -> Result<Json<ApiResponse<AuthResponse>>> {
+    ensure_seller_otp_schema(&state).await?;
+    let user = seller_otp_user(&state, &auth).await?;
+    let code = req.code.trim();
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::BadRequest("invalid otp code".into()));
+    }
+    let now = chrono::Utc::now().timestamp();
+    let row: Option<(String,String,i64,i64)> = sqlx::query_as("SELECT id,code_hash,attempts,expires_at FROM seller_login_otps WHERE user_id=? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1")
+        .bind(&user.id).fetch_optional(&state.pool).await?;
+    let Some((id, hash, attempts, expires_at)) = row else {
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    };
+    if expires_at <= now {
+        let _ = sqlx::query("UPDATE seller_login_otps SET consumed_at=? WHERE id=?")
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+        return Err(ApiError::Unauthorized("otp code expired".into()));
+    }
+    if attempts >= OTP_MAX_ATTEMPTS {
+        return Err(ApiError::TooManyRequests(
+            "too many otp attempts".into(),
+            (expires_at - now).max(1) as u64,
+        ));
+    }
+    let claimed = sqlx::query("UPDATE seller_login_otps SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL AND expires_at>? AND attempts<?")
+        .bind(&id).bind(now).bind(OTP_MAX_ATTEMPTS).execute(&state.pool).await?;
+    if claimed.rows_affected() != 1 {
+        return Err(ApiError::TooManyRequests(
+            "too many otp attempts".into(),
+            60,
+        ));
+    }
+    if !verify_password_async(code.to_string(), hash).await? {
+        let _ = sqlx::query(
+            "UPDATE seller_login_otps SET failed_attempts=failed_attempts+1 WHERE id=?",
+        )
+        .bind(&id)
+        .execute(&state.pool)
+        .await;
+        if attempts + 1 >= OTP_MAX_ATTEMPTS {
+            let _ = sqlx::query("UPDATE seller_login_otps SET consumed_at=? WHERE id=?")
+                .bind(now)
+                .bind(&id)
+                .execute(&state.pool)
+                .await;
+        }
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    }
+    let consumed = sqlx::query(
+        "UPDATE seller_login_otps SET consumed_at=? WHERE id=? AND consumed_at IS NULL",
+    )
+    .bind(now)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    }
+    let token = encode_token_scoped(
+        &user.id,
+        &user.email,
+        &user.role,
+        &state.jwt_secret,
+        Some(crate::admin_otp::SELLER_SESSION_TTL_SECS),
+        user.token_version,
+        None,
+        Some(crate::admin_otp::SELLER_OTP_VERIFIED_SCOPE),
+    )?;
+    Ok(Json(ApiResponse::new(AuthResponse { user, token })))
+}
+
+// ---------------------------------------------------------------------------
 // Tests — temp SQLite file with migrations applied; the real nook.db is
 // never touched. Handlers are called directly; the AuthUser extractor is
 // exercised via `from_request_parts` for the unauthenticated case.
@@ -4552,6 +4726,71 @@ mod tests {
         assert!(claims.exp <= now + 30 * 24 * 3600 + 60);
         assert!(claims.iat <= now && claims.iat >= now - 60);
         assert!(decode_token(&created.token, "wrong-secret").is_err());
+    }
+
+    #[tokio::test]
+    async fn seller_otp_step_up_buyer_token_rejected_seller_token_ok() {
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "sellerotp@nook.test", TEST_PASSWORD, "S").await;
+        sqlx::query("INSERT INTO stores (id, owner_user_id, name, slug, type, status) VALUES ('st1', ?, 'Shop', 'shop-otp', 'marketplace', 'active')")
+            .bind(&created.user.id).execute(&state.pool).await.unwrap();
+        // Buyer/main token on seller API -> 401 seller otp required
+        let req = Request::builder()
+            .uri("/api/v1/seller/dashboard")
+            .header("authorization", format!("Bearer {}", created.token))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        let err = AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::Unauthorized(ref m) if m == "seller otp required"));
+        // Insert OTP row (as request handler would after emailing)
+        ensure_seller_otp_schema(&state).await.unwrap();
+        let now = chrono::Utc::now().timestamp();
+        let hash = hash_password_async("123456".to_string()).await.unwrap();
+        sqlx::query("INSERT INTO seller_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,created_at) VALUES ('o1',?,?,0,0,?,?)")
+            .bind(&created.user.id).bind(&hash).bind(now+300).bind(now).execute(&state.pool).await.unwrap();
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        // Wrong code rejected
+        assert!(seller_otp_verify(
+            auth.clone(),
+            state_arg(&state),
+            Json(SellerOtpVerifyRequest {
+                code: "000000".into()
+            })
+        )
+        .await
+        .is_err());
+        let Json(ok) = seller_otp_verify(
+            auth,
+            state_arg(&state),
+            Json(SellerOtpVerifyRequest {
+                code: "123456".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        let claims = decode_token(&ok.data.token, &state.jwt_secret).unwrap();
+        assert_eq!(
+            claims.scope.as_deref(),
+            Some(crate::admin_otp::SELLER_OTP_VERIFIED_SCOPE)
+        );
+        assert!(claims.exp as i64 - now <= crate::admin_otp::SELLER_SESSION_TTL_SECS + 5);
+        // Seller token passes extractor on seller API; single-use code dead
+        let req = Request::builder()
+            .uri("/api/v1/seller/dashboard")
+            .header("authorization", format!("Bearer {}", ok.data.token))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        assert!(AuthUser::from_request_parts(&mut parts, &state)
+            .await
+            .is_ok());
     }
 
     #[tokio::test]

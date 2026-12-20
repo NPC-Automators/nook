@@ -262,6 +262,39 @@ impl FromRequestParts<AppState> for AuthUser {
                 {
                     return Err(ApiError::Unauthorized("admin otp required".into()));
                 }
+                // Seller step-up (2026-12-20): buyer/main token never
+                // opens seller APIs. Seller paths need the short
+                // email-OTP seller session (or admin OTP session).
+                // Register/draft stay open (new seller onboarding);
+                // admin KYC paths are admin-scope governed above.
+                let path = parts.uri.path();
+                let seller_path = path.starts_with("/api/v1/seller/")
+                    && !path.starts_with("/api/v1/seller/register")
+                    && !path.starts_with("/api/v1/seller/admin/");
+                if seller_path
+                    && claims.scope.as_deref() != Some(crate::admin_otp::SELLER_OTP_VERIFIED_SCOPE)
+                    && claims.scope.as_deref() != Some(crate::admin_otp::ADMIN_OTP_VERIFIED_SCOPE)
+                {
+                    return Err(ApiError::Unauthorized("seller otp required".into()));
+                }
+                // Sensitive actions: fresh OTP (<=15 min) re-verify.
+                if seller_path
+                    && claims.scope.as_deref() == Some(crate::admin_otp::SELLER_OTP_VERIFIED_SCOPE)
+                {
+                    let method = parts.method.as_str();
+                    let sensitive = (method == "POST"
+                        && path == "/api/v1/seller/finances/withdraw")
+                        || (method == "PATCH" && path == "/api/v1/seller/store")
+                        || (method == "DELETE" && path.starts_with("/api/v1/seller/products/"));
+                    if sensitive
+                        && Utc::now().timestamp() - claims.iat as i64
+                            > crate::admin_otp::SELLER_SENSITIVE_FRESH_SECS
+                    {
+                        return Err(ApiError::Unauthorized(
+                            "seller otp reverify required".into(),
+                        ));
+                    }
+                }
                 Ok(AuthUser {
                     user_id: row.try_get("id")?,
                     email: row.try_get("email")?,

@@ -6,7 +6,7 @@
   "use strict";
   if (!/(^|[/?#&])seller([/?#&=]|$)/i.test(location.pathname + location.search)) return;
   var token = "";
-  try { token = localStorage.getItem("nook-token") || ""; } catch (e) {}
+  try { token = sessionStorage.getItem("nook-seller-token") || ""; } catch (e) {}
   if (!token) return;
   var bn = false;
   try { bn = localStorage.getItem("nook-market-store-language") === "bn"; } catch (e) {}

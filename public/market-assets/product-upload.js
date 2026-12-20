@@ -21,7 +21,7 @@
    Every reader below tolerates shape drift (bare array vs {items},
    snake_case vs camelCase) so a backend naming difference degrades
    to "field empty", never a crashed page. */
-import { api, getToken, API_BASE } from "./api.js";
+import { api, getToken, API_BASE, ensureSellerToken } from "./api.js";
 import { t, storeLanguage, bnDigits, displayNumber } from "./store-language.js";
 
 export const escHtml = (s) =>
@@ -423,7 +423,7 @@ export function downloadText(filename, text, type = "text/csv;charset=utf-8") {
 /* Raw fetch for CSV endpoints (api() is JSON-only and drops non-JSON
    bodies). Returns {status, text, json}. */
 export async function rawApi(path, { method = "GET", bodyText, contentType } = {}) {
-  const token = getToken();
+  const token = path.startsWith("/api/v1/seller/") ? await ensureSellerToken().catch(() => null) : getToken();
   const res = await fetch(`${API_BASE}${path}`, {
     method,
     headers: {

@@ -1,4 +1,4 @@
-import { api, ApiError, API_BASE, getToken, setToken, clearToken, logout, me, getKyc, resubmitKyc, uploadKycDocument, refreshToken } from "./api.js";
+import { api, ApiError, API_BASE, getToken, setToken, clearToken, logout, me, getKyc, resubmitKyc, uploadKycDocument, refreshToken, ensureSellerToken, clearSellerToken } from "./api.js";
 import { showLogin, showRegister, requireAuth, showEmailVerification } from "./auth.js";
 /* DS Centre reads the LIVE catalogue — suite-data.js `products`,
    hydrated by ensureCatalog() before suite.js paints — NOT catalog.js,
@@ -1124,7 +1124,7 @@ async function uploadProductImage(productId, file) {
      once and retry the upload once on 401, else clear the session
      and open sign-in like api(). Bounded to 60 s (images are ≤5 MB). */
   for (let attempt = 0; attempt < 2; attempt++) {
-    const token = getToken();
+    const token = await ensureSellerToken().catch(() => null);
     let res;
     try {
       res = await fetch(`${API_BASE}${path}`, {
@@ -1141,15 +1141,7 @@ async function uploadProductImage(productId, file) {
     try { json = text ? JSON.parse(text) : null; } catch { json = null; }
     if (!res.ok) {
       const errBody = json && typeof json === "object" ? json.error : null;
-      if (res.status === 401 && token && attempt === 0) {
-        const freshToken = await refreshToken().catch(() => null);
-        if (freshToken) continue;
-      }
-      if (res.status === 401 && token) {
-        clearToken();
-        window.dispatchEvent(new CustomEvent("nook:auth-required"));
-        showLogin();
-      }
+      if (res.status === 401 && /seller otp/i.test(errBody?.message || "")) clearSellerToken();
       throw new ApiError(res.status, errBody?.code || `http_${res.status}`, errBody?.message || res.statusText || `Upload failed with status ${res.status}`);
     }
     return json && typeof json === "object" && "data" in json ? json.data : json;
@@ -5080,7 +5072,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
        (HTTP 401)." Refresh once and retry; bound to 30 s. */
     void (async () => {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const token = getToken();
+        const token = await ensureSellerToken().catch(() => null);
         let res;
         try {
           res = await fetch(`${API_BASE}/api/v1/seller/kyc/documents/${encodeURIComponent(value)}/file`, {
@@ -5091,15 +5083,7 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
           notify(t("Could not open the document — check your connection and try again.", "নথিটি খোলা যায়নি — আপনার সংযোগ যাচাই করে আবার চেষ্টা করুন।"));
           return;
         }
-        if (res.status === 401 && token && attempt === 0) {
-          const freshToken = await refreshToken().catch(() => null);
-          if (freshToken) continue;
-          clearToken();
-          window.dispatchEvent(new CustomEvent("nook:auth-required"));
-          showLogin();
-          notify(t("Your session expired — please sign in again.", "আপনার সেশনের মেয়াদ শেষ হয়েছে — অনুগ্রহ করে আবার সাইন ইন করুন।"));
-          return;
-        }
+        if (res.status === 401) { clearSellerToken(); notify(t("Seller verification expired — try again.", "সেলার যাচাইয়ের মেয়াদ শেষ — আবার চেষ্টা করুন।")); return; }
         if (!res.ok) {
           notify(res.status === 404 ? t("Document not found.", "নথিটি পাওয়া যায়নি।") : t("Could not open the document — please try again.", "নথিটি খোলা যায়নি — অনুগ্রহ করে আবার চেষ্টা করুন।"));
           return;

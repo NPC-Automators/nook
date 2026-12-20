@@ -36,6 +36,12 @@ pub const ADMIN_OTP_PENDING_SCOPE: &str = "admin_otp_pending";
 pub const ADMIN_OTP_PENDING_AUDIENCE: &str = "nook-admin-otp-pending";
 
 pub const OTP_TTL_SECS: i64 = 5 * 60;
+/// Seller step-up (2026-12-20, owner approved, email-only, no SMS cost):
+/// scope on the short seller session minted after email OTP verify.
+pub const SELLER_OTP_VERIFIED_SCOPE: &str = "seller_otp_verified";
+pub const SELLER_SESSION_TTL_SECS: i64 = 2 * 60 * 60;
+/// Sensitive seller actions need an OTP verified within this window.
+pub const SELLER_SENSITIVE_FRESH_SECS: i64 = 15 * 60;
 pub const OTP_PENDING_TTL_SECS: i64 = 10 * 60;
 pub const OTP_MAX_ATTEMPTS: i64 = 5;
 pub const OTP_RESEND_COOLDOWN_SECS: i64 = 60;
