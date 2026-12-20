@@ -85,8 +85,14 @@ pub fn router() -> Router<AppState> {
         .route("/set-password", post(set_password))
         .route("/password-reset/request", post(request_password_reset))
         .route("/password-reset/confirm", post(confirm_password_reset))
-        .route("/email-verification/resend", post(resend_email_verification))
-        .route("/email-verification/confirm", post(confirm_email_verification))
+        .route(
+            "/email-verification/resend",
+            post(resend_email_verification),
+        )
+        .route(
+            "/email-verification/confirm",
+            post(confirm_email_verification),
+        )
         .route("/account", axum::routing::delete(delete_account))
 }
 
@@ -262,7 +268,6 @@ impl AttemptTracker {
         }
     }
 
-
     /// Atomically reserve one in-flight attempt slot for every key
     /// (all-or-nothing under the caller's lock). Err(secs) = the
     /// Retry-After for a 429: real remaining lock, or a short wait
@@ -278,9 +283,7 @@ impl AttemptTracker {
                         rec.failures = 0;
                         rec.locked_until = None;
                     }
-                    None if rec.failures > 0
-                        && now.duration_since(rec.last_failure) >= lockout =>
-                    {
+                    None if rec.failures > 0 && now.duration_since(rec.last_failure) >= lockout => {
                         rec.failures = 0;
                     }
                     _ => {}
@@ -391,7 +394,7 @@ impl AttemptGuard {
     }
     /// Success clears the FIRST reserved key's budget (the
     /// account-scoped key: email, email+IP pair, or pwd-action user).
-    fn succeed_first(mut self) {
+    fn succeed_first(self) {
         let clear_key = self.keys.first().cloned().unwrap_or_default();
         self.succeed(&clear_key);
     }
@@ -458,7 +461,6 @@ fn reserve_password_action_attempt(ip: Option<&str>, user_id: &str) -> Result<At
     reserve_attempts(keys)
 }
 
-
 // FX4 (full scan 2026-12-06, W01-P2-2): the same per-account /
 // per-IP failure budget for password-guessing behind an already
 // valid session. `change-password` and account deletion verify the
@@ -480,7 +482,6 @@ fn record_password_action_failure(ip: Option<&str>, user_id: &str) {
         tracker.record_failure(&auth_key("pwd-action-ip", ip));
     }
 }
-
 
 // The dummy Argon2 hash for unknown-account paths (B1-12) lives in
 // `crate::auth` and is precomputed at startup (Loop 27, E8 P2) so the
@@ -537,11 +538,10 @@ async fn verify_stored_password(password: String, hash: String) -> Result<bool> 
 /// window once a real password exists, so the heuristic can never
 /// re-open the no-password path afterwards.
 async fn is_social_only_user(pool: &sqlx::SqlitePool, user_id: &str) -> Result<bool> {
-    let hash: Option<String> =
-        sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
-            .bind(user_id)
-            .fetch_optional(pool)
-            .await?;
+    let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
     let Some(hash) = hash else { return Ok(false) };
     if is_social_only_hash(&hash) {
         return Ok(true);
@@ -736,13 +736,11 @@ async fn revoke_preclaim_access_conn(
         .bind(email)
         .execute(&mut *conn)
         .await?;
-        sqlx::query(
-            "DELETE FROM seller_drafts WHERE user_id = ? OR lower(email) = lower(?)",
-        )
-        .bind(user_id)
-        .bind(email)
-        .execute(&mut *conn)
-        .await?;
+        sqlx::query("DELETE FROM seller_drafts WHERE user_id = ? OR lower(email) = lower(?)")
+            .bind(user_id)
+            .bind(email)
+            .execute(&mut *conn)
+            .await?;
     }
     // Detach + suspend any pre-claim store, clear its payout
     // destination, and free the slug so the verified owner can
@@ -876,7 +874,12 @@ pub async fn register(
     }
     validate_password(&req.password)?;
     validate_name(&req.name)?;
-    if let Some(phone) = req.phone.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+    if let Some(phone) = req
+        .phone
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
         if !valid_bd_phone(phone) {
             return Err(ApiError::BadRequest(
                 "phone must be a BD mobile number (01XXXXXXXXX)".into(),
@@ -894,7 +897,7 @@ pub async fn register(
     // Do not re-add a handler-side check: it would double-count.
     match register_inner(&state, req, &email).await {
         Ok(ok) => {
-            mark_password_set(&state.pool, &ok.1 .data.user.id).await;
+            mark_password_set(&state.pool, &ok.1.data.user.id).await;
             guard.succeed_first();
             Ok(ok)
         }
@@ -1070,7 +1073,8 @@ pub async fn login(
         .await?;
         if has_google.is_some() {
             return Err(ApiError::Unauthorized(
-                "password did not match; if you signed up with Google, use the Google button".into(),
+                "password did not match; if you signed up with Google, use the Google button"
+                    .into(),
             ));
         }
         return Err(ApiError::Unauthorized(BAD_CREDENTIALS.into()));
@@ -1249,11 +1253,9 @@ pub async fn change_password(
     // Social-only accounts have no current password to verify:
     // an empty current password sets the first one (same as
     // POST /set-password). A non-empty guess still must verify.
-    let social_only = req.current_password.is_empty()
-        && is_social_only_user(&state.pool, &auth.user_id).await?;
-    if !social_only
-        && !verify_stored_password(req.current_password.clone(), stored).await?
-    {
+    let social_only =
+        req.current_password.is_empty() && is_social_only_user(&state.pool, &auth.user_id).await?;
+    if !social_only && !verify_stored_password(req.current_password.clone(), stored).await? {
         guard.fail();
         return Err(ApiError::Unauthorized(
             "current password is incorrect".into(),
@@ -1463,7 +1465,7 @@ where
         let mut tx = state.pool.begin().await?;
         // One active token per user: drop any previous unused token.
         sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL")
-            .bind(&user_id)
+            .bind(user_id)
             .execute(&mut *tx)
             .await?;
         sqlx::query(
@@ -1471,7 +1473,7 @@ where
              VALUES (?, ?, ?, ?)",
         )
         .bind(Uuid::new_v4().to_string())
-        .bind(&user_id)
+        .bind(user_id)
         .bind(&token_hash)
         .bind(&expires_at)
         .execute(&mut *tx)
@@ -1498,8 +1500,7 @@ where
         });
     }
     Ok(Json(ApiResponse::new(PasswordResetResponse {
-        message: "if an account exists for this email, a password reset email has been sent"
-            .into(),
+        message: "if an account exists for this email, a password reset email has been sent".into(),
         expires_in_secs: RESET_TOKEN_TTL_SECS,
         email_sent: false,
         email_delivery: "queued_if_account_exists".into(),
@@ -1720,7 +1721,7 @@ pub struct EmailVerificationConfirmResponse {
 ///   portal roles, store/payout and sessions, reset primary role
 ///   to buyer, and set the claimant's new password. A password is
 ///   required either way while unverified.
-/// Unknown email / bad / expired / used token: one neutral 401.
+///   Unknown email / bad / expired / used token: one neutral 401.
 pub async fn confirm_email_verification(
     State(state): State<AppState>,
     ip: Option<ConnectInfo<SocketAddr>>,
@@ -1858,7 +1859,11 @@ pub async fn confirm_email_verification(
         &user_id,
         &email,
         true,
-        if claimed { "email_claim" } else { "email_token" },
+        if claimed {
+            "email_claim"
+        } else {
+            "email_token"
+        },
     )
     .await?;
     tx.commit().await?;
@@ -1942,8 +1947,8 @@ pub async fn delete_account(
         .await?
         .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
     let stored: String = row.try_get("password_hash")?;
-    let social_only = req.password.is_empty()
-        && is_social_only_user(&state.pool, &auth.user_id).await?;
+    let social_only =
+        req.password.is_empty() && is_social_only_user(&state.pool, &auth.user_id).await?;
     if !social_only && !verify_stored_password(req.password.clone(), stored).await? {
         guard.fail();
         return Err(ApiError::Unauthorized(
@@ -1993,10 +1998,9 @@ pub async fn delete_account(
         .fetch_one(&mut *tx)
         .await?;
     if my_role == ROLE_ADMIN {
-        let admins: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
-                .fetch_one(&mut *tx)
-                .await?;
+        let admins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE role = 'admin'")
+            .fetch_one(&mut *tx)
+            .await?;
         if admins <= 1 {
             return Err(ApiError::Conflict(
                 "cannot delete the last admin account; promote another admin first".into(),
@@ -2502,7 +2506,9 @@ fn oauth_nonce_cookie(headers: &HeaderMap) -> Option<String> {
 /// Constant-time equality for the nonce check (lengths are public:
 /// both sides are UUIDs when well-formed).
 fn nonce_matches(expected: &str, presented: Option<&str>) -> bool {
-    let Some(presented) = presented else { return false };
+    let Some(presented) = presented else {
+        return false;
+    };
     if expected.len() != presented.len() {
         return false;
     }
@@ -2847,13 +2853,11 @@ async fn strip_admin_role(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     user_id: &str,
 ) -> Result<User> {
-    sqlx::query(
-        "UPDATE users SET role = ?, token_version = token_version + 1 WHERE id = ?",
-    )
-    .bind(ROLE_BUYER)
-    .bind(user_id)
-    .execute(&mut **tx)
-    .await?;
+    sqlx::query("UPDATE users SET role = ?, token_version = token_version + 1 WHERE id = ?")
+        .bind(ROLE_BUYER)
+        .bind(user_id)
+        .execute(&mut **tx)
+        .await?;
     sqlx::query("DELETE FROM user_roles WHERE user_id = ? AND role = 'admin'")
         .bind(user_id)
         .execute(&mut **tx)
@@ -3327,15 +3331,14 @@ async fn oauth_callback(
     // Option<String> scalar pattern decoded NULL as Some("")
     // here (verified live 2026-12-13), which suspended every
     // Google/Facebook login for non-admins.
-    let suspended: i64 = sqlx::query_scalar(
-        "SELECT suspended_at IS NOT NULL FROM users WHERE id = ?",
-    )
-    .bind(&user.id)
-    .fetch_optional(&state.pool)
-    .await
-    .ok()
-    .flatten()
-    .unwrap_or(0);
+    let suspended: i64 =
+        sqlx::query_scalar("SELECT suspended_at IS NOT NULL FROM users WHERE id = ?")
+            .bind(&user.id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(0);
     if suspended == 1 && user.role != ROLE_ADMIN {
         eprintln!("oauth_callback auth_error code=account_suspended");
         return redirect_302(format!("{origin}/#auth_error=account_suspended"));
@@ -3380,8 +3383,7 @@ async fn oauth_callback(
             Err(ApiError::TooManyRequests(msg, _)) if msg == "otp resend cooldown" => {}
             Err(_) => {
                 return redirect_302(
-                    "https://admin-nook.npcautomators.com/#auth_error=otp_send_failed"
-                        .to_string(),
+                    "https://admin-nook.npcautomators.com/#auth_error=otp_send_failed".to_string(),
                 );
             }
         }
@@ -3563,8 +3565,7 @@ async fn issue_admin_otp_inner(
         // Cumulative lockout + hourly issue cap, checked before the
         // previous code is invalidated so a refused issue leaves
         // the live code untouched.
-        if otp_cumulative_failures_conn(&mut tx, user_id, now).await?
-            >= OTP_CUMULATIVE_MAX_FAILURES
+        if otp_cumulative_failures_conn(&mut tx, user_id, now).await? >= OTP_CUMULATIVE_MAX_FAILURES
         {
             return Err(ApiError::TooManyRequests(
                 "otp locked after too many failed attempts".into(),
@@ -5283,7 +5284,11 @@ mod tests {
         .unwrap();
         for (store_id, owner, slug) in [
             ("store-delimg", created.user.id.as_str(), "delimg-store"),
-            ("store-delimg-other", other_id.as_str(), "delimg-other-store"),
+            (
+                "store-delimg-other",
+                other_id.as_str(),
+                "delimg-other-store",
+            ),
         ] {
             sqlx::query(
                 "INSERT INTO stores (id, owner_user_id, name, slug, status) VALUES (?, ?, ?, ?, 'active')",
@@ -5918,7 +5923,8 @@ mod tests {
     fn oauth_state_sign_verify_roundtrip() {
         let secret = "test-secret-at-least-32-chars-long!!";
         let now = 1_700_000_000;
-        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
+        let state =
+            sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
         assert!(verify_oauth_state(OAuthProvider::Google, &state, secret, now).is_ok());
         assert!(verify_oauth_state(
             OAuthProvider::Google,
@@ -5933,7 +5939,8 @@ mod tests {
     fn oauth_state_rejects_expired_tampered_wrong_provider_and_wrong_secret() {
         let secret = "test-secret-at-least-32-chars-long!!";
         let now = 1_700_000_000;
-        let state = sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
+        let state =
+            sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
         // Expired (at and past the 10-minute boundary).
         assert!(verify_oauth_state(
             OAuthProvider::Google,
@@ -6169,8 +6176,13 @@ mod tests {
         )
         .await
         .unwrap_err();
-        assert!(matches!(login_err, ApiError::Unauthorized(_)), "{login_err:?}");
-        assert!(email_is_verified(&state.pool, &registered.user.id).await.unwrap());
+        assert!(
+            matches!(login_err, ApiError::Unauthorized(_)),
+            "{login_err:?}"
+        );
+        assert!(email_is_verified(&state.pool, &registered.user.id)
+            .await
+            .unwrap());
         // The issued social JWT is the normal session token shape.
         let token = issue_token(&state, &created).unwrap();
         let claims = decode_token(&token, &state.jwt_secret).unwrap();
@@ -6315,7 +6327,14 @@ mod tests {
     fn oauth_state_return_to_admin_roundtrip() {
         let secret = "test-secret-at-least-32-chars-long!!";
         let now = 1_700_000_000;
-        let state = sign_oauth_state(OAuthProvider::Google, secret, now, Some("admin"), "test-nonce").unwrap();
+        let state = sign_oauth_state(
+            OAuthProvider::Google,
+            secret,
+            now,
+            Some("admin"),
+            "test-nonce",
+        )
+        .unwrap();
         assert_eq!(
             verify_oauth_state(OAuthProvider::Google, &state, secret, now)
                 .unwrap()
@@ -6336,7 +6355,8 @@ mod tests {
             FRONTEND_ORIGIN
         );
         assert_eq!(oauth_return_origin(None), FRONTEND_ORIGIN);
-        let plain = sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
+        let plain =
+            sign_oauth_state(OAuthProvider::Google, secret, now, None, "test-nonce").unwrap();
         assert_eq!(
             verify_oauth_state(OAuthProvider::Google, &plain, secret, now)
                 .unwrap()
@@ -6496,7 +6516,10 @@ mod tests {
         assert_eq!(admin_login_step(true, false, true), AdminLoginStep::Deny);
         assert_eq!(admin_login_step(true, false, false), AdminLoginStep::Deny);
         // Everyone else is never challenged.
-        assert_eq!(admin_login_step(false, true, true), AdminLoginStep::FullToken);
+        assert_eq!(
+            admin_login_step(false, true, true),
+            AdminLoginStep::FullToken
+        );
         assert_eq!(
             admin_login_step(false, false, false),
             AdminLoginStep::FullToken
@@ -6959,7 +6982,8 @@ mod tests {
             }),
         )
         .await
-        .map(|_| ()).is_err());
+        .map(|_| ())
+        .is_err());
         // A fresh social-only account CAN delete with no password.
         let social2 = find_or_create_social_user(
             &state,
@@ -7165,9 +7189,11 @@ mod tests {
             .unwrap();
         let code2 = mailer2.sent.lock().unwrap()[0].1.clone();
         let pending2 = sign_admin_otp_pending(&state, &admin, now + 100).unwrap();
-        assert!(admin_otp_verify_core(&state, &pending2, &code2, &allow, now + 101)
-            .await
-            .is_ok());
+        assert!(
+            admin_otp_verify_core(&state, &pending2, &code2, &allow, now + 101)
+                .await
+                .is_ok()
+        );
         assert!(admin_otp_resend_core(
             &state,
             &mailer2,
@@ -7177,9 +7203,11 @@ mod tests {
         )
         .await
         .is_err());
-        assert!(admin_otp_verify_core(&state, &pending2, &code2, &allow, now + 102)
-            .await
-            .is_err());
+        assert!(
+            admin_otp_verify_core(&state, &pending2, &code2, &allow, now + 102)
+                .await
+                .is_err()
+        );
     }
 
     // ---- P1-9 / P1-11 / P1-15 (security scan 2026-12-16) ----
@@ -7362,7 +7390,10 @@ mod tests {
             }),
         )
         .await;
-        assert!(matches!(replay, Err(ApiError::Unauthorized(_))), "{replay:?}");
+        assert!(
+            matches!(replay, Err(ApiError::Unauthorized(_))),
+            "{replay:?}"
+        );
         // Owner password login works; attacker FB login does not.
         let logged = login(
             state_arg(&state),
@@ -7390,7 +7421,9 @@ mod tests {
         let (state, _dir) = test_state().await;
         // New password registration: unverified, gate closed.
         let created = register_user(&state, "gate@nook.test", TEST_PASSWORD, "Gate").await;
-        assert!(!email_is_verified(&state.pool, &created.user.id).await.unwrap());
+        assert!(!email_is_verified(&state.pool, &created.user.id)
+            .await
+            .unwrap());
         assert!(
             crate::auth::require_email_verified(&state.pool, &created.user.id)
                 .await
@@ -7460,7 +7493,9 @@ mod tests {
             .execute(&state.pool)
             .await
             .unwrap();
-        assert!(!email_is_verified(&state.pool, &future.user.id).await.unwrap());
+        assert!(!email_is_verified(&state.pool, &future.user.id)
+            .await
+            .unwrap());
     }
 
     #[tokio::test]
@@ -7542,7 +7577,10 @@ mod tests {
         .fetch_one(&state.pool)
         .await
         .unwrap();
-        assert_eq!(fb_rows, 0, "FB identity must not survive a verify-confirm claim");
+        assert_eq!(
+            fb_rows, 0,
+            "FB identity must not survive a verify-confirm claim"
+        );
         let (owner, status, payout, slug): (Option<String>, String, Option<String>, String) =
             sqlx::query_as(
                 "SELECT owner_user_id, status, payout_account, slug FROM stores WHERE id = 'store-preclaim'",
@@ -7589,7 +7627,6 @@ mod tests {
         .is_ok());
     }
 
-
     #[tokio::test]
     async fn owner_verify_with_current_password_keeps_store_and_session() {
         // Fix-wave-2: a new password seller confirming the emailed
@@ -7597,9 +7634,10 @@ mod tests {
         // VERIFY — no claim cleanup, store/role/session survive,
         // and the email gate opens (KYC approval unblocked).
         let (state, _dir) = test_state().await;
-        let created =
-            register_user(&state, "ownerverify@nook.test", TEST_PASSWORD, "Seller").await;
-        assert!(!email_is_verified(&state.pool, &created.user.id).await.unwrap());
+        let created = register_user(&state, "ownerverify@nook.test", TEST_PASSWORD, "Seller").await;
+        assert!(!email_is_verified(&state.pool, &created.user.id)
+            .await
+            .unwrap());
         sqlx::query("UPDATE users SET role = 'seller' WHERE id = ?")
             .bind(&created.user.id)
             .execute(&state.pool)
@@ -7716,14 +7754,8 @@ mod tests {
             let wrong = if code == "000000" { "111111" } else { "000000" };
             let pending = sign_admin_otp_pending(&state, &admin, issued_at).unwrap();
             for i in 0..OTP_MAX_ATTEMPTS {
-                let _ = admin_otp_verify_core(
-                    &state,
-                    &pending,
-                    wrong,
-                    &allow,
-                    issued_at + 1 + i,
-                )
-                .await;
+                let _ =
+                    admin_otp_verify_core(&state, &pending, wrong, &allow, issued_at + 1 + i).await;
             }
         }
         let mailer = MockMailer::default();
@@ -7734,7 +7766,10 @@ mod tests {
             matches!(err, ApiError::TooManyRequests(..)),
             "cumulative lockout must refuse a fresh code: {err:?}"
         );
-        assert!(mailer.sent.lock().unwrap().is_empty(), "no mail burned while locked");
+        assert!(
+            mailer.sent.lock().unwrap().is_empty(),
+            "no mail burned while locked"
+        );
     }
 
     #[tokio::test]
@@ -7830,7 +7865,9 @@ mod tests {
         .unwrap();
         drop(conn);
         assert!(
-            admin_otp_pending_user(&state, &pending, &[], now).await.is_err(),
+            admin_otp_pending_user(&state, &pending, &[], now)
+                .await
+                .is_err(),
             "revoked admin pending token must be rejected"
         );
     }
@@ -7858,7 +7895,9 @@ mod tests {
         assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
         // Fail-closed extractor: a scope-less admin token is
         // rejected regardless of mailer configuration.
-        let admin = fetch_user_by_id(&state.pool, &created.user.id).await.unwrap();
+        let admin = fetch_user_by_id(&state.pool, &created.user.id)
+            .await
+            .unwrap();
         let token = issue_token(&state, &admin).unwrap();
         let req = Request::builder()
             .uri("/me")

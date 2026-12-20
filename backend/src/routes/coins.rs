@@ -268,7 +268,7 @@ pub(crate) async fn grant_delivery_coins(
     // P1-15 final gap: earn-credit requires a proven inbox for
     // new accounts (grandfathered pass). The order still
     // delivers; an unverified buyer simply earns no coins.
-    if !crate::auth::email_is_verified_conn(&mut **tx, user_id).await? {
+    if !crate::auth::email_is_verified_conn(tx, user_id).await? {
         return Ok(false);
     }
     // No delivery coins on seller-attested delivery: only a
@@ -331,7 +331,7 @@ pub(crate) async fn grant_review_coins(
     // P1-15 final gap: earn-credit requires a proven inbox for
     // new accounts (grandfathered pass). The review still posts;
     // an unverified author simply earns no coins.
-    if !crate::auth::email_is_verified_conn(&mut **tx, user_id).await? {
+    if !crate::auth::email_is_verified_conn(tx, user_id).await? {
         return Ok(false);
     }
     // Security scan 2026-12-16 P1-2 (wash trade): review coins only
@@ -598,11 +598,10 @@ async fn do_exchange_once(
     // must not mint an active coupon while OFF. Checked inside
     // the tx after the write-first insert; rollback un-mints it
     // and no coins move.
-    let coupons_on: Option<String> = sqlx::query_scalar(
-        "SELECT value FROM platform_settings WHERE key = 'coupons_enabled'",
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
+    let coupons_on: Option<String> =
+        sqlx::query_scalar("SELECT value FROM platform_settings WHERE key = 'coupons_enabled'")
+            .fetch_optional(&mut *tx)
+            .await?;
     if !matches!(coupons_on.as_deref(), Some("1") | Some("true")) {
         tx.rollback().await?;
         return Ok(ExchangeAttempt::Rejected(ApiError::Conflict(
@@ -1255,23 +1254,20 @@ mod tests {
     async fn exchange_blocked_while_coupons_off() {
         let (pool, _dir) = test_pool().await;
         seed_coins(&pool, 500).await;
-        sqlx::query(
-            "UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
+        sqlx::query("UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'")
+            .execute(&pool)
+            .await
+            .unwrap();
         let err = do_exchange(&pool, "u1", 100).await.unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
         // No coupon minted, no coins spent. (Migration 012 seeds
         // the two expired hero coupons, so count only EXCH- rows.)
         let coupons: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM product_coupons WHERE code LIKE 'EXCH-%'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(coupons, 0);
         assert_eq!(balance(&pool, "u1").await.unwrap(), 500);
     }
-
 }

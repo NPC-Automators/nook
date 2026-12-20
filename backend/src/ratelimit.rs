@@ -1130,8 +1130,7 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
             };
             if let Some(key) = key {
                 let limit = limits::ADMIN_WRITE_PER_MIN;
-                let check =
-                    lock_limiter().check_info(&key, limit, Duration::from_secs(60));
+                let check = lock_limiter().check_info(&key, limit, Duration::from_secs(60));
                 if !check.allowed {
                     return rate_limited_response(limit, &check);
                 }

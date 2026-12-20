@@ -433,7 +433,10 @@ where
             });
             let is_target = order_id.is_some_and(|oid| {
                 r.try_get::<String, _>("reason").ok().as_deref() == Some("redeem")
-                    && r.try_get::<Option<String>, _>("order_id").ok().flatten().as_deref()
+                    && r.try_get::<Option<String>, _>("order_id")
+                        .ok()
+                        .flatten()
+                        .as_deref()
                         == Some(oid)
             });
             let mut earliest: Option<String> = None;
@@ -444,7 +447,7 @@ where
                 let take = lots[i].0.min(spend);
                 if take > 0 {
                     if let Some(exp) = &lots[i].1 {
-                        if earliest.as_deref().map_or(true, |e| exp.as_str() < e) {
+                        if earliest.as_deref().is_none_or(|e| exp.as_str() < e) {
                             earliest = Some(exp.clone());
                         }
                     }
@@ -488,7 +491,7 @@ where
         let take = lots[i].0.min(spend);
         if take > 0 {
             if let Some(exp) = &lots[i].1 {
-                if earliest.as_deref().map_or(true, |e| exp.as_str() < e) {
+                if earliest.as_deref().is_none_or(|e| exp.as_str() < e) {
                     earliest = Some(exp.clone());
                 }
             }
@@ -1174,13 +1177,12 @@ async fn find_cart_line(
     // (backend phase, audit P2-1): the clamp is min(variant, product).
     let product_stock: i64 = r.try_get("stock")?;
     let stock: i64 = if let Some(v) = variant_id {
-        let vrow = sqlx::query(
-            "SELECT stock FROM product_variants WHERE id = ? AND product_id = ?",
-        )
-        .bind(v)
-        .bind(product_id)
-        .fetch_optional(&mut **tx)
-        .await?;
+        let vrow =
+            sqlx::query("SELECT stock FROM product_variants WHERE id = ? AND product_id = ?")
+                .bind(v)
+                .bind(product_id)
+                .fetch_optional(&mut **tx)
+                .await?;
         match vrow {
             Some(vr) => {
                 let variant_stock: i64 = vr.try_get("stock")?;
@@ -1260,12 +1262,11 @@ async fn update_cart_item_tx(
     )
     .await?;
     // Shared product pool: other variant lines hold part of it.
-    let product_stock: i64 =
-        sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
-            .bind(product_id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .unwrap_or(stock);
+    let product_stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
+        .bind(product_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .unwrap_or(stock);
     let stock = stock.min(
         shared_stock_allowance(
             &mut tx,

@@ -287,9 +287,7 @@ fn aff_coupon_shape_ok(row: &CouponRow) -> bool {
 /// of these AND has the synced shape — so a fake code, a store that
 /// never opted in, a suspended affiliate, or a cap-bypassing edit
 /// (percent/max_discount/is_select changed) all fail closed.
-async fn genuine_aff_coupon_keys(
-    pool: &SqlitePool,
-) -> Result<HashSet<(String, String, i64)>> {
+async fn genuine_aff_coupon_keys(pool: &SqlitePool) -> Result<HashSet<(String, String, i64)>> {
     let settings = sqlx::query(
         "SELECT s.store_id, s.discount_percent, st.slug \
          FROM affiliate_coupon_settings s \
@@ -851,7 +849,7 @@ async fn list_coupons(
         // only if this user collected it or it is bound to them.
         if is_aff_code(&row.code)
             && !collected_ids.contains(&row.id)
-            && owners.get(&row.id).map_or(true, |o| o != &auth.user_id)
+            && (owners.get(&row.id) != Some(&auth.user_id))
         {
             continue;
         }
@@ -859,7 +857,7 @@ async fn list_coupons(
         // list (user-bound coin coupons already paid for stay).
         if !platform_coupons_on
             && row.scope == "sitewide"
-            && owners.get(&row.id).map_or(true, |o| o != &auth.user_id)
+            && (owners.get(&row.id) != Some(&auth.user_id))
         {
             continue;
         }
@@ -1109,8 +1107,7 @@ async fn validate_many(
         coupons
             .into_iter()
             .filter(|c| {
-                c.scope != "sitewide"
-                    || owners.get(&c.id).is_some_and(|o| o == &auth.user_id)
+                c.scope != "sitewide" || owners.get(&c.id).is_some_and(|o| o == &auth.user_id)
             })
             .collect()
     };
@@ -2199,15 +2196,11 @@ mod tests {
             let auth = auth.clone();
             let items = items.clone();
             async move {
-                validate_coupon(
-                    State(state),
-                    auth,
-                    Json(ValidateRequest { code, items }),
-                )
-                .await
-                .unwrap()
-                .0
-                .data
+                validate_coupon(State(state), auth, Json(ValidateRequest { code, items }))
+                    .await
+                    .unwrap()
+                    .0
+                    .data
             }
         };
 
@@ -2249,7 +2242,10 @@ mod tests {
             .data;
         let codes: Vec<&str> = listed.iter().map(|c| c.code.as_str()).collect();
         assert!(codes.contains(&genuine.as_str()), "{codes:?}");
-        assert!(!codes.iter().any(|c| c.eq_ignore_ascii_case("AFF-SALE")), "{codes:?}");
+        assert!(
+            !codes.iter().any(|c| c.eq_ignore_ascii_case("AFF-SALE")),
+            "{codes:?}"
+        );
         assert!(
             !codes.iter().any(|c| c.eq_ignore_ascii_case("aff-abc123-x")),
             "{codes:?}"
@@ -2272,12 +2268,10 @@ mod tests {
         assert!(!validate(genuine.clone()).await.valid);
 
         // Seller disables the setting: genuine row no longer valid.
-        sqlx::query(
-            "UPDATE product_coupons SET max_discount = 200 WHERE id = 'c-aff-genuine'",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
+        sqlx::query("UPDATE product_coupons SET max_discount = 200 WHERE id = 'c-aff-genuine'")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "UPDATE affiliate_coupon_settings SET discount_percent = 0 WHERE store_id = 's1'",
         )
@@ -2290,12 +2284,10 @@ mod tests {
     async fn wallet_hides_platform_coupons_while_off() {
         let (pool, _dir) = test_pool().await;
         let (state, auth) = test_state(pool.clone());
-        sqlx::query(
-            "UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
+        sqlx::query("UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'")
+            .execute(&pool)
+            .await
+            .unwrap();
         let wallet = list_coupons(State(state.clone()), auth.clone(), Query(vec![]))
             .await
             .unwrap();
@@ -2308,5 +2300,4 @@ mod tests {
             .unwrap();
         assert!(public.data.is_empty());
     }
-
 }

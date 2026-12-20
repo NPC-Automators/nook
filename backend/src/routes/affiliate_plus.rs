@@ -199,10 +199,7 @@ async fn sync_store_coupons_tx(
 /// status changes + bulk approve (affiliate.rs) and self-healed
 /// on the affiliate's own plus read, so a status change made
 /// through any other path still converges.
-pub(crate) async fn sync_affiliate_coupons(
-    pool: &SqlitePool,
-    affiliate_id: &str,
-) -> Result<()> {
+pub(crate) async fn sync_affiliate_coupons(pool: &SqlitePool, affiliate_id: &str) -> Result<()> {
     let row = sqlx::query(
         "SELECT a.code, a.status, u.suspended_at \
          FROM affiliates a JOIN users u ON u.id = a.user_id \
@@ -216,9 +213,7 @@ pub(crate) async fn sync_affiliate_coupons(
     };
     let code: String = row.try_get("code")?;
     let status: String = row.try_get("status")?;
-    let suspended = row
-        .try_get::<Option<String>, _>("suspended_at")?
-        .is_some();
+    let suspended = row.try_get::<Option<String>, _>("suspended_at")?.is_some();
     let stores = sqlx::query(
         "SELECT s.store_id, s.discount_percent, st.slug \
          FROM affiliate_coupon_settings s \

@@ -57,8 +57,8 @@ use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
 use crate::auth::{
-    admin_override_state_conn, email_is_verified_conn, require_role,
-    set_admin_override_conn, AuthUser,
+    admin_override_state_conn, email_is_verified_conn, require_role, set_admin_override_conn,
+    AuthUser,
 };
 use crate::error::{ApiError, Result};
 use crate::models::seller::{allowed_transition, ORDER_STATUSES};
@@ -375,7 +375,15 @@ async fn audit_pool(
 ) -> Result<()> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     audit(
-        &mut tx, actor, action, target_type, target_id, before, after, ip, reason,
+        &mut tx,
+        actor,
+        action,
+        target_type,
+        target_id,
+        before,
+        after,
+        ip,
+        reason,
     )
     .await?;
     tx.commit().await?;
@@ -925,8 +933,14 @@ async fn patch_user_role(
                 "email verification required before admin promotion".into(),
             ));
         }
-        set_admin_override_conn(&mut tx, &email, repair_state, Some(&auth.user_id), Some(&why))
-            .await?;
+        set_admin_override_conn(
+            &mut tx,
+            &email,
+            repair_state,
+            Some(&auth.user_id),
+            Some(&why),
+        )
+        .await?;
         if new_role == "admin" {
             for role in ["admin", "buyer"] {
                 sqlx::query("INSERT OR IGNORE INTO user_roles (user_id, role) VALUES (?, ?)")
@@ -1376,9 +1390,8 @@ async fn get_product(
         }));
     }
     product["variants"] = json!(variants);
-    product["attribute_values"] = json!(
-        crate::product_ext::attribute_values_for_product(&state.pool, &id).await?
-    );
+    product["attribute_values"] =
+        json!(crate::product_ext::attribute_values_for_product(&state.pool, &id).await?);
     Ok(Json(ApiResponse::new(product)))
 }
 
@@ -1404,7 +1417,8 @@ async fn patch_product_status(
     ) {
         return Err(ApiError::BadRequest(
             "status must be active (approve/publish), draft (unpublish), \
-             pending_review or rejected".into(),
+             pending_review or rejected"
+                .into(),
         ));
     }
     let why = reason(&body.reason)?;
@@ -2668,8 +2682,7 @@ async fn patch_dispute(
         let goods: i64 = order.try_get("goods")?;
         let already: i64 = order.try_get("refund_total").unwrap_or(0);
         // FIX-WAVE-2 P1: replacement goods recovered count too.
-        let replacement =
-            super::orders::replacement_value_goods(&mut *tx, &order_id).await?;
+        let replacement = super::orders::replacement_value_goods(&mut *tx, &order_id).await?;
         let cap = (goods - already - replacement).max(0);
         if amount > cap {
             return Err(ApiError::BadRequest(format!(
@@ -3463,10 +3476,7 @@ const WITHDRAWAL_COLS: &str = "w.id, w.store_id, w.user_id, w.amount, w.method, 
 /// Prefer the migration-050 snapshot column over the audit-log
 /// snapshot when the column exists and is stamped. Pragma-checked
 /// so this compiles AND runs on a pre-050 DB (audit fallback).
-async fn apply_withdrawal_snapshot_column(
-    pool: &SqlitePool,
-    items: &mut [Value],
-) -> Result<()> {
+async fn apply_withdrawal_snapshot_column(pool: &SqlitePool, items: &mut [Value]) -> Result<()> {
     let has_col: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM pragma_table_info('seller_withdrawals') \
          WHERE name = 'payout_account'",
@@ -3502,8 +3512,7 @@ async fn apply_withdrawal_snapshot_column(
         if let Some(id) = item["id"].as_str() {
             if let Some(Some(account)) = by_id.get(id) {
                 item["payout_account"] = json!(account);
-                item["payout_account_masked"] =
-                    json!(mask_account(Some(account.clone())));
+                item["payout_account_masked"] = json!(mask_account(Some(account.clone())));
                 item["payout_account_source"] = json!("snapshot");
             }
         }
@@ -3640,8 +3649,7 @@ async fn patch_withdrawal(
     .fetch_optional(&state.pool)
     .await
     {
-        if let Ok(Some(owner)) =
-            super::notifications::store_owner_id(&state.pool, &store_id).await
+        if let Ok(Some(owner)) = super::notifications::store_owner_id(&state.pool, &store_id).await
         {
             let (key, title, body_text) = if next == "completed" {
                 (
@@ -3930,8 +3938,7 @@ async fn patch_coupon(
     if let Some(code) = body.code.as_deref().map(str::trim) {
         if is_aff_code(code) && !code.eq_ignore_ascii_case(&current_code) {
             return Err(ApiError::BadRequest(
-                "coupon codes starting with AFF- are reserved for affiliate coupons"
-                    .into(),
+                "coupon codes starting with AFF- are reserved for affiliate coupons".into(),
             ));
         }
     }
@@ -3949,9 +3956,7 @@ async fn patch_coupon(
             || body.max_discount.is_some_and(|v| Some(v) != cur_cap)
             || body.kind.as_deref().is_some_and(|k| k != cur_kind)
             || body.scope.as_deref().is_some_and(|k| k != cur_scope)
-            || body
-                .is_select
-                .is_some_and(|v| (v as i64) != cur_select)
+            || body.is_select.is_some_and(|v| (v as i64) != cur_select)
             || clean(&body.product_id).is_some()
             || clean(&body.store_id).is_some()
             || clean(&body.expires_at).is_some();
@@ -4152,12 +4157,11 @@ async fn list_reviews(
 /// hide/delete commits (slice_b4 owns the rating rule; the product
 /// rating above is already recomputed in-transaction).
 async fn recompute_store_rating_for_product(pool: &SqlitePool, product_id: &str) {
-    if let Ok(Some(store_id)) = sqlx::query_scalar::<_, String>(
-        "SELECT store_id FROM products WHERE id = ?",
-    )
-    .bind(product_id)
-    .fetch_optional(pool)
-    .await
+    if let Ok(Some(store_id)) =
+        sqlx::query_scalar::<_, String>("SELECT store_id FROM products WHERE id = ?")
+            .bind(product_id)
+            .fetch_optional(pool)
+            .await
     {
         let _ = super::slice_b4::recompute_store_rating(pool, &store_id).await;
     }
@@ -4590,23 +4594,15 @@ async fn put_settings(
         updates.push(("non_receipt_days", v.to_string()));
     }
     if let Some(v) = &body.qc_required {
-        let on = setting_bool(v).ok_or_else(|| {
-            ApiError::BadRequest("qc_required must be true or false".into())
-        })?;
+        let on = setting_bool(v)
+            .ok_or_else(|| ApiError::BadRequest("qc_required must be true or false".into()))?;
         updates.push(("qc_required", if on { "1".into() } else { "0".into() }));
-        updates.push((
-            "qc_auto_approve",
-            if on { "0".into() } else { "1".into() },
-        ));
+        updates.push(("qc_auto_approve", if on { "0".into() } else { "1".into() }));
     }
     if let Some(v) = &body.qc_auto_approve {
-        let on = setting_bool(v).ok_or_else(|| {
-            ApiError::BadRequest("qc_auto_approve must be true or false".into())
-        })?;
-        updates.push((
-            "qc_auto_approve",
-            if on { "1".into() } else { "0".into() },
-        ));
+        let on = setting_bool(v)
+            .ok_or_else(|| ApiError::BadRequest("qc_auto_approve must be true or false".into()))?;
+        updates.push(("qc_auto_approve", if on { "1".into() } else { "0".into() }));
         updates.push(("qc_required", if on { "0".into() } else { "1".into() }));
     }
     if updates.is_empty() {
@@ -5159,22 +5155,20 @@ async fn create_brand(
         .map(str::to_string);
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(store_id) = &owner_store_id {
-        let store_exists: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
-                .bind(store_id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let store_exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM stores WHERE id = ?")
+            .bind(store_id)
+            .fetch_one(&mut *tx)
+            .await?;
         if store_exists == 0 {
             return Err(ApiError::BadRequest(format!(
                 "owner_store_id '{store_id}' is not a store"
             )));
         }
     }
-    let existing_id: Option<String> =
-        sqlx::query_scalar("SELECT id FROM brands WHERE name = ?")
-            .bind(&name)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let existing_id: Option<String> = sqlx::query_scalar("SELECT id FROM brands WHERE name = ?")
+        .bind(&name)
+        .fetch_optional(&mut *tx)
+        .await?;
     let (id, created) = match existing_id {
         Some(id) => {
             // Already registered: only a verified/owner update is
@@ -5212,7 +5206,11 @@ async fn create_brand(
     audit(
         &mut tx,
         &auth.user_id,
-        if created { "brand.create" } else { "brand.update" },
+        if created {
+            "brand.create"
+        } else {
+            "brand.update"
+        },
         "brand",
         &id,
         None,
@@ -6172,8 +6170,7 @@ async fn broadcast_notification(
     let mut cursor = String::new();
     let mut scanned: i64 = 0;
     loop {
-        let page =
-            broadcast_recipient_page(&state.pool, &audience, &target_user, &cursor).await?;
+        let page = broadcast_recipient_page(&state.pool, &audience, &target_user, &cursor).await?;
         if page.is_empty() {
             break;
         }
@@ -6203,12 +6200,11 @@ async fn broadcast_notification(
     // real stored row count for this broadcast (resume-safe).
     let why = clean(&body.reason);
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let sent_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM notifications WHERE id LIKE ? || ':%'",
-    )
-    .bind(&broadcast_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let sent_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE id LIKE ? || ':%'")
+            .bind(&broadcast_id)
+            .fetch_one(&mut *tx)
+            .await?;
     sqlx::query(
         "UPDATE admin_broadcasts \
          SET status = 'sent', sent_count = ?, \
@@ -6369,10 +6365,7 @@ async fn create_backup(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(
-            &dest,
-            std::fs::Permissions::from_mode(0o600),
-        );
+        let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
     }
     let size = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
     // Audit-or-delete: a backup file must never exist without
@@ -7110,10 +7103,7 @@ async fn rule_affected_credit_orders(
     Ok(n)
 }
 
-fn require_rule_reason(
-    body: &SellerCommissionRuleBody,
-    affected: i64,
-) -> Result<()> {
+fn require_rule_reason(body: &SellerCommissionRuleBody, affected: i64) -> Result<()> {
     if affected > 0 && clean(&body.reason).is_none() && clean(&body.note).is_none() {
         return Err(ApiError::BadRequest(format!(
             "this rate change reprices {affected} legacy already-completed \
@@ -7228,12 +7218,10 @@ async fn update_seller_commission_rule(
     .bind(&id)
     .fetch_optional(&state.pool)
     .await?;
-    let mut affected =
-        rule_affected_credit_orders(&state.pool, &scope, &scope_id).await?;
+    let mut affected = rule_affected_credit_orders(&state.pool, &scope, &scope_id).await?;
     if let Some((old_scope, old_scope_id, _, _)) = &old {
         if old_scope != &scope || old_scope_id != &scope_id {
-            affected +=
-                rule_affected_credit_orders(&state.pool, old_scope, old_scope_id).await?;
+            affected += rule_affected_credit_orders(&state.pool, old_scope, old_scope_id).await?;
         }
     }
     require_rule_reason(&body, affected)?;
@@ -7448,12 +7436,16 @@ mod tests {
     /// net basis). Goods 1000, fee 50, net 950.
     async fn credit_ready_order(pool: &SqlitePool) {
         sqlx::query("UPDATE orders SET status = 'completed' WHERE id = 'order1'")
-            .execute(pool).await.unwrap();
+            .execute(pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO order_status_history (id, order_id, status) \
              VALUES ('hist-delivered', 'order1', 'delivered')",
         )
-        .execute(pool).await.unwrap();
+        .execute(pool)
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -7487,10 +7479,10 @@ mod tests {
         // order (before shipment: cancel or refund in full).
         // sold_counted = 1: the 2 units in `sold` were counted
         // (completed/legacy), so the refund must decrement it.
-        sqlx::query(
-            "UPDATE orders SET status = 'delivered', sold_counted = 1 WHERE id = 'order1'",
-        )
-        .execute(&state.pool).await.unwrap();
+        sqlx::query("UPDATE orders SET status = 'delivered', sold_counted = 1 WHERE id = 'order1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason, response_due_at) \
              VALUES ('disp1', 'order1', 'buyer1', 'store1', 'damaged', 'escalated', 'broken', datetime('now', '+5 days'))",
@@ -7524,13 +7516,16 @@ mod tests {
         // refund does NOT put goods back on the shelf — stock
         // stays 8, 1 unit parks in pending_restock_qty, and
         // `sold` drops by the refunded unit.
-        assert_eq!((stock, sold), (8, 1), "half refund parks 1 of 2 units pending");
-        let pending: i64 = sqlx::query_scalar(
-            "SELECT pending_restock_qty FROM order_items WHERE id = 'item1'",
-        )
-        .fetch_one(&state.pool)
-        .await
-        .unwrap();
+        assert_eq!(
+            (stock, sold),
+            (8, 1),
+            "half refund parks 1 of 2 units pending"
+        );
+        let pending: i64 =
+            sqlx::query_scalar("SELECT pending_restock_qty FROM order_items WHERE id = 'item1'")
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
         assert_eq!(pending, 1);
         let refund_total: i64 =
             sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = 'order1'")
@@ -7801,7 +7796,9 @@ mod tests {
         // Store destination changes AFTER the request: admin must
         // still see/pay the snapshot, not the current account.
         sqlx::query("UPDATE stores SET payout_account = '01999999999' WHERE id = 'store1'")
-            .execute(&state.pool).await.unwrap();
+            .execute(&state.pool)
+            .await
+            .unwrap();
         // 'approved' does not exist in the schema: honest 400.
         let err = patch_withdrawal(
             State(state.clone()),
@@ -7831,7 +7828,10 @@ mod tests {
         assert_eq!(out.0.data["status"], "completed");
         assert_eq!(out.0.data["money_moved"], false);
         assert_eq!(out.0.data["payout_account_masked"], "••••5678");
-        assert_eq!(out.0.data["payout_account"], "01712345678", "snapshot, not current store account");
+        assert_eq!(
+            out.0.data["payout_account"], "01712345678",
+            "snapshot, not current store account"
+        );
         assert_eq!(out.0.data["payout_account_source"], "snapshot");
         // Terminal now: a second transition 409s (no double payout).
         let err = patch_withdrawal(
@@ -7937,32 +7937,67 @@ mod tests {
         sqlx::query(
             "INSERT INTO seller_commission_rules (id, scope, scope_id, rate_bp, status) \
              VALUES ('cat-rule', 'category', 'tech', 300, 'active')",
-        ).execute(&state.pool).await.unwrap();
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
         sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'order1'")
-            .execute(&state.pool).await.unwrap();
+            .execute(&state.pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO order_status_history (id, order_id, status) \
              VALUES ('hist-delivered', 'order1', 'delivered')",
-        ).execute(&state.pool).await.unwrap();
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
         patch_order_status(
-            State(state.clone()), auth("admin1", "admin"), Path("order1".into()), None,
-            Json(StatusBody { status: "completed".into(), reason: Some("delivered ok".into()) }),
-        ).await.unwrap();
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("order1".into()),
+            None,
+            Json(StatusBody {
+                status: "completed".into(),
+                reason: Some("delivered ok".into()),
+            }),
+        )
+        .await
+        .unwrap();
         let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
             "SELECT seller_commission_bp, seller_commission_fee_taka \
              FROM orders WHERE id = 'order1'",
-        ).fetch_one(&state.pool).await.unwrap();
-        assert_eq!(snap, (Some(300), Some(30)), "category rule frozen at completion");
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            snap,
+            (Some(300), Some(30)),
+            "category rule frozen at completion"
+        );
 
         let settlements = |state: AppState| async move {
             finance_seller_settlements(
-                State(state), auth("admin1", "admin"),
+                State(state),
+                auth("admin1", "admin"),
                 Query(ListQuery {
-                    q: None, status: None, role: None, category: None,
-                    store_id: None, action: None, kyc: None, tier: None,
-                    from: None, to: None, page: 1, per_page: 20,
+                    q: None,
+                    status: None,
+                    role: None,
+                    category: None,
+                    store_id: None,
+                    action: None,
+                    kyc: None,
+                    tier: None,
+                    from: None,
+                    to: None,
+                    page: 1,
+                    per_page: 20,
                 }),
-            ).await.unwrap()
+            )
+            .await
+            .unwrap()
         };
         let out = settlements(state.clone()).await;
         assert_eq!(out.0.items[0]["commission"], 30);
@@ -7972,29 +8007,45 @@ mod tests {
         // Rate edits after completion: category 3% -> 20%,
         // global 5% -> 10%. Admin figures must not move.
         sqlx::query("UPDATE seller_commission_rules SET rate_bp = 2000 WHERE id = 'cat-rule'")
-            .execute(&state.pool).await.unwrap();
+            .execute(&state.pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO platform_settings (key, value) \
              VALUES ('seller_commission_percent', '10') \
              ON CONFLICT(key) DO UPDATE SET value = '10'",
-        ).execute(&state.pool).await.unwrap();
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
         let out = settlements(state.clone()).await;
-        assert_eq!(out.0.items[0]["commission"], 30, "edit must not reprice snapshot");
+        assert_eq!(
+            out.0.items[0]["commission"], 30,
+            "edit must not reprice snapshot"
+        );
         assert_eq!(out.0.items[0]["net"], 970);
         assert_eq!(out.0.items[0]["available"], 970);
         let fin = finance_summary(
-            State(state.clone()), auth("admin1", "admin"),
+            State(state.clone()),
+            auth("admin1", "admin"),
             Query(DaysQuery { days: Some(30) }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(fin.0.data["commission_revenue"], 30);
         // Stamp-once: re-stamping after the edit is a no-op.
         let mut tx = state.pool.begin().await.unwrap();
-        super::super::seller::stamp_commission_snapshot(&mut tx, "order1").await.unwrap();
+        super::super::seller::stamp_commission_snapshot(&mut tx, "order1")
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
             "SELECT seller_commission_bp, seller_commission_fee_taka \
              FROM orders WHERE id = 'order1'",
-        ).fetch_one(&state.pool).await.unwrap();
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
         assert_eq!(snap, (Some(300), Some(30)), "snapshot never overwritten");
     }
 
@@ -8651,10 +8702,14 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
-        let resp =
-            download_backup(State(state.clone()), auth("admin1", "admin"), Path(name), None)
-            .await
-            .unwrap();
+        let resp = download_backup(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(name),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
     }
     #[tokio::test]
@@ -9313,8 +9368,14 @@ mod tests {
         body.scope = Some("store".into());
         body.store_id = Some("store1".into());
         body.active = Some(true);
-        let err = create_coupon(State(state.clone()), auth("admin1", "admin"), None, Json(body))
-            .await.unwrap_err();
+        let err = create_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         // Synced AFF row: percent/cap patch refused, deactivate ok,
         // rename into AFF- refused.
@@ -9324,25 +9385,46 @@ mod tests {
              VALUES ('c-aff', 'store1', 'AFF-ABC-STOREONE-1234', 'percent', 5, 0, 0, \
                      'store', 200, 1, 0), \
                     ('c-plain', 'store1', 'PLAIN5', 'percent', 5, 0, 0, 'store', 200, 1, 0)",
-        ).execute(&state.pool).await.unwrap();
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
         let mut body = coupon_body();
         body.percent = Some(100);
         body.max_discount = Some(100000);
         let err = patch_coupon(
-            State(state.clone()), auth("admin1", "admin"), Path("c-aff".into()), None, Json(body),
-        ).await.unwrap_err();
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("c-aff".into()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
         let mut body = coupon_body();
         body.active = Some(false);
         let out = patch_coupon(
-            State(state.clone()), auth("admin1", "admin"), Path("c-aff".into()), None, Json(body),
-        ).await.unwrap();
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("c-aff".into()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap();
         assert_eq!(out.0.data["active"], false);
         let mut body = coupon_body();
         body.code = Some("AFF-NEW".into());
         let err = patch_coupon(
-            State(state.clone()), auth("admin1", "admin"), Path("c-plain".into()), None, Json(body),
-        ).await.unwrap_err();
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("c-plain".into()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
     }
 
@@ -9357,24 +9439,44 @@ mod tests {
             "INSERT INTO seller_withdrawals \
              (id, store_id, user_id, amount, method, status, reference) \
              VALUES ('wd-snap', 'store1', 'seller1', 100, 'bKash', 'pending', 'WD-S')",
-        ).execute(&state.pool).await.unwrap();
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
         sqlx::query(
             "INSERT INTO admin_audit_log \
              (id, actor_user_id, action, target_type, target_id, after_status) \
              VALUES ('a1', 'seller1', 'seller_withdrawal_request', \
                      'seller_withdrawal', 'wd-snap', \
                      '{\"method\":\"bKash\",\"account\":\"01712345678\",\"amount\":100}')",
-        ).execute(&state.pool).await.unwrap();
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
         sqlx::query("UPDATE stores SET payout_account = '01999999999' WHERE id = 'store1'")
-            .execute(&state.pool).await.unwrap();
+            .execute(&state.pool)
+            .await
+            .unwrap();
         let list = list_withdrawals(
-            State(state.clone()), auth("admin1", "admin"),
+            State(state.clone()),
+            auth("admin1", "admin"),
             Query(ListQuery {
-                q: None, status: None, role: None, category: None,
-                store_id: None, action: None, kyc: None, tier: None,
-                from: None, to: None, page: 1, per_page: 20,
+                q: None,
+                status: None,
+                role: None,
+                category: None,
+                store_id: None,
+                action: None,
+                kyc: None,
+                tier: None,
+                from: None,
+                to: None,
+                page: 1,
+                per_page: 20,
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(list.0.items[0]["payout_account"], "01712345678");
         assert_eq!(list.0.items[0]["payout_account_source"], "snapshot");
     }
@@ -9408,11 +9510,10 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
-        let role: String =
-            sqlx::query_scalar("SELECT role FROM users WHERE id = 'buyer9'")
-                .fetch_one(&state.pool)
-                .await
-                .unwrap();
+        let role: String = sqlx::query_scalar("SELECT role FROM users WHERE id = 'buyer9'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
         assert_eq!(role, "buyer");
 
         seed_store_product_order(&state.pool).await;
@@ -9451,5 +9552,4 @@ mod tests {
         .unwrap();
         assert_eq!(out.0.data["status"], "active");
     }
-
 }

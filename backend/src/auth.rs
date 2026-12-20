@@ -221,9 +221,9 @@ impl FromRequestParts<AppState> for AuthUser {
         let row = sqlx::query(
             "SELECT id, email, role, token_version, suspended_at FROM users WHERE id = ?",
         )
-            .bind(&claims.sub)
-            .fetch_optional(&state.pool)
-            .await?;
+        .bind(&claims.sub)
+        .fetch_optional(&state.pool)
+        .await?;
         match row {
             Some(row) => {
                 // B1-03: a token issued before the latest password change
@@ -466,12 +466,12 @@ pub async fn admin_override_state_conn(
     email: &str,
 ) -> Result<Option<String>, ApiError> {
     ensure_auth_security_schema_conn(conn).await?;
-    Ok(sqlx::query_scalar(
-        "SELECT state FROM admin_access_overrides WHERE email = ?",
+    Ok(
+        sqlx::query_scalar("SELECT state FROM admin_access_overrides WHERE email = ?")
+            .bind(email.trim().to_lowercase())
+            .fetch_optional(&mut *conn)
+            .await?,
     )
-    .bind(email.trim().to_lowercase())
-    .fetch_optional(&mut *conn)
-    .await?)
 }
 
 /// Write the admin-access override for an email (role-patch path).

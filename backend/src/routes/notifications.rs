@@ -830,9 +830,19 @@ mod tests {
         let send = |kind: &'static str, key: Option<&'static str>| {
             let pool = pool.clone();
             async move {
-                notify(&pool, "u1", kind, "T", "", None, Some("javascript:alert(1)"), key, &serde_json::json!({}))
-                    .await
-                    .unwrap();
+                notify(
+                    &pool,
+                    "u1",
+                    kind,
+                    "T",
+                    "",
+                    None,
+                    Some("javascript:alert(1)"),
+                    key,
+                    &serde_json::json!({}),
+                )
+                .await
+                .unwrap();
             }
         };
         send("order", Some("order_placed")).await; // muted
@@ -859,12 +869,32 @@ mod tests {
         .unwrap();
         assert!(targets.iter().all(|t| t.is_none()));
         // No prefs row (u2): defaults deliver, weekly stays off.
-        notify(&pool, "u2", "order", "T2", "", None, None, None, &serde_json::json!({}))
-            .await
-            .unwrap();
-        notify(&pool, "u2", "weekly_summary", "T3", "", None, None, None, &serde_json::json!({}))
-            .await
-            .unwrap();
+        notify(
+            &pool,
+            "u2",
+            "order",
+            "T2",
+            "",
+            None,
+            None,
+            None,
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
+        notify(
+            &pool,
+            "u2",
+            "weekly_summary",
+            "T3",
+            "",
+            None,
+            None,
+            None,
+            &serde_json::json!({}),
+        )
+        .await
+        .unwrap();
         let n: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM notifications WHERE user_id='u2' AND title IN ('T2','T3')",
         )
@@ -887,23 +917,47 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let state = AppState { pool: pool.clone(), jwt_secret: "test-secret".into() };
-        let admin = AuthUser { user_id: "u1".into(), email: "a@t".into(), role: "admin".into() };
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+        let admin = AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "admin".into(),
+        };
         // Dry run counts, deletes nothing.
-        let res = purge_notifications_admin(State(state.clone()), admin.clone(), Query(PurgeQuery { dry_run: Some(true) }))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let res = purge_notifications_admin(
+            State(state.clone()),
+            admin.clone(),
+            Query(PurgeQuery {
+                dry_run: Some(true),
+            }),
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
         assert_eq!((res.read_deleted, res.unread_deleted), (1, 1));
         // Non-admin is refused.
-        let buyer = AuthUser { user_id: "u1".into(), email: "a@t".into(), role: "buyer".into() };
-        assert!(purge_notifications_admin(State(state.clone()), buyer, Query(PurgeQuery { dry_run: None })).await.is_err());
-        let res = purge_notifications_admin(State(state), admin, Query(PurgeQuery { dry_run: None }))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let buyer = AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "buyer".into(),
+        };
+        assert!(purge_notifications_admin(
+            State(state.clone()),
+            buyer,
+            Query(PurgeQuery { dry_run: None })
+        )
+        .await
+        .is_err());
+        let res =
+            purge_notifications_admin(State(state), admin, Query(PurgeQuery { dry_run: None }))
+                .await
+                .unwrap()
+                .0
+                .data;
         assert_eq!((res.read_deleted, res.unread_deleted), (1, 1));
         let left: Vec<String> = sqlx::query_scalar(
             "SELECT id FROM notifications WHERE id LIKE '%-read' OR id LIKE '%-unread' ORDER BY id",

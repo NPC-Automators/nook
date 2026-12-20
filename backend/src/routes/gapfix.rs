@@ -31,7 +31,10 @@ use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/categories/:id/attributes", get(category_attributes))
+        .route(
+            "/api/v1/categories/:id/attributes",
+            get(category_attributes),
+        )
         .route(
             "/api/v1/admin/category-attributes",
             get(list_category_attributes)
@@ -67,14 +70,14 @@ fn seller(auth: &AuthUser) -> Result<()> {
 }
 
 async fn own_store_id(pool: &SqlitePool, auth: &AuthUser) -> Result<String> {
-    let id: Option<String> =
-        sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
-            .bind(&auth.user_id)
-            .fetch_optional(pool)
-            .await?;
+    let id: Option<String> = sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
+        .bind(&auth.user_id)
+        .fetch_optional(pool)
+        .await?;
     id.ok_or_else(|| ApiError::NotFound("store not found for this seller".into()))
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn audit(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     actor: &str,
@@ -200,7 +203,9 @@ fn bool_value(v: &Option<Value>, default: bool) -> bool {
         None => default,
         Some(Value::Bool(b)) => *b,
         Some(Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
-        Some(Value::String(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"),
+        Some(Value::String(s)) => {
+            matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+        }
         _ => default,
     }
 }
@@ -262,10 +267,7 @@ fn validate_attribute_body(body: &CategoryAttributeBody) -> Result<String> {
     Ok(input_type)
 }
 
-async fn fetch_attribute_view(
-    pool: &SqlitePool,
-    id: &str,
-) -> Result<CategoryAttributeView> {
+async fn fetch_attribute_view(pool: &SqlitePool, id: &str) -> Result<CategoryAttributeView> {
     let row = sqlx::query(
         "SELECT id, category_id, code, label_en, label_bn, input_type, \
                 required, filterable, searchable, unit, sort_order \
@@ -424,12 +426,22 @@ async fn create_category_attribute(
     .bind(&category_id)
     .bind(&code)
     .bind(body.label_en.trim())
-    .bind(body.label_bn.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        body.label_bn
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(&input_type)
     .bind(bool_value(&body.required, false))
     .bind(bool_value(&body.filterable, false))
     .bind(bool_value(&body.searchable, false))
-    .bind(body.unit.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        body.unit
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(body.sort_order.unwrap_or(0))
     .execute(&mut *tx)
     .await?;
@@ -497,12 +509,22 @@ async fn update_category_attribute_inner(
     .bind(&category_id)
     .bind(&code)
     .bind(body.label_en.trim())
-    .bind(body.label_bn.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        body.label_bn
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(&input_type)
     .bind(bool_value(&body.required, false))
     .bind(bool_value(&body.filterable, false))
     .bind(bool_value(&body.searchable, false))
-    .bind(body.unit.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        body.unit
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(body.sort_order.unwrap_or(0))
     .bind(id)
     .execute(&mut *tx)
@@ -787,9 +809,7 @@ fn validate_template_body(body: &ShippingTemplateBody) -> Result<()> {
     ] {
         if let Some(v) = value {
             if !(0..=100_000).contains(&v) {
-                return Err(ApiError::BadRequest(format!(
-                    "{label} must be 0-100000"
-                )));
+                return Err(ApiError::BadRequest(format!("{label} must be 0-100000")));
             }
         }
     }
@@ -829,14 +849,12 @@ fn template_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
 }
 
 async fn fetch_template(pool: &SqlitePool, store_id: &str, id: &str) -> Result<Value> {
-    let row = sqlx::query(
-        "SELECT * FROM shipping_templates WHERE id = ? AND store_id = ?",
-    )
-    .bind(id)
-    .bind(store_id)
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| ApiError::NotFound("shipping template not found".into()))?;
+    let row = sqlx::query("SELECT * FROM shipping_templates WHERE id = ? AND store_id = ?")
+        .bind(id)
+        .bind(store_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("shipping template not found".into()))?;
     template_json(&row)
 }
 
@@ -1013,9 +1031,11 @@ mod tests {
         assert!(!size["options"].as_array().unwrap().is_empty());
         assert!(attrs.iter().any(|a| a["code"] == "fabric"));
         // Unknown category 404s.
-        assert!(category_attributes(State(state.clone()), Path("nope".into()))
-            .await
-            .is_err());
+        assert!(
+            category_attributes(State(state.clone()), Path("nope".into()))
+                .await
+                .is_err()
+        );
         // Admin create -> update -> delete.
         let (_, created) = create_category_attribute(
             State(state.clone()),

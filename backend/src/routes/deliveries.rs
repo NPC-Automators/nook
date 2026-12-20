@@ -73,14 +73,8 @@ pub fn router() -> Router<AppState> {
             "/api/v1/rider/deliveries/:id/handover",
             post(accept_handover),
         )
-        .route(
-            "/api/v1/rider/deliveries/:id/current",
-            post(make_current),
-        )
-        .route(
-            "/api/v1/rider/deliveries/:id/location",
-            post(post_location),
-        )
+        .route("/api/v1/rider/deliveries/:id/current", post(make_current))
+        .route("/api/v1/rider/deliveries/:id/location", post(post_location))
         .route(
             "/api/v1/rider/deliveries/:id/complete",
             post(complete_delivery),
@@ -121,10 +115,7 @@ pub fn router() -> Router<AppState> {
             "/api/v1/admin/deliveries/:id/override-complete",
             post(admin_override_complete),
         )
-        .route(
-            "/api/v1/admin/deliveries/:id/timeline",
-            get(admin_timeline),
-        )
+        .route("/api/v1/admin/deliveries/:id/timeline", get(admin_timeline))
 }
 
 const HANDOVER_OTP_TTL_MS: i64 = 5 * 60 * 1000;
@@ -218,7 +209,11 @@ const DELIVERY_COLS: &str = "id, order_id, store_id, store_rider_id, \
     created_at_ms, updated_at_ms";
 
 fn delivery_cols_d() -> String {
-    DELIVERY_COLS.split(", ").map(|c| format!("d.{}", c.trim())).collect::<Vec<_>>().join(", ")
+    DELIVERY_COLS
+        .split(", ")
+        .map(|c| format!("d.{}", c.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
@@ -355,7 +350,11 @@ async fn insert_event(
     .bind(delivery_id)
     .bind(event_type)
     .bind(actor_user_id)
-    .bind(if ev.actor_type.is_empty() { "system" } else { ev.actor_type })
+    .bind(if ev.actor_type.is_empty() {
+        "system"
+    } else {
+        ev.actor_type
+    })
     .bind(ev.from_status)
     .bind(ev.to_status)
     .bind(ev.lat)
@@ -377,11 +376,10 @@ async fn insert_event(
 
 async fn own_store_id(pool: &SqlitePool, user: &AuthUser) -> Result<String> {
     require_role(user, &["seller", "admin"])?;
-    let id: Option<String> =
-        sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
-            .bind(&user.user_id)
-            .fetch_optional(pool)
-            .await?;
+    let id: Option<String> = sqlx::query_scalar("SELECT id FROM stores WHERE owner_user_id = ?")
+        .bind(&user.user_id)
+        .fetch_optional(pool)
+        .await?;
     id.ok_or_else(|| ApiError::NotFound("no store registered for this account".into()))
 }
 
@@ -419,8 +417,15 @@ async fn notify_best_effort(
     params: Value,
 ) {
     let _ = notify(
-        pool, user_id, "order", title, body, order_id, target_url,
-        Some(template_key), &params,
+        pool,
+        user_id,
+        "order",
+        title,
+        body,
+        order_id,
+        target_url,
+        Some(template_key),
+        &params,
     )
     .await;
 }
@@ -548,10 +553,15 @@ async fn invite_store_rider(
     let store_id = own_store_id(&state.pool, &auth).await?;
     let email = req.email.trim().to_lowercase();
     if !valid_email(&email) {
-        return Err(ApiError::BadRequest("a valid rider email is required".into()));
+        return Err(ApiError::BadRequest(
+            "a valid rider email is required".into(),
+        ));
     }
     if let Some(v) = req.vehicle_type.as_deref() {
-        if !matches!(v, "motorcycle" | "bicycle" | "car" | "van" | "walking" | "other") {
+        if !matches!(
+            v,
+            "motorcycle" | "bicycle" | "car" | "van" | "walking" | "other"
+        ) {
             return Err(ApiError::BadRequest("unknown vehicle_type".into()));
         }
     }
@@ -657,14 +667,21 @@ async fn invite_store_rider(
     }))))
 }
 
+#[allow(clippy::type_complexity)]
 async fn list_store_riders(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<Value>>> {
     let store_id = own_store_id(&state.pool, &auth).await?;
     let rows: Vec<(
-        String, Option<String>, String, String, Option<String>,
-        Option<String>, Option<String>, String,
+        String,
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
     )> = sqlx::query_as(
         "SELECT id, user_id, invited_email, display_name, phone, \
          vehicle_type, vehicle_number, status FROM store_riders \
@@ -675,12 +692,14 @@ async fn list_store_riders(
     .await?;
     let items: Vec<Value> = rows
         .into_iter()
-        .map(|(id, user_id, email, name, phone, vehicle, plate, status)| {
-            json!({"id": id, "user_id": user_id, "invited_email": email,
+        .map(
+            |(id, user_id, email, name, phone, vehicle, plate, status)| {
+                json!({"id": id, "user_id": user_id, "invited_email": email,
                    "display_name": name, "phone": phone,
                    "vehicle_type": vehicle, "vehicle_number": plate,
                    "status": status})
-        })
+            },
+        )
         .collect();
     Ok(Json(ApiResponse::new(json!({"items": items}))))
 }
@@ -710,7 +729,10 @@ async fn patch_store_rider(
         }
     }
     if let Some(v) = req.vehicle_type.as_deref() {
-        if !matches!(v, "motorcycle" | "bicycle" | "car" | "van" | "walking" | "other") {
+        if !matches!(
+            v,
+            "motorcycle" | "bicycle" | "car" | "van" | "walking" | "other"
+        ) {
             return Err(ApiError::BadRequest("unknown vehicle_type".into()));
         }
     }
@@ -725,7 +747,12 @@ async fn patch_store_rider(
          WHERE id = ? AND store_id = ? AND status != 'invited'",
     )
     .bind(req.status.as_deref())
-    .bind(req.display_name.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+    .bind(
+        req.display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    )
     .bind(req.phone.as_deref())
     .bind(req.vehicle_type.as_deref())
     .bind(req.vehicle_number.as_deref())
@@ -752,6 +779,7 @@ struct AssignDeliveryRequest {
     store_rider_id: String,
 }
 
+#[allow(clippy::type_complexity)]
 async fn assign_delivery(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -765,16 +793,27 @@ async fn assign_delivery(
 
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "assign-rider",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "assign-rider",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
         return Ok(Json(ApiResponse::new(prev)));
     }
     let order: Option<(
-        String, String, String, i64, Option<String>, Option<String>,
-        Option<String>, Option<String>, Option<String>,
+        String,
+        String,
+        String,
+        i64,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
     )> = sqlx::query_as(
         "SELECT user_id, order_number, status, total, payment_method, \
          recipient, phone, address, city FROM orders \
@@ -784,8 +823,17 @@ async fn assign_delivery(
     .bind(&store_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (buyer_id, order_number, order_status, total, payment_method,
-         recipient, phone, address, city) = order.ok_or_else(not_found)?;
+    let (
+        buyer_id,
+        order_number,
+        order_status,
+        total,
+        payment_method,
+        recipient,
+        phone,
+        address,
+        city,
+    ) = order.ok_or_else(not_found)?;
     if !matches!(order_status.as_str(), "confirmed" | "shipped") {
         return Err(ApiError::Conflict(format!(
             "order is {order_status}; a rider can only be assigned to a confirmed or shipped order"
@@ -919,31 +967,33 @@ async fn assign_delivery(
     Ok(Json(ApiResponse::new(view)))
 }
 
+#[allow(clippy::type_complexity)]
 async fn list_seller_deliveries(
     State(state): State<AppState>,
     auth: AuthUser,
 ) -> Result<Json<ApiResponse<Value>>> {
     let store_id = own_store_id(&state.pool, &auth).await?;
-    let rows: Vec<(String, String, String, i64, i64, String, String, String)> =
-        sqlx::query_as(
-            "SELECT d.id, d.order_id, d.status, d.is_current_stop, \
+    let rows: Vec<(String, String, String, i64, i64, String, String, String)> = sqlx::query_as(
+        "SELECT d.id, d.order_id, d.status, d.is_current_stop, \
              d.cod_expected_taka, o.order_number, sr.display_name, d.cod_status \
              FROM deliveries d \
              JOIN orders o ON o.id = d.order_id \
              JOIN store_riders sr ON sr.id = d.store_rider_id \
              WHERE d.store_id = ? ORDER BY d.created_at_ms DESC LIMIT 100",
-        )
-        .bind(&store_id)
-        .fetch_all(&state.pool)
-        .await?;
+    )
+    .bind(&store_id)
+    .fetch_all(&state.pool)
+    .await?;
     let items: Vec<Value> = rows
         .into_iter()
-        .map(|(id, order_id, status, current, cod, number, rider, cod_status)| {
-            json!({"id": id, "order_id": order_id, "order_number": number,
+        .map(
+            |(id, order_id, status, current, cod, number, rider, cod_status)| {
+                json!({"id": id, "order_id": order_id, "order_number": number,
                    "status": status, "is_current_stop": current == 1,
                    "cod_expected_taka": cod, "cod_amount_taka": cod,
                    "cod_status": cod_status, "rider_display_name": rider})
-        })
+            },
+        )
         .collect();
     Ok(Json(ApiResponse::new(json!({"items": items}))))
 }
@@ -956,7 +1006,9 @@ async fn generate_handover_otp(
     check_write_churn(&auth.user_id)?;
     let store_id = own_store_id(&state.pool, &auth).await?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if d.store_id != store_id {
         return Err(not_found());
     }
@@ -1002,14 +1054,20 @@ async fn confirm_return(
     let payload = json!({"delivery_id": id, "reason": req.reason});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "confirm-return",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "confirm-return",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
         return Ok(Json(ApiResponse::new(prev)));
     }
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if d.store_id != store_id {
         return Err(not_found());
     }
@@ -1065,20 +1123,28 @@ async fn cod_receipt(
 ) -> Result<Json<ApiResponse<Value>>> {
     check_write_churn(&auth.user_id)?;
     if req.amount_taka < 0 {
-        return Err(ApiError::BadRequest("amount_taka cannot be negative".into()));
+        return Err(ApiError::BadRequest(
+            "amount_taka cannot be negative".into(),
+        ));
     }
     let store_id = own_store_id(&state.pool, &auth).await?;
     let payload = json!({"delivery_id": id, "amount_taka": req.amount_taka});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "cod-receipt",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "cod-receipt",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
         return Ok(Json(ApiResponse::new(prev)));
     }
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if d.store_id != store_id {
         return Err(not_found());
     }
@@ -1089,7 +1155,11 @@ async fn cod_receipt(
     }
     let collected = d.cod_collected_taka.unwrap_or(0);
     let discrepancy = collected - req.amount_taka;
-    let cod_status = if discrepancy == 0 { "received" } else { "discrepancy" };
+    let cod_status = if discrepancy == 0 {
+        "received"
+    } else {
+        "discrepancy"
+    };
     let now = now_ms();
     sqlx::query(
         "UPDATE deliveries SET cod_received_taka = ?, cod_received_at_ms = ?, \
@@ -1155,14 +1225,15 @@ async fn rider_delivery(
     auth: &AuthUser,
     delivery_id: &str,
 ) -> Result<(DeliveryRow, String)> {
-    let d = fetch_delivery_tx(tx, delivery_id).await?.ok_or_else(not_found)?;
-    let membership: Option<(String, String)> = sqlx::query_as(
-        "SELECT id, status FROM store_riders WHERE id = ? AND user_id = ?",
-    )
-    .bind(&d.store_rider_id)
-    .bind(&auth.user_id)
-    .fetch_optional(&mut **tx)
-    .await?;
+    let d = fetch_delivery_tx(tx, delivery_id)
+        .await?
+        .ok_or_else(not_found)?;
+    let membership: Option<(String, String)> =
+        sqlx::query_as("SELECT id, status FROM store_riders WHERE id = ? AND user_id = ?")
+            .bind(&d.store_rider_id)
+            .bind(&auth.user_id)
+            .fetch_optional(&mut **tx)
+            .await?;
     let (_, status) = membership.ok_or_else(not_found)?;
     Ok((d, status))
 }
@@ -1249,13 +1320,12 @@ async fn list_rider_deliveries(
             .ok()
             .flatten()
             .map(|o| o.1);
-        let store_name: Option<String> =
-            sqlx::query_scalar("SELECT name FROM stores WHERE id = ?")
-                .bind(&d.store_id)
-                .fetch_optional(&state.pool)
-                .await
-                .ok()
-                .flatten();
+        let store_name: Option<String> = sqlx::query_scalar("SELECT name FROM stores WHERE id = ?")
+            .bind(&d.store_id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten();
         let mut view = delivery_view(d, order_number.as_deref());
         view["store_name"] = json!(store_name);
         // Session id only to the rider who owns the current stop.
@@ -1270,8 +1340,9 @@ async fn list_rider_deliveries(
             json!(d.pending_rider_user_id.as_deref() == Some(auth.user_id.as_str()));
         view["pending_transfer_from_me"] = json!(
             d.rider_user_id.as_deref() == Some(auth.user_id.as_str())
-            && d.pending_rider_user_id.is_some()
-            && d.transfer_release_confirmed_at_ms.is_none());
+                && d.pending_rider_user_id.is_some()
+                && d.transfer_release_confirmed_at_ms.is_none()
+        );
         deliveries.push(view);
     }
     let invitations: Vec<Value> = invitations
@@ -1310,8 +1381,12 @@ async fn accept_handover(
     let payload = json!({"delivery_id": id});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "handover",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "handover",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
@@ -1338,7 +1413,7 @@ async fn accept_handover(
             "too many wrong attempts; ask the seller to generate a new OTP".into(),
         ));
     }
-    if d.handover_otp_expires_at_ms.map_or(true, |e| e < now) {
+    if d.handover_otp_expires_at_ms.is_none_or(|e| e < now) {
         return Err(ApiError::Conflict(
             "handover OTP expired; ask the seller to generate a new one".into(),
         ));
@@ -1473,8 +1548,12 @@ async fn make_current(
     let payload = json!({"delivery_id": id});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "current",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "current",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
@@ -1482,7 +1561,10 @@ async fn make_current(
     }
     let (d, _) = rider_delivery(&mut tx, &auth, &id).await?;
     ensure_no_pending_transfer(&d)?;
-    if !matches!(d.status.as_str(), "in_custody" | "out_for_delivery" | "failed_attempt") {
+    if !matches!(
+        d.status.as_str(),
+        "in_custody" | "out_for_delivery" | "failed_attempt"
+    ) {
         return Err(ApiError::Conflict(
             "only a parcel in your custody can be the current stop".into(),
         ));
@@ -1586,9 +1668,7 @@ async fn post_location(
         return Err(ApiError::BadRequest("invalid accuracy_m".into()));
     }
     let now = now_ms();
-    if req.captured_at_ms > now + 5 * 60 * 1000
-        || req.captured_at_ms < now - 24 * 60 * 60 * 1000
-    {
+    if req.captured_at_ms > now + 5 * 60 * 1000 || req.captured_at_ms < now - 24 * 60 * 60 * 1000 {
         return Err(ApiError::BadRequest("captured_at_ms out of range".into()));
     }
     let quality = if accuracy <= 25.0 {
@@ -1640,7 +1720,7 @@ async fn post_location(
     // Sparse checkpoint evidence ~every 3 minutes.
     let checkpoint_due = d
         .last_checkpoint_at_ms
-        .map_or(true, |t| now - t >= CHECKPOINT_INTERVAL_MS);
+        .is_none_or(|t| now - t >= CHECKPOINT_INTERVAL_MS);
     if checkpoint_due {
         insert_event(
             &mut tx,
@@ -1687,7 +1767,9 @@ async fn complete_delivery(
     check_write_churn(&auth.user_id)?;
     if let Some(cod) = req.cod_collected_taka {
         if cod < 0 {
-            return Err(ApiError::BadRequest("cod_collected_taka cannot be negative".into()));
+            return Err(ApiError::BadRequest(
+                "cod_collected_taka cannot be negative".into(),
+            ));
         }
     }
     // Payload digest excludes the OTP value itself.
@@ -1698,8 +1780,12 @@ async fn complete_delivery(
                          "fallback": req.fallback_reason.is_some()});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "complete",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "complete",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
@@ -1712,13 +1798,14 @@ async fn complete_delivery(
             "only a delivery in your custody can be completed".into(),
         ));
     }
-    let buyer: Option<String> =
-        sqlx::query_scalar("SELECT user_id FROM orders WHERE id = ?")
-            .bind(&d.order_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    let buyer: Option<String> = sqlx::query_scalar("SELECT user_id FROM orders WHERE id = ?")
+        .bind(&d.order_id)
+        .fetch_optional(&mut *tx)
+        .await?;
     if buyer.as_deref() == Some(auth.user_id.as_str()) {
-        return Err(ApiError::Forbidden("you cannot deliver your own order".into()));
+        return Err(ApiError::Forbidden(
+            "you cannot deliver your own order".into(),
+        ));
     }
     let now = now_ms();
     let otp = req.otp.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -1734,7 +1821,7 @@ async fn complete_delivery(
                     "too many wrong code attempts; use the fallback with a reason".into(),
                 ));
             }
-            if d.buyer_otp_expires_at_ms.map_or(true, |e| e < now) {
+            if d.buyer_otp_expires_at_ms.is_none_or(|e| e < now) {
                 return Err(ApiError::Conflict(
                     "buyer code expired; ask the buyer to reopen tracking".into(),
                 ));
@@ -1822,7 +1909,6 @@ async fn complete_delivery(
             reason: req.fallback_reason.as_deref(),
             metadata: Some(json!({"cod_collected_taka": cod_collected})),
             idempotency: make_idem(&state, &headers, "complete", &payload, result.clone()),
-            ..Default::default()
         },
     )
     .await?;
@@ -1881,8 +1967,12 @@ async fn fail_delivery(
     let payload = json!({"delivery_id": id, "reason": reason});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "fail",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "fail",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
@@ -1952,9 +2042,15 @@ async fn fail_delivery(
             .flatten();
     if let Some(Some(owner_id)) = owner {
         let _ = notify(
-            &state.pool, &owner_id, "order", "Delivery attempt failed",
-            &format!("Reason: {reason}"), Some(&d.order_id),
-            Some("/seller-riders.html"), None, &json!({}),
+            &state.pool,
+            &owner_id,
+            "order",
+            "Delivery attempt failed",
+            &format!("Reason: {reason}"),
+            Some(&d.order_id),
+            Some("/seller-riders.html"),
+            None,
+            &json!({}),
         )
         .await;
     }
@@ -1972,8 +2068,12 @@ async fn start_return(
     let payload = json!({"delivery_id": id, "reason": req.reason});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "start-return",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "start-return",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
@@ -2030,13 +2130,19 @@ async fn cod_remittance(
 ) -> Result<Json<ApiResponse<Value>>> {
     check_write_churn(&auth.user_id)?;
     if req.amount_taka < 0 {
-        return Err(ApiError::BadRequest("amount_taka cannot be negative".into()));
+        return Err(ApiError::BadRequest(
+            "amount_taka cannot be negative".into(),
+        ));
     }
     let payload = json!({"delivery_id": id, "amount_taka": req.amount_taka});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "cod-remittance",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "cod-remittance",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
@@ -2102,32 +2208,62 @@ async fn release_transfer(
     let payload = json!({"delivery_id": id});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "release-transfer",
-        idem_key(&headers).as_deref(), &payload,
-    ).await? { return Ok(Json(ApiResponse::new(prev))); }
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "release-transfer",
+        idem_key(&headers).as_deref(),
+        &payload,
+    )
+    .await?
+    {
+        return Ok(Json(ApiResponse::new(prev)));
+    }
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if d.rider_user_id.as_deref() != Some(auth.user_id.as_str())
-        || d.pending_rider_user_id.is_none() {
+        || d.pending_rider_user_id.is_none()
+    {
         return Err(not_found());
     }
     let now = now_ms();
-    if d.transfer_expires_at_ms.map_or(true, |e| e < now) {
+    if d.transfer_expires_at_ms.is_none_or(|e| e < now) {
         return Err(ApiError::Conflict("transfer window expired".into()));
     }
-    sqlx::query("UPDATE deliveries SET transfer_release_confirmed_at_ms = ?, \
-        transfer_release_confirmed_by_user_id = ?, updated_at_ms = ? WHERE id = ?")
-        .bind(now).bind(&auth.user_id).bind(now).bind(&id)
-        .execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE deliveries SET transfer_release_confirmed_at_ms = ?, \
+        transfer_release_confirmed_by_user_id = ?, updated_at_ms = ? WHERE id = ?",
+    )
+    .bind(now)
+    .bind(&auth.user_id)
+    .bind(now)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
     let result = json!({"id": id, "release_confirmed": true});
-    insert_event(&mut tx, &id, "EMERGENCY_TRANSFER_RELEASED",
-        Some(&auth.user_id), Event {
+    insert_event(
+        &mut tx,
+        &id,
+        "EMERGENCY_TRANSFER_RELEASED",
+        Some(&auth.user_id),
+        Event {
             actor_type: "rider",
-            from_status: Some(&d.status), to_status: Some(&d.status),
+            from_status: Some(&d.status),
+            to_status: Some(&d.status),
             verification_method: Some("dual_confirm_release"),
             metadata: Some(json!({"pending_rider_user_id": d.pending_rider_user_id})),
-            idempotency: make_idem(&state, &headers, "release-transfer", &payload, result.clone()),
+            idempotency: make_idem(
+                &state,
+                &headers,
+                "release-transfer",
+                &payload,
+                result.clone(),
+            ),
             ..Default::default()
-        }).await?;
+        },
+    )
+    .await?;
     tx.commit().await?;
     Ok(Json(ApiResponse::new(result)))
 }
@@ -2144,22 +2280,33 @@ async fn accept_transfer(
     let payload = json!({"delivery_id": id});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "accept-transfer",
-        idem_key(&headers).as_deref(), &payload,
-    ).await? { return Ok(Json(ApiResponse::new(prev))); }
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "accept-transfer",
+        idem_key(&headers).as_deref(),
+        &payload,
+    )
+    .await?
+    {
+        return Ok(Json(ApiResponse::new(prev)));
+    }
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if d.pending_rider_user_id.as_deref() != Some(auth.user_id.as_str()) {
         return Err(not_found());
     }
     let now = now_ms();
-    if d.transfer_expires_at_ms.map_or(true, |e| e < now) {
+    if d.transfer_expires_at_ms.is_none_or(|e| e < now) {
         return Err(ApiError::Conflict("transfer window expired".into()));
     }
     let released = d.transfer_release_confirmed_at_ms.is_some();
     let exception = d.transfer_admin_exception_reason.is_some();
     if !released && !exception {
         return Err(ApiError::Conflict(
-            "outgoing rider has not confirmed release yet".into()));
+            "outgoing rider has not confirmed release yet".into(),
+        ));
     }
     let new_store_rider = d.pending_store_rider_id.clone().ok_or_else(not_found)?;
     sqlx::query(
@@ -2173,32 +2320,57 @@ async fn accept_transfer(
          transfer_expires_at_ms = NULL, pending_store_rider_id = NULL, \
          pending_rider_user_id = NULL, updated_at_ms = ? WHERE id = ?",
     )
-    .bind(&new_store_rider).bind(&auth.user_id).bind(now).bind(now).bind(&id)
-    .execute(&mut *tx).await?;
+    .bind(&new_store_rider)
+    .bind(&auth.user_id)
+    .bind(now)
+    .bind(now)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
     let result = json!({"id": id, "status": "in_custody", "is_current_stop": false});
-    insert_event(&mut tx, &id, "EMERGENCY_TRANSFER_COMPLETED",
-        Some(&auth.user_id), Event {
+    insert_event(
+        &mut tx,
+        &id,
+        "EMERGENCY_TRANSFER_COMPLETED",
+        Some(&auth.user_id),
+        Event {
             actor_type: "rider",
-            from_status: Some(&d.status), to_status: Some("in_custody"),
+            from_status: Some(&d.status),
+            to_status: Some("in_custody"),
             verification_method: Some(if exception && !released {
-                "admin_exception_dual_confirm" } else { "dual_confirm" }),
+                "admin_exception_dual_confirm"
+            } else {
+                "dual_confirm"
+            }),
             metadata: Some(json!({"previous_rider_user_id": d.rider_user_id,
                 "new_rider_user_id": auth.user_id,
                 "outgoing_release_confirmed": released,
                 "admin_exception": exception})),
-            idempotency: make_idem(&state, &headers, "accept-transfer", &payload, result.clone()),
+            idempotency: make_idem(
+                &state,
+                &headers,
+                "accept-transfer",
+                &payload,
+                result.clone(),
+            ),
             ..Default::default()
-        }).await?;
+        },
+    )
+    .await?;
     tx.commit().await?;
     if let Ok(Some((buyer_id, order_number, _))) = order_buyer(&state.pool, &d.order_id).await {
         let rider = rider_display_name(&state.pool, &new_store_rider).await;
-        notify_best_effort(&state.pool, &buyer_id,
+        notify_best_effort(
+            &state.pool,
+            &buyer_id,
             &format!("Your order {order_number} is on the way"),
             &format!("{rider} has received your parcel. Track the delivery live."),
             Some(&d.order_id),
             Some(&format!("/track.html?order={}", d.order_id)),
             "delivery_on_the_way",
-            json!({"rider": rider, "order_number": order_number})).await;
+            json!({"rider": rider, "order_number": order_number}),
+        )
+        .await;
     }
     Ok(Json(ApiResponse::new(result)))
 }
@@ -2216,7 +2388,8 @@ async fn buyer_latest_delivery(
         "SELECT {} FROM deliveries d \
          JOIN orders o ON o.id = d.order_id \
          WHERE d.order_id = ? AND o.user_id = ? \
-         ORDER BY d.created_at_ms DESC LIMIT 1", delivery_cols_d()
+         ORDER BY d.created_at_ms DESC LIMIT 1",
+        delivery_cols_d()
     ))
     .bind(order_id)
     .bind(&auth.user_id)
@@ -2225,11 +2398,12 @@ async fn buyer_latest_delivery(
     row.ok_or_else(not_found)
 }
 
+#[allow(clippy::type_complexity)]
 async fn tracking_view(state: &AppState, mut d: DeliveryRow) -> Result<Value> {
     let now = now_ms();
     let current = d.is_current_stop == 1 && d.status == "out_for_delivery";
     // Buyer OTP rotates on read after expiry while current stop.
-    if current && d.buyer_otp_expires_at_ms.map_or(true, |e| e < now) {
+    if current && d.buyer_otp_expires_at_ms.is_none_or(|e| e < now) {
         let nonce = new_id();
         sqlx::query(
             "UPDATE deliveries SET buyer_otp_nonce = ?, buyer_otp_attempts = 0, \
@@ -2241,26 +2415,26 @@ async fn tracking_view(state: &AppState, mut d: DeliveryRow) -> Result<Value> {
         .bind(&d.id)
         .execute(&state.pool)
         .await?;
-        d = fetch_delivery(&state.pool, &d.id).await?.ok_or_else(not_found)?;
+        d = fetch_delivery(&state.pool, &d.id)
+            .await?
+            .ok_or_else(not_found)?;
     }
     let (_, order_number, _) = order_buyer(&state.pool, &d.order_id)
         .await?
         .ok_or_else(not_found)?;
-    let rider: Option<(String, Option<String>, Option<String>, Option<String>)> =
-        sqlx::query_as(
-            "SELECT display_name, phone, vehicle_type, vehicle_number \
+    let rider: Option<(String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT display_name, phone, vehicle_type, vehicle_number \
              FROM store_riders WHERE id = ?",
-        )
-        .bind(&d.store_rider_id)
-        .fetch_optional(&state.pool)
-        .await?;
+    )
+    .bind(&d.store_rider_id)
+    .fetch_optional(&state.pool)
+    .await?;
     let (rider_name, rider_phone, vehicle, plate) =
         rider.unwrap_or_else(|| ("Rider".into(), None, None, None));
-    let store_name: Option<String> =
-        sqlx::query_scalar("SELECT name FROM stores WHERE id = ?")
-            .bind(&d.store_id)
-            .fetch_optional(&state.pool)
-            .await?;
+    let store_name: Option<String> = sqlx::query_scalar("SELECT name FROM stores WHERE id = ?")
+        .bind(&d.store_id)
+        .fetch_optional(&state.pool)
+        .await?;
 
     // THE privacy rule: coordinates only for the current-stop buyer.
     let (location, tracking_available, tracking_reason) = if current {
@@ -2362,14 +2536,20 @@ async fn buyer_receipt(
 ) -> Result<Json<ApiResponse<Value>>> {
     check_write_churn(&auth.user_id)?;
     if !matches!(req.action.as_str(), "confirm" | "dispute") {
-        return Err(ApiError::BadRequest("action must be confirm or dispute".into()));
+        return Err(ApiError::BadRequest(
+            "action must be confirm or dispute".into(),
+        ));
     }
     let payload = json!({"order_id": order_id, "action": req.action,
                          "reason": req.reason});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "receipt",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "receipt",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
@@ -2380,7 +2560,8 @@ async fn buyer_receipt(
             "SELECT {} FROM deliveries d \
              JOIN orders o ON o.id = d.order_id \
              WHERE d.order_id = ? AND o.user_id = ? \
-             ORDER BY d.created_at_ms DESC LIMIT 1", delivery_cols_d()
+             ORDER BY d.created_at_ms DESC LIMIT 1",
+            delivery_cols_d()
         ))
         .bind(&order_id)
         .bind(&auth.user_id)
@@ -2421,7 +2602,11 @@ async fn buyer_receipt(
     insert_event(
         &mut tx,
         &d.id,
-        if req.action == "confirm" { "BUYER_CONFIRMED" } else { "BUYER_DISPUTED" },
+        if req.action == "confirm" {
+            "BUYER_CONFIRMED"
+        } else {
+            "BUYER_DISPUTED"
+        },
         Some(&auth.user_id),
         Event {
             actor_type: "buyer",
@@ -2449,9 +2634,17 @@ async fn buyer_receipt(
                 .flatten();
         if let Some(Some(owner_id)) = owner {
             let _ = notify(
-                &state.pool, &owner_id, "order", "Buyer disputes delivery",
-                req.reason.as_deref().unwrap_or("Buyer reported non-receipt."),
-                Some(&d.order_id), Some("/seller-riders.html"), None, &json!({}),
+                &state.pool,
+                &owner_id,
+                "order",
+                "Buyer disputes delivery",
+                req.reason
+                    .as_deref()
+                    .unwrap_or("Buyer reported non-receipt."),
+                Some(&d.order_id),
+                Some("/seller-riders.html"),
+                None,
+                &json!({}),
             )
             .await;
         }
@@ -2489,11 +2682,16 @@ async fn emergency_transfer(
             "a transfer reason (max 500 chars) is required".into(),
         ));
     }
-    let exception_reason = req.exception_reason.as_deref()
-        .map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    let exception_reason = req
+        .exception_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_string);
     if req.outgoing_absent.unwrap_or(false) && exception_reason.is_none() {
         return Err(ApiError::BadRequest(
-            "exception_reason is required when outgoing rider is absent".into()));
+            "exception_reason is required when outgoing rider is absent".into(),
+        ));
     }
     let payload = json!({"delivery_id": id,
                          "store_rider_id": req.store_rider_id,
@@ -2501,14 +2699,20 @@ async fn emergency_transfer(
                          "outgoing_absent": req.outgoing_absent.unwrap_or(false)});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "emergency-transfer",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "emergency-transfer",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
         return Ok(Json(ApiResponse::new(prev)));
     }
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if !matches!(
         d.status.as_str(),
         "in_custody" | "out_for_delivery" | "failed_attempt"
@@ -2522,19 +2726,20 @@ async fn emergency_transfer(
             "an emergency transfer is already pending".into(),
         ));
     }
-    let new_rider: Option<(Option<String>, String)> = sqlx::query_as(
-        "SELECT user_id, status FROM store_riders WHERE id = ? AND store_id = ?",
-    )
-    .bind(&req.store_rider_id)
-    .bind(&d.store_id)
-    .fetch_optional(&mut *tx)
-    .await?;
+    let new_rider: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT user_id, status FROM store_riders WHERE id = ? AND store_id = ?")
+            .bind(&req.store_rider_id)
+            .bind(&d.store_id)
+            .fetch_optional(&mut *tx)
+            .await?;
     let (new_user_id, new_status) = new_rider.ok_or_else(not_found)?;
     if new_status != "active" || new_user_id.is_none() {
         return Err(ApiError::Conflict("receiving rider is not active".into()));
     }
     if new_user_id.as_deref() == d.rider_user_id.as_deref() {
-        return Err(ApiError::Conflict("receiving rider already has custody".into()));
+        return Err(ApiError::Conflict(
+            "receiving rider already has custody".into(),
+        ));
     }
     let expires = now_ms() + TRANSFER_TTL_MS;
     sqlx::query(
@@ -2548,7 +2753,10 @@ async fn emergency_transfer(
     )
     .bind(expires)
     .bind(if req.outgoing_absent.unwrap_or(false) {
-        exception_reason.as_deref() } else { None })
+        exception_reason.as_deref()
+    } else {
+        None
+    })
     .bind(&req.store_rider_id)
     .bind(new_user_id.as_deref())
     .bind(&auth.user_id)
@@ -2581,7 +2789,11 @@ async fn emergency_transfer(
                 "admin_exception": req.outgoing_absent.unwrap_or(false),
             })),
             idempotency: make_idem(
-                &state, &headers, "emergency-transfer", &payload, result.clone(),
+                &state,
+                &headers,
+                "emergency-transfer",
+                &payload,
+                result.clone(),
             ),
             ..Default::default()
         },
@@ -2599,9 +2811,13 @@ async fn cancel_emergency_transfer(
     require_role(&auth, &["admin"])?;
     check_write_churn(&auth.user_id)?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if d.pending_store_rider_id.is_none() {
-        return Err(ApiError::Conflict("no emergency transfer is pending".into()));
+        return Err(ApiError::Conflict(
+            "no emergency transfer is pending".into(),
+        ));
     }
     sqlx::query(
         "UPDATE deliveries SET transfer_expires_at_ms = NULL, \
@@ -2630,7 +2846,9 @@ async fn cancel_emergency_transfer(
     )
     .await?;
     tx.commit().await?;
-    Ok(Json(ApiResponse::new(json!({"id": id, "transfer_pending": false}))))
+    Ok(Json(ApiResponse::new(
+        json!({"id": id, "transfer_pending": false}),
+    )))
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -2656,26 +2874,37 @@ async fn admin_override_complete(
     }
     if let Some(cod) = req.cod_collected_taka {
         if cod < 0 {
-            return Err(ApiError::BadRequest("cod_collected_taka cannot be negative".into()));
+            return Err(ApiError::BadRequest(
+                "cod_collected_taka cannot be negative".into(),
+            ));
         }
     }
     let payload = json!({"delivery_id": id, "reason": reason,
                          "cod_collected_taka": req.cod_collected_taka});
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(prev) = check_idempotent(
-        &mut tx, &state, &auth.user_id, "override-complete",
-        idem_key(&headers).as_deref(), &payload,
+        &mut tx,
+        &state,
+        &auth.user_id,
+        "override-complete",
+        idem_key(&headers).as_deref(),
+        &payload,
     )
     .await?
     {
         return Ok(Json(ApiResponse::new(prev)));
     }
-    let d = fetch_delivery_tx(&mut tx, &id).await?.ok_or_else(not_found)?;
+    let d = fetch_delivery_tx(&mut tx, &id)
+        .await?
+        .ok_or_else(not_found)?;
     if !matches!(
         d.status.as_str(),
         "assigned" | "in_custody" | "out_for_delivery" | "failed_attempt"
     ) {
-        return Err(ApiError::Conflict(format!("delivery is already {}", d.status)));
+        return Err(ApiError::Conflict(format!(
+            "delivery is already {}",
+            d.status
+        )));
     }
     let now = now_ms();
     // Never manufacture COD: only an explicitly declared amount is
@@ -2696,13 +2925,15 @@ async fn admin_override_complete(
     .bind(cod_collected)
     .bind(cod_collected)
     .bind(now)
-    .bind(if d.cod_expected_taka == 0 && cod_collected.unwrap_or(0) == 0 {
-        "not_applicable"
-    } else if cod_collected.is_some() {
-        "collected"
-    } else {
-        "pending"
-    })
+    .bind(
+        if d.cod_expected_taka == 0 && cod_collected.unwrap_or(0) == 0 {
+            "not_applicable"
+        } else if cod_collected.is_some() {
+            "collected"
+        } else {
+            "pending"
+        },
+    )
     .bind(now)
     .bind(&id)
     .execute(&mut *tx)
@@ -2734,9 +2965,12 @@ async fn admin_override_complete(
             metadata: Some(json!({"cod_collected_taka": cod_collected,
                                   "settlement_held": true})),
             idempotency: make_idem(
-                &state, &headers, "override-complete", &payload, result.clone(),
+                &state,
+                &headers,
+                "override-complete",
+                &payload,
+                result.clone(),
             ),
-            ..Default::default()
         },
     )
     .await?;
@@ -2758,17 +2992,30 @@ async fn admin_override_complete(
     Ok(Json(ApiResponse::new(result)))
 }
 
+#[allow(clippy::type_complexity)]
 async fn admin_timeline(
     State(state): State<AppState>,
     auth: AuthUser,
     Path(id): Path<String>,
 ) -> Result<Json<ApiResponse<Value>>> {
     require_role(&auth, &["admin"])?;
-    let d = fetch_delivery(&state.pool, &id).await?.ok_or_else(not_found)?;
+    let d = fetch_delivery(&state.pool, &id)
+        .await?
+        .ok_or_else(not_found)?;
     let rows: Vec<(
-        i64, String, Option<String>, String, Option<String>, Option<String>,
-        Option<f64>, Option<f64>, Option<f64>, Option<String>,
-        Option<String>, Option<String>, i64,
+        i64,
+        String,
+        Option<String>,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<f64>,
+        Option<f64>,
+        Option<f64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        i64,
     )> = sqlx::query_as(
         "SELECT event_seq, event_type, actor_user_id, actor_type, \
          from_status, to_status, latitude, longitude, accuracy_m, \
@@ -2780,19 +3027,34 @@ async fn admin_timeline(
     .await?;
     let events: Vec<Value> = rows
         .into_iter()
-        .map(|(seq, kind, actor, actor_type, from, to, lat, lng, acc,
-              verification, reason, metadata, at)| {
-            json!({
-                "event_seq": seq, "event_type": kind,
-                "actor_user_id": actor, "actor_type": actor_type,
-                "from_status": from, "to_status": to, "latitude": lat,
-                "longitude": lng, "accuracy_m": acc,
-                "verification_method": verification, "reason": reason,
-                "metadata": metadata
-                    .and_then(|m| serde_json::from_str::<Value>(&m).ok()),
-                "event_at_ms": at,
-            })
-        })
+        .map(
+            |(
+                seq,
+                kind,
+                actor,
+                actor_type,
+                from,
+                to,
+                lat,
+                lng,
+                acc,
+                verification,
+                reason,
+                metadata,
+                at,
+            )| {
+                json!({
+                    "event_seq": seq, "event_type": kind,
+                    "actor_user_id": actor, "actor_type": actor_type,
+                    "from_status": from, "to_status": to, "latitude": lat,
+                    "longitude": lng, "accuracy_m": acc,
+                    "verification_method": verification, "reason": reason,
+                    "metadata": metadata
+                        .and_then(|m| serde_json::from_str::<Value>(&m).ok()),
+                    "event_at_ms": at,
+                })
+            },
+        )
         .collect();
     Ok(Json(ApiResponse::new(json!({
         "delivery": delivery_view(&d, None),
@@ -2816,14 +3078,30 @@ mod tests {
         }
     }
     fn auth(id: &str, email: &str, role: &str) -> AuthUser {
-        AuthUser { user_id: id.into(), email: email.into(), role: role.into() }
+        AuthUser {
+            user_id: id.into(),
+            email: email.into(),
+            role: role.into(),
+        }
     }
-    fn seller() -> AuthUser { auth("seller1", "seller@t.test", "seller") }
-    fn rider() -> AuthUser { auth("rider1", "rider@t.test", "buyer") }
-    fn rider2() -> AuthUser { auth("rider2", "rider2@t.test", "buyer") }
-    fn buyer1() -> AuthUser { auth("buyer1", "buyer1@t.test", "buyer") }
-    fn admin() -> AuthUser { auth("admin1", "admin@t.test", "admin") }
-    fn no_headers() -> HeaderMap { HeaderMap::new() }
+    fn seller() -> AuthUser {
+        auth("seller1", "seller@t.test", "seller")
+    }
+    fn rider() -> AuthUser {
+        auth("rider1", "rider@t.test", "buyer")
+    }
+    fn rider2() -> AuthUser {
+        auth("rider2", "rider2@t.test", "buyer")
+    }
+    fn buyer1() -> AuthUser {
+        auth("buyer1", "buyer1@t.test", "buyer")
+    }
+    fn admin() -> AuthUser {
+        auth("admin1", "admin@t.test", "admin")
+    }
+    fn no_headers() -> HeaderMap {
+        HeaderMap::new()
+    }
     fn idem_headers(key: &str) -> HeaderMap {
         let mut h = HeaderMap::new();
         h.insert("idempotency-key", key.parse().unwrap());
@@ -2847,14 +3125,21 @@ mod tests {
                 "INSERT INTO users (id, email, password_hash, name, role) \
                  VALUES (?, ?, 'x', ?, ?)",
             )
-            .bind(id).bind(email).bind(id).bind(role)
-            .execute(&pool).await.unwrap();
+            .bind(id)
+            .bind(email)
+            .bind(id)
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap();
         }
         sqlx::query(
             "INSERT INTO stores (id, owner_user_id, name, slug, status) \
              VALUES ('store1', 'seller1', 'Test Store', 'test-store', 'active')",
         )
-        .execute(&pool).await.unwrap();
+        .execute(&pool)
+        .await
+        .unwrap();
         for (oid, buyer, number, total) in [
             ("order1", "buyer1", "NK-1001", 1250),
             ("order2", "buyer2", "NK-1002", 800),
@@ -2865,27 +3150,41 @@ mod tests {
                  VALUES (?, ?, 'store1', ?, 'confirmed', ?, 'Buyer', '01', \
                          'House 1, Road 2', 'Dhaka', 'cod')",
             )
-            .bind(oid).bind(buyer).bind(number).bind(total)
-            .execute(&pool).await.unwrap();
+            .bind(oid)
+            .bind(buyer)
+            .bind(number)
+            .bind(total)
+            .execute(&pool)
+            .await
+            .unwrap();
         }
         (
-            AppState { pool, jwt_secret: "test-secret".into() },
+            AppState {
+                pool,
+                jwt_secret: "test-secret".into(),
+            },
             TestDir(dir),
         )
     }
 
     async fn add_rider(state: &AppState, email: &str, who: AuthUser) -> String {
         let res = invite_store_rider(
-            State(state.clone()), seller(),
+            State(state.clone()),
+            seller(),
             Json(InviteRiderRequest {
-                email: email.into(), display_name: Some("Rahim".into()),
+                email: email.into(),
+                display_name: Some("Rahim".into()),
                 phone: Some("01700000000".into()),
-                vehicle_type: Some("motorcycle".into()), vehicle_number: None,
+                vehicle_type: Some("motorcycle".into()),
+                vehicle_number: None,
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let id = res.0.data["id"].as_str().unwrap().to_string();
         accept_invitation(State(state.clone()), who, Path(id.clone()))
-            .await.unwrap();
+            .await
+            .unwrap();
         id
     }
 
@@ -2894,9 +3193,16 @@ mod tests {
         let mut ids = Vec::new();
         for oid in ["order1", "order2"] {
             let res = assign_delivery(
-                State(state.clone()), no_headers(), seller(), Path(oid.into()),
-                Json(AssignDeliveryRequest { store_rider_id: rider_id.clone() }),
-            ).await.unwrap();
+                State(state.clone()),
+                no_headers(),
+                seller(),
+                Path(oid.into()),
+                Json(AssignDeliveryRequest {
+                    store_rider_id: rider_id.clone(),
+                }),
+            )
+            .await
+            .unwrap();
             assert_eq!(res.0.data["status"], "assigned");
             ids.push(res.0.data["id"].as_str().unwrap().to_string());
         }
@@ -2904,27 +3210,42 @@ mod tests {
     }
 
     async fn handover(state: &AppState, delivery_id: &str) -> Value {
-        let res = generate_handover_otp(
-            State(state.clone()), seller(), Path(delivery_id.into()),
-        ).await.unwrap();
+        let res = generate_handover_otp(State(state.clone()), seller(), Path(delivery_id.into()))
+            .await
+            .unwrap();
         let otp = res.0.data["otp"].as_str().unwrap().to_string();
         accept_handover(
-            State(state.clone()), no_headers(), rider(),
+            State(state.clone()),
+            no_headers(),
+            rider(),
             Path(delivery_id.into()),
             Json(HandoverRequest {
-                otp, lat: Some(23.81), lng: Some(90.41),
+                otp,
+                lat: Some(23.81),
+                lng: Some(90.41),
                 accuracy_m: Some(12.0),
             }),
-        ).await.unwrap().0.data
+        )
+        .await
+        .unwrap()
+        .0
+        .data
     }
 
     async fn make_current_ok(state: &AppState, delivery_id: &str) -> String {
         let res = make_current(
-            State(state.clone()), no_headers(), rider(),
+            State(state.clone()),
+            no_headers(),
+            rider(),
             Path(delivery_id.into()),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["is_current_stop"], true);
-        res.0.data["tracking_session_id"].as_str().unwrap().to_string()
+        res.0.data["tracking_session_id"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 
     #[tokio::test]
@@ -2933,21 +3254,30 @@ mod tests {
         let (_rid, d1, d2) = assigned_pair(&state).await;
         // GPS before handover/current: rejected, nothing stored.
         let res = post_location(
-            State(state.clone()), rider(), Path(d1.clone()),
+            State(state.clone()),
+            rider(),
+            Path(d1.clone()),
             Json(LocationRequest {
-                lat: 23.81, lng: 90.41, accuracy_m: Some(10.0),
-                captured_at_ms: now_ms(), tracking_session_id: "x".into(),
+                lat: 23.81,
+                lng: 90.41,
+                accuracy_m: Some(10.0),
+                captured_at_ms: now_ms(),
+                tracking_session_id: "x".into(),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["accepted"], false);
 
         assert_eq!(handover(&state, &d1).await["status"], "in_custody");
         assert_eq!(handover(&state, &d2).await["status"], "in_custody");
 
         // Waiting buyer: no coords, no stop number.
-        let view = buyer_order_tracking(
-            State(state.clone()), buyer1(), Path("order1".into()),
-        ).await.unwrap().0.data;
+        let view = buyer_order_tracking(State(state.clone()), buyer1(), Path("order1".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
         assert_eq!(view["status"], "in_custody");
         assert!(view["location"].is_null());
         assert!(view.get("stop_position").is_none());
@@ -2957,27 +3287,43 @@ mod tests {
         let session = make_current_ok(&state, &d1).await;
         // Wrong session rejected.
         let res = post_location(
-            State(state.clone()), rider(), Path(d1.clone()),
+            State(state.clone()),
+            rider(),
+            Path(d1.clone()),
             Json(LocationRequest {
-                lat: 23.82, lng: 90.42, accuracy_m: Some(10.0),
-                captured_at_ms: now_ms(), tracking_session_id: "wrong".into(),
+                lat: 23.82,
+                lng: 90.42,
+                accuracy_m: Some(10.0),
+                captured_at_ms: now_ms(),
+                tracking_session_id: "wrong".into(),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["reason"], "session_mismatch");
         // Right session accepted; checkpoint event written.
         let res = post_location(
-            State(state.clone()), rider(), Path(d1.clone()),
+            State(state.clone()),
+            rider(),
+            Path(d1.clone()),
             Json(LocationRequest {
-                lat: 23.82, lng: 90.42, accuracy_m: Some(10.0),
-                captured_at_ms: now_ms(), tracking_session_id: session.clone(),
+                lat: 23.82,
+                lng: 90.42,
+                accuracy_m: Some(10.0),
+                captured_at_ms: now_ms(),
+                tracking_session_id: session.clone(),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["accepted"], true);
 
         // Current buyer sees coords + OTP; other buyer sees neither.
-        let view = buyer_order_tracking(
-            State(state.clone()), buyer1(), Path("order1".into()),
-        ).await.unwrap().0.data;
+        let view = buyer_order_tracking(State(state.clone()), buyer1(), Path("order1".into()))
+            .await
+            .unwrap()
+            .0
+            .data;
         assert_eq!(view["location"]["lat"], 23.82);
         let otp = view["buyer_otp"].as_str().unwrap().to_string();
         assert_eq!(otp.len(), 6);
@@ -2985,63 +3331,96 @@ mod tests {
             State(state.clone()),
             auth("buyer2", "buyer2@t.test", "buyer"),
             Path("order2".into()),
-        ).await.unwrap().0.data;
+        )
+        .await
+        .unwrap()
+        .0
+        .data;
         assert!(view2["location"].is_null());
         assert!(view2["buyer_otp"].is_null());
         // Foreign buyer: 404.
-        assert!(buyer_order_tracking(
-            State(state.clone()), buyer1(), Path("order2".into()),
-        ).await.is_err());
+        assert!(
+            buyer_order_tracking(State(state.clone()), buyer1(), Path("order2".into()),)
+                .await
+                .is_err()
+        );
 
         // Wrong buyer OTP: rejected attempt, still out_for_delivery.
         let wrong = if otp == "000000" { "111111" } else { "000000" };
         assert!(complete_delivery(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(CompleteRequest {
-                otp: Some(wrong.into()), fallback_reason: None,
+                otp: Some(wrong.into()),
+                fallback_reason: None,
                 cod_collected_taka: Some(1250),
             }),
-        ).await.is_err());
+        )
+        .await
+        .is_err());
         let d = fetch_delivery(&state.pool, &d1).await.unwrap().unwrap();
         assert_eq!(d.status, "out_for_delivery");
         assert_eq!(d.buyer_otp_attempts, 1);
 
         // Correct OTP completes; verification buyer_otp.
         let res = complete_delivery(
-            State(state.clone()), idem_headers("complete-1"), rider(),
+            State(state.clone()),
+            idem_headers("complete-1"),
+            rider(),
             Path(d1.clone()),
             Json(CompleteRequest {
-                otp: Some(otp), fallback_reason: None,
+                otp: Some(otp),
+                fallback_reason: None,
                 cod_collected_taka: Some(1250),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["delivery_verification"], "buyer_otp");
         // Idempotent retry returns previous result, no double event.
-        let events_before: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM delivery_events WHERE delivery_id = ?",
-        ).bind(&d1).fetch_one(&state.pool).await.unwrap();
+        let events_before: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM delivery_events WHERE delivery_id = ?")
+                .bind(&d1)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
         let retry = complete_delivery(
-            State(state.clone()), idem_headers("complete-1"), rider(),
+            State(state.clone()),
+            idem_headers("complete-1"),
+            rider(),
             Path(d1.clone()),
             Json(CompleteRequest {
-                otp: Some("999999".into()), fallback_reason: None,
+                otp: Some("999999".into()),
+                fallback_reason: None,
                 cod_collected_taka: Some(1250),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(retry.0.data["status"], "delivered");
-        let events_after: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM delivery_events WHERE delivery_id = ?",
-        ).bind(&d1).fetch_one(&state.pool).await.unwrap();
+        let events_after: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM delivery_events WHERE delivery_id = ?")
+                .bind(&d1)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
         assert_eq!(events_before, events_after);
         // Same key, different payload: 409.
         assert!(complete_delivery(
-            State(state.clone()), idem_headers("complete-1"), rider(),
+            State(state.clone()),
+            idem_headers("complete-1"),
+            rider(),
             Path(d1.clone()),
             Json(CompleteRequest {
-                otp: None, fallback_reason: Some("x".into()),
+                otp: None,
+                fallback_reason: Some("x".into()),
                 cod_collected_taka: Some(1),
             }),
-        ).await.is_err());
+        )
+        .await
+        .is_err());
     }
 
     #[tokio::test]
@@ -3053,65 +3432,125 @@ mod tests {
         make_current_ok(&state, &d1).await;
         // No OTP + no fallback reason: rejected.
         assert!(complete_delivery(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(CompleteRequest {
-                otp: None, fallback_reason: None,
+                otp: None,
+                fallback_reason: None,
                 cod_collected_taka: Some(1250),
             }),
-        ).await.is_err());
+        )
+        .await
+        .is_err());
         // Explicit fallback: rider_declared.
         let res = complete_delivery(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(CompleteRequest {
                 otp: None,
                 fallback_reason: Some("buyer phone off".into()),
                 cod_collected_taka: Some(1250),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["delivery_verification"], "rider_declared");
         // Buyer confirms later -> buyer_confirmed.
         buyer_receipt(
-            State(state.clone()), no_headers(), buyer1(),
+            State(state.clone()),
+            no_headers(),
+            buyer1(),
             Path("order1".into()),
-            Json(ReceiptRequest { action: "confirm".into(), reason: None }),
-        ).await.unwrap();
+            Json(ReceiptRequest {
+                action: "confirm".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
         let d = fetch_delivery(&state.pool, &d1).await.unwrap().unwrap();
         assert_eq!(d.delivery_verification.as_deref(), Some("buyer_confirmed"));
         // COD: remit short -> discrepancy; seller receives short.
         let res = cod_remittance(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
-            Json(CodAmountRequest { amount_taka: 1000, reason: None }),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
+            Json(CodAmountRequest {
+                amount_taka: 1000,
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["cod_status"], "discrepancy");
         let res = cod_receipt(
-            State(state.clone()), no_headers(), seller(), Path(d1.clone()),
-            Json(CodAmountRequest { amount_taka: 1000, reason: None }),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            seller(),
+            Path(d1.clone()),
+            Json(CodAmountRequest {
+                amount_taka: 1000,
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["cod_discrepancy_taka"], 250);
         assert_eq!(res.0.data["cod_status"], "discrepancy");
 
         // d2: fail -> retry current -> fail -> return -> confirm.
         make_current_ok(&state, &d2).await;
         fail_delivery(
-            State(state.clone()), no_headers(), rider(), Path(d2.clone()),
-            Json(FailRequest { reason: "buyer absent".into() }),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d2.clone()),
+            Json(FailRequest {
+                reason: "buyer absent".into(),
+            }),
+        )
+        .await
+        .unwrap();
         let d = fetch_delivery(&state.pool, &d2).await.unwrap().unwrap();
         assert_eq!(d.status, "failed_attempt");
         assert_eq!(d.is_current_stop, 0);
         make_current_ok(&state, &d2).await; // retry
         fail_delivery(
-            State(state.clone()), no_headers(), rider(), Path(d2.clone()),
-            Json(FailRequest { reason: "refused".into() }),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d2.clone()),
+            Json(FailRequest {
+                reason: "refused".into(),
+            }),
+        )
+        .await
+        .unwrap();
         start_return(
-            State(state.clone()), no_headers(), rider(), Path(d2.clone()),
-            Json(ReasonRequest { reason: Some("refused".into()) }),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d2.clone()),
+            Json(ReasonRequest {
+                reason: Some("refused".into()),
+            }),
+        )
+        .await
+        .unwrap();
         confirm_return(
-            State(state.clone()), no_headers(), seller(), Path(d2.clone()),
+            State(state.clone()),
+            no_headers(),
+            seller(),
+            Path(d2.clone()),
             Json(ReasonRequest { reason: None }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let d = fetch_delivery(&state.pool, &d2).await.unwrap().unwrap();
         assert_eq!(d.status, "returned");
         assert!(d.returned_at_ms.is_some());
@@ -3125,7 +3564,10 @@ mod tests {
         handover(&state, &d1).await;
         let session = make_current_ok(&state, &d1).await;
         let res = emergency_transfer(
-            State(state.clone()), no_headers(), admin(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            admin(),
+            Path(d1.clone()),
             Json(EmergencyTransferRequest {
                 store_rider_id: rider2_id.clone(),
                 reason: "bike broke".into(),
@@ -3133,37 +3575,75 @@ mod tests {
                 outgoing_absent: None,
                 exception_reason: None,
             }),
-        ).await.unwrap();
-        assert!(res.0.data.get("otp").is_none(), "admin must not receive OTP");
+        )
+        .await
+        .unwrap();
+        assert!(
+            res.0.data.get("otp").is_none(),
+            "admin must not receive OTP"
+        );
         // While pending: location + complete blocked.
         assert!(post_location(
-            State(state.clone()), rider(), Path(d1.clone()),
+            State(state.clone()),
+            rider(),
+            Path(d1.clone()),
             Json(LocationRequest {
-                lat: 23.82, lng: 90.42, accuracy_m: Some(10.0),
-                captured_at_ms: now_ms(), tracking_session_id: session,
+                lat: 23.82,
+                lng: 90.42,
+                accuracy_m: Some(10.0),
+                captured_at_ms: now_ms(),
+                tracking_session_id: session,
             }),
-        ).await.is_err());
+        )
+        .await
+        .is_err());
         assert!(complete_delivery(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(CompleteRequest {
-                otp: None, fallback_reason: Some("x".into()),
+                otp: None,
+                fallback_reason: Some("x".into()),
                 cod_collected_taka: Some(1250),
             }),
-        ).await.is_err());
+        )
+        .await
+        .is_err());
         // Incoming cannot accept before outgoing release.
         assert!(accept_transfer(
-            State(state.clone()), no_headers(), rider2(), Path(d1.clone()),
-        ).await.is_err());
+            State(state.clone()),
+            no_headers(),
+            rider2(),
+            Path(d1.clone()),
+        )
+        .await
+        .is_err());
         // Wrong rider cannot release; outgoing can.
         assert!(release_transfer(
-            State(state.clone()), no_headers(), rider2(), Path(d1.clone()),
-        ).await.is_err());
+            State(state.clone()),
+            no_headers(),
+            rider2(),
+            Path(d1.clone()),
+        )
+        .await
+        .is_err());
         release_transfer(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
+        )
+        .await
+        .unwrap();
         let res = accept_transfer(
-            State(state.clone()), no_headers(), rider2(), Path(d1.clone()),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            rider2(),
+            Path(d1.clone()),
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["status"], "in_custody");
         let d = fetch_delivery(&state.pool, &d1).await.unwrap().unwrap();
         assert_eq!(d.rider_user_id.as_deref(), Some("rider2"));
@@ -3172,9 +3652,16 @@ mod tests {
         assert!(d.buyer_otp_nonce.is_none());
         // Timeline ordered, contains transfer events.
         let tl = admin_timeline(State(state.clone()), admin(), Path(d1.clone()))
-            .await.unwrap().0.data;
-        let kinds: Vec<&str> = tl["events"].as_array().unwrap().iter()
-            .map(|e| e["event_type"].as_str().unwrap()).collect();
+            .await
+            .unwrap()
+            .0
+            .data;
+        let kinds: Vec<&str> = tl["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["event_type"].as_str().unwrap())
+            .collect();
         assert!(kinds.contains(&"EMERGENCY_TRANSFER_INITIATED"));
         assert!(kinds.contains(&"EMERGENCY_TRANSFER_COMPLETED"));
         assert!(kinds.contains(&"HANDOVER_VERIFIED"));
@@ -3184,60 +3671,103 @@ mod tests {
     async fn handover_otp_wrong_expired_single_use_and_guards() {
         let (state, _dir) = setup().await;
         let (_rid, d1, _d2) = assigned_pair(&state).await;
-        let res = generate_handover_otp(
-            State(state.clone()), seller(), Path(d1.clone()),
-        ).await.unwrap();
+        let res = generate_handover_otp(State(state.clone()), seller(), Path(d1.clone()))
+            .await
+            .unwrap();
         let otp = res.0.data["otp"].as_str().unwrap().to_string();
         // Expiry is 5 minutes (frozen), not 10.
         let ttl = res.0.data["expires_at_ms"].as_i64().unwrap() - now_ms();
         assert!(ttl <= HANDOVER_OTP_TTL_MS && ttl > HANDOVER_OTP_TTL_MS - 10_000);
         let wrong = if otp == "000000" { "111111" } else { "000000" };
         assert!(accept_handover(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(HandoverRequest {
-                otp: wrong.into(), lat: None, lng: None, accuracy_m: None,
+                otp: wrong.into(),
+                lat: None,
+                lng: None,
+                accuracy_m: None,
             }),
-        ).await.is_err());
-        // Expire it in DB: correct code now rejected.
-        sqlx::query(
-            "UPDATE deliveries SET handover_otp_expires_at_ms = ? WHERE id = ?",
         )
-        .bind(now_ms() - 1).bind(&d1)
-        .execute(&state.pool).await.unwrap();
+        .await
+        .is_err());
+        // Expire it in DB: correct code now rejected.
+        sqlx::query("UPDATE deliveries SET handover_otp_expires_at_ms = ? WHERE id = ?")
+            .bind(now_ms() - 1)
+            .bind(&d1)
+            .execute(&state.pool)
+            .await
+            .unwrap();
         assert!(accept_handover(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(HandoverRequest {
-                otp: otp.clone(), lat: None, lng: None, accuracy_m: None,
+                otp: otp.clone(),
+                lat: None,
+                lng: None,
+                accuracy_m: None,
             }),
-        ).await.is_err());
+        )
+        .await
+        .is_err());
         // Regenerate + accept once; second use rejected (status moved).
-        let res = generate_handover_otp(
-            State(state.clone()), seller(), Path(d1.clone()),
-        ).await.unwrap();
+        let res = generate_handover_otp(State(state.clone()), seller(), Path(d1.clone()))
+            .await
+            .unwrap();
         let otp2 = res.0.data["otp"].as_str().unwrap().to_string();
         accept_handover(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(HandoverRequest {
-                otp: otp2.clone(), lat: None, lng: None, accuracy_m: None,
+                otp: otp2.clone(),
+                lat: None,
+                lng: None,
+                accuracy_m: None,
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert!(accept_handover(
-            State(state.clone()), no_headers(), rider(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            rider(),
+            Path(d1.clone()),
             Json(HandoverRequest {
-                otp: otp2, lat: None, lng: None, accuracy_m: None,
+                otp: otp2,
+                lat: None,
+                lng: None,
+                accuracy_m: None,
             }),
-        ).await.is_err());
+        )
+        .await
+        .is_err());
         // PATCH rider suspend keeps custody.
         let riders = list_store_riders(State(state.clone()), seller())
-            .await.unwrap().0.data;
+            .await
+            .unwrap()
+            .0
+            .data;
         let rid = riders["items"][0]["id"].as_str().unwrap().to_string();
         patch_store_rider(
-            State(state.clone()), seller(), Path(rid),
+            State(state.clone()),
+            seller(),
+            Path(rid),
             Json(PatchRiderRequest {
-                status: Some("suspended".into()), display_name: None,
-                phone: None, vehicle_type: None, vehicle_number: None,
+                status: Some("suspended".into()),
+                display_name: None,
+                phone: None,
+                vehicle_type: None,
+                vehicle_number: None,
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let d = fetch_delivery(&state.pool, &d1).await.unwrap().unwrap();
         assert_eq!(d.status, "in_custody");
     }
@@ -3248,28 +3778,47 @@ mod tests {
         // Rider who is also buyer1 cannot take order1.
         let rid = add_rider(&state, "buyer1@t.test", buyer1()).await;
         assert!(assign_delivery(
-            State(state.clone()), no_headers(), seller(),
+            State(state.clone()),
+            no_headers(),
+            seller(),
             Path("order1".into()),
-            Json(AssignDeliveryRequest { store_rider_id: rid }),
-        ).await.is_err());
+            Json(AssignDeliveryRequest {
+                store_rider_id: rid
+            }),
+        )
+        .await
+        .is_err());
         let (_r, d1, _d2) = assigned_pair(&state).await;
         handover(&state, &d1).await;
         let res = admin_override_complete(
-            State(state.clone()), no_headers(), admin(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            admin(),
+            Path(d1.clone()),
             Json(OverrideRequest {
                 reason: "buyer unreachable, verified by phone".into(),
                 cod_collected_taka: Some(1250),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(res.0.data["delivery_verification"], "admin_resolved");
         assert_eq!(res.0.data["settlement_held"], true);
         // Override without declared COD must not manufacture it.
         let d2 = _d2.clone();
         handover(&state, &d2).await;
         admin_override_complete(
-            State(state.clone()), no_headers(), admin(), Path(d2.clone()),
-            Json(OverrideRequest { reason: "verified".into(), cod_collected_taka: None }),
-        ).await.unwrap();
+            State(state.clone()),
+            no_headers(),
+            admin(),
+            Path(d2.clone()),
+            Json(OverrideRequest {
+                reason: "verified".into(),
+                cod_collected_taka: None,
+            }),
+        )
+        .await
+        .unwrap();
         let d = fetch_delivery(&state.pool, &d2).await.unwrap().unwrap();
         assert_eq!(d.cod_collected_taka, None);
         assert_eq!(d.cod_status, "pending");
@@ -3284,24 +3833,46 @@ mod tests {
         handover(&state, &d1).await;
         // Exception without reason rejected.
         assert!(emergency_transfer(
-            State(state.clone()), no_headers(), admin(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            admin(),
+            Path(d1.clone()),
             Json(EmergencyTransferRequest {
-                store_rider_id: rider2_id.clone(), reason: "rider vanished".into(),
-                seller_approved: None, outgoing_absent: Some(true),
+                store_rider_id: rider2_id.clone(),
+                reason: "rider vanished".into(),
+                seller_approved: None,
+                outgoing_absent: Some(true),
                 exception_reason: None,
-            })).await.is_err());
+            })
+        )
+        .await
+        .is_err());
         let res = emergency_transfer(
-            State(state.clone()), no_headers(), admin(), Path(d1.clone()),
+            State(state.clone()),
+            no_headers(),
+            admin(),
+            Path(d1.clone()),
             Json(EmergencyTransferRequest {
-                store_rider_id: rider2_id, reason: "rider vanished".into(),
-                seller_approved: None, outgoing_absent: Some(true),
+                store_rider_id: rider2_id,
+                reason: "rider vanished".into(),
+                seller_approved: None,
+                outgoing_absent: Some(true),
                 exception_reason: Some("outgoing unreachable 2h, parcel at hub".into()),
-            })).await.unwrap();
+            }),
+        )
+        .await
+        .unwrap();
         assert!(res.0.data.get("otp").is_none());
         assert_eq!(res.0.data["admin_exception_recorded"], true);
         // Incoming can accept without outgoing release (exception recorded).
-        accept_transfer(State(state.clone()), no_headers(), rider2(), Path(d1.clone()))
-            .await.unwrap();
+        accept_transfer(
+            State(state.clone()),
+            no_headers(),
+            rider2(),
+            Path(d1.clone()),
+        )
+        .await
+        .unwrap();
         let d = fetch_delivery(&state.pool, &d1).await.unwrap().unwrap();
         assert_eq!(d.rider_user_id.as_deref(), Some("rider2"));
     }

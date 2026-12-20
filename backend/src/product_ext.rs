@@ -147,7 +147,9 @@ pub async fn unique_slug(
             return Ok(candidate);
         }
     }
-    Err(ApiError::Conflict("could not allocate a unique slug".into()))
+    Err(ApiError::Conflict(
+        "could not allocate a unique slug".into(),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +228,11 @@ pub async fn applicable_attributes(
             category_ids.push(sub.to_string());
         }
     }
-    let placeholders = category_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let placeholders = category_ids
+        .iter()
+        .map(|_| "?")
+        .collect::<Vec<_>>()
+        .join(",");
     let sql = format!(
         "SELECT id, category_id, code, label_en, label_bn, input_type, \
                 required, filterable, searchable, unit, sort_order \
@@ -386,15 +392,14 @@ pub async fn validate_attribute_values(
     let mut seen: Vec<String> = Vec::new();
     for input in inputs {
         let def = match (&input.attribute_id, &input.code) {
-            (Some(id), _) if !id.trim().is_empty() => defs
-                .iter()
-                .find(|d| d.id == id.trim())
-                .ok_or_else(|| {
+            (Some(id), _) if !id.trim().is_empty() => {
+                defs.iter().find(|d| d.id == id.trim()).ok_or_else(|| {
                     ApiError::BadRequest(format!(
                         "unknown attribute_id '{}' for category '{category}'",
                         id.trim()
                     ))
-                })?,
+                })?
+            }
             (_, Some(code)) if !code.trim().is_empty() => defs
                 .iter()
                 .find(|d| d.code.eq_ignore_ascii_case(code.trim()))
@@ -532,7 +537,11 @@ pub async fn attribute_values_for_products(
     if product_ids.is_empty() {
         return Ok(out);
     }
-    let placeholders = product_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let placeholders = product_ids
+        .iter()
+        .map(|_| "?")
+        .collect::<Vec<_>>()
+        .join(",");
     let sql = format!(
         "SELECT pav.product_id, pav.attribute_id, pav.value_text, \
                 ca.code, ca.label_en, ca.label_bn, ca.input_type, ca.unit \
@@ -596,7 +605,9 @@ pub fn template_shipping_fee(
         0
     } else {
         let extra_kg = ((weight_g.max(0) - 1000).max(0) + 999) / 1000;
-        base_fee.max(0).saturating_add(per_kg_fee.max(0).saturating_mul(extra_kg))
+        base_fee
+            .max(0)
+            .saturating_add(per_kg_fee.max(0).saturating_mul(extra_kg))
     };
     match method.trim().to_ascii_lowercase().as_str() {
         "express" => standard + 90,
@@ -721,7 +732,10 @@ mod tests {
 
     #[test]
     fn slugify_basics() {
-        assert_eq!(slugify("Men's Cotton T-Shirt (XL)"), "men-s-cotton-t-shirt-xl");
+        assert_eq!(
+            slugify("Men's Cotton T-Shirt (XL)"),
+            "men-s-cotton-t-shirt-xl"
+        );
         assert_eq!(slugify("শাড়ি"), "product");
         assert!(valid_slug("cotton-t-shirt-2"));
         assert!(!valid_slug("-bad"));
@@ -731,18 +745,45 @@ mod tests {
     #[test]
     fn template_fee_math() {
         // First kg in base, extra started kg charged.
-        assert_eq!(template_shipping_fee(60, 20, None, 500, 100, "standard", 1500), 60);
-        assert_eq!(template_shipping_fee(60, 20, None, 1000, 100, "standard", 1500), 60);
-        assert_eq!(template_shipping_fee(60, 20, None, 1001, 100, "standard", 1500), 80);
-        assert_eq!(template_shipping_fee(60, 20, None, 3500, 100, "standard", 1500), 120);
+        assert_eq!(
+            template_shipping_fee(60, 20, None, 500, 100, "standard", 1500),
+            60
+        );
+        assert_eq!(
+            template_shipping_fee(60, 20, None, 1000, 100, "standard", 1500),
+            60
+        );
+        assert_eq!(
+            template_shipping_fee(60, 20, None, 1001, 100, "standard", 1500),
+            80
+        );
+        assert_eq!(
+            template_shipping_fee(60, 20, None, 3500, 100, "standard", 1500),
+            120
+        );
         // Platform threshold frees standard when template has no free_over.
-        assert_eq!(template_shipping_fee(60, 20, None, 5000, 1500, "standard", 1500), 0);
+        assert_eq!(
+            template_shipping_fee(60, 20, None, 5000, 1500, "standard", 1500),
+            0
+        );
         // Template free_over governs when set (even above platform threshold).
-        assert_eq!(template_shipping_fee(60, 20, Some(3000), 500, 2000, "standard", 1500), 60);
-        assert_eq!(template_shipping_fee(60, 20, Some(3000), 500, 3000, "standard", 1500), 0);
+        assert_eq!(
+            template_shipping_fee(60, 20, Some(3000), 500, 2000, "standard", 1500),
+            60
+        );
+        assert_eq!(
+            template_shipping_fee(60, 20, Some(3000), 500, 3000, "standard", 1500),
+            0
+        );
         // Express = standard + 90, never free.
-        assert_eq!(template_shipping_fee(60, 20, None, 500, 5000, "express", 1500), 90);
-        assert_eq!(template_shipping_fee(60, 20, None, 500, 100, "economy", 1500), 60);
+        assert_eq!(
+            template_shipping_fee(60, 20, None, 500, 5000, "express", 1500),
+            90
+        );
+        assert_eq!(
+            template_shipping_fee(60, 20, None, 500, 100, "economy", 1500),
+            60
+        );
     }
 
     #[test]

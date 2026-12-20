@@ -39,12 +39,10 @@ pub async fn connect_and_migrate(database_url: &str) -> Result<SqlitePool, sqlx:
             .await?;
         let migrated = sqlx::migrate!("./migrations").run(&mut *conn).await;
         let checked = match &migrated {
-            Ok(()) => {
-                sqlx::query("PRAGMA foreign_key_check")
-                    .fetch_all(&mut *conn)
-                    .await
-                    .map(|rows| rows.len())
-            }
+            Ok(()) => sqlx::query("PRAGMA foreign_key_check")
+                .fetch_all(&mut *conn)
+                .await
+                .map(|rows| rows.len()),
             Err(_) => Ok(0),
         };
         // Always restore enforcement, even on failure.

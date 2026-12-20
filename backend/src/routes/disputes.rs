@@ -98,10 +98,7 @@ pub fn router() -> Router<AppState> {
         )
         // Seller/admin confirms returned goods are physically
         // back; only then does pending restock enter inventory.
-        .route(
-            "/api/v1/disputes/:id/goods-received",
-            post(goods_received),
-        )
+        .route("/api/v1/disputes/:id/goods-received", post(goods_received))
 }
 
 // ---------------------------------------------------------------------------
@@ -511,11 +508,11 @@ async fn fetch_dispute(pool: &SqlitePool, user_id: &str, id: &str) -> Result<Dis
 ///     FOREVER — one "we are checking" reply parked the dispute
 ///     indefinitely), or
 ///   * it has been unresolved for 10+ days regardless of replies.
-/// Escalation moves NO money; it only routes to mediation.
-/// Called on dispute reads and by the maintenance sweep.
-/// Returns the number escalated. Also closes open disputes whose
-/// order was cancelled (stuck-after-cancel sweep for rows that
-/// predate the cancel-path close in orders.rs).
+///     Escalation moves NO money; it only routes to mediation.
+///     Called on dispute reads and by the maintenance sweep.
+///     Returns the number escalated. Also closes open disputes whose
+///     order was cancelled (stuck-after-cancel sweep for rows that
+///     predate the cancel-path close in orders.rs).
 pub(crate) async fn escalate_overdue_disputes(pool: &SqlitePool) -> Result<u64> {
     // Close stuck disputes on cancelled orders first (cheap
     // indexed pre-check so reads do not take the writer lock).
@@ -975,7 +972,6 @@ async fn reject_counter_offer(
     let view = fetch_dispute(&state.pool, &auth.user_id, &id).await?;
     Ok(Json(ApiResponse::new(view)))
 }
-
 
 /// POST /api/v1/disputes/:id/goods-received — the SELLER (store
 /// owner) or an admin confirms returned goods are physically
@@ -1689,7 +1685,9 @@ mod tests {
         // P1-8: refunds need a delivered order (unshipped = full
         // refund + cancel only), so deliver o1 before accepting.
         sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'o1'")
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "UPDATE disputes SET counter_offer_amount = 40, counter_offer_by = 'seller', \
              counter_offer_status = 'pending' WHERE id = ?",
@@ -1778,7 +1776,9 @@ mod tests {
         // P1-8: refunds need a delivered order (unshipped = full
         // refund + cancel only), so deliver o1 before accepting.
         sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'o1'")
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "UPDATE disputes SET counter_offer_amount = 40, counter_offer_by = 'seller', \
              counter_offer_status = 'pending' WHERE id = ?",
@@ -2146,13 +2146,12 @@ mod tests {
         // re-arms awaiting_goods with goods_received_at cleared,
         // and its goods-received restocks the last unit.
         let d2 = refund_via_offer(50).await;
-        let (rs, received_at): (Option<String>, Option<String>) = sqlx::query_as(
-            "SELECT return_state, goods_received_at FROM disputes WHERE id = ?",
-        )
-        .bind(&d2)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let (rs, received_at): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT return_state, goods_received_at FROM disputes WHERE id = ?")
+                .bind(&d2)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(rs.as_deref(), Some("awaiting_goods"));
         assert!(received_at.is_none());
         let received = goods_received(State(state.clone()), seller.clone(), Path(d2))
@@ -2242,9 +2241,13 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        let received = goods_received(State(state.clone()), seller.clone(), Path(dispute_id.clone()))
-            .await
-            .unwrap();
+        let received = goods_received(
+            State(state.clone()),
+            seller.clone(),
+            Path(dispute_id.clone()),
+        )
+        .await
+        .unwrap();
         assert_eq!(received.data["restocked_units"], 2);
         let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = 'p1'")
             .fetch_one(&pool)

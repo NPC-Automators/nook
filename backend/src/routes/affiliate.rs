@@ -201,8 +201,8 @@ async fn require_affiliate(pool: &SqlitePool, user_id: &str) -> Result<String> {
 ///   like revoking a token / deactivating a link stay allowed so a
 ///   banned actor can still switch their own things OFF),
 /// * approved: full surface.
-/// A suspended USER is refused here too (the JWT extractor already
-/// blocks non-admins; this keeps the gate true for every caller).
+///   A suspended USER is refused here too (the JWT extractor already
+///   blocks non-admins; this keeps the gate true for every caller).
 pub(crate) async fn affiliate_id_status(
     pool: &SqlitePool,
     user_id: &str,
@@ -1126,10 +1126,7 @@ async fn track_link(
         // alone no longer mints a fresh unique visitor / bypasses
         // the duplicate window (click-fraud P2). Hash only, no raw
         // IP/UA is stored.
-        fingerprint_hash: visitor_hash(&format!(
-            "{client}|{}",
-            user_agent.to_ascii_lowercase()
-        )),
+        fingerprint_hash: visitor_hash(&format!("{client}|{}", user_agent.to_ascii_lowercase())),
         referer,
         utm_source: clean(&query.utm_source),
         utm_medium: clean(&query.utm_medium),
@@ -2323,9 +2320,7 @@ async fn load_settings(pool: &SqlitePool) -> Settings {
             demo_payout_method: row
                 .try_get("demo_payout_method")
                 .unwrap_or_else(|_| "bkash".into()),
-            referral_commission_percent: row
-                .try_get("referral_commission_percent")
-                .unwrap_or(None),
+            referral_commission_percent: row.try_get("referral_commission_percent").unwrap_or(None),
             is_demo: true,
         },
         _ => Settings::default(),
@@ -2674,8 +2669,7 @@ async fn create_event(
 /// click always overwrites, so server credit matches the cookie.
 /// Click-less attributions are never persisted (P1 #4).
 async fn persist_ref_attribution(pool: &SqlitePool, attribution: &Attribution) -> Result<()> {
-    let (Some(visitor_hash), Some(click_id)) =
-        (&attribution.visitor_hash, &attribution.click_id)
+    let (Some(visitor_hash), Some(click_id)) = (&attribution.visitor_hash, &attribution.click_id)
     else {
         return Ok(());
     };
@@ -2938,9 +2932,11 @@ pub(crate) async fn attribution_promoted_store(
     .fetch_optional(pool)
     .await?;
     Ok(match row {
-        Some(r) => r
-            .try_get::<Option<String>, _>("store_id")?
-            .or_else(|| r.try_get::<Option<String>, _>("product_store_id").ok().flatten()),
+        Some(r) => r.try_get::<Option<String>, _>("store_id")?.or_else(|| {
+            r.try_get::<Option<String>, _>("product_store_id")
+                .ok()
+                .flatten()
+        }),
         None => None,
     })
 }
@@ -3033,13 +3029,12 @@ async fn attribute_order(
                 return Ok(());
             }
         } else {
-            let link_category: Option<String> = sqlx::query_scalar(
-                "SELECT category_id FROM affiliate_links WHERE id = ?",
-            )
-            .bind(link_id)
-            .fetch_optional(pool)
-            .await?
-            .flatten();
+            let link_category: Option<String> =
+                sqlx::query_scalar("SELECT category_id FROM affiliate_links WHERE id = ?")
+                    .bind(link_id)
+                    .fetch_optional(pool)
+                    .await?
+                    .flatten();
             if let Some(cat) = link_category {
                 let in_category = items.iter().any(|item| {
                     item.try_get::<Option<String>, _>("category_id")
@@ -3321,13 +3316,11 @@ async fn attribute_order(
             .bind(&order_number)
             .execute(&mut *tx)
             .await?;
-            sqlx::query(
-                "UPDATE affiliates SET commissions = commissions + ? WHERE id = ?",
-            )
-            .bind(amount)
-            .bind(referrer_id)
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("UPDATE affiliates SET commissions = commissions + ? WHERE id = ?")
+                .bind(amount)
+                .bind(referrer_id)
+                .execute(&mut *tx)
+                .await?;
         }
     }
     sqlx::query(
@@ -3442,13 +3435,12 @@ async fn notify_affiliate(
     body: &str,
     amount: i64,
 ) {
-    let user_id: Option<String> =
-        sqlx::query_scalar("SELECT user_id FROM affiliates WHERE id = ?")
-            .bind(affiliate_id)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten();
+    let user_id: Option<String> = sqlx::query_scalar("SELECT user_id FROM affiliates WHERE id = ?")
+        .bind(affiliate_id)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
     if let Some(user_id) = user_id {
         let kind = if template_key.starts_with("payout") {
             "payout"
@@ -4407,9 +4399,7 @@ async fn admin_patch_affiliate(
     // deactivates them. Best-effort after commit, self-healed on
     // the affiliate's next plus read.
     if obj.get("status").is_some() {
-        if let Err(e) =
-            super::affiliate_plus::sync_affiliate_coupons(&state.pool, &id).await
-        {
+        if let Err(e) = super::affiliate_plus::sync_affiliate_coupons(&state.pool, &id).await {
             tracing::error!(error = %e, "affiliate coupon sync failed");
         }
     }
@@ -4500,9 +4490,7 @@ async fn admin_put_settings(
             settings.referral_commission_percent = None;
         } else {
             let n = v.as_f64().ok_or_else(|| {
-                ApiError::BadRequest(
-                    "referral_commission_percent must be a number or null".into(),
-                )
+                ApiError::BadRequest("referral_commission_percent must be a number or null".into())
             })?;
             if !(0.0..=100.0).contains(&n) {
                 return Err(ApiError::BadRequest(
@@ -5623,11 +5611,7 @@ fn normalize_bd_mobile(raw: &str) -> Option<String> {
         digits
     };
     let b = local.as_bytes();
-    if local.len() == 11
-        && b[0] == b'0'
-        && b[1] == b'1'
-        && (b'3'..=b'9').contains(&b[2])
-    {
+    if local.len() == 11 && b[0] == b'0' && b[1] == b'1' && (b'3'..=b'9').contains(&b[2]) {
         Some(local)
     } else {
         None
@@ -5677,8 +5661,7 @@ async fn submit_kyc(
     }
     let phone = normalize_bd_mobile(&body.phone).ok_or_else(|| {
         ApiError::BadRequest(
-            "phone must be a Bangladeshi mobile number (01[3-9] + 8 digits, +880 accepted)"
-                .into(),
+            "phone must be a Bangladeshi mobile number (01[3-9] + 8 digits, +880 accepted)".into(),
         )
     })?;
     let payment_kind = body.payment_kind.trim().to_lowercase();
@@ -5696,7 +5679,9 @@ async fn submit_kyc(
             .chars()
             .filter(|c| c.is_ascii_digit())
             .collect();
-        let placeholder = digits.chars().all(|c| c == digits.chars().next().unwrap_or('0'))
+        let placeholder = digits
+            .chars()
+            .all(|c| c == digits.chars().next().unwrap_or('0'))
             || digits == "01234567890"
             || digits == "12345678901";
         if !(11..=20).contains(&digits.len()) || placeholder {
@@ -6384,9 +6369,7 @@ async fn admin_bulk_approve_affiliates(
     // Coupon sync (P1 #9): newly approved affiliates' shown codes
     // must work at checkout immediately.
     for id in &approved {
-        if let Err(e) =
-            super::affiliate_plus::sync_affiliate_coupons(&state.pool, id).await
-        {
+        if let Err(e) = super::affiliate_plus::sync_affiliate_coupons(&state.pool, id).await {
             tracing::error!(error = %e, "affiliate coupon sync failed");
         }
     }
@@ -8596,7 +8579,10 @@ mod tests {
                     utm_medium: None,
                     utm_campaign: None,
                 }),
-                track_headers(&format!("Mozilla/5.0 ({v})"), Some(&format!("nook_aff_visitor={v}"))),
+                track_headers(
+                    &format!("Mozilla/5.0 ({v})"),
+                    Some(&format!("nook_aff_visitor={v}")),
+                ),
                 None,
             )
             .await;
@@ -8910,8 +8896,20 @@ mod tests {
         let cookie = "nook_aff_visitor=visitor-first";
         // Distinct UA: same IP+UA fingerprint on the same link
         // inside 30s is duplicate-invalid by design.
-        track(&st, &link1.code, "Mozilla/5.0 (visitor-first)", Some(cookie)).await;
-        track(&st, &link2.code, "Mozilla/5.0 (visitor-first)", Some(cookie)).await;
+        track(
+            &st,
+            &link1.code,
+            "Mozilla/5.0 (visitor-first)",
+            Some(cookie),
+        )
+        .await;
+        track(
+            &st,
+            &link2.code,
+            "Mozilla/5.0 (visitor-first)",
+            Some(cookie),
+        )
+        .await;
         let winner: String = sqlx::query_scalar(
             "SELECT affiliate_id FROM affiliate_attributions \
              WHERE visitor_hash = ?",
@@ -9978,11 +9976,10 @@ mod tests {
         .unwrap();
         assert_eq!(resp.status(), StatusCode::CREATED);
         assert_eq!(set_cookies(&resp), "");
-        let attributions: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_attributions")
-                .fetch_one(&st.pool)
-                .await
-                .unwrap();
+        let attributions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM affiliate_attributions")
+            .fetch_one(&st.pool)
+            .await
+            .unwrap();
         assert_eq!(attributions, 0);
         // A real tracked click sets cookies + server attribution.
         let resp = track(&st, &link.code, "Mozilla/5.0", None).await;

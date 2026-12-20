@@ -218,7 +218,10 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/admin/products/:id/approve", "POST"),
     ("/api/v1/admin/products/:id/reject", "POST"),
     ("/api/v1/admin/category-attributes", "GET,HEAD,POST,PUT"),
-    ("/api/v1/admin/category-attributes/:id", "GET,HEAD,PUT,PATCH,DELETE"),
+    (
+        "/api/v1/admin/category-attributes/:id",
+        "GET,HEAD,PUT,PATCH,DELETE",
+    ),
     ("/api/v1/categories/:id/attributes", "GET,HEAD"),
     ("/api/v1/admin/reviews", "GET,HEAD"),
     ("/api/v1/admin/reviews/:id", "PATCH,DELETE"),
@@ -344,7 +347,10 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/buyer/orders/:id/tracking", "GET,HEAD"),
     ("/api/v1/buyer/orders/:id/receipt", "POST"),
     ("/api/v1/admin/deliveries/:id/emergency-transfer", "POST"),
-    ("/api/v1/admin/deliveries/:id/emergency-transfer/cancel", "POST"),
+    (
+        "/api/v1/admin/deliveries/:id/emergency-transfer/cancel",
+        "POST",
+    ),
     ("/api/v1/admin/deliveries/:id/override-complete", "POST"),
     ("/api/v1/admin/deliveries/:id/timeline", "GET,HEAD"),
     ("/api/v1/orders", "GET,HEAD"),
@@ -410,7 +416,10 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/seller/products/:id/clone", "POST"),
     ("/api/v1/seller/products/:id/resubmit", "POST"),
     ("/api/v1/seller/shipping-templates", "GET,HEAD,POST"),
-    ("/api/v1/seller/shipping-templates/:id", "GET,HEAD,PUT,PATCH,DELETE"),
+    (
+        "/api/v1/seller/shipping-templates/:id",
+        "GET,HEAD,PUT,PATCH,DELETE",
+    ),
     ("/api/v1/seller/qa", "GET,HEAD"),
     ("/api/v1/seller/register", "POST"),
     ("/api/v1/seller/register/draft", "POST,GET,HEAD"),
@@ -1927,9 +1936,7 @@ fn write_migrating_marker(db_path: &std::path::Path) -> Option<std::path::PathBu
 /// Pre-migration guard (see block comment above). On `Ok`, returns the
 /// marker path to remove after `connect_and_migrate` finishes; on
 /// snapshot failure returns `Err` and startup must abort unmigrated.
-async fn pre_migration_guard(
-    database_url: &str,
-) -> anyhow::Result<Option<std::path::PathBuf>> {
+async fn pre_migration_guard(database_url: &str) -> anyhow::Result<Option<std::path::PathBuf>> {
     let Some(db_path) = sqlite_db_path(database_url) else {
         return Ok(None);
     };
@@ -1938,7 +1945,10 @@ async fn pre_migration_guard(
         .map(|m| m.is_file() && m.len() > 0)
         .unwrap_or(false);
     if !existing {
-        tracing::info!("fresh database at {} — no pre-migration snapshot needed", db_path.display());
+        tracing::info!(
+            "fresh database at {} — no pre-migration snapshot needed",
+            db_path.display()
+        );
         return Ok(marker);
     }
     let guard = async {
@@ -3781,7 +3791,19 @@ mod tests {
             nook_backend::auth::encode_token(id, email, role, secret, None).unwrap()
         };
         let buyer = token("l43-buyer", "l43-buyer@nook.test", "buyer");
-        let admin = token("l43-admin", "l43-admin@nook.test", "admin");
+        // Admin tokens are only honoured with the OTP-verified
+        // scope claim (fail-closed second factor).
+        let admin = nook_backend::auth::encode_token_scoped(
+            "l43-admin",
+            "l43-admin@nook.test",
+            "admin",
+            secret,
+            None,
+            0,
+            None,
+            Some(nook_backend::admin_otp::ADMIN_OTP_VERIFIED_SCOPE),
+        )
+        .unwrap();
         let state = AppState {
             pool,
             jwt_secret: secret.to_string(),
@@ -3891,6 +3913,18 @@ mod tests {
             sqlx::query(
                 "INSERT INTO users (id, email, password_hash, name, role) \
                  VALUES (?, ?, 'x', 'Guard', 'buyer')",
+            )
+            .bind(id)
+            .bind(format!("{id}@nook.test"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        // Affiliate signup requires a verified email.
+        for id in ["guard-u1", "guard-u2", "guard-u3"] {
+            sqlx::query(
+                "INSERT INTO user_email_verification (user_id, email, verified_at, method) \
+                 VALUES (?, ?, datetime('now'), 'test')",
             )
             .bind(id)
             .bind(format!("{id}@nook.test"))

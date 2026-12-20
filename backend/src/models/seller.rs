@@ -142,12 +142,38 @@ pub fn slugify(name: &str) -> String {
 /// A store slug IS `stores.id` and appears in public store URLs, so
 /// `admin`/`api`/`nook`-style slugs are phishing/confusion surface.
 pub const RESERVED_SLUGS: [&str; 32] = [
-    "admin", "administrator", "api", "affiliate", "seller", "sellers",
-    "buyer", "nook", "nook-market", "support", "help", "official",
-    "system", "root", "login", "register", "account", "checkout",
-    "cart", "orders", "store", "stores", "shop", "marketplace",
-    "superdeals", "deals", "wholesale", "suppliers", "categories",
-    "search", "product", "products",
+    "admin",
+    "administrator",
+    "api",
+    "affiliate",
+    "seller",
+    "sellers",
+    "buyer",
+    "nook",
+    "nook-market",
+    "support",
+    "help",
+    "official",
+    "system",
+    "root",
+    "login",
+    "register",
+    "account",
+    "checkout",
+    "cart",
+    "orders",
+    "store",
+    "stores",
+    "shop",
+    "marketplace",
+    "superdeals",
+    "deals",
+    "wholesale",
+    "suppliers",
+    "categories",
+    "search",
+    "product",
+    "products",
 ];
 
 pub fn valid_slug(slug: &str) -> bool {
@@ -731,7 +757,9 @@ impl VariantInput {
                 .map(|(k, v)| {
                     format!(
                         "{k}: {}",
-                        v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())
+                        v.as_str()
+                            .map(str::to_string)
+                            .unwrap_or_else(|| v.to_string())
                     )
                 })
                 .collect();
@@ -896,15 +924,35 @@ pub fn valid_product_image_url(url: &str) -> bool {
 /// copy", "sex toy", "replica" do not). BN terms match as
 /// substrings (Bangla has no reliable word-boundary folding here).
 const PROHIBITED_PHRASES: [&str; 14] = [
-    "sex toy", "adult toy", "first copy", "master copy", "super copy",
-    "1 1 copy", "fake brand", "counterfeit", "replica", "porn",
-    "pornographic", "erotic toy", "yaba", "heroin",
+    "sex toy",
+    "adult toy",
+    "first copy",
+    "master copy",
+    "super copy",
+    "1 1 copy",
+    "fake brand",
+    "counterfeit",
+    "replica",
+    "porn",
+    "pornographic",
+    "erotic toy",
+    "yaba",
+    "heroin",
 ];
 const PROHIBITED_TOKENS: [&str; 12] = [
-    "porno", "vibrator", "dildo", "cocaine", "methamphetamine",
-    "ganja", "firearm", "ammunition", "xxx", "sexdoll",
+    "porno",
+    "vibrator",
+    "dildo",
+    "cocaine",
+    "methamphetamine",
+    "ganja",
+    "firearm",
+    "ammunition",
+    "xxx",
+    "sexdoll",
     // Concatenated spellings of the two-word phrases above.
-    "sextoy", "adulttoy",
+    "sextoy",
+    "adulttoy",
 ];
 
 /// Conservative English plural stem for the prohibited gate
@@ -917,18 +965,22 @@ fn prohibited_stem(token: &str) -> String {
     if token.len() > 4 && token.ends_with("ies") {
         return format!("{}y", &token[..token.len() - 3]);
     }
-    if token.len() > 3
-        && token.ends_with('s')
-        && !token.ends_with("ss")
-        && !token.ends_with("us")
-    {
+    if token.len() > 3 && token.ends_with('s') && !token.ends_with("ss") && !token.ends_with("us") {
         return token[..token.len() - 1].to_string();
     }
     token.to_string()
 }
 const PROHIBITED_BN: [&str; 10] = [
-    "যৌন খেলনা", "পর্ন", "নকল ব্র্যান্ড", "রেপ্লিকা", "ইয়াবা",
-    "হেরোইন", "গাঁজা", "কোকেন", "সেক্স টয়", "অশ্লীল",
+    "যৌন খেলনা",
+    "পর্ন",
+    "নকল ব্র্যান্ড",
+    "রেপ্লিকা",
+    "ইয়াবা",
+    "হেরোইন",
+    "গাঁজা",
+    "কোকেন",
+    "সেক্স টয়",
+    "অশ্লীল",
 ];
 
 /// First prohibited term found in `text`, if any.
@@ -1076,7 +1128,10 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
     // seller can save and fix the listing; every publish path
     // (create/bulk/update) funnels the EFFECTIVE status through
     // this validation, so omitting `status` cannot dodge it.
-    if matches!(req.status.as_deref(), Some("active") | Some("pending_review")) {
+    if matches!(
+        req.status.as_deref(),
+        Some("active") | Some("pending_review")
+    ) {
         // Fix-wave-2: attribute keys/values and variant names are
         // listing text too — a clean title with a "replicas"
         // attribute or a "sex toys" variant must not publish.
@@ -1187,10 +1242,9 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
                     return Err(ApiError::BadRequest("at most 50 attributes".into()));
                 }
                 for item in rows {
-                    let (Some(k), Some(v)) = (
-                        item.get("key").and_then(|x| x.as_str()),
-                        item.get("value"),
-                    ) else {
+                    let (Some(k), Some(v)) =
+                        (item.get("key").and_then(|x| x.as_str()), item.get("value"))
+                    else {
                         return Err(ApiError::BadRequest(
                             "each attribute must be {\"key\": \"…\", \"value\": \"…\"}".into(),
                         ));
@@ -1198,9 +1252,7 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
                     check_pair(k, v)?;
                     let norm = k.trim().to_lowercase();
                     if seen_keys.contains(&norm) {
-                        return Err(ApiError::BadRequest(format!(
-                            "duplicate attribute '{k}'"
-                        )));
+                        return Err(ApiError::BadRequest(format!("duplicate attribute '{k}'")));
                     }
                     seen_keys.push(norm);
                 }
@@ -1253,7 +1305,12 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
                 }
                 seen_variant_skus.push(norm_sku);
             }
-            if let Some(img) = v.image_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            if let Some(img) = v
+                .image_path
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
                 if !valid_product_image_url(img) {
                     return Err(ApiError::BadRequest(
                         "variant image_path must be an http(s) URL or a site-relative /uploads/ path".into(),
@@ -1339,7 +1396,12 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
 /// schema validation needs the DB (`product_ext`).
 fn validate_product_ext_fields(req: &CreateProductRequest) -> Result<(), ApiError> {
     let bad = |msg: &str| ApiError::BadRequest(msg.to_string());
-    if let Some(sku) = req.seller_sku.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(sku) = req
+        .seller_sku
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         if sku.chars().count() > 64 {
             return Err(bad("seller_sku must be at most 64 characters"));
         }
@@ -1363,7 +1425,12 @@ fn validate_product_ext_fields(req: &CreateProductRequest) -> Result<(), ApiErro
             )));
         }
     }
-    if let Some(condition) = req.condition.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(condition) = req
+        .condition
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         if !matches!(
             condition.to_ascii_lowercase().as_str(),
             "new" | "brand_new" | "used" | "refurbished" | "open_box"
@@ -1371,8 +1438,16 @@ fn validate_product_ext_fields(req: &CreateProductRequest) -> Result<(), ApiErro
             return Err(bad("condition must be new, used, refurbished or open_box"));
         }
     }
-    if let Some(wt) = req.warranty_type.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        if !matches!(wt.to_ascii_lowercase().as_str(), "none" | "seller" | "brand" | "nook") {
+    if let Some(wt) = req
+        .warranty_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !matches!(
+            wt.to_ascii_lowercase().as_str(),
+            "none" | "seller" | "brand" | "nook"
+        ) {
             return Err(bad("warranty_type must be none, seller, brand or nook"));
         }
     }
@@ -1393,9 +1468,7 @@ fn validate_product_ext_fields(req: &CreateProductRequest) -> Result<(), ApiErro
     ] {
         if let Some(v) = value {
             if !v.is_finite() || !(0.0..=1000.0).contains(&v) {
-                return Err(ApiError::BadRequest(format!(
-                    "{label} must be 0-1000"
-                )));
+                return Err(ApiError::BadRequest(format!("{label} must be 0-1000")));
             }
         }
     }
@@ -1404,15 +1477,24 @@ fn validate_product_ext_fields(req: &CreateProductRequest) -> Result<(), ApiErro
             return Err(bad("processing_days must be 0-90"));
         }
     }
-    if let Some(url) = req.video_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(url) = req
+        .video_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let lower = url.to_ascii_lowercase();
         let ok = url.chars().count() <= 2048
-            && !url.chars().any(|c| c.is_control() || c == '"' || c == '\'' || c == '<' || c == '>' || c == ' ')
+            && !url.chars().any(|c| {
+                c.is_control() || c == '"' || c == '\'' || c == '<' || c == '>' || c == ' '
+            })
             && (lower.starts_with("https://")
                 || lower.starts_with("http://")
                 || lower.starts_with("/uploads/"));
         if !ok {
-            return Err(bad("video_url must be an http(s) URL or a site-relative /uploads/ path"));
+            return Err(bad(
+                "video_url must be an http(s) URL or a site-relative /uploads/ path",
+            ));
         }
     }
     let parse_when = |label: &str, v: &Option<String>| -> Result<Option<DateTime<Utc>>, ApiError> {
@@ -1446,7 +1528,11 @@ pub fn normalize_condition(v: Option<&str>) -> Option<String> {
         None => None,
         Some(s) => {
             let lower = s.to_ascii_lowercase();
-            Some(if lower == "brand_new" { "new".to_string() } else { lower })
+            Some(if lower == "brand_new" {
+                "new".to_string()
+            } else {
+                lower
+            })
         }
     }
 }
@@ -2300,11 +2386,22 @@ mod tests {
         }
         // Fix-wave-2: attributes + variant names are gated too.
         let active = CreateProductRequest {
-            category: "women".into(), sub: None, name: "Kurta".into(),
-            description: None, price: 1000, original: None,
-            discount: None, stock: Some(5), brand: None, choice: None,
-            free_shipping: None, max_per_shopper: None, attributes: None,
-            variants: None, images: None, coupon: None,
+            category: "women".into(),
+            sub: None,
+            name: "Kurta".into(),
+            description: None,
+            price: 1000,
+            original: None,
+            discount: None,
+            stock: Some(5),
+            brand: None,
+            choice: None,
+            free_shipping: None,
+            max_per_shopper: None,
+            attributes: None,
+            variants: None,
+            images: None,
+            coupon: None,
             status: Some("active".into()),
             ..Default::default()
         };
@@ -2323,7 +2420,8 @@ mod tests {
             CreateProductRequest {
                 variants: Some(vec![VariantInput {
                     name: "Adult toys pack".into(),
-                    price_delta: None, stock: Some(1),
+                    price_delta: None,
+                    stock: Some(1),
                     ..Default::default()
                 }]),
                 ..active.clone()
@@ -2332,7 +2430,8 @@ mod tests {
             assert!(validate_product(&bad).is_err(), "{bad:?}");
             // Drafts may still hold the text while it is fixed.
             let draft = CreateProductRequest {
-                status: Some("draft".into()), ..bad
+                status: Some("draft".into()),
+                ..bad
             };
             assert!(validate_product(&draft).is_ok(), "{draft:?}");
         }
