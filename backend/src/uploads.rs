@@ -112,7 +112,7 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
                 if len < 2 || i + 2 + len > bytes.len() {
                     return None;
                 }
-                if matches!(marker, 0xC0 | 0xC1 | 0xC2) {
+                if matches!(marker, 0xC0..=0xC2) {
                     // data: precision(1) height(2) width(2)
                     if len < 7 {
                         return None;
@@ -131,14 +131,10 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
             }
             match &bytes[12..16] {
                 b"VP8X" => {
-                    let w = 1
-                        + (bytes[24] as u32
-                            | (bytes[25] as u32) << 8
-                            | (bytes[26] as u32) << 16);
-                    let h = 1
-                        + (bytes[27] as u32
-                            | (bytes[28] as u32) << 8
-                            | (bytes[29] as u32) << 16);
+                    let w =
+                        1 + (bytes[24] as u32 | (bytes[25] as u32) << 8 | (bytes[26] as u32) << 16);
+                    let h =
+                        1 + (bytes[27] as u32 | (bytes[28] as u32) << 8 | (bytes[29] as u32) << 16);
                     Some((w, h))
                 }
                 b"VP8L" => {
@@ -154,10 +150,8 @@ pub fn image_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
                     if bytes[23..26] != [0x9D, 0x01, 0x2A] {
                         return None;
                     }
-                    let w =
-                        u16::from_le_bytes(bytes[26..28].try_into().ok()?) as u32 & 0x3FFF;
-                    let h =
-                        u16::from_le_bytes(bytes[28..30].try_into().ok()?) as u32 & 0x3FFF;
+                    let w = u16::from_le_bytes(bytes[26..28].try_into().ok()?) as u32 & 0x3FFF;
+                    let h = u16::from_le_bytes(bytes[28..30].try_into().ok()?) as u32 & 0x3FFF;
                     Some((w, h))
                 }
                 _ => None,
@@ -320,10 +314,7 @@ pub async fn serve_upload(Path(file): Path<String>) -> impl IntoResponse {
                 // a URL never change, so browsers/CDN may cache
                 // forever (P1 #24 perf tail — repeat card views
                 // stop re-downloading full-size originals).
-                (
-                    header::CACHE_CONTROL,
-                    "public, max-age=31536000, immutable",
-                ),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
             ],
             Bytes::from(bytes),
         )

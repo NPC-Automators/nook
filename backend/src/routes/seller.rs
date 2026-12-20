@@ -105,8 +105,7 @@ async fn require_coupons_enabled(pool: &SqlitePool) -> Result<()> {
         Ok(())
     } else {
         Err(ApiError::Forbidden(
-            "coupons are currently disabled on Nook; new seller coupons cannot be created"
-                .into(),
+            "coupons are currently disabled on Nook; new seller coupons cannot be created".into(),
         ))
     }
 }
@@ -343,9 +342,8 @@ async fn check_duplicate_store_identity(
     }
     // SQL-side normalisation mirrors `normalize_identity` for the
     // stored side (TRIM/UPPER, strip spaces and hyphens).
-    let norm = |col: &str| {
-        format!("REPLACE(REPLACE(UPPER(TRIM(COALESCE({col}, ''))), ' ', ''), '-', '')")
-    };
+    let norm =
+        |col: &str| format!("REPLACE(REPLACE(UPPER(TRIM(COALESCE({col}, ''))), ' ', ''), '-', '')");
     // Phone matches the store phone OR the store owner's account
     // phone: registration may leave stores.phone NULL while the
     // wizard's account phone is the trading number.
@@ -874,8 +872,7 @@ async fn register(
     let email_verification_sent = if email_verified {
         false
     } else {
-        crate::routes::auth::send_email_verification(&state.pool, &user_id, &email, "verify")
-            .await
+        crate::routes::auth::send_email_verification(&state.pool, &user_id, &email, "verify").await
     };
     // Drafts for this e-mail are spent once registration succeeds.
     sqlx::query("DELETE FROM seller_drafts WHERE email = ?")
@@ -1757,11 +1754,10 @@ async fn require_publish_allowed_tx(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     store_id: &str,
 ) -> Result<()> {
-    let store_status: Option<String> =
-        sqlx::query_scalar("SELECT status FROM stores WHERE id = ?")
-            .bind(store_id)
-            .fetch_optional(&mut **tx)
-            .await?;
+    let store_status: Option<String> = sqlx::query_scalar("SELECT status FROM stores WHERE id = ?")
+        .bind(store_id)
+        .fetch_optional(&mut **tx)
+        .await?;
     if store_status.as_deref() == Some("suspended") {
         return Err(ApiError::Forbidden(
             "your store is suspended; contact support".into(),
@@ -1824,9 +1820,9 @@ async fn unpublish_store_products_tx(
         "UPDATE products SET status = 'draft' WHERE store_id = ? \
          AND status IN ('active', 'pending_review')",
     )
-        .bind(store_id)
-        .execute(&mut **tx)
-        .await?;
+    .bind(store_id)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }
 
@@ -2621,11 +2617,10 @@ async fn review_kyc_admin(
     // `require_email_verified`'s pre-cutoff rule; the admin
     // missing-documents override below is unchanged.
     if decision == "approve" {
-        let owner_id: String =
-            sqlx::query_scalar("SELECT owner_user_id FROM stores WHERE id = ?")
-                .bind(&store_id)
-                .fetch_one(&state.pool)
-                .await?;
+        let owner_id: String = sqlx::query_scalar("SELECT owner_user_id FROM stores WHERE id = ?")
+            .bind(&store_id)
+            .fetch_one(&state.pool)
+            .await?;
         crate::auth::require_email_verified(&state.pool, &owner_id).await?;
     }
     // Snapshot what is being decided on (status + submitted_at +
@@ -2668,10 +2663,9 @@ async fn review_kyc_admin(
     .bind(&store_id)
     .execute(&mut *tx)
     .await?;
-    if kyc_review_fingerprint(&mut *tx, &store_id).await? != review_fingerprint {
+    if kyc_review_fingerprint(&mut tx, &store_id).await? != review_fingerprint {
         return Err(ApiError::Conflict(
-            "kyc documents changed during review; reload and review the current documents"
-                .into(),
+            "kyc documents changed during review; reload and review the current documents".into(),
         ));
     }
     if decision == "approve" {
@@ -2770,11 +2764,7 @@ async fn review_kyc_admin(
             (
                 "kyc_rejected",
                 format!("KYC for {} was not approved", store.name),
-                req.reason
-                    .as_deref()
-                    .unwrap_or("")
-                    .trim()
-                    .to_string(),
+                req.reason.as_deref().unwrap_or("").trim().to_string(),
             )
         };
         let _ = notify(
@@ -3343,11 +3333,10 @@ async fn insert_product(
     // from the name, uniquified with -2, -3, ...
     let slug = match clean_opt(req.slug.as_deref()) {
         Some(wanted) => {
-            let taken: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE slug = ?")
-                    .bind(&wanted)
-                    .fetch_one(pool)
-                    .await?;
+            let taken: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE slug = ?")
+                .bind(&wanted)
+                .fetch_one(pool)
+                .await?;
             if taken > 0 {
                 return Err(ApiError::Conflict(format!(
                     "slug '{wanted}' is already used by another product"
@@ -3513,8 +3502,7 @@ async fn insert_product(
         .fetch_one(pool)
         .await?;
     let mut product = product_row_from_row(&row)?;
-    product.attribute_values =
-        crate::product_ext::attribute_values_for_product(pool, &id).await?;
+    product.attribute_values = crate::product_ext::attribute_values_for_product(pool, &id).await?;
     Ok(product)
 }
 
@@ -3643,10 +3631,7 @@ async fn list_products(
     // the inventory filter). Stock 0 is out of stock, never low stock.
     let (status_sql, stock_sql): (String, String) = match filter.status.as_deref() {
         Some("draft") => ("AND status = 'draft'".to_string(), String::new()),
-        Some("pending_review") => (
-            "AND status = 'pending_review'".to_string(),
-            String::new(),
-        ),
+        Some("pending_review") => ("AND status = 'pending_review'".to_string(), String::new()),
         Some("rejected") => ("AND status = 'rejected'".to_string(), String::new()),
         Some("out_of_stock") => (String::new(), "AND stock = 0".to_string()),
         Some("low_stock") => (
@@ -4176,7 +4161,7 @@ struct BulkImportResponse {
     total: usize,
 }
 
-fn csv_cell<'a>(row: &'a [String], idx: Option<usize>) -> Option<&'a str> {
+fn csv_cell(row: &[String], idx: Option<usize>) -> Option<&str> {
     idx.and_then(|i| row.get(i))
         .map(|v| v.trim())
         .filter(|v| !v.is_empty())
@@ -4327,9 +4312,8 @@ async fn bulk_import_csv(
                         .filter(|u| !u.is_empty())
                         .collect::<Vec<_>>()
                 });
-            let free_shipping = csv_cell(row, col("free_shipping")).map(|v| {
-                matches!(v.to_ascii_lowercase().as_str(), "true" | "yes" | "1")
-            });
+            let free_shipping = csv_cell(row, col("free_shipping"))
+                .map(|v| matches!(v.to_ascii_lowercase().as_str(), "true" | "yes" | "1"));
             Ok(CreateProductRequest {
                 category: csv_cell(row, col("category")).unwrap_or("").to_string(),
                 sub: csv_cell(row, col("sub")).map(str::to_string),
@@ -4381,8 +4365,10 @@ async fn bulk_import_csv(
                 continue;
             }
         };
-        if matches!(req.status.as_deref(), Some("active") | Some("pending_review"))
-            && !approved
+        if matches!(
+            req.status.as_deref(),
+            Some("active") | Some("pending_review")
+        ) && !approved
         {
             errors.push(BulkRowError {
                 row: *row_no,
@@ -4499,8 +4485,7 @@ async fn bulk_template_csv(
                 "unknown category '{category}'"
             )));
         }
-        let defs =
-            crate::product_ext::applicable_attributes(&state.pool, category, None).await?;
+        let defs = crate::product_ext::applicable_attributes(&state.pool, category, None).await?;
         for def in &defs {
             columns.push(format!("attr_{}", def.code));
             let options = crate::product_ext::attribute_options(&state.pool, &def.id).await?;
@@ -4589,10 +4574,8 @@ async fn bulk_update_csv(
     let mut errors: Vec<BulkRowError> = Vec::new();
     for (row_no, row) in &data {
         let apply = async {
-            let price = parse_csv_i64(row, col("price"), "price")
-                .map_err(ApiError::BadRequest)?;
-            let stock = parse_csv_i64(row, col("stock"), "stock")
-                .map_err(ApiError::BadRequest)?;
+            let price = parse_csv_i64(row, col("price"), "price").map_err(ApiError::BadRequest)?;
+            let stock = parse_csv_i64(row, col("stock"), "stock").map_err(ApiError::BadRequest)?;
             if price.is_none() && stock.is_none() {
                 return Err(ApiError::BadRequest(
                     "row has neither price nor stock".into(),
@@ -4610,12 +4593,11 @@ async fn bulk_update_csv(
                     return Err(ApiError::BadRequest("stock must be 0-999,999".into()));
                 }
             }
-            let sku = csv_cell(row, col("sku"))
-                .or_else(|| csv_cell(row, col("seller_sku")));
+            let sku = csv_cell(row, col("sku")).or_else(|| csv_cell(row, col("seller_sku")));
             let id = csv_cell(row, col("id")).or_else(|| csv_cell(row, col("product_id")));
             // Resolve: product by id, else product by seller_sku,
             // else variant by sku — all scoped to the seller's store.
-            let mut product: Option<(String, i64, i64)> = None; // id, price, original
+            let product: Option<(String, i64, i64)>; // id, price, original
             if let Some(id) = id {
                 product = sqlx::query_as(
                     "SELECT id, price, original FROM products \
@@ -4656,13 +4638,11 @@ async fn bulk_update_csv(
                         )));
                     };
                     if let Some(p) = price {
-                        sqlx::query(
-                            "UPDATE product_variants SET price_delta = ? WHERE id = ?",
-                        )
-                        .bind(p - product_price)
-                        .bind(&variant_id)
-                        .execute(&state.pool)
-                        .await?;
+                        sqlx::query("UPDATE product_variants SET price_delta = ? WHERE id = ?")
+                            .bind(p - product_price)
+                            .bind(&variant_id)
+                            .execute(&state.pool)
+                            .await?;
                     }
                     if let Some(st) = stock {
                         sqlx::query("UPDATE product_variants SET stock = ? WHERE id = ?")
@@ -4695,11 +4675,10 @@ async fn bulk_update_csv(
                 .bind(&product_id)
                 .execute(&mut *tx)
                 .await?;
-                let status: String =
-                    sqlx::query_scalar("SELECT status FROM products WHERE id = ?")
-                        .bind(&product_id)
-                        .fetch_one(&mut *tx)
-                        .await?;
+                let status: String = sqlx::query_scalar("SELECT status FROM products WHERE id = ?")
+                    .bind(&product_id)
+                    .fetch_one(&mut *tx)
+                    .await?;
                 sqlx::query(
                     "INSERT INTO product_price_history (id, product_id, price, original, status) \
                      VALUES (?, ?, ?, ?, ?)",
@@ -4773,12 +4752,9 @@ async fn clone_product(
     )?;
     let source = fetch_product_detail(&state.pool, &id).await?;
     let new_id = Uuid::new_v4().to_string();
-    let slug = crate::product_ext::unique_slug(
-        &state.pool,
-        &format!("{} copy", source.row.name),
-        None,
-    )
-    .await?;
+    let slug =
+        crate::product_ext::unique_slug(&state.pool, &format!("{} copy", source.row.name), None)
+            .await?;
     let seller_sku = match &source.row.seller_sku {
         None => None,
         Some(sku) => {
@@ -4842,7 +4818,10 @@ async fn clone_product(
         .bind(v.try_get::<i64, _>("stock")?)
         .bind(v.try_get::<Option<String>, _>("sku").unwrap_or(None))
         .bind(v.try_get::<Option<String>, _>("image_path").unwrap_or(None))
-        .bind(v.try_get::<Option<String>, _>("options_json").unwrap_or(None))
+        .bind(
+            v.try_get::<Option<String>, _>("options_json")
+                .unwrap_or(None),
+        )
         .bind(v.try_get::<Option<i64>, _>("weight_g").unwrap_or(None))
         .execute(&mut *tx)
         .await?;
@@ -5383,14 +5362,11 @@ async fn update_product(
         }
     };
     let merged_seller_sku = merge_text(&req.seller_sku, &current.row.seller_sku);
-    let merged_search_keywords =
-        merge_text(&req.search_keywords, &current.row.search_keywords);
-    let merged_condition = normalize_condition(
-        merge_text(&req.condition, &current.row.condition).as_deref(),
-    );
+    let merged_search_keywords = merge_text(&req.search_keywords, &current.row.search_keywords);
+    let merged_condition =
+        normalize_condition(merge_text(&req.condition, &current.row.condition).as_deref());
     let merged_model_number = merge_text(&req.model_number, &current.row.model_number);
-    let merged_origin_country =
-        merge_text(&req.origin_country, &current.row.origin_country);
+    let merged_origin_country = merge_text(&req.origin_country, &current.row.origin_country);
     let merged_sale_start = merge_text(&req.sale_start, &current.row.sale_start);
     let merged_sale_end = merge_text(&req.sale_end, &current.row.sale_end);
     let merged_video_url = merge_text(&req.video_url, &current.row.video_url);
@@ -5398,8 +5374,7 @@ async fn update_product(
         .map(|v| v.to_ascii_lowercase())
         .unwrap_or_else(|| current.row.warranty_type.clone());
     let merged_warranty_months = req.warranty_months.or(current.row.warranty_months);
-    let merged_warranty_policy =
-        merge_text(&req.warranty_policy, &current.row.warranty_policy);
+    let merged_warranty_policy = merge_text(&req.warranty_policy, &current.row.warranty_policy);
     let merged_package_weight_g = req.package_weight_g.or(current.row.package_weight_g);
     let merged_package_length_cm = req.package_length_cm.or(current.row.package_length_cm);
     let merged_package_width_cm = req.package_width_cm.or(current.row.package_width_cm);
@@ -5413,14 +5388,10 @@ async fn update_product(
     let merged_name = req.name.clone().unwrap_or_else(|| current.row.name.clone());
     let merged_slug = match &req.slug {
         Some(Some(v)) if !v.trim().is_empty() => v.trim().to_string(),
-        Some(_) => {
-            crate::product_ext::unique_slug(&state.pool, &merged_name, Some(&id)).await?
-        }
+        Some(_) => crate::product_ext::unique_slug(&state.pool, &merged_name, Some(&id)).await?,
         None => match &current.row.slug {
             Some(existing) => existing.clone(),
-            None => {
-                crate::product_ext::unique_slug(&state.pool, &merged_name, Some(&id)).await?
-            }
+            None => crate::product_ext::unique_slug(&state.pool, &merged_name, Some(&id)).await?,
         },
     };
     validate_product(&CreateProductRequest {
@@ -5443,15 +5414,13 @@ async fn update_product(
         // A rejected product being edited validates as a draft
         // (the seller is fixing it); active/pending keep the
         // publish gates.
-        status: Some(
-            req.status.clone().unwrap_or_else(|| {
-                if current.row.status == "rejected" {
-                    "draft".to_string()
-                } else {
-                    current.row.status.clone()
-                }
-            }),
-        ),
+        status: Some(req.status.clone().unwrap_or_else(|| {
+            if current.row.status == "rejected" {
+                "draft".to_string()
+            } else {
+                current.row.status.clone()
+            }
+        })),
         attribute_values: req.attribute_values.clone(),
         seller_sku: merged_seller_sku.clone(),
         slug: Some(merged_slug.clone()),
@@ -5474,13 +5443,12 @@ async fn update_product(
     })?;
     // 058: slug/SKU/template ownership + attribute schema.
     if merged_slug != current.row.slug.clone().unwrap_or_default() {
-        let taken: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM products WHERE slug = ? AND id <> ?",
-        )
-        .bind(&merged_slug)
-        .bind(&id)
-        .fetch_one(&state.pool)
-        .await?;
+        let taken: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM products WHERE slug = ? AND id <> ?")
+                .bind(&merged_slug)
+                .bind(&id)
+                .fetch_one(&state.pool)
+                .await?;
         if taken > 0 {
             return Err(ApiError::Conflict(format!(
                 "slug '{merged_slug}' is already used by another product"
@@ -5488,52 +5456,46 @@ async fn update_product(
         }
     }
     require_seller_sku_free(&state.pool, &s, merged_seller_sku.as_deref(), Some(&id)).await?;
-    require_own_shipping_template(
-        &state.pool,
-        &s,
-        merged_shipping_template_id.as_deref(),
-    )
-    .await?;
+    require_own_shipping_template(&state.pool, &s, merged_shipping_template_id.as_deref()).await?;
     // Attribute values: supplied values replace the stored set
     // (required enforced when the product is/becomes publishable);
     // a publish transition without supplied values enforces
     // required against the stored set. A price-only edit on a
     // legacy active product is never blocked by new required attrs.
-    let validated_attribute_values: Option<Vec<(String, String)>> =
-        match &req.attribute_values {
-            Some(inputs) => Some(
-                crate::product_ext::validate_attribute_values(
-                    &state.pool,
-                    &merged_category,
-                    merged_sub.as_deref(),
-                    inputs,
-                    publish_transition || current.row.status == "active",
-                )
-                .await?,
-            ),
-            None if publish_transition => {
-                let stored: Vec<crate::product_ext::AttributeValueInput> = current
-                    .row
-                    .attribute_values
-                    .iter()
-                    .map(|v| crate::product_ext::AttributeValueInput {
-                        attribute_id: Some(v.attribute_id.clone()),
-                        code: None,
-                        value: Some(serde_json::Value::String(v.value.clone())),
-                    })
-                    .collect();
-                crate::product_ext::validate_attribute_values(
-                    &state.pool,
-                    &merged_category,
-                    merged_sub.as_deref(),
-                    &stored,
-                    true,
-                )
-                .await?;
-                None
-            }
-            None => None,
-        };
+    let validated_attribute_values: Option<Vec<(String, String)>> = match &req.attribute_values {
+        Some(inputs) => Some(
+            crate::product_ext::validate_attribute_values(
+                &state.pool,
+                &merged_category,
+                merged_sub.as_deref(),
+                inputs,
+                publish_transition || current.row.status == "active",
+            )
+            .await?,
+        ),
+        None if publish_transition => {
+            let stored: Vec<crate::product_ext::AttributeValueInput> = current
+                .row
+                .attribute_values
+                .iter()
+                .map(|v| crate::product_ext::AttributeValueInput {
+                    attribute_id: Some(v.attribute_id.clone()),
+                    code: None,
+                    value: Some(serde_json::Value::String(v.value.clone())),
+                })
+                .collect();
+            crate::product_ext::validate_attribute_values(
+                &state.pool,
+                &merged_category,
+                merged_sub.as_deref(),
+                &stored,
+                true,
+            )
+            .await?;
+            None
+        }
+        None => None,
+    };
     // Brand-impersonation guard on the MERGED brand, before any
     // write (slice_b4): a price-only edit keeping a now-registered
     // brand the store may not claim is refused, not silently kept.
@@ -5603,8 +5565,7 @@ async fn update_product(
         !is_admin(&auth) && current.row.status == "active" && merged_status == "draft";
     // Reject reason clears when the product leaves `rejected`
     // (resubmit/publish or back to draft).
-    let clear_reject_reason =
-        current.row.status == "rejected" && merged_status != "rejected";
+    let clear_reject_reason = current.row.status == "rejected" && merged_status != "rejected";
     // BEGIN IMMEDIATE + in-transaction rechecks (2026-12-18
     // publish gate race / P1 #12): the pool-level gate checks
     // above are fast-fail only; KYC rejection, suspension, a
@@ -7228,11 +7189,10 @@ async fn resolve_dispute(
     // P1-8: `replace` restocks in full, so like a refund it needs a
     // delivered/completed order — replacing an unshipped order
     // restocked units that could then ship and complete.
-    if req.resolution == "replace"
-        && !matches!(order_status.as_str(), "delivered" | "completed")
-    {
+    if req.resolution == "replace" && !matches!(order_status.as_str(), "delivered" | "completed") {
         return Err(ApiError::Conflict(
-            "a replacement needs a delivered order; before delivery, cancel or refund in full".into(),
+            "a replacement needs a delivered order; before delivery, cancel or refund in full"
+                .into(),
         ));
     }
     // A refund defaults to the UNREFUNDED GOODS remainder (goods −
@@ -7641,10 +7601,10 @@ fn commission_fee_sql(bp: i64) -> String {
 /// Effective blended commission rate (bp) for an `orders` row
 /// aliased `o` at current rules: per-item precedence seller rule
 /// > category rule > global `bp`, weighted by line_total over
-/// subtotal, rounded UP so `remaining * bp / 10000` never
-/// undercuts the canonical fee (the finance cap above then
-/// leaves the snapshot fee exact until a refund shrinks
-/// `remaining`). Orders without items: seller rule > global.
+/// > subtotal, rounded UP so `remaining * bp / 10000` never
+/// > undercuts the canonical fee (the finance cap above then
+/// > leaves the snapshot fee exact until a refund shrinks
+/// > `remaining`). Orders without items: seller rule > global.
 fn commission_blended_bp_sql(bp: i64) -> String {
     let bp = bp.clamp(0, 5000);
     format!(
@@ -7733,9 +7693,8 @@ fn combine_finances(
     pending_withdrawals: i64,
     ledger_paid: i64,
 ) -> FinanceTotals {
-    let net_of = |goods: i64, refund: i64, fee: i64| -> i64 {
-        ((goods - refund).max(0) - fee).max(0)
-    };
+    let net_of =
+        |goods: i64, refund: i64, fee: i64| -> i64 { ((goods - refund).max(0) - fee).max(0) };
     let mut gross = 0i64;
     let mut fee_total = 0i64;
     let mut refunded = 0i64;
@@ -8118,12 +8077,15 @@ async fn withdraw(
         "seller_withdrawal",
         &id,
         None,
-        Some(&json!({
-            "method": method,
-            "account": store.payout_account,
-            "amount": req.amount,
-            "reference": reference,
-        }).to_string()),
+        Some(
+            &json!({
+                "method": method,
+                "account": store.payout_account,
+                "amount": req.amount,
+                "reference": reference,
+            })
+            .to_string(),
+        ),
         None,
         Some("payout destination snapshot at withdrawal request"),
     )
@@ -9469,10 +9431,9 @@ mod tests {
         // Goods received: both units enter stock once; a second
         // receipt restocks nothing.
         let mut tx = pool.begin().await.unwrap();
-        let restocked =
-            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
-                .await
-                .unwrap();
+        let restocked = crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(restocked, 2);
         let stock: i64 = sqlx::query_scalar("SELECT stock FROM products WHERE id = ?")
@@ -9482,10 +9443,9 @@ mod tests {
             .unwrap();
         assert_eq!(stock, 10, "stock must be restored exactly once");
         let mut tx = pool.begin().await.unwrap();
-        let restocked =
-            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
-                .await
-                .unwrap();
+        let restocked = crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(restocked, 0, "second receipt restocks nothing");
         let refunded_coins: i64 = sqlx::query_scalar(
@@ -9628,18 +9588,16 @@ mod tests {
         // Goods received: both pending units restock once
         // (7 + 2 = 9; the replacement unit is with the buyer).
         let mut tx = pool.begin().await.unwrap();
-        let restocked =
-            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
-                .await
-                .unwrap();
+        let restocked = crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(restocked, 2);
         assert_eq!(stock_sold(pool.clone(), product_id.clone()).await, (9, 0));
         let mut tx = pool.begin().await.unwrap();
-        let restocked =
-            crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
-                .await
-                .unwrap();
+        let restocked = crate::routes::orders::receive_returned_goods(&mut tx, &order_id)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(restocked, 0, "second receipt restocks nothing");
         let refund_total: i64 = sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
@@ -11300,7 +11258,13 @@ mod tests {
         // P1-11: admin tokens are only honoured with the OTP-
         // verified scope claim (fail-closed extractor).
         crate::auth::encode_token_scoped(
-            admin_id, email, "admin", "test-secret", None, 0, None,
+            admin_id,
+            email,
+            "admin",
+            "test-secret",
+            None,
+            0,
+            None,
             Some(crate::admin_otp::ADMIN_OTP_VERIFIED_SCOPE),
         )
         .unwrap()
@@ -15773,21 +15737,41 @@ mod tests {
             .execute(&pool).await.unwrap();
         }
         let seller = auth(&seller_id, "wash@nook.test", "seller");
-        let fin = get_finances(State(state.clone()), seller.clone()).await.unwrap();
-        assert_eq!(fin.data.available_balance, 950, "only the real order credits");
+        let fin = get_finances(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            fin.data.available_balance, 950,
+            "only the real order credits"
+        );
         assert_eq!(fin.data.per_order.len(), 1);
         // Withdraw before KYC/destination: forbidden.
         assert!(matches!(
-            withdraw(State(state.clone()), seller.clone(),
-                Json(WithdrawRequest { amount: 100, method: None })).await.unwrap_err(),
+            withdraw(
+                State(state.clone()),
+                seller.clone(),
+                Json(WithdrawRequest {
+                    amount: 100,
+                    method: None
+                })
+            )
+            .await
+            .unwrap_err(),
             ApiError::Forbidden(_)
         ));
         credit_ready(&pool, &store_id).await;
         // Method override refused.
         assert!(matches!(
-            withdraw(State(state.clone()), seller.clone(),
-                Json(WithdrawRequest { amount: 100, method: Some("Nagad".into()) }))
-                .await.unwrap_err(),
+            withdraw(
+                State(state.clone()),
+                seller.clone(),
+                Json(WithdrawRequest {
+                    amount: 100,
+                    method: Some("Nagad".into())
+                })
+            )
+            .await
+            .unwrap_err(),
             ApiError::BadRequest(_)
         ));
         // Open dispute holds the whole net.
@@ -15795,29 +15779,56 @@ mod tests {
             "INSERT INTO disputes (id, order_id, user_id, store_id, type, status, reason) \
              VALUES ('d-wash', 'wash-real', ?, ?, 'damaged', 'open', 'broken')",
         )
-        .bind(&buyer_id).bind(&store_id).execute(&pool).await.unwrap();
-        let fin = get_finances(State(state.clone()), seller.clone()).await.unwrap();
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let fin = get_finances(State(state.clone()), seller.clone())
+            .await
+            .unwrap();
         assert_eq!(fin.data.available_balance, 0, "disputed amount held");
         sqlx::query("UPDATE disputes SET status = 'resolved' WHERE id = 'd-wash'")
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         // Withdrawal lands; destination snapshot in audit log.
-        let w = withdraw(State(state.clone()), seller.clone(),
-            Json(WithdrawRequest { amount: 950, method: None })).await.unwrap();
+        let w = withdraw(
+            State(state.clone()),
+            seller.clone(),
+            Json(WithdrawRequest {
+                amount: 950,
+                method: None,
+            }),
+        )
+        .await
+        .unwrap();
         let wid = w.data["withdrawal"]["id"].as_str().unwrap().to_string();
         let snap: String = sqlx::query_scalar(
             "SELECT after_status FROM admin_audit_log \
              WHERE action = 'seller_withdrawal_request' AND target_id = ?",
         )
-        .bind(&wid).fetch_one(&pool).await.unwrap();
-        assert!(snap.contains("01712345678") && snap.contains("bKash"), "{snap}");
+        .bind(&wid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(
+            snap.contains("01712345678") && snap.contains("bKash"),
+            "{snap}"
+        );
         // Destination change cancels the pending withdrawal (P1-6).
         let mut change = blank_update_store();
         change.payout_account = Some("01812345678".into());
         change.current_password = Some("password123".into());
-        let _ = update_store(State(state), seller, Json(change)).await.unwrap();
+        let _ = update_store(State(state), seller, Json(change))
+            .await
+            .unwrap();
         let status: String =
             sqlx::query_scalar("SELECT status FROM seller_withdrawals WHERE id = ?")
-                .bind(&wid).fetch_one(&pool).await.unwrap();
+                .bind(&wid)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(status, "cancelled");
     }
 
@@ -15835,18 +15846,27 @@ mod tests {
         )
         .bind(&buyer_id)
         .bind(hash_password("correct-password-1").unwrap())
-        .execute(&pool).await.unwrap();
+        .execute(&pool)
+        .await
+        .unwrap();
         for i in 0..5 {
             let mut req = register_req("victim@nook.test", "Guess Store");
             req.account.password = format!("wrong-password-{i}");
-            let err = register(State(state.clone()), None,
-                axum::http::HeaderMap::new(), Json(req)).await.unwrap_err();
+            let err = register(
+                State(state.clone()),
+                None,
+                axum::http::HeaderMap::new(),
+                Json(req),
+            )
+            .await
+            .unwrap_err();
             assert!(matches!(err, ApiError::Conflict(_)), "attempt {i}: {err}");
         }
         let mut req = register_req("victim@nook.test", "Guess Store");
         req.account.password = "correct-password-1".into();
-        let err = register(State(state), None,
-            axum::http::HeaderMap::new(), Json(req)).await.unwrap_err();
+        let err = register(State(state), None, axum::http::HeaderMap::new(), Json(req))
+            .await
+            .unwrap_err();
         assert!(
             matches!(err, ApiError::TooManyRequests(..)),
             "6th attempt must be rate-limited, got {err}"
@@ -16546,14 +16566,23 @@ mod tests {
         let (seller_id, store_id) = make_seller(&pool, "aff@nook.test", "aff-store").await;
         let seller = auth(&seller_id, "aff@nook.test", "seller");
         let err = create_coupon(
-            State(state.clone()), seller.clone(),
+            State(state.clone()),
+            seller.clone(),
             Json(CreateCouponRequest {
-                code: "aff-sale".into(), kind: "percent".into(),
-                percent: Some(100), off: Some(0), min_spend: Some(0),
-                scope: "store".into(), product_id: None,
-                max_discount: None, expires_at: None, is_select: None,
+                code: "aff-sale".into(),
+                kind: "percent".into(),
+                percent: Some(100),
+                off: Some(0),
+                min_spend: Some(0),
+                scope: "store".into(),
+                product_id: None,
+                max_discount: None,
+                expires_at: None,
+                is_select: None,
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         // Synced genuine row: terms immutable, active toggle ok.
         sqlx::query(
@@ -16561,19 +16590,33 @@ mod tests {
              min_spend, scope, max_discount, active, is_select) \
              VALUES ('c-aff', ?, 'AFF-ABC-AFFSTORE-1234', 'percent', 5, 0, 0, \
                      'store', 200, 1, 0)",
-        ).bind(&store_id).execute(&pool).await.unwrap();
+        )
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         let err = update_coupon(
-            State(state.clone()), seller.clone(), Path("c-aff".into()),
+            State(state.clone()),
+            seller.clone(),
+            Path("c-aff".into()),
             Json(UpdateCouponRequest {
-                percent: Some(100), off: None, min_spend: None,
-                max_discount: Some(0), expires_at: None, active: None,
-                kind: None, is_select: None,
+                percent: Some(100),
+                off: None,
+                min_spend: None,
+                max_discount: Some(0),
+                expires_at: None,
+                active: None,
+                kind: None,
+                is_select: None,
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
         assert!(matches!(
             delete_coupon(State(state.clone()), seller.clone(), Path("c-aff".into()))
-                .await.unwrap_err(),
+                .await
+                .unwrap_err(),
             ApiError::Forbidden(_)
         ));
         // Finances: completed+delivered 1000, seller rule 2% ->
@@ -16582,21 +16625,40 @@ mod tests {
         sqlx::query(
             "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
              VALUES ('aff-o1', ?, ?, 'NK-AFF1', 'completed', 1000, 1000)",
-        ).bind(&buyer_id).bind(&store_id).execute(&pool).await.unwrap();
+        )
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         credit_ready(&pool, &store_id).await;
         sqlx::query(
             "INSERT INTO seller_commission_rules (id, scope, scope_id, rate_bp, status) \
              VALUES ('rule1', 'seller', ?, 200, 'active')",
-        ).bind(&store_id).execute(&pool).await.unwrap();
+        )
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         let fin = compute_finances(&pool, &store_id).await.unwrap();
-        assert_eq!((fin.fee_5_percent, fin.net_revenue, fin.available_balance), (20, 980, 980));
+        assert_eq!(
+            (fin.fee_5_percent, fin.net_revenue, fin.available_balance),
+            (20, 980, 980)
+        );
         sqlx::query(
             "INSERT INTO seller_payout_ledger (id, store_id, amount, recorded_by) \
              VALUES ('led1', ?, 400, 'admin1')",
-        ).bind(&store_id).execute(&pool).await.unwrap();
+        )
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         let fin = compute_finances(&pool, &store_id).await.unwrap();
         assert_eq!(fin.ledger_paid, 400);
-        assert_eq!(fin.available_balance, 580, "ledger settlement caps double-pay");
+        assert_eq!(
+            fin.available_balance, 580,
+            "ledger settlement caps double-pay"
+        );
         // In-tx variant agrees.
         let mut tx = pool.begin().await.unwrap();
         let fin_tx = compute_finances_in_tx(&mut tx, &store_id).await.unwrap();
@@ -16605,9 +16667,15 @@ mod tests {
         tx.rollback().await.unwrap();
         // Withdrawal beyond ledger-reduced available refused.
         let err = withdraw(
-            State(state.clone()), seller.clone(),
-            Json(WithdrawRequest { amount: 581, method: None }),
-        ).await.unwrap_err();
+            State(state.clone()),
+            seller.clone(),
+            Json(WithdrawRequest {
+                amount: 581,
+                method: None,
+            }),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
     }
 
@@ -16665,7 +16733,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(resolved.data.return_state.as_deref(), Some("replacement_created"));
+        assert_eq!(
+            resolved.data.return_state.as_deref(),
+            Some("replacement_created")
+        );
         assert!(resolved.data.replacement_order_id.is_some());
         let d2 = make_dispute(&pool, &order_a, &buyer_id, &store_id).await;
         // Explicit ৳1 and default-amount refunds both refused.
@@ -16682,7 +16753,10 @@ mod tests {
             )
             .await
             .unwrap_err();
-            assert!(matches!(err, ApiError::BadRequest(_)), "{amount:?}: {err:?}");
+            assert!(
+                matches!(err, ApiError::BadRequest(_)),
+                "{amount:?}: {err:?}"
+            );
         }
         // Counter-offer is capped the same way.
         let err = counter_offer_dispute(
@@ -16694,12 +16768,11 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
-        let refund_total: i64 =
-            sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
-                .bind(&order_a)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
+        let refund_total: i64 = sqlx::query_scalar("SELECT refund_total FROM orders WHERE id = ?")
+            .bind(&order_a)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(refund_total, 0, "no cash refund after full replacement");
 
         // Order B: 99% refund (495/500), then replace refused.
@@ -16742,7 +16815,10 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(replacements, 0, "99% refunded line must not also replace");
-        assert_eq!(d4_status, "open", "refused replace rolls the resolution back");
+        assert_eq!(
+            d4_status, "open",
+            "refused replace rolls the resolution back"
+        );
         // The remaining ৳5 cash refund still works.
         resolve_dispute(
             State(state.clone()),
@@ -16844,7 +16920,10 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(fee, 50, "snapshot cap rounds, never truncates below the fee");
+        assert_eq!(
+            fee, 50,
+            "snapshot cap rounds, never truncates below the fee"
+        );
     }
 
     #[tokio::test]
@@ -16862,45 +16941,77 @@ mod tests {
         sqlx::query(
             "INSERT INTO seller_commission_rules (id, scope, scope_id, rate_bp, status) \
              VALUES ('snap-rule', 'seller', ?, 200, 'active')",
-        ).bind(&store_id).execute(&pool).await.unwrap();
+        )
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         // Delivered 20 days ago: past the buyer-protection window,
         // so the seller may complete it. Goods 1000, rule 2%.
         sqlx::query(
             "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
              VALUES ('snap-o1', ?, ?, 'NK-SNAP1', 'delivered', 1000, 1000)",
-        ).bind(&buyer_id).bind(&store_id).execute(&pool).await.unwrap();
+        )
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query(
             "INSERT INTO order_status_history (id, order_id, status, at) \
              VALUES ('snap-h1', 'snap-o1', 'delivered', datetime('now', '-20 days'))",
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let done = update_order_status(
-            State(state.clone()), seller.clone(), Path("snap-o1".into()),
+            State(state.clone()),
+            seller.clone(),
+            Path("snap-o1".into()),
             Json(UpdateOrderStatusRequest {
-                status: "completed".into(), note: None,
-                courier: None, tracking_number: None,
+                status: "completed".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         assert_eq!(done.data.row.status, "completed");
         let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
             "SELECT seller_commission_bp, seller_commission_fee_taka \
              FROM orders WHERE id = 'snap-o1'",
-        ).fetch_one(&pool).await.unwrap();
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(snap, (Some(200), Some(20)), "stamped at completion");
         let fin = compute_finances(&pool, &store_id).await.unwrap();
-        assert_eq!((fin.fee_5_percent, fin.net_revenue, fin.available_balance), (20, 980, 980));
+        assert_eq!(
+            (fin.fee_5_percent, fin.net_revenue, fin.available_balance),
+            (20, 980, 980)
+        );
 
         // Rate edits after completion: rule 2% -> 10%, global
         // 5% -> 10%. Neither may reprice the completed order.
         sqlx::query("UPDATE seller_commission_rules SET rate_bp = 1000 WHERE id = 'snap-rule'")
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO platform_settings (key, value) \
              VALUES ('seller_commission_percent', '10') \
              ON CONFLICT(key) DO UPDATE SET value = '10'",
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let fin = compute_finances(&pool, &store_id).await.unwrap();
-        assert_eq!((fin.fee_5_percent, fin.net_revenue, fin.available_balance), (20, 980, 980),
-            "rule/global edit must not reprice a snapshotted order");
+        assert_eq!(
+            (fin.fee_5_percent, fin.net_revenue, fin.available_balance),
+            (20, 980, 980),
+            "rule/global edit must not reprice a snapshotted order"
+        );
         let mut tx = pool.begin().await.unwrap();
         let fin_tx = compute_finances_in_tx(&mut tx, &store_id).await.unwrap();
         assert_eq!(fin_tx.available_balance, 980, "in-tx variant agrees");
@@ -16910,30 +17021,49 @@ mod tests {
         let snap: (Option<i64>, Option<i64>) = sqlx::query_as(
             "SELECT seller_commission_bp, seller_commission_fee_taka \
              FROM orders WHERE id = 'snap-o1'",
-        ).fetch_one(&pool).await.unwrap();
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(snap, (Some(200), Some(20)), "snapshot never overwritten");
 
         // Refund half after completion: fee reverses at the
         // FROZEN 2% (500 remaining -> fee 10, net 490), not at
         // the new 10% rule and not stuck at the stamped 20.
         sqlx::query("UPDATE orders SET refund_total = 500 WHERE id = 'snap-o1'")
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         let fin = compute_finances(&pool, &store_id).await.unwrap();
-        assert_eq!((fin.fee_5_percent, fin.net_revenue, fin.available_balance), (10, 490, 490));
+        assert_eq!(
+            (fin.fee_5_percent, fin.net_revenue, fin.available_balance),
+            (10, 490, 490)
+        );
 
         // Legacy order (completed before 051, NULL snapshot, no
         // backfill): fee computes at CURRENT rates (10% rule).
         sqlx::query(
             "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
              VALUES ('snap-legacy', ?, ?, 'NK-SNAPL', 'completed', 1000, 1000)",
-        ).bind(&buyer_id).bind(&store_id).execute(&pool).await.unwrap();
+        )
+        .bind(&buyer_id)
+        .bind(&store_id)
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query(
             "INSERT INTO order_status_history (id, order_id, status) \
              VALUES ('snap-h2', 'snap-legacy', 'delivered')",
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let fin = compute_finances(&pool, &store_id).await.unwrap();
-        assert_eq!((fin.fee_5_percent, fin.net_revenue), (110, 1390),
-            "snapshotted 10 + legacy computed 100");
+        assert_eq!(
+            (fin.fee_5_percent, fin.net_revenue),
+            (110, 1390),
+            "snapshotted 10 + legacy computed 100"
+        );
     }
 
     #[tokio::test]
@@ -16945,12 +17075,17 @@ mod tests {
         let (pool, _test_dir) = test_pool().await;
         let state = test_state(pool.clone());
         let reg = register(
-            State(state.clone()), None, axum::http::HeaderMap::new(),
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
             Json(register_req("new-seller@nook.test", "New Seller Store")),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let store_id = reg.data.store.id.clone();
         let verified = crate::auth::email_is_verified(&pool, &reg.data.user.id)
-            .await.unwrap();
+            .await
+            .unwrap();
         assert!(!verified, "brand-new seller must start unverified");
         assert!(!reg.data.email_verified);
         // Fix-wave-2: registration issues the verification-token
@@ -16959,30 +17094,58 @@ mod tests {
         let verify_tokens: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM email_verification_tokens \
              WHERE user_id = ? AND purpose = 'verify' AND used_at IS NULL",
-        ).bind(&reg.data.user.id).fetch_one(&pool).await.unwrap();
-        assert_eq!(verify_tokens, 1, "seller register must email a verify token");
+        )
+        .bind(&reg.data.user.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            verify_tokens, 1,
+            "seller register must email a verify token"
+        );
         // Admin approving KYC is blocked by the email gate, even
         // with the missing-documents override.
         let (admin_id, _) = make_seller(&pool, "gate-admin@nook.test", "gate-admin-store").await;
         let admin = auth(&admin_id, "gate-admin@nook.test", "admin");
         let err = review_kyc_admin(
-            State(state.clone()), admin.clone(), Path(store_id.clone()), None,
-            Json(KycReviewRequest { decision: "approve".into(), reason: None }),
-        ).await.unwrap_err();
+            State(state.clone()),
+            admin.clone(),
+            Path(store_id.clone()),
+            None,
+            Json(KycReviewRequest {
+                decision: "approve".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
         // Verify the email: approval now lands.
         let mut conn = pool.acquire().await.unwrap();
         crate::auth::set_email_verification_conn(
-            &mut conn, &reg.data.user.id, "new-seller@nook.test", true, "email_token",
-        ).await.unwrap();
+            &mut conn,
+            &reg.data.user.id,
+            "new-seller@nook.test",
+            true,
+            "email_token",
+        )
+        .await
+        .unwrap();
         drop(conn);
         let ok = review_kyc_admin(
-            State(state.clone()), admin, Path(store_id), None,
-            Json(KycReviewRequest { decision: "approve".into(), reason: None }),
-        ).await.unwrap();
+            State(state.clone()),
+            admin,
+            Path(store_id),
+            None,
+            Json(KycReviewRequest {
+                decision: "approve".into(),
+                reason: None,
+            }),
+        )
+        .await
+        .unwrap();
         assert_eq!(ok.data.status, "approved");
     }
-
 
     #[tokio::test]
     async fn antifraud_seller_guards_20261218() {
@@ -16994,28 +17157,46 @@ mod tests {
         // Duplicate payout/phone across stores -> 409; changing
         // both lets the second registration through.
         register(
-            State(state.clone()), None, axum::http::HeaderMap::new(),
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
             Json(register_req("dup1@nook.test", "Dup One Store")),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let err = register(
-            State(state.clone()), None, axum::http::HeaderMap::new(),
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
             Json(register_req("dup2@nook.test", "Dup Two Store")),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
         let mut req2 = register_req("dup2@nook.test", "Dup Two Store");
         req2.account.phone = Some("01812345678".into());
         req2.payout.account = Some("01812345678".into());
         register(
-            State(state.clone()), None, axum::http::HeaderMap::new(), Json(req2),
-        ).await.unwrap();
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
+            Json(req2),
+        )
+        .await
+        .unwrap();
         // Reserved slug -> 400.
         let mut req3 = register_req("dup3@nook.test", "Dup Three Store");
         req3.store.slug = Some("admin".into());
         req3.account.phone = Some("01912345678".into());
         req3.payout.account = Some("01912345678".into());
         let err = register(
-            State(state.clone()), None, axum::http::HeaderMap::new(), Json(req3),
-        ).await.unwrap_err();
+            State(state.clone()),
+            None,
+            axum::http::HeaderMap::new(),
+            Json(req3),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
 
         let (a_id, a_store) = make_seller(&pool, "af-a@nook.test", "af-a-store").await;
@@ -17025,96 +17206,149 @@ mod tests {
         let a = auth(&a_id, "af-a@nook.test", "seller");
         let b = auth(&b_id, "af-b@nook.test", "seller");
         let base = CreateProductRequest {
-            category: "women".into(), sub: None, name: "Kurta".into(),
-            description: None, price: 1000, original: None, discount: None,
-            stock: Some(5), brand: None, choice: None, free_shipping: None,
-            max_per_shopper: None, attributes: None, variants: None,
-            images: None, coupon: None, status: Some("active".into()),
+            category: "women".into(),
+            sub: None,
+            name: "Kurta".into(),
+            description: None,
+            price: 1000,
+            original: None,
+            discount: None,
+            stock: Some(5),
+            brand: None,
+            choice: None,
+            free_shipping: None,
+            max_per_shopper: None,
+            attributes: None,
+            variants: None,
+            images: None,
+            coupon: None,
+            status: Some("active".into()),
             ..Default::default()
         };
         // P1 #14: fake 10x was-price rejected; 2x claim passes.
         let mut fake = base.clone();
         fake.original = Some(10_000);
         let err = create_product(State(state.clone()), a.clone(), Json(fake))
-            .await.unwrap_err();
+            .await
+            .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         let mut deal = base.clone();
         deal.original = Some(2_000);
         deal.images = Some(vec!["/uploads/af-aaa-111.png".into()]);
         let (_, created) = create_product(State(state.clone()), a.clone(), Json(deal))
-            .await.unwrap();
+            .await
+            .unwrap();
         // P1 #12: seller B cannot reference seller A's image.
         let mut steal = base.clone();
         steal.images = Some(vec!["/uploads/af-aaa-111.png".into()]);
         let err = create_product(State(state.clone()), b.clone(), Json(steal))
-            .await.unwrap_err();
+            .await
+            .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         // P1 #15: prohibited content cannot publish; draft can hold it.
         let mut replica = base.clone();
         replica.name = "Replica watch".into();
         let err = create_product(State(state.clone()), a.clone(), Json(replica.clone()))
-            .await.unwrap_err();
+            .await
+            .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         replica.status = Some("draft".into());
-        create_product(State(state.clone()), a.clone(), Json(replica)).await.unwrap();
+        create_product(State(state.clone()), a.clone(), Json(replica))
+            .await
+            .unwrap();
         // Fix-wave-2: plurals and attribute/variant text cannot
         // publish either.
         let mut replicas = base.clone();
         replicas.name = "Replicas bundle".into();
-        assert!(create_product(State(state.clone()), a.clone(), Json(replicas))
-            .await.is_err());
+        assert!(
+            create_product(State(state.clone()), a.clone(), Json(replicas))
+                .await
+                .is_err()
+        );
         let mut attr = base.clone();
         attr.attributes = Some(serde_json::json!({"type": "sex toys"}));
         assert!(create_product(State(state.clone()), a.clone(), Json(attr))
-            .await.is_err());
+            .await
+            .is_err());
         let mut variant = base.clone();
         variant.variants = Some(vec![VariantInput {
-            name: "Adult toys pack".into(), price_delta: None, stock: Some(1),
+            name: "Adult toys pack".into(),
+            price_delta: None,
+            stock: Some(1),
             ..Default::default()
         }]);
-        assert!(create_product(State(state.clone()), a.clone(), Json(variant))
-            .await.is_err());
+        assert!(
+            create_product(State(state.clone()), a.clone(), Json(variant))
+                .await
+                .is_err()
+        );
         // Deleting A's product leaves a manually-shared reference
         // row (pre-guard data) intact and does not error.
-        let _ = delete_product(State(state.clone()), a.clone(), Path(created.data.id.clone()))
-            .await.unwrap();
+        let _ = delete_product(
+            State(state.clone()),
+            a.clone(),
+            Path(created.data.id.clone()),
+        )
+        .await
+        .unwrap();
 
         // Seller-attested delivery: ship needs carrier+tracking;
         // instant delivered is a 409.
         let buyer_id = make_buyer(&pool, "af-buyer@nook.test").await;
         let order_id = make_order(&pool, &buyer_id, &a_store, "confirmed").await;
         let err = update_order_status(
-            State(state.clone()), a.clone(), Path(order_id.clone()),
+            State(state.clone()),
+            a.clone(),
+            Path(order_id.clone()),
             Json(UpdateOrderStatusRequest {
-                status: "shipped".into(), note: None,
-                courier: None, tracking_number: None,
+                status: "shipped".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         update_order_status(
-            State(state.clone()), a.clone(), Path(order_id.clone()),
+            State(state.clone()),
+            a.clone(),
+            Path(order_id.clone()),
             Json(UpdateOrderStatusRequest {
-                status: "shipped".into(), note: None,
+                status: "shipped".into(),
+                note: None,
                 courier: Some("Pathao".into()),
                 tracking_number: Some("AF-TRK-1".into()),
             }),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let err = update_order_status(
-            State(state.clone()), a.clone(), Path(order_id.clone()),
+            State(state.clone()),
+            a.clone(),
+            Path(order_id.clone()),
             Json(UpdateOrderStatusRequest {
-                status: "delivered".into(), note: None,
-                courier: None, tracking_number: None,
+                status: "delivered".into(),
+                note: None,
+                courier: None,
+                tracking_number: None,
             }),
-        ).await.unwrap_err();
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
 
         // Identity change after KYC approval -> back under review.
         let mut edit = blank_update_store();
         edit.rep_id = Some("1234567890123".into());
-        update_store(State(state.clone()), a.clone(), Json(edit)).await.unwrap();
-        let kyc: String = sqlx::query_scalar(
-            "SELECT status FROM seller_kyc WHERE store_id = ?",
-        ).bind(&a_store).fetch_one(&pool).await.unwrap();
+        update_store(State(state.clone()), a.clone(), Json(edit))
+            .await
+            .unwrap();
+        let kyc: String = sqlx::query_scalar("SELECT status FROM seller_kyc WHERE store_id = ?")
+            .bind(&a_store)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(kyc, "under_review");
     }
 
@@ -17126,21 +17360,20 @@ mod tests {
         let state = test_state(pool.clone());
         let (uid, store) = make_seller(&pool, "qc@nook.test", "qc-store").await;
         sqlx::query("INSERT INTO seller_kyc (store_id, status) VALUES (?, 'approved')")
-            .bind(&store).execute(&pool).await.unwrap();
+            .bind(&store)
+            .execute(&pool)
+            .await
+            .unwrap();
         let seller = auth(&uid, "qc@nook.test", "seller");
         // Production defaults back on: QC + required women size/color.
-        sqlx::query(
-            "UPDATE platform_settings SET value = '0' WHERE key = 'qc_auto_approve'",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "UPDATE platform_settings SET value = '1' WHERE key = 'qc_required'",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
+        sqlx::query("UPDATE platform_settings SET value = '0' WHERE key = 'qc_auto_approve'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE platform_settings SET value = '1' WHERE key = 'qc_required'")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "UPDATE category_attributes SET required = 1 \
              WHERE category_id = 'women' AND code IN ('size', 'color')",
@@ -17158,22 +17391,14 @@ mod tests {
             ..Default::default()
         };
         // Publish without required attributes -> 400.
-        let err = create_product(
-            State(state.clone()),
-            seller.clone(),
-            Json(base("active")),
-        )
-        .await
-        .unwrap_err();
+        let err = create_product(State(state.clone()), seller.clone(), Json(base("active")))
+            .await
+            .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         // Draft without them is fine.
-        let (_, draft) = create_product(
-            State(state.clone()),
-            seller.clone(),
-            Json(base("draft")),
-        )
-        .await
-        .unwrap();
+        let (_, draft) = create_product(State(state.clone()), seller.clone(), Json(base("draft")))
+            .await
+            .unwrap();
         assert_eq!(draft.data.status, "draft");
 
         // Publish with attribute values + variant matrix -> QC queue.
@@ -17201,22 +17426,17 @@ mod tests {
             weight_g: Some(300),
             ..Default::default()
         }]);
-        let (_, created) =
-            create_product(State(state.clone()), seller.clone(), Json(req))
-                .await
-                .unwrap();
+        let (_, created) = create_product(State(state.clone()), seller.clone(), Json(req))
+            .await
+            .unwrap();
         assert_eq!(created.data.status, "pending_review");
         assert!(created.data.slug.as_deref().is_some_and(|s| !s.is_empty()));
         assert_eq!(created.data.warranty_type, "brand");
         assert_eq!(created.data.attribute_values.len(), 2);
         let pid = created.data.id.clone();
-        let detail = get_product(
-            State(state.clone()),
-            seller.clone(),
-            Path(pid.clone()),
-        )
-        .await
-        .unwrap();
+        let detail = get_product(State(state.clone()), seller.clone(), Path(pid.clone()))
+            .await
+            .unwrap();
         assert_eq!(detail.data.variants.len(), 1);
         assert_eq!(detail.data.variants[0].sku.as_deref(), Some("VAR-QC-1"));
         assert_eq!(detail.data.variants[0].price, Some(1600));
@@ -17230,10 +17450,9 @@ mod tests {
         assert!(matches!(err, ApiError::Conflict(_)), "{err:?}");
 
         // Clone: full copy as draft with fresh sku/slug.
-        let (_, cloned) =
-            clone_product(State(state.clone()), seller.clone(), Path(pid.clone()))
-                .await
-                .unwrap();
+        let (_, cloned) = clone_product(State(state.clone()), seller.clone(), Path(pid.clone()))
+            .await
+            .unwrap();
         assert_eq!(cloned.data.row.status, "draft");
         assert_ne!(cloned.data.row.id, pid);
         assert!(cloned
@@ -17254,10 +17473,9 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let resubmitted =
-            resubmit_product(State(state.clone()), seller.clone(), Path(pid))
-                .await
-                .unwrap();
+        let resubmitted = resubmit_product(State(state.clone()), seller.clone(), Path(pid))
+            .await
+            .unwrap();
         assert_eq!(resubmitted.data.row.status, "pending_review");
         assert!(resubmitted.data.row.reject_reason.is_none());
     }
@@ -17268,7 +17486,10 @@ mod tests {
         let state = test_state(pool.clone());
         let (uid, store) = make_seller(&pool, "bulk@nook.test", "bulk-store").await;
         sqlx::query("INSERT INTO seller_kyc (store_id, status) VALUES (?, 'approved')")
-            .bind(&store).execute(&pool).await.unwrap();
+            .bind(&store)
+            .execute(&pool)
+            .await
+            .unwrap();
         let seller = auth(&uid, "bulk@nook.test", "seller");
 
         // Template for women carries attribute columns.
@@ -17318,13 +17539,11 @@ mod tests {
         .unwrap();
         assert_eq!(out.data.updated, 1);
         assert_eq!(out.data.errors.len(), 1);
-        let (price, stock): (i64, i64) = sqlx::query_as(
-            "SELECT price, stock FROM products WHERE seller_sku = 'SKU-B1'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let (price, stock): (i64, i64) =
+            sqlx::query_as("SELECT price, stock FROM products WHERE seller_sku = 'SKU-B1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!((price, stock), (999, 11));
     }
-
 }

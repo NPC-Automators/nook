@@ -1128,7 +1128,6 @@ async fn service_records(
     })))
 }
 
-
 // ---------------------------------------------------------------------------
 // Business guards (2026-12-18 scan): store rating, brand impersonation,
 // Nook Choice award, social-link scheme sanitisation.
@@ -1139,18 +1138,11 @@ async fn service_records(
 /// 400 for any other scheme (`javascript:`, `data:`, `vbscript:`…)
 /// or whitespace/control/quote characters that could break out of
 /// an href attribute.
-pub(crate) fn clean_social_link(
-    field: &str,
-    value: &Option<String>,
-) -> Result<Option<String>> {
+pub(crate) fn clean_social_link(field: &str, value: &Option<String>) -> Result<Option<String>> {
     let Some(raw) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) else {
         return Ok(None);
     };
-    let bad = || {
-        ApiError::BadRequest(format!(
-            "{field} must be an http(s) link or a plain handle"
-        ))
-    };
+    let bad = || ApiError::BadRequest(format!("{field} must be an http(s) link or a plain handle"));
     if raw.chars().count() > 300
         || raw
             .chars()
@@ -1252,12 +1244,10 @@ pub(crate) async fn guard_brand_claim(
             "'{brand}' is a reserved Nook name and cannot be used as a seller brand"
         )));
     }
-    let row = sqlx::query(
-        "SELECT owner_store_id FROM brands WHERE LOWER(name) = ?",
-    )
-    .bind(&norm)
-    .fetch_optional(pool)
-    .await?;
+    let row = sqlx::query("SELECT owner_store_id FROM brands WHERE LOWER(name) = ?")
+        .bind(&norm)
+        .fetch_optional(pool)
+        .await?;
     let Some(row) = row else {
         return Ok(()); // unregistered: own-brand free text
     };
@@ -2235,22 +2225,32 @@ mod tests {
         let (pool, dir) = test_pool().await;
         fixture(&pool).await;
         // Reserved platform names always refused.
-        assert!(guard_brand_claim(&pool, "urban", Some("Nook Choice")).await.is_err());
-        assert!(guard_brand_claim(&pool, "urban", Some(" nook ")).await.is_err());
+        assert!(guard_brand_claim(&pool, "urban", Some("Nook Choice"))
+            .await
+            .is_err());
+        assert!(guard_brand_claim(&pool, "urban", Some(" nook "))
+            .await
+            .is_err());
         // Unregistered own brand passes; blank passes.
-        guard_brand_claim(&pool, "urban", Some("Urban Thread")).await.unwrap();
+        guard_brand_claim(&pool, "urban", Some("Urban Thread"))
+            .await
+            .unwrap();
         guard_brand_claim(&pool, "urban", None).await.unwrap();
         // Registered brand, no owner: needs brand_auth on the store.
         sqlx::query("INSERT INTO brands (id, name) VALUES ('b1', 'Puma')")
             .execute(&pool)
             .await
             .unwrap();
-        assert!(guard_brand_claim(&pool, "urban", Some("puma")).await.is_err());
+        assert!(guard_brand_claim(&pool, "urban", Some("puma"))
+            .await
+            .is_err());
         sqlx::query("UPDATE stores SET brand_auth = 1 WHERE id = 'urban'")
             .execute(&pool)
             .await
             .unwrap();
-        guard_brand_claim(&pool, "urban", Some("Puma")).await.unwrap();
+        guard_brand_claim(&pool, "urban", Some("Puma"))
+            .await
+            .unwrap();
         // Owned by another store: refused even with brand_auth.
         sqlx::query(
             "INSERT INTO stores (id, name, slug, status) VALUES ('other-store', 'Other', 'other-store', 'active')",
@@ -2258,12 +2258,18 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        sqlx::query("UPDATE brands SET verified = 1, owner_store_id = 'other-store' WHERE id = 'b1'")
-            .execute(&pool)
+        sqlx::query(
+            "UPDATE brands SET verified = 1, owner_store_id = 'other-store' WHERE id = 'b1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(guard_brand_claim(&pool, "urban", Some("Puma"))
+            .await
+            .is_err());
+        guard_brand_claim(&pool, "other-store", Some("Puma"))
             .await
             .unwrap();
-        assert!(guard_brand_claim(&pool, "urban", Some("Puma")).await.is_err());
-        guard_brand_claim(&pool, "other-store", Some("Puma")).await.unwrap();
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2296,10 +2302,15 @@ mod tests {
         follow_store(State(st.clone()), Path("urban".into()), buyer())
             .await
             .unwrap();
-        let mine = list_followed_stores(State(st), buyer(), Query(Pagination::default()), Query(vec![]))
-            .await
-            .unwrap()
-            .0;
+        let mine = list_followed_stores(
+            State(st),
+            buyer(),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap()
+        .0;
         assert!((mine.items[0].rating.unwrap() - 4.0).abs() < 1e-9);
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2322,7 +2333,10 @@ mod tests {
             email: "b@t.test".into(),
             role: "admin".into(),
         };
-        let body = |choice: bool| ChoiceBody { choice, reason: Some("quality".into()) };
+        let body = |choice: bool| ChoiceBody {
+            choice,
+            reason: Some("quality".into()),
+        };
         // Non-admin refused.
         assert!(set_product_choice_admin(
             State(st.clone()),
@@ -2374,11 +2388,12 @@ mod tests {
         .unwrap();
         assert_eq!(notes, 1);
         // Revoke works even though it is a removal.
-        let res = set_product_choice_admin(State(st), Path("f9204".into()), admin, Json(body(false)))
-            .await
-            .unwrap()
-            .0
-            .data;
+        let res =
+            set_product_choice_admin(State(st), Path("f9204".into()), admin, Json(body(false)))
+                .await
+                .unwrap()
+                .0
+                .data;
         assert!(!res.choice);
         std::fs::remove_dir_all(&dir).ok();
     }

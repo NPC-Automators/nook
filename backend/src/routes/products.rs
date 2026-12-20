@@ -2486,7 +2486,16 @@ fn apply_q_filter<'a>(qb: &mut QueryBuilder<'a, Sqlite>, f: &'a ListFilters, des
         // patterns that do not merge node-by-node.
         match search_plan(q) {
             SearchPlan::Tree(expr) => {
-                push_search_tree_filter(qb, &expr, &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", desc_field]);
+                push_search_tree_filter(
+                    qb,
+                    &expr,
+                    &[
+                        "p.name",
+                        "p.brand",
+                        "COALESCE(p.search_keywords, '')",
+                        desc_field,
+                    ],
+                );
             }
             SearchPlan::Dnf(patterns) => {
                 // Branch-index -> union of that branch's exclusions
@@ -2526,13 +2535,27 @@ fn apply_q_filter<'a>(qb: &mut QueryBuilder<'a, Sqlite>, f: &'a ListFilters, des
                             push_token_match_sneaker_sub(
                                 qb,
                                 tok,
-                                &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", desc_field],
+                                &[
+                                    "p.name",
+                                    "p.brand",
+                                    "COALESCE(p.search_keywords, '')",
+                                    desc_field,
+                                ],
                                 group.tokens.len() > 1,
                             );
                         }
                         for tok in branch_excluded(g) {
                             qb.push(" AND NOT ");
-                            push_token_match(qb, tok, &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", desc_field]);
+                            push_token_match(
+                                qb,
+                                tok,
+                                &[
+                                    "p.name",
+                                    "p.brand",
+                                    "COALESCE(p.search_keywords, '')",
+                                    desc_field,
+                                ],
+                            );
                         }
                         qb.push(")");
                     }
@@ -2623,9 +2646,11 @@ fn apply_non_q_filters<'a>(
             qb.push_bind(v.clone());
             qb.push(")");
         }
-        qb.push(")) OR EXISTS (SELECT 1 FROM product_attribute_values pav \
+        qb.push(
+            ")) OR EXISTS (SELECT 1 FROM product_attribute_values pav \
                  JOIN category_attributes ca ON ca.id = pav.attribute_id \
-                 WHERE pav.product_id = p.id AND LOWER(ca.code) = LOWER(");
+                 WHERE pav.product_id = p.id AND LOWER(ca.code) = LOWER(",
+        );
         qb.push_bind(key.clone());
         qb.push(") AND (");
         for (i, v) in values.iter().enumerate() {
@@ -3086,12 +3111,13 @@ async fn list_products_page(
             qb.build_query_scalar().fetch_one(pool).await?
         }
     };
-    let mut items: Vec<ProductSummary> =
-        rows.into_iter().map(|row| ProductSummary::from(row.product)).collect();
+    let mut items: Vec<ProductSummary> = rows
+        .into_iter()
+        .map(|row| ProductSummary::from(row.product))
+        .collect();
     // 058: dynamic attribute values for the page in one batch query.
     let page_ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
-    let mut attr_map =
-        crate::product_ext::attribute_values_for_products(pool, &page_ids).await?;
+    let mut attr_map = crate::product_ext::attribute_values_for_products(pool, &page_ids).await?;
     for item in &mut items {
         item.attribute_values = attr_map.remove(&item.id).unwrap_or_default();
     }
@@ -3904,8 +3930,7 @@ async fn related_products(
     qb.push_bind(&row.id); // canonical case (Loop 39 B3)
     qb.push(" ORDER BY p.sold DESC, p.id ASC LIMIT 12");
     let rows: Vec<ProductRow> = qb.build_query_as().fetch_all(&state.pool).await?;
-    let mut items: Vec<ProductSummary> =
-        rows.into_iter().map(ProductSummary::from).collect();
+    let mut items: Vec<ProductSummary> = rows.into_iter().map(ProductSummary::from).collect();
     let page_ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
     let mut attr_map =
         crate::product_ext::attribute_values_for_products(&state.pool, &page_ids).await?;
@@ -4324,13 +4349,27 @@ async fn suggestion_pass(
         push_token_match_sneaker_sub(
             &mut qb,
             tok,
-            &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", "p._desc"],
+            &[
+                "p.name",
+                "p.brand",
+                "COALESCE(p.search_keywords, '')",
+                "p._desc",
+            ],
             tokens.len() > 1,
         );
     }
     for tok in excluded {
         qb.push(" AND NOT ");
-        push_token_match(&mut qb, tok, &["p.name", "p.brand", "COALESCE(p.search_keywords, '')", "p._desc"]);
+        push_token_match(
+            &mut qb,
+            tok,
+            &[
+                "p.name",
+                "p.brand",
+                "COALESCE(p.search_keywords, '')",
+                "p._desc",
+            ],
+        );
     }
     qb.push(" ORDER BY ");
     push_best_match_order(&mut qb, &tokens.join(" "), "p._desc");
@@ -5008,12 +5047,11 @@ fn validate_review_text(title: Option<&str>, body: Option<&str>) -> Result<()> {
 /// create/edit commits (slice_b4 owns the rating rule; the product
 /// rating is already recomputed in-transaction).
 async fn recompute_store_rating_for_product(pool: &sqlx::SqlitePool, product_id: &str) {
-    if let Ok(Some(store_id)) = sqlx::query_scalar::<_, String>(
-        "SELECT store_id FROM products WHERE id = ?",
-    )
-    .bind(product_id)
-    .fetch_optional(pool)
-    .await
+    if let Ok(Some(store_id)) =
+        sqlx::query_scalar::<_, String>("SELECT store_id FROM products WHERE id = ?")
+            .bind(product_id)
+            .fetch_optional(pool)
+            .await
     {
         let _ = super::slice_b4::recompute_store_rating(pool, &store_id).await;
     }
@@ -9576,33 +9614,56 @@ mod tests {
         sqlx::query(
             "INSERT INTO users (id, email, password_hash, name, role) \
              VALUES ('u-owner', 'owner@t.test', 'x', 'Owner', 'seller')",
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query("UPDATE stores SET owner_user_id = 'u-owner' WHERE id = 'urban'")
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "INSERT INTO orders (id, user_id, store_id, order_number, status, subtotal, total) \
              VALUES ('o-own', 'u-owner', 'urban', 'NK-OWN', 'completed', 100, 100)",
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query(
             "INSERT INTO order_items (id, order_id, product_id, name, unit_price, qty, line_total) \
              VALUES ('oi-own', 'o-own', 'f9204', 'item', 100, 1, 100)",
         ).execute(&pool).await.unwrap();
         let st = state(pool.clone());
         let owner = AuthUser {
-            user_id: "u-owner".into(), email: "owner@t.test".into(), role: "seller".into(),
+            user_id: "u-owner".into(),
+            email: "owner@t.test".into(),
+            role: "seller".into(),
         };
         let err = create_review(
-            State(st.clone()), Path("f9204".into()), owner,
-            Json(CreateReview { rating: 5, title: None, body: "Mine is great".into() }),
-        ).await.unwrap_err();
+            State(st.clone()),
+            Path("f9204".into()),
+            owner,
+            Json(CreateReview {
+                rating: 5,
+                title: None,
+                body: "Mine is great".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
         sqlx::query(
             "INSERT INTO reviews (id, product_id, user_id, reviewer_name, rating, title, body) \
              VALUES ('r-own', 'f9204', 'u-owner', 'Owner', 5, 't', 'b')",
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let row = review_row_or_404(&pool, "r-own").await.unwrap();
-        assert!(!row.verified_purchase, "own-store order is not verified purchase");
+        assert!(
+            !row.verified_purchase,
+            "own-store order is not verified purchase"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
-
 }
