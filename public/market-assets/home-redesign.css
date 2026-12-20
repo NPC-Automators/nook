@@ -597,3 +597,23 @@ body.rd-home #deals-row>*{flex:0 0 calc((100% - 6*28px)/7);scroll-snap-align:sta
   width:18px!important;height:18px!important;min-width:18px!important;max-width:18px!important;flex:0 0 18px!important}
 #search-facets .facet-radio input,.search-facets .facet-radio input{border-radius:50%!important}
 #search-facets .facet-check input,.search-facets .facet-check input{border-radius:5px!important}
+
+/* Mobile horizontal-overflow fix (prepared 2026-12-20, NOT live):
+   footer grid track was sized by min-content (392.5px at 390 viewport),
+   SuperDeals head row totalled 420px. Let tracks/items shrink instead
+   of pushing the page sideways; nothing hidden. */
+@media(max-width:760px){
+ .nk-foot-top{grid-template-columns:minmax(0,1fr)}
+ .nk-foot-top>*{min-width:0}
+ .nk-news-card{grid-template-columns:minmax(0,1fr)}
+ .nk-news-card>*{min-width:0}
+ .rd-sec-head{gap:8px}
+ .rd-sec-head h2{font-size:18px}
+ .rd-flame{width:28px;height:28px;flex:none;font-size:15px}
+ .rd-ends{gap:4px;font-size:11px}
+ .rd-count{padding:3px 5px;font-size:13px}
+ .rd-viewall{flex:none;gap:4px}
+ body.rd-home #category-cards{grid-template-columns:repeat(5,minmax(0,1fr))}
+ .rd-cat img{max-width:100%;height:auto;aspect-ratio:1}
+}
+@media(max-width:381px){.rd-sec-head{flex-wrap:wrap;row-gap:6px}}
