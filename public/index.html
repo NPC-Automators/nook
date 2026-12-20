@@ -637,7 +637,7 @@ new MutationObserver(function(){update();restart();}).observe(row,{childList:tru
 function tick(){if(paused||document.hidden||realCards()===0||maxScroll()<=8)return;
   if(row.scrollLeft>=maxScroll()-4)row.scrollTo({left:0,behavior:reduced?"auto":"smooth"});
   else go(1);}
-function start(){if(reduced||timer)return;timer=setInterval(tick,4000);}
+function start(){if(reduced||timer)return;timer=setInterval(tick,3500);}
 function stop(){if(timer){clearInterval(timer);timer=null;}}
 function restart(){stop();start();}
 wrap.addEventListener("mouseenter",function(){paused=true;});
