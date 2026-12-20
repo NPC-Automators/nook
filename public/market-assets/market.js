@@ -673,7 +673,7 @@ const bootIsBrowse = Boolean(state.query || state.category !== "all" || state.or
   state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
 const bootIsCouponsView = new URLSearchParams(location.search).get("view") === "coupons";
 if (!bootIsBrowse && !bootIsCouponsView) {
-  get("deals-row").innerHTML = skeletonGridHTML(7);
+  get("deals-row").innerHTML = skeletonGridHTML(8);
   get("category-cards").innerHTML = Array.from(
     { length: 4 },
     () => `<div class="skeleton skeleton-cat-tile" aria-hidden="true"></div>`,
@@ -1119,9 +1119,9 @@ async function renderTodayDeals() {
   const deals = [...products]
     .filter((item) => item.discount > 0 && stockFor(item) > 0 && hasLocalImage(item) && !HERO_EXCLUDED_IDS.has(item.id))
     .sort((a, b) => (b.discount || 0) - (a.discount || 0) || salesFor(b) - salesFor(a))
-    .slice(0, 7);
+    .slice(0, 14);
   hasDealCards = deals.length > 0;
-  get("deals-row").innerHTML = deals.map((item) => cleanCardHTML(item)).join("") + Array.from({length: Math.max(0, 7 - deals.length)}, () => `<div class="rd-empty-card">${t("More deals coming soon", "আরও ডিল শীঘ্রই আসছে")}</div>`).join(""); hasDealCards = true;
+  get("deals-row").innerHTML = deals.map((item) => cleanCardHTML(item)).join("") + Array.from({length: Math.max(0, 8 - deals.length)}, () => `<div class="rd-empty-card">${t("More deals coming soon", "আরও ডিল শীঘ্রই আসছে")}</div>`).join(""); hasDealCards = true;
   markSaved();
 }
 /* G4 — SuperDeals view (department=deals, discount ≥ 25%). Live AliExpress
@@ -3018,6 +3018,7 @@ window.addEventListener("focus", () => {
 
 /* Redesign SuperDeals countdown: ends at local midnight. */
 (() => { const tick = () => { const now = new Date(); const end = new Date(now); end.setHours(23,59,59,999); let s = Math.max(0, Math.floor((end-now)/1000)); const set=(id,v)=>{const el=document.getElementById(id); if(el) el.firstChild.textContent=String(v).padStart(2,"0");}; set("rd-h",Math.floor(s/3600)); set("rd-m",Math.floor(s%3600/60)); set("rd-s",s%60); }; tick(); setInterval(tick,1000); })();
+
 
 /* Circular chevron arrows for overflowing chip rows (Mahin 2026-12-19) */
 (function(){function addArrows(el){if(!el||el.dataset.arrowed)return;el.dataset.arrowed="1";
