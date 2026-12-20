@@ -321,6 +321,32 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/notifications/:id/read", "POST"),
     ("/api/v1/notifications/read-all", "POST"),
     ("/api/v1/notifications/unread-count", "GET,HEAD"),
+    // Live rider tracking V1 FROZEN (migration 059, routes/deliveries.rs).
+    ("/api/v1/seller/riders/invite", "POST"),
+    ("/api/v1/seller/riders", "GET,HEAD"),
+    ("/api/v1/seller/riders/:id", "PATCH"),
+    ("/api/v1/seller/orders/:id/assign-rider", "POST"),
+    ("/api/v1/seller/deliveries", "GET,HEAD"),
+    ("/api/v1/seller/deliveries/:id/handover-otp", "POST"),
+    ("/api/v1/seller/deliveries/:id/confirm-return", "POST"),
+    ("/api/v1/seller/deliveries/:id/cod-receipt", "POST"),
+    ("/api/v1/rider/invitations/:id/accept", "POST"),
+    ("/api/v1/rider/deliveries", "GET,HEAD"),
+    ("/api/v1/rider/deliveries/:id/handover", "POST"),
+    ("/api/v1/rider/deliveries/:id/current", "POST"),
+    ("/api/v1/rider/deliveries/:id/location", "POST"),
+    ("/api/v1/rider/deliveries/:id/complete", "POST"),
+    ("/api/v1/rider/deliveries/:id/fail", "POST"),
+    ("/api/v1/rider/deliveries/:id/start-return", "POST"),
+    ("/api/v1/rider/deliveries/:id/cod-remittance", "POST"),
+    ("/api/v1/rider/deliveries/:id/release-transfer", "POST"),
+    ("/api/v1/rider/deliveries/:id/accept-transfer", "POST"),
+    ("/api/v1/buyer/orders/:id/tracking", "GET,HEAD"),
+    ("/api/v1/buyer/orders/:id/receipt", "POST"),
+    ("/api/v1/admin/deliveries/:id/emergency-transfer", "POST"),
+    ("/api/v1/admin/deliveries/:id/emergency-transfer/cancel", "POST"),
+    ("/api/v1/admin/deliveries/:id/override-complete", "POST"),
+    ("/api/v1/admin/deliveries/:id/timeline", "GET,HEAD"),
     ("/api/v1/orders", "GET,HEAD"),
     ("/api/v1/orders/:id", "GET,HEAD,DELETE"),
     ("/api/v1/orders/:id/cancel", "POST"),
@@ -1672,6 +1698,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::admin::router())
         .merge(nook_backend::routes::gapfix::router())
         .merge(nook_backend::routes::contact::router())
+        .merge(nook_backend::routes::deliveries::router())
         .fallback(fallback_404)
         // Loop 54 (E7 P3-3): named-field / Bangla-digit query
         // guard. Innermost layer, so the admin-authz guard

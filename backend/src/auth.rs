@@ -678,6 +678,81 @@ pub fn prewarm_dummy_password_hash() {
     std::sync::LazyLock::force(&DUMMY_PASSWORD_HASH);
 }
 
+// ---------------------------------------------------------------------------
+// Delivery OTPs (live rider tracking V1, migration 059)
+// ---------------------------------------------------------------------------
+//
+// The JWT secret is the server secret and, per `state.rs`, is only ever
+// read inside this module — so the OTP helpers take `&AppState` and the
+// secret never crosses into route code.
+//
+// Two OTP kinds, deliberately different:
+// * Handover OTP (seller -> rider): random 6 digits, 10-minute expiry,
+//   single use. Only its keyed digest is stored.
+// * Buyer delivery OTP: DERIVED deterministically as
+//   HMAC(secret, "delivery-otp:v1:{delivery_id}:{generation}") mod 10^6.
+//   The buyer tracking response must be able to show the code, and a
+//   plaintext column would let any DB reader complete deliveries; with
+//   derivation only the digest is stored and the plaintext is recomputed
+//   for the authenticated buyer alone. Rotating `generation` (on expiry)
+//   rotates the code. Anyone holding the server secret can derive codes
+//   — that is already true of session forgery, so this adds no new
+//   secret-holder capability class.
+
+fn hmac_sha256_hex(secret: &str, message: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(secret.as_bytes())
+        .expect("HMAC accepts any key length");
+    mac.update(message.as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Keyed digest of an OTP for storage/comparison. `kind` is
+/// "handover" or "delivery"; binding delivery id + kind means a digest
+/// can never be replayed across deliveries or OTP kinds.
+pub fn otp_digest(state: &AppState, kind: &str, delivery_id: &str, otp: &str) -> String {
+    hmac_sha256_hex(
+        &state.jwt_secret,
+        &format!("otp-digest:v1:{kind}:{delivery_id}:{otp}"),
+    )
+}
+
+/// The buyer delivery OTP plaintext for a delivery+nonce (frozen V1:
+/// random nonce stored on the delivery, code derived by HMAC bound to
+/// delivery id + purpose + nonce; plaintext never stored, only ever
+/// returned to the buyer who owns the order).
+pub fn derive_buyer_otp(state: &AppState, delivery_id: &str, nonce: &str) -> String {
+    let hex = hmac_sha256_hex(
+        &state.jwt_secret,
+        &format!("buyer-otp:v1:{delivery_id}:{nonce}"),
+    );
+    let n = u32::from_str_radix(&hex[..8], 16).unwrap_or(0) % 1_000_000;
+    format!("{n:06}")
+}
+
+/// Keyed digest of an idempotency payload (actor/operation scoping is
+/// in the delivery_events unique index, not the digest).
+pub fn payload_digest(state: &AppState, operation: &str, payload: &str) -> String {
+    hmac_sha256_hex(&state.jwt_secret, &format!("idem:v1:{operation}:{payload}"))
+}
+
+/// Constant-time-ish digest comparison (digests are fixed-length hex).
+pub fn otp_digest_matches(stored: Option<&str>, candidate: &str) -> bool {
+    match stored {
+        Some(s) if s.len() == candidate.len() => {
+            s.bytes()
+                .zip(candidate.bytes())
+                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                == 0
+        }
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

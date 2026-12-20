@@ -313,6 +313,62 @@ const TEMPLATES: &[(&str, NotifTemplate)] = &[
             body_bn: None,
         },
     ),
+    // Live rider tracking (migration 059). {rider} is the rider's
+    // display name, {order_number} the order number.
+    (
+        "delivery_on_the_way",
+        NotifTemplate {
+            title_en: "Your order {order_number} is on the way",
+            title_bn: "আপনার অর্ডার {order_number} ডেলিভারির পথে",
+            body_en: Some("{rider} has received your parcel. Track the delivery live."),
+            body_bn: Some("{rider} আপনার পার্সেলটি গ্রহণ করেছেন। লাইভ ট্র্যাক করুন।"),
+        },
+    ),
+    (
+        "delivery_next",
+        NotifTemplate {
+            title_en: "Your delivery is next",
+            title_bn: "আপনার ডেলিভারি পরবর্তী",
+            body_en: Some("{rider} is now heading to you with order {order_number}."),
+            body_bn: Some("{rider} এখন অর্ডার {order_number} নিয়ে আপনার দিকে আসছেন।"),
+        },
+    ),
+    (
+        "delivery_completed",
+        NotifTemplate {
+            title_en: "Order {order_number} delivered",
+            title_bn: "অর্ডার {order_number} ডেলিভারি সম্পন্ন",
+            body_en: Some("Your parcel has been delivered. Thank you for shopping on Nook."),
+            body_bn: Some("আপনার পার্সেলটি ডেলিভারি সম্পন্ন হয়েছে। Nook-এ কেনাকাটার জন্য ধন্যবাদ।"),
+        },
+    ),
+    (
+        "delivery_failed",
+        NotifTemplate {
+            title_en: "Delivery attempt failed for order {order_number}",
+            title_bn: "অর্ডার {order_number}-এর ডেলিভারি চেষ্টা ব্যর্থ হয়েছে",
+            body_en: Some("The rider could not complete this delivery. The seller will contact you."),
+            body_bn: Some("রাইডার এই ডেলিভারি সম্পন্ন করতে পারেননি। বিক্রেতা আপনার সাথে যোগাযোগ করবেন।"),
+        },
+    ),
+    (
+        "delivery_assigned_rider",
+        NotifTemplate {
+            title_en: "New delivery assigned: order {order_number}",
+            title_bn: "নতুন ডেলিভারি দেওয়া হয়েছে: অর্ডার {order_number}",
+            body_en: Some("Open the rider page to accept the parcel from the seller."),
+            body_bn: Some("বিক্রেতার কাছ থেকে পার্সেল গ্রহণ করতে রাইডার পেজ খুলুন।"),
+        },
+    ),
+    (
+        "rider_invited",
+        NotifTemplate {
+            title_en: "{store} invited you to deliver",
+            title_bn: "{store} আপনাকে ডেলিভারির জন্য আমন্ত্রণ জানিয়েছে",
+            body_en: Some("Accept the invitation to start receiving deliveries."),
+            body_bn: Some("ডেলিভারি পেতে আমন্ত্রণটি গ্রহণ করুন।"),
+        },
+    ),
 ];
 
 /// Look up a template by key. `None` for an unknown key — callers fall
@@ -685,6 +741,12 @@ mod tests {
             ("payout_paid", json!({"amount": 5000}), "Payout paid: ৳5000", Some("Recorded as paid by Nook.")),
             ("choice_awarded", json!({"product": "Mouse"}), "Mouse received the Nook Choice badge", None),
             ("choice_revoked", json!({"product": "Mouse"}), "Nook Choice badge removed from Mouse", None),
+            ("delivery_on_the_way", json!({"order_number": "NK-1001", "rider": "Rahim"}), "Your order NK-1001 is on the way", Some("Rahim has received your parcel. Track the delivery live.")),
+            ("delivery_next", json!({"order_number": "NK-1001", "rider": "Rahim"}), "Your delivery is next", Some("Rahim is now heading to you with order NK-1001.")),
+            ("delivery_completed", json!({"order_number": "NK-1001"}), "Order NK-1001 delivered", Some("Your parcel has been delivered. Thank you for shopping on Nook.")),
+            ("delivery_failed", json!({"order_number": "NK-1001"}), "Delivery attempt failed for order NK-1001", Some("The rider could not complete this delivery. The seller will contact you.")),
+            ("delivery_assigned_rider", json!({"order_number": "NK-1001"}), "New delivery assigned: order NK-1001", Some("Open the rider page to accept the parcel from the seller.")),
+            ("rider_invited", json!({"store": "AZ Store"}), "AZ Store invited you to deliver", Some("Accept the invitation to start receiving deliveries.")),
         ];
         assert_eq!(
             TEMPLATES.len(),
@@ -819,6 +881,12 @@ mod tests {
             ("payout_paid", json!({"amount": 5000}), "পেআউট পরিশোধ হয়েছে: ৳৫০০০", Some("Nook পরিশোধ হিসেবে রেকর্ড করেছে।")),
             ("choice_awarded", json!({"product": "Mouse"}), "Mouse Nook Choice ব্যাজ পেয়েছে", None),
             ("choice_revoked", json!({"product": "Mouse"}), "Mouse থেকে Nook Choice ব্যাজ সরানো হয়েছে", None),
+            ("delivery_on_the_way", json!({"order_number": "NK-1001", "rider": "Rahim"}), "আপনার অর্ডার NK-1001 ডেলিভারির পথে", Some("Rahim আপনার পার্সেলটি গ্রহণ করেছেন। লাইভ ট্র্যাক করুন।")),
+            ("delivery_next", json!({"order_number": "NK-1001", "rider": "Rahim"}), "আপনার ডেলিভারি পরবর্তী", Some("Rahim এখন অর্ডার NK-1001 নিয়ে আপনার দিকে আসছেন।")),
+            ("delivery_completed", json!({"order_number": "NK-1001"}), "অর্ডার NK-1001 ডেলিভারি সম্পন্ন", Some("আপনার পার্সেলটি ডেলিভারি সম্পন্ন হয়েছে। Nook-এ কেনাকাটার জন্য ধন্যবাদ।")),
+            ("delivery_failed", json!({"order_number": "NK-1001"}), "অর্ডার NK-1001-এর ডেলিভারি চেষ্টা ব্যর্থ হয়েছে", Some("রাইডার এই ডেলিভারি সম্পন্ন করতে পারেননি। বিক্রেতা আপনার সাথে যোগাযোগ করবেন।")),
+            ("delivery_assigned_rider", json!({"order_number": "NK-1001"}), "নতুন ডেলিভারি দেওয়া হয়েছে: অর্ডার NK-1001", Some("বিক্রেতার কাছ থেকে পার্সেল গ্রহণ করতে রাইডার পেজ খুলুন।")),
+            ("rider_invited", json!({"store": "AZ Store"}), "AZ Store আপনাকে ডেলিভারির জন্য আমন্ত্রণ জানিয়েছে", Some("ডেলিভারি পেতে আমন্ত্রণটি গ্রহণ করুন।")),
         ];
         assert_eq!(
             TEMPLATES.len(),
@@ -976,7 +1044,7 @@ mod tests {
                 "order_number": "NK-1", "store": "Demo Store", "total": 100,
                 "items": 2, "store_id": "demo-store", "status": "shipped",
                 "amount": 50, "resolution": "refund", "method": "bKash",
-                "product": "Mouse"
+                "product": "Mouse", "rider": "Rahim"
             });
             let (title_en, body_en) = render_template(key, &params, "en").unwrap();
             let (title_bn, body_bn) = render_template(key, &params, "bn").unwrap();
