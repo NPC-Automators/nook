@@ -1,8 +1,8 @@
 /* Nook Admin — Marketing & Promotions (coupons / ads / banners / campaigns).
-   Honesty rules: ads, banners and campaigns have NO backend in Nook today
-   (verified: no tables/endpoints; homepage hero is code-managed in
-   market.js), so those views are explicit gap screens — no fake campaigns,
-   metrics, or uploads. Platform coupons were switched OFF by the owner
+   Ads (hero carousel campaigns) have a real backend since 2026-12-20
+   (migration 061, routes/ads.rs): advertiser campaigns with schedule,
+   position, pause and deduped impression/click CTR. Banners/campaigns
+   remain explicit gap screens — no fake metrics. Platform coupons were switched OFF by the owner
    (NOOKBF500 / NOOKBF370 expired Dec 2026, no replacement); only real
    seller/product coupons are managed here; sitewide create/reactivate
    is gated behind an explicit owner-decision warning. */
@@ -409,37 +409,231 @@
     await load();
   }
 
-  /* ---------------- Ads (honest gap) ---------------- */
-  function renderAds(root) {
+  /* ---------------- Ads: hero carousel campaigns (live backend) ---------------- */
+  async function renderAds(root) {
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
-    header(page, L("Advertisement Management", "বিজ্ঞাপন ব্যবস্থাপনা"),
-      L("No advertising system exists in Nook yet — this page states exactly what is missing instead of showing invented campaigns.",
-        "Nook-এ এখনো কোনো বিজ্ঞাপন ব্যবস্থা নেই — বানানো ক্যাম্পেইন দেখানোর বদলে এই পেজে ঠিক কী নেই তা বলা আছে।"));
-    page.insertAdjacentHTML("beforeend", notBuiltBanner(L(
-      "There is no ad backend: no campaigns table, no placements, no creative upload, no impression/click tracking and no advertiser billing. Nothing on this page can create or run an ad, so there are no create buttons to press.",
-      "কোনো বিজ্ঞাপন ব্যাকএন্ড নেই: ক্যাম্পেইন টেবিল নেই, প্লেসমেন্ট নেই, ক্রিয়েটিভ আপলোড নেই, ইমপ্রেশন/ক্লিক ট্র্যাকিং নেই, বিজ্ঞাপনদাতার বিলিং নেই। এই পেজ থেকে বিজ্ঞাপন তৈরি বা চালানো যায় না, তাই কোনো তৈরি বাটনও নেই।")));
-    page.insertAdjacentHTML("beforeend", gapPanel({
-      todayTitle: L("What exists today", "আজ যা আছে"),
-      today: [
-        L("No sponsored/paid placements anywhere on the storefront.", "স্টোরফ্রন্টে কোথাও স্পন্সরড/পেইড প্লেসমেন্ট নেই।"),
-        L("SuperDeals and discount badges are catalogue merchandising from real product prices — not paid advertising.", "SuperDeals ও ছাড়ের ব্যাজ আসল প্রোডাক্ট দাম থেকে ক্যাটালগ মার্চেন্ডাইজিং — পেইড বিজ্ঞাপন নয়।"),
-        L("Seller/product coupons are the only live promotional lever an admin can moderate.", "সেলার/প্রোডাক্ট কুপনই একমাত্র চলমান প্রমোশনাল উপায় যা অ্যাডমিন নিয়ন্ত্রণ করতে পারেন।"),
-      ],
-      neededTitle: L("Backend needed before this can work", "এটি চালু করতে যে ব্যাকএন্ড লাগবে"),
-      needed: [
-        L("Advertiser accounts and campaigns/ads tables (placement, schedule, status, budget/spend cap).", "বিজ্ঞাপনদাতা অ্যাকাউন্ট ও ক্যাম্পেইন/বিজ্ঞাপন টেবিল (প্লেসমেন্ট, সময়সূচি, স্ট্যাটাস, বাজেট/খরচের সীমা)।"),
-        L("Creative upload with size/type validation and admin moderation before publishing.", "সাইজ/ধরন যাচাইসহ ক্রিয়েটিভ আপলোড ও প্রকাশের আগে অ্যাডমিন মডারেশন।"),
-        L("Storefront ad slots that fetch and render approved ads.", "অনুমোদিত বিজ্ঞাপন এনে দেখানোর স্টোরফ্রন্ট অ্যাড স্লট।"),
-        L("Impression/click event recording with deduplication, so performance numbers are real.", "ডুপ্লিকেট বাদ দিয়ে ইমপ্রেশন/ক্লিক ইভেন্ট রেকর্ড, যাতে পারফরম্যান্স সংখ্যা আসল হয়।"),
-        L("Billing/spend accounting and audit logging of every approval or rejection.", "বিলিং/খরচের হিসাব ও প্রতিটি অনুমোদন/প্রত্যাখ্যানের অডিট লগ।"),
-      ],
-    }));
-    const actions = document.createElement("div"); actions.className = "adm-actions";
-    const b = document.createElement("button"); b.type = "button"; b.className = "adm-btn adm-btn-primary";
-    b.textContent = L("Go to coupons (live promotions)", "কুপনে যান (চলমান প্রমোশন)");
-    b.addEventListener("click", () => A().navigate("marketing/coupons"));
-    actions.appendChild(b); page.appendChild(actions);
+    header(page, L("Advertisement Management — Hero Carousel", "বিজ্ঞাপন ব্যবস্থাপনা — হিরো ক্যারোসেল"),
+      L("Advertiser campaigns (e.g. bKash) shown as slides in the homepage hero carousel, Daraz/Amazon/AliExpress style. Active + in-schedule ads replace the default slides; with none live, the default hero shows.",
+        "হোমপেজ হিরো ক্যারোসেলে স্লাইড হিসেবে দেখানো বিজ্ঞাপনদাতার ক্যাম্পেইন (যেমন বিকাশ), দারাজ/অ্যামাজন/আলিএক্সপ্রেস ধাঁচে। সক্রিয় ও সময়সূচির মধ্যে থাকা বিজ্ঞাপন ডিফল্ট স্লাইডের জায়গা নেয়; কোনোটা লাইভ না থাকলে ডিফল্ট হিরো দেখায়।"));
+    const body = document.createElement("div"); page.appendChild(body);
+    let ads = [], editing = null;
+
+    const toLocal = (ts) => {
+      if (!ts) return "";
+      const d = new Date(ts * 1000), p = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    const fromLocal = (v) => v ? Math.floor(new Date(v).getTime() / 1000) : null;
+    const stateOf = (a) => {
+      const t = Math.floor(Date.now() / 1000);
+      if (a.status === "paused") return ["paused", L("Paused", "বিরত")];
+      if (a.status === "draft") return ["draft", L("Draft", "ড্রাফট")];
+      if (a.starts_at && a.starts_at > t) return ["pending", L("Scheduled", "সময়সূচিতে আছে")];
+      if (a.ends_at && a.ends_at < t) return ["expired", L("Ended", "শেষ")];
+      return ["live", L("Live now", "এখন লাইভ")];
+    };
+
+    async function load() {
+      body.innerHTML = ""; mount(body, A().skeleton());
+      try {
+        const resp = unwrap(await A().api("/api/v1/admin/ads"));
+        ads = Array.isArray(resp) ? resp : (resp?.items || []);
+        draw();
+      } catch (err) { showError(body, err, load); }
+    }
+
+    function previewHtml(a) {
+      const img = a.image_url
+        ? `<img src="${esc(a.image_url)}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover">` : "";
+      return `<div style="position:relative;border-radius:14px;overflow:hidden;background:#FFF3EC;min-height:150px;border:1px solid var(--line)">
+        ${img}
+        <div style="position:relative;padding:18px;max-width:62%">
+          ${a.chip ? `<span style="display:inline-block;background:#fff;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700">${esc(a.chip)}</span>` : ""}
+          <div style="font-size:22px;font-weight:800;line-height:1.15;margin:8px 0 4px;color:#19191F">${esc(a.title || L("Your headline", "আপনার হেডলাইন"))}</div>
+          <div style="font-size:13px;color:#444">${esc(a.subtitle || "")}</div>
+          ${a.cta_label ? `<span style="display:inline-block;margin-top:10px;background:#F45116;color:#fff;border-radius:999px;padding:7px 16px;font-size:13px;font-weight:700">${esc(a.cta_label)} →</span>` : ""}
+        </div>
+        <span style="position:absolute;top:10px;right:10px;background:rgba(25,25,31,.75);color:#fff;border-radius:6px;padding:2px 8px;font-size:11px">${esc(L("Sponsored", "স্পন্সরড"))} · ${esc(a.advertiser || "")}</span>
+      </div>`;
+    }
+
+    function formHtml(a) {
+      const v = (k) => esc(a?.[k] || "");
+      const field = (name, en, bn, attrs = "") =>
+        `<label class="adm-field"><span class="adm-label">${esc(L(en, bn))}</span>
+         <input class="adm-input" name="${name}" value="${v(name)}" ${attrs}></label>`;
+      return `<form data-ad-form>
+        <div class="adm-form-grid">
+          ${field("advertiser", "Advertiser * (e.g. bKash)", "বিজ্ঞাপনদাতা * (যেমন বিকাশ)", "required maxlength=120")}
+          ${field("campaign_name", "Campaign name", "ক্যাম্পেইনের নাম", "maxlength=200")}
+          ${field("chip", "Badge (EN)", "ব্যাজ (EN)", "maxlength=80")}
+          ${field("chip_bn", "Badge (BN)", "ব্যাজ (BN)", "maxlength=80")}
+          ${field("title", "Headline (EN) *", "হেডলাইন (EN) *", "required maxlength=200")}
+          ${field("title_bn", "Headline (BN)", "হেডলাইন (BN)", "maxlength=200")}
+          ${field("subtitle", "Subtitle (EN)", "সাবটাইটেল (EN)", "maxlength=400")}
+          ${field("subtitle_bn", "Subtitle (BN)", "সাবটাইটেল (BN)", "maxlength=400")}
+          ${field("cta_label", "Button text (EN)", "বাটনের লেখা (EN)", "maxlength=80")}
+          ${field("cta_label_bn", "Button text (BN)", "বাটনের লেখা (BN)", "maxlength=80")}
+          ${field("link_url", "Link (https://… or /path)", "লিংক (https://… বা /path)", "maxlength=2048 placeholder='https://www.bkash.com'")}
+          <label class="adm-field"><span class="adm-label">${esc(L("Status", "স্ট্যাটাস"))}</span>
+            <select class="adm-select" name="status">
+              ${[["draft", L("Draft", "ড্রাফট")], ["active", L("Active", "সক্রিয়")], ["paused", L("Paused", "বিরত")]]
+                .map(([s, t]) => `<option value="${s}" ${(a?.status || "draft") === s ? "selected" : ""}>${esc(t)}</option>`).join("")}
+            </select></label>
+          <label class="adm-field"><span class="adm-label">${esc(L("Starts (blank = now)", "শুরু (খালি = এখনই)"))}</span>
+            <input class="adm-input" type="datetime-local" name="starts_at" value="${toLocal(a?.starts_at)}"></label>
+          <label class="adm-field"><span class="adm-label">${esc(L("Ends (blank = no end)", "শেষ (খালি = শেষ নেই)"))}</span>
+            <input class="adm-input" type="datetime-local" name="ends_at" value="${toLocal(a?.ends_at)}"></label>
+          <label class="adm-field"><span class="adm-label">${esc(L("Position (0 = first slide)", "অবস্থান (0 = প্রথম স্লাইড)"))}</span>
+            <input class="adm-input" type="number" name="position" min="0" max="999" value="${a?.position ?? ads.length}"></label>
+          <label class="adm-field"><span class="adm-label">${esc(L("Slide image (jpg/png/webp, max 5 MB)", "স্লাইডের ছবি (jpg/png/webp, সর্বোচ্চ 5 MB)"))}</span>
+            <input class="adm-input" type="file" name="image_file" accept="image/jpeg,image/png,image/webp">
+            <input type="hidden" name="image_url" value="${v("image_url")}">
+            <span class="adm-help">${esc(L("Wide image works best; headline text sits on the left.", "চওড়া ছবি সবচেয়ে ভালো; হেডলাইন বাম দিকে থাকে।"))}</span></label>
+        </div>
+        <div data-preview style="margin:14px 0">${previewHtml(a || {})}</div>
+        <div class="adm-actions">
+          <button type="submit" class="adm-btn adm-btn-primary">${esc(editing ? L("Save changes", "পরিবর্তন সংরক্ষণ") : L("Create campaign", "ক্যাম্পেইন তৈরি"))}</button>
+          ${editing ? `<button type="button" class="adm-btn" data-cancel>${esc(L("Cancel edit", "সম্পাদনা বাতিল"))}</button>` : ""}
+        </div>
+      </form>`;
+    }
+
+    function draw() {
+      const live = ads.filter((a) => stateOf(a)[0] === "live");
+      const imp = ads.reduce((s, a) => s + (a.impressions || 0), 0);
+      const clk = ads.reduce((s, a) => s + (a.clicks || 0), 0);
+      const ctr = imp ? (clk * 100 / imp).toFixed(2) : "0.00";
+      body.innerHTML = `
+        <div class="adm-kpi-row">
+          <div class="adm-kpi"><div><div class="adm-kpi-label">${esc(L("Campaigns", "ক্যাম্পেইন"))}</div><div class="adm-kpi-value">${esc(A().fmtNum(ads.length))}</div></div></div>
+          <div class="adm-kpi"><div><div class="adm-kpi-label">${esc(L("Live in hero now", "এখন হিরোতে লাইভ"))}</div><div class="adm-kpi-value">${esc(A().fmtNum(live.length))}</div></div></div>
+          <div class="adm-kpi"><div><div class="adm-kpi-label">${esc(L("Impressions", "ইমপ্রেশন"))}</div><div class="adm-kpi-value">${esc(A().fmtNum(imp))}</div></div></div>
+          <div class="adm-kpi"><div><div class="adm-kpi-label">${esc(L("Clicks · CTR", "ক্লিক · CTR"))}</div><div class="adm-kpi-value">${esc(A().fmtNum(clk))} · ${esc(ctr)}%</div></div></div>
+        </div>
+        <section class="adm-panel"><div class="adm-panel-body">
+          <h3>${esc(editing ? L("Edit campaign", "ক্যাম্পেইন সম্পাদনা") : L("New hero campaign", "নতুন হিরো ক্যাম্পেইন"))}</h3>
+          ${formHtml(editing)}
+        </div></section>
+        <section class="adm-panel"><div class="adm-panel-body">
+          <h3>${esc(L("All campaigns (hero order)", "সব ক্যাম্পেইন (হিরোর ক্রমে)"))}</h3>
+          ${ads.length ? `<div class="adm-table-wrap"><table class="adm-table"><thead><tr>
+            <th>#</th><th>${esc(L("Advertiser / campaign", "বিজ্ঞাপনদাতা / ক্যাম্পেইন"))}</th>
+            <th>${esc(L("Headline", "হেডলাইন"))}</th><th>${esc(L("Schedule", "সময়সূচি"))}</th>
+            <th class="adm-num">${esc(L("Impr.", "ইমপ্রে."))}</th><th class="adm-num">${esc(L("Clicks", "ক্লিক"))}</th>
+            <th class="adm-num">CTR</th><th>${esc(L("State", "অবস্থা"))}</th><th>${esc(L("Actions", "অ্যাকশন"))}</th>
+            </tr></thead><tbody>
+            ${ads.map((a, i) => { const [key, label] = stateOf(a); return `<tr>
+              <td>${esc(A().fmtNum(a.position))}</td>
+              <td><strong>${esc(a.advertiser)}</strong>${a.campaign_name ? `<br><span class="adm-muted">${esc(a.campaign_name)}</span>` : ""}</td>
+              <td>${esc(a.title)}${a.link_url ? `<br><span class="adm-muted">${esc(a.link_url)}</span>` : ""}</td>
+              <td>${a.starts_at ? esc(A().fmtDate(new Date(a.starts_at * 1000).toISOString())) : esc(L("Now", "এখন"))} → ${a.ends_at ? esc(A().fmtDate(new Date(a.ends_at * 1000).toISOString())) : esc(L("No end", "শেষ নেই"))}</td>
+              <td class="adm-num">${esc(A().fmtNum(a.impressions || 0))}</td>
+              <td class="adm-num">${esc(A().fmtNum(a.clicks || 0))}</td>
+              <td class="adm-num">${esc((a.ctr_percent ?? (a.impressions ? a.clicks * 100 / a.impressions : 0)).toFixed(2))}%</td>
+              <td>${A().badge(key)} <span class="adm-muted">${esc(label)}</span></td>
+              <td><div class="adm-actions">
+                <button type="button" class="adm-btn adm-btn-ghost" data-up="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
+                <button type="button" class="adm-btn adm-btn-ghost" data-down="${i}" ${i === ads.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+                <button type="button" class="adm-btn adm-btn-ghost" data-edit="${esc(a.id)}">${esc(L("Edit", "সম্পাদনা"))}</button>
+                <button type="button" class="adm-btn ${a.status === "active" ? "adm-btn-danger" : "adm-btn-primary"}" data-toggle="${esc(a.id)}">${esc(a.status === "active" ? L("Pause", "বিরত") : L("Activate", "সক্রিয়"))}</button>
+                <button type="button" class="adm-btn adm-btn-danger" data-delete="${esc(a.id)}">${esc(L("Delete", "মুছুন"))}</button>
+              </div></td></tr>`; }).join("")}
+            </tbody></table></div>`
+          : `<p class="adm-muted">${esc(L("No campaigns yet — the default hero slides are showing. Create one above (e.g. advertiser bKash), set it Active, and it appears in the hero carousel.", "এখনো কোনো ক্যাম্পেইন নেই — ডিফল্ট হিরো স্লাইড দেখাচ্ছে। উপরে একটি তৈরি করুন (যেমন বিজ্ঞাপনদাতা বিকাশ), সক্রিয় করুন, হিরো ক্যারোসেলে দেখা যাবে।"))}</p>`}
+        </div></section>`;
+      wire();
+    }
+
+    async function uploadImage(file) {
+      const form = new FormData(); form.append("image", file);
+      const token = localStorage.getItem("nook-token");
+      const res = await fetch("/api/v1/admin/ads/image", {
+        method: "POST", body: form,
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error?.message || `Upload failed (${res.status})`);
+      return json.data.url;
+    }
+
+    function wire() {
+      const form = body.querySelector("[data-ad-form]");
+      const refreshPreview = () => {
+        const fd = new FormData(form), o = {};
+        for (const k of ["advertiser", "chip", "title", "subtitle", "cta_label", "image_url"]) o[k] = fd.get(k) || "";
+        const file = form.querySelector("[name=image_file]").files[0];
+        if (file) o.image_url = URL.createObjectURL(file);
+        form.querySelector("[data-preview]").innerHTML = previewHtml(o);
+      };
+      form.addEventListener("input", refreshPreview);
+      form.querySelector("[data-cancel]")?.addEventListener("click", () => { editing = null; draw(); });
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const btn = form.querySelector("[type=submit]"); btn.disabled = true;
+        try {
+          const fd = new FormData(form);
+          let imageUrl = fd.get("image_url") || "";
+          const file = form.querySelector("[name=image_file]").files[0];
+          if (file) imageUrl = await uploadImage(file);
+          const payload = {
+            advertiser: fd.get("advertiser"), campaign_name: fd.get("campaign_name"),
+            chip: fd.get("chip"), chip_bn: fd.get("chip_bn"),
+            title: fd.get("title"), title_bn: fd.get("title_bn"),
+            subtitle: fd.get("subtitle"), subtitle_bn: fd.get("subtitle_bn"),
+            cta_label: fd.get("cta_label"), cta_label_bn: fd.get("cta_label_bn"),
+            link_url: fd.get("link_url"), image_url: imageUrl,
+            status: fd.get("status"), position: Number(fd.get("position") || 0),
+            starts_at: fromLocal(fd.get("starts_at")), ends_at: fromLocal(fd.get("ends_at")),
+          };
+          if (editing) await A().api(`/api/v1/admin/ads/${encodeURIComponent(editing.id)}`, { method: "PATCH", body: payload });
+          else await A().api("/api/v1/admin/ads", { method: "POST", body: payload });
+          toastOk(L("Campaign saved.", "ক্যাম্পেইন সংরক্ষিত হয়েছে।"));
+          editing = null; await load();
+        } catch (err) { btn.disabled = false; toastErr(err); }
+      });
+      const swap = async (i, j) => {
+        const a = ads[i], b = ads[j];
+        try {
+          await A().api(`/api/v1/admin/ads/${encodeURIComponent(a.id)}`, { method: "PATCH", body: { position: b.position } });
+          await A().api(`/api/v1/admin/ads/${encodeURIComponent(b.id)}`, { method: "PATCH", body: { position: a.position === b.position ? a.position + (j > i ? 1 : -1) : a.position } });
+          await load();
+        } catch (err) { toastErr(err); }
+      };
+      body.querySelectorAll("[data-up]").forEach((b) => b.addEventListener("click", () => swap(Number(b.dataset.up), Number(b.dataset.up) - 1)));
+      body.querySelectorAll("[data-down]").forEach((b) => b.addEventListener("click", () => swap(Number(b.dataset.down), Number(b.dataset.down) + 1)));
+      body.querySelectorAll("[data-edit]").forEach((b) => b.addEventListener("click", () => {
+        editing = ads.find((a) => a.id === b.dataset.edit) || null; draw();
+        body.scrollIntoView({ behavior: "smooth" });
+      }));
+      body.querySelectorAll("[data-toggle]").forEach((b) => b.addEventListener("click", async () => {
+        const a = ads.find((x) => x.id === b.dataset.toggle); if (!a) return;
+        b.disabled = true;
+        try {
+          await A().api(`/api/v1/admin/ads/${encodeURIComponent(a.id)}`,
+            { method: "PATCH", body: { status: a.status === "active" ? "paused" : "active" } });
+          await load();
+        } catch (err) { b.disabled = false; toastErr(err); }
+      }));
+      body.querySelectorAll("[data-delete]").forEach((b) => b.addEventListener("click", async () => {
+        const a = ads.find((x) => x.id === b.dataset.delete); if (!a) return;
+        const ok = await A().confirmDialog({
+          title: L("Delete campaign?", "ক্যাম্পেইন মুছবেন?"),
+          body: L(`“${a.advertiser} — ${a.title}” and its impression/click counts will be deleted.`,
+                  `“${a.advertiser} — ${a.title}” ও এর ইমপ্রেশন/ক্লিক সংখ্যা মুছে যাবে।`),
+          confirmLabel: L("Delete", "মুছুন"), danger: true,
+        });
+        if (!ok) return;
+        try {
+          await A().api(`/api/v1/admin/ads/${encodeURIComponent(a.id)}`, { method: "DELETE" });
+          toastOk(L("Campaign deleted.", "ক্যাম্পেইন মুছে ফেলা হয়েছে।"));
+          if (editing?.id === a.id) editing = null;
+          await load();
+        } catch (err) { toastErr(err); }
+      }));
+    }
+    await load();
   }
 
   /* ---------------- Banners (honest gap + real placements) ---------------- */
@@ -447,8 +641,8 @@
     root.innerHTML = `<div class="adm-page"></div>`;
     const page = root.firstElementChild;
     header(page, L("Banner Management", "ব্যানার ব্যবস্থাপনা"),
-      L("Homepage placements are managed in code today. There is no banner backend, so nothing here can be uploaded, scheduled or reordered.",
-        "হোমপেজের প্লেসমেন্ট আজ কোডে পরিচালিত হয়। ব্যানার ব্যাকএন্ড নেই, তাই এখান থেকে আপলোড, সময়সূচি বা ক্রম বদলানো যায় না।"));
+      L("Hero carousel slides are managed in Advertisement Management. Other placements are still code-managed.",
+        "হিরো ক্যারোসেল স্লাইড বিজ্ঞাপন ব্যবস্থাপনায় পরিচালিত হয়। অন্য প্লেসমেন্ট এখনো কোডে পরিচালিত।"));
     page.insertAdjacentHTML("beforeend", notBuiltBanner(L(
       "No banners table, upload endpoint or scheduling exists. The read-only list below is verified from the storefront code (market.js); changing any of it currently means a code change and deploy.",
       "ব্যানার টেবিল, আপলোড এন্ডপয়েন্ট বা সময়সূচি কোনোটাই নেই। নিচের শুধু-পড়ার তালিকা স্টোরফ্রন্ট কোড (market.js) থেকে যাচাই করা; এর যেকোনোটি বদলাতে এখন কোড বদলে ডিপ্লয় করতে হয়।")));

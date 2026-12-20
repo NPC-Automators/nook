@@ -191,6 +191,12 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/admin/contact-messages", "GET,HEAD"),
     ("/api/v1/admin/contact-messages/:id", "PATCH"),
     ("/api/v1/admin/coupons", "GET,HEAD,POST"),
+    ("/api/v1/ads/hero", "GET,HEAD"),
+    ("/api/v1/ads/:id/impression", "POST"),
+    ("/api/v1/ads/:id/click", "POST"),
+    ("/api/v1/admin/ads", "GET,HEAD,POST"),
+    ("/api/v1/admin/ads/image", "POST"),
+    ("/api/v1/admin/ads/:id", "PATCH,DELETE"),
     ("/api/v1/admin/coupons/:id", "PATCH,DELETE"),
     ("/api/v1/admin/disputes", "GET,HEAD"),
     ("/api/v1/admin/disputes/:id", "GET,HEAD,PATCH"),
@@ -1708,6 +1714,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::gapfix::router())
         .merge(nook_backend::routes::contact::router())
         .merge(nook_backend::routes::deliveries::router())
+        .merge(nook_backend::routes::ads::router())
         .fallback(fallback_404)
         // Loop 54 (E7 P3-3): named-field / Bangla-digit query
         // guard. Innermost layer, so the admin-authz guard

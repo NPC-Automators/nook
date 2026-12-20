@@ -495,7 +495,60 @@
     <script defer src="/market-assets/shortcuts.js"></script>
     <script defer src="/market-assets/affiliate-track.js"></script>
   <script>
-(function(){var root=document.getElementById("rd-slider");if(!root)return;
+(function(){
+/* Hero ads 2026-12-20: admin campaigns (Marketing > Advertisement) replace
+   default slides when live; any failure/empty keeps defaults. Impression
+   fires when a slide becomes active, click on CTA; server dedupes per
+   visitor session so CTR is real. */
+var adSession=null;
+try{adSession=sessionStorage.getItem("nook-ad-session");
+ if(!adSession){adSession="s"+Math.random().toString(36).slice(2)+Date.now().toString(36);
+  sessionStorage.setItem("nook-ad-session",adSession);}}catch(e){adSession="s"+Date.now();}
+function adBeacon(id,kind){try{fetch("/api/v1/ads/"+encodeURIComponent(id)+"/"+kind,
+ {method:"POST",headers:{"Content-Type":"application/json"},keepalive:true,
+  body:JSON.stringify({session_id:adSession})}).catch(function(){});}catch(e){}}
+window.__heroAdSeen=function(slide){if(slide&&slide.dataset&&slide.dataset.adId&&!slide.dataset.seen){
+ slide.dataset.seen="1";adBeacon(slide.dataset.adId,"impression");}};
+function buildAdSlide(ad,bn,first){
+ var d=document.createElement("div");d.className="rd-slide"+(first?" is-active":"");
+ d.dataset.adId=ad.id;
+ if(ad.image_url){var img=document.createElement("img");
+  img.className="rd-hero-img rd-hero-img-wide";img.src=ad.image_url;img.alt="";
+  img.loading=first?"eager":"lazy";d.appendChild(img);}
+ var copy=document.createElement("div");copy.className="rd-hero-copy";
+ var chipText=(bn&&ad.chip_bn)||ad.chip||ad.advertiser;
+ if(chipText){var chip=document.createElement("span");chip.className="rd-chip";
+  chip.textContent=chipText;copy.appendChild(chip);}
+ var h=document.createElement(first?"h1":"h2");if(!first)h.className="rd-slide-title";
+ h.textContent=(bn&&ad.title_bn)||ad.title;copy.appendChild(h);
+ var sub=(bn&&ad.subtitle_bn)||ad.subtitle;
+ if(sub){var pp=document.createElement("p");pp.className="rd-hero-sub";pp.textContent=sub;copy.appendChild(pp);}
+ var cta=(bn&&ad.cta_label_bn)||ad.cta_label;
+ if(cta&&ad.link_url){var a=document.createElement("a");a.className="rd-btn";a.href=ad.link_url;
+  a.dataset.adId=ad.id;
+  if(/^https?:\/\//.test(ad.link_url)){a.target="_blank";a.rel="noopener sponsored";}
+  a.textContent=cta+" \u2192";copy.appendChild(a);}
+ d.appendChild(copy);
+ var tag=document.createElement("span");
+ tag.textContent=(bn?"\u09b8\u09cd\u09aa\u09a8\u09cd\u09b8\u09b0\u09a1":"Sponsored")+" \u00b7 "+ad.advertiser;
+ tag.style.cssText="position:absolute;top:12px;right:12px;z-index:3;background:rgba(25,25,31,.72);color:#fff;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600";
+ d.appendChild(tag);return d;}
+function loadAds(){
+ var track=document.getElementById("rd-track");if(!track){initSlider();return;}
+ var done=false;var finish=function(){if(!done){done=true;initSlider();}};
+ setTimeout(finish,1500);
+ fetch("/api/v1/ads/hero").then(function(r){return r.ok?r.json():null;})
+ .then(function(j){var ads=j&&j.data;
+   if(Array.isArray(ads)&&ads.length&&!done){
+     var bn=false;try{bn=localStorage.getItem("nook-market-store-language")==="bn";}catch(e){}
+     track.innerHTML="";
+     ads.forEach(function(ad,i){track.appendChild(buildAdSlide(ad,bn,i===0));});
+     track.addEventListener("click",function(e){
+       var a=e.target.closest?e.target.closest("a[data-ad-id]"):null;
+       if(a)adBeacon(a.dataset.adId,"click");});
+   }
+   finish();}).catch(finish);}
+function initSlider(){var root=document.getElementById("rd-slider");if(!root)return;
 var track=document.getElementById("rd-track");
 var slides=[].slice.call(track.querySelectorAll(".rd-slide"));
 var dotsBox=root.querySelector(".rd-dots");
@@ -514,6 +567,7 @@ function render(animate){
   track.style.transform="translateX("+(-pos*100)+"%)";
   var r=realIndex();
   slides.forEach(function(s,n){s.classList.toggle("is-active",n===r);});
+  if(window.__heroAdSeen)window.__heroAdSeen(slides[r]);
   dots.forEach(function(d,n){d.classList.toggle("is-active",n===r);});
 }
 slides.forEach(function(_,n){var b=document.createElement("button");b.type="button";b.setAttribute("aria-label","Slide "+(n+1));b.addEventListener("click",function(){goTo(n);restart();});dotsBox.appendChild(b);});
@@ -548,7 +602,7 @@ root.addEventListener("pointerup",endDrag);
 root.addEventListener("pointercancel",endDrag);
 root.addEventListener("click",function(e){if(dragged){e.preventDefault();e.stopPropagation();dragged=false;}},true);
 root.querySelectorAll("img").forEach(function(img){img.setAttribute("draggable","false");});
-root.querySelector(".rd-hero-prev").addEventListener("click",function(){step(-1);restart();});root.querySelector(".rd-hero-next").addEventListener("click",function(){step(1);restart();});render(false);start();})();
+root.querySelector(".rd-hero-prev").addEventListener("click",function(){step(-1);restart();});root.querySelector(".rd-hero-next").addEventListener("click",function(){step(1);restart();});render(false);start();}loadAds();})();
 </script>
 </body>
 </html>

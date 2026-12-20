@@ -4,6 +4,7 @@
 
 pub mod account;
 pub mod admin;
+pub mod ads;
 pub mod affiliate;
 pub mod affiliate_plus;
 pub mod affiliate_studio;
