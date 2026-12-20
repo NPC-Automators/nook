@@ -485,10 +485,13 @@ const baseHeaders = {
   // Council Loop 32 (E7 P3-1): static documents had no PP/COOP at
   // all (COOP only matters on documents). camera=(self), NOT
   // camera=(): search-by-image needs same-origin camera/file
-  // capture. Proxied API/upload responses override both via
+  // capture. geolocation=(self), NOT geolocation=(): rider live
+  // tracking (rider.js watchPosition) and buyer track map need
+  // same-origin GPS; geolocation=() silently blocks it (2026-12-20).
+  // Proxied API/upload responses override both via
   // passThroughProxyHeaders with the backend's stricter values.
   "Permissions-Policy":
-    "camera=(self), microphone=(), geolocation=(), payment=(), usb=()",
+    "camera=(self), microphone=(), geolocation=(self), payment=(), usb=()",
   "Cross-Origin-Opener-Policy": "same-origin",
   // Logical scan 2026-12-14: HSTS (public site is HTTPS-only via tunnel).
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
