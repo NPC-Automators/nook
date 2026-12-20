@@ -21,8 +21,10 @@
 //! primary delivery event scoped actor+operation; same key+payload
 //! returns the previous result, same key other payload = 409.
 
-use axum::extract::{Path, State};
-use axum::http::HeaderMap;
+use axum::extract::{Path, Request, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 use rand_core::{OsRng, RngCore};
@@ -39,6 +41,34 @@ use crate::ratelimit::check_write_churn;
 use crate::state::AppState;
 
 use super::notifications::notify;
+
+/// Feature flag (2026-12-20, Mahin): rider GPS hidden until a
+/// logical courier/seller-rider model is decided. Code preserved,
+/// NOT commented out. Default OFF; set RIDER_GPS_ENABLED=1 in the
+/// backend env + restart to re-enable API (frontend pages must
+/// also be un-hidden). While OFF every route below returns
+/// 403 feature_disabled before auth/handlers run.
+pub fn rider_gps_enabled() -> bool {
+    matches!(
+        std::env::var("RIDER_GPS_ENABLED").as_deref(),
+        Ok("1") | Ok("true") | Ok("TRUE")
+    )
+}
+
+async fn rider_gps_guard(req: Request, next: Next) -> Response {
+    if rider_gps_enabled() {
+        next.run(req).await
+    } else {
+        (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": {"code": "feature_disabled",
+                          "message": "rider live tracking is not available yet"}
+            })),
+        )
+            .into_response()
+    }
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -116,6 +146,7 @@ pub fn router() -> Router<AppState> {
             post(admin_override_complete),
         )
         .route("/api/v1/admin/deliveries/:id/timeline", get(admin_timeline))
+        .layer(middleware::from_fn(rider_gps_guard))
 }
 
 const HANDOVER_OTP_TTL_MS: i64 = 5 * 60 * 1000;

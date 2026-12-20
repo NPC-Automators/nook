@@ -3,26 +3,12 @@
 <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="theme-color" content="#F45116" /><title>Track delivery — Nook Market</title>
 <link rel="icon" href="/favicon.ico" />
-<link rel="stylesheet" href="/market-assets/leaflet.css" />
-<style>
-*{scrollbar-width:none!important}::-webkit-scrollbar{display:none!important}
+<style>*{scrollbar-width:none!important}::-webkit-scrollbar{display:none!important}
 @font-face{font-family:Jakarta;src:url("/market-assets/jakarta.woff2") format("woff2");font-weight:200 800;font-display:swap}
-:root{--red:#F45116;--ink:#191919;--muted:#5c5c5c;--line:#e8e8e8;--soft:#FFF1E9;--ok:#0a7d42}
-*{box-sizing:border-box}body{margin:0;font-family:Jakarta,system-ui,sans-serif;color:var(--ink)}
-header{display:flex;justify-content:space-between;align-items:center;padding:10px 16px}
-header a{color:var(--red);font-weight:800;text-decoration:none;font-size:20px}
-#map{height:52dvh;width:100%;background:#f3f3f3}
-.sheet{padding:16px;max-width:640px;margin:0 auto}
-button{font:inherit;border:0;border-radius:10px;padding:12px 16px;background:var(--red);color:#fff;font-weight:700;cursor:pointer;min-height:48px}
-button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
-.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
-.muted{color:var(--muted);font-size:14px}.big{font-size:24px;font-weight:800}
-.rider-dot{width:22px;height:22px;border-radius:50%;background:var(--red);border:3px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.4)}
-.err{color:#c0392b;font-weight:600}
-</style></head><body>
-<header><a href="/">nook.</a><button class="ghost" id="lang-btn" type="button">বাংলা</button></header>
-<div id="map" aria-label="Delivery map"></div>
-<main class="sheet" id="app"><p class="muted">Loading…</p></main>
-<script src="/market-assets/leaflet.js"></script>
-<script type="module" src="/market-assets/track.js"></script>
+body{margin:0;font-family:Jakarta,system-ui,sans-serif;color:#191919}
+header{padding:12px 16px;border-bottom:1px solid #e8e8e8}header a{color:#F45116;font-weight:800;text-decoration:none;font-size:20px}
+main{max-width:640px;margin:0 auto;padding:48px 16px;text-align:center}h1{font-size:28px}p{color:#5c5c5c}</style></head><body>
+<!-- Rider GPS feature flag OFF (2026-12-20): original page JS preserved in market-assets/ (rider.js/track.js/seller-riders.js), not loaded while hidden. Re-enable: restore script tag + RIDER_GPS_ENABLED=1 backend. -->
+<header><a href="/">nook.</a></header>
+<main><h1>Live delivery tracking is coming soon.</h1><p>লাইভ ডেলিভারি ট্র্যাকিং শীঘ্রই আসছে।</p><p><a href="/">← Nook Market</a></p></main>
 </body></html>
