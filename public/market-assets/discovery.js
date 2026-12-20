@@ -847,7 +847,7 @@ export function searchFilters(state, opts = {}) {
      /* Loop 7 (I2): preset labels go through label() — "Under ৳500"
         was hardcoded English while the rail heading translated. */
      `<label class="facet-radio"><input type="radio" name="preset" value="${p.value}" ${preset === p.value ? "checked" : ""}> ${esc(label(p.label))}</label>`,
- ).join("")}</div><div class="range-input"><input aria-label="${label("Minimum price")}" name="min" min="0" type="number" placeholder="${label("Min")}" value="${state.min}"><input aria-label="${label("Maximum price")}" name="max" min="0" type="number" placeholder="${label("Max")}" value="${state.max}"></div><button class="solid price-ok">${label("OK")}</button></fieldset>
+ ).join("")}</div><div class="range-input"><input aria-label="${label("Minimum price")}" name="min" min="0" type="number" placeholder="${label("Min")}" value="${state.min}"><input aria-label="${label("Maximum price")}" name="max" min="0" type="number" placeholder="${label("Max")}" value="${state.max}"></div></fieldset>
  <div class="facet-apply-bar"><label class="facet-check"><input type="checkbox" name="stock" value="1" ${state.stock ? "checked" : ""}> ${label("In stock")}</label><button class="solid">${label("Apply filters")}</button></div>`;
 }
 export function applyFilters(state, form) {

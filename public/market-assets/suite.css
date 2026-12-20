@@ -6218,3 +6218,20 @@ body.search-view .catalogue-body{grid-template-columns:236px minmax(0,1fr);gap:1
  .filters{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
  .filters::-webkit-scrollbar{display:none}
 }
+
+/* Filter spacing spec 2026-12-20: 4px rhythm, no design change */
+#search-facets,.search-facets{--nk-orange:#FD4A02;--nk-orange2:#FE7935;--nk-peach:#FEF3EE;--nk-peach2:#FEEEE7;--nk-text:#1C1C1C;--nk-muted:#777;--nk-border:#F1E7E2;padding:0 16px 16px;color:var(--nk-text)}
+#search-facets .facet-head,.search-facets .facet-head{padding:16px 0 12px;border-bottom:1px solid var(--nk-border)}
+#search-facets .facet-group,.search-facets .facet-group{border-top:0;border-bottom:1px solid var(--nk-border);padding:12px 0}
+#search-facets .facet-group>summary,.search-facets .facet-group>summary,#search-facets .facet-group>legend,.search-facets .facet-group>legend{padding:0 0 12px;font-size:13px}
+#search-facets .facet-options,.search-facets .facet-options{gap:8px;padding:0}
+#search-facets :is(.facet-check,.facet-radio),.search-facets :is(.facet-check,.facet-radio){min-height:32px;padding:4px 6px;gap:8px}
+#search-facets input[type="search"],.search-facets input[type="search"],#search-facets .facet-seller-select,.search-facets .facet-seller-select{height:40px;padding:0 12px;border-color:var(--nk-border)}
+#search-facets .range-input,.search-facets .range-input{gap:8px;margin-top:8px}
+#search-facets .range-input input,.search-facets .range-input input{height:40px;padding:0 12px;border-color:var(--nk-border)}
+#search-facets :is(input[type="search"],.facet-seller-select,.range-input input):focus,.search-facets :is(input[type="search"],.facet-seller-select,.range-input input):focus{outline:2px solid var(--nk-orange2);outline-offset:1px;border-color:var(--nk-orange)}
+#search-facets .facet-check input:checked,.search-facets .facet-check input:checked{background-color:var(--nk-orange);border-color:var(--nk-orange)}
+#search-facets .facet-radio input:checked,.search-facets .facet-radio input:checked{border-color:var(--nk-orange);box-shadow:inset 0 0 0 3.5px #fff,inset 0 0 0 9px var(--nk-orange)}
+#search-facets .facet-apply-bar,.search-facets .facet-apply-bar{margin:12px -16px -16px;padding:12px 16px;background:var(--nk-peach);border-top:1px solid var(--nk-border);gap:12px}
+#search-facets .facet-apply-bar .solid,.search-facets .facet-apply-bar .solid{min-height:40px;background:var(--nk-orange)}
+@media(max-width:760px){#search-facets :is(.facet-check,.facet-radio),.search-facets :is(.facet-check,.facet-radio){min-height:40px}#search-facets .facet-apply-bar,.search-facets .facet-apply-bar{position:sticky;bottom:0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}}
