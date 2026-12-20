@@ -2524,6 +2524,7 @@ fn oauth_return_origin(return_to: Option<&str>) -> &'static str {
     match return_to {
         Some("admin") => "https://admin-nook.npcautomators.com",
         Some("affiliate") => "https://affiliate-nook.npcautomators.com",
+        Some("seller") => "https://seller-nook.npcautomators.com",
         _ => FRONTEND_ORIGIN,
     }
 }
@@ -2637,6 +2638,7 @@ pub async fn google_start(
     let return_to = match query.next.as_deref() {
         Some("admin") => Some("admin"),
         Some("affiliate") => Some("affiliate"),
+        Some("seller") => Some("seller"),
         _ => None,
     };
     oauth_start_response(
@@ -2654,6 +2656,7 @@ pub async fn facebook_start(
 ) -> axum::response::Response {
     let return_to = match query.next.as_deref() {
         Some("affiliate") => Some("affiliate"),
+        Some("seller") => Some("seller"),
         _ => None,
     };
     oauth_start_response(

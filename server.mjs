@@ -1759,6 +1759,8 @@ const allowedSiteHosts = new Set([
   "affiliate.nook.npcautomators.com",
   "admin-nook.npcautomators.com",
   "affiliate-nook.npcautomators.com",
+  "seller.nook.npcautomators.com",
+  "seller-nook.npcautomators.com",
   ...(process.env.ALLOWED_HOSTS ?? "")
     .split(",")
     .map((entry) => entry.trim().toLowerCase().replace(/\.$/, ""))
@@ -5664,6 +5666,30 @@ async function handleRequest(request, response) {
         .toLowerCase()
         .split(":")[0]
         .replace(/\.$/, "");
+      // Portal separation 2026-12-20: seller portal own subdomain
+      // (Daraz/AliExpress model). One account, role-gated: seller
+      // host serves only seller/seller-register views; main host
+      // seller views redirect to seller portal. Buyer stays main.
+      const sellerHost =
+        host === "seller.nook.npcautomators.com" ||
+        host === "seller-nook.npcautomators.com";
+      const view = url.searchParams.get("view");
+      if (sellerHost && (path === "/" || path === "/index.html" || path === "/shop.html")) {
+        sendRedirect(response, "/commerce.html?view=seller");
+        return;
+      }
+      if (sellerHost && path === "/commerce.html" && view !== "seller" && view !== "seller-register") {
+        const loc = "https://nook.npcautomators.com/commerce.html" + url.search;
+        response.writeHead(302, { ...baseHeaders, Location: loc, "Cache-Control": "no-cache" });
+        response.end(request.method === "HEAD" ? undefined : `Redirecting to ${loc}`);
+        return;
+      }
+      if (!sellerHost && host === "nook.npcautomators.com" && path === "/commerce.html" && (view === "seller" || view === "seller-register")) {
+        const loc = "https://seller-nook.npcautomators.com/commerce.html" + url.search;
+        response.writeHead(302, { ...baseHeaders, Location: loc, "Cache-Control": "no-cache" });
+        response.end(request.method === "HEAD" ? undefined : `Redirecting to ${loc}`);
+        return;
+      }
       const adminHost =
         host === "admin.nook.npcautomators.com" ||
         host === "admin-nook.npcautomators.com";

@@ -582,7 +582,7 @@ function render(mode) {
     btn.addEventListener("click", () => {
       const provider = btn.getAttribute("data-social");
       if (provider === "google" || provider === "facebook") {
-        window.location.href = `/api/v1/auth/${provider}`;
+        window.location.href = `/api/v1/auth/${provider}` + (location.hostname.startsWith("seller") ? "?next=seller" : "");
         return;
       }
       const note = body.querySelector("[data-social-note]");
