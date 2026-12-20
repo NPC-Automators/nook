@@ -460,45 +460,78 @@
          h4 ("Shop by brand" mega-menu) are JS-rendered in
          storefront.js — FE-2 handoff, do not demote this footer
          to h3/h4 to chase them (reopens the Loop 28 h1->h3 skip). -->
-    <footer class="site-footer suite-footer" id="site-footer">
-      <div class="footer-main">
-        <div class="footer-brand">
-          <a href="/" class="market-logo footer-logo" aria-label="Nook Market home">nook<span>.</span></a>
-          <p class="footer-tagline" data-i18n="Affordable. Verified. Delivered.">Affordable. Verified. Delivered.</p>
-          <p class="rd-social" aria-hidden="true">f&nbsp;&nbsp;◎&nbsp;&nbsp;▶&nbsp;&nbsp;♪</p>
+    <footer class="site-footer nk-footer" id="site-footer">
+      <div class="nk-foot-wrap">
+        <div class="nk-foot-top">
+          <div class="nk-foot-brand">
+            <a href="/" class="nk-foot-logo" aria-label="Nook Market home"><span class="nk-logo-mark" aria-hidden="true">n</span><span>nook<i>.</i></span></a>
+            <p class="nk-foot-tagline" data-i18n="Everyday essentials, curated for you.">Everyday essentials, curated for you.</p>
+            <p class="nk-foot-social" aria-hidden="true"><span>◎</span><span>f</span><span>𝕏</span><span>♪</span><span>▶</span></p>
+            <div class="nk-foot-locale"><span class="nk-pin" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span><span data-i18n="Bangladesh">Bangladesh</span><span class="nk-sep">|</span><button type="button" data-footer-lang="en">English</button><span aria-hidden="true">/</span><button type="button" data-footer-lang="bn">বাংলা</button><span class="nk-sep">|</span><span>BDT ৳</span></div>
+          </div>
+          <div class="nk-news-card">
+            <div class="nk-news-copy"><span class="nk-news-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span><div>
+              <h2 data-i18n="SuperDeals &amp; new drops, first">SuperDeals &amp; new drops, first</h2>
+              <p data-i18n="Join the Nook list for early access to SuperDeals, Nook Choice picks and new arrivals.">Join the Nook list for early access to SuperDeals, Nook Choice picks and new arrivals.</p>
+            </div></div>
+            <div class="nk-news-action">
+              <form id="newsletter-form" class="nk-news-form" novalidate>
+                <label class="nk-sr" for="newsletter-email" data-i18n="Email address">Email address</label>
+                <span aria-hidden="true">✉</span><input id="newsletter-email" type="email" autocomplete="email" placeholder="Enter your email address" data-i18n-placeholder="Enter your email address">
+                <button type="submit"><span data-i18n="Subscribe">Subscribe</span> →</button>
+              </form>
+              <p class="nk-news-note"><span data-i18n="No spam. Unsubscribe anytime. Launching soon — no email is sent yet. See our">No spam. Unsubscribe anytime. Launching soon — no email is sent yet. See our</span> <a href="/privacy.html" data-i18n="Privacy Policy">Privacy Policy</a>.</p>
+              <p class="newsletter-note nk-news-status" id="newsletter-note" role="status" hidden></p>
+            </div>
+          </div>
         </div>
-        <nav aria-label="Shop"><h3 data-i18n="Shop">Shop</h3>
-          <a href="/commerce.html?view=categories" data-i18n="All Categories">All Categories</a>
-          <a href="/?department=deals#catalogue">SuperDeals</a>
-          <a href="/?choice=1#catalogue" data-i18n="Nook Choice">Nook Choice</a>
-          <a href="/commerce.html?view=wholesale" data-i18n="Wholesale">Wholesale</a>
-          <a href="/commerce.html?view=suppliers" data-i18n="Suppliers">Suppliers</a>
-        </nav>
-        <nav aria-label="Customer Care"><h3 data-i18n="Customer Care">Customer Care</h3>
-          <a href="/commerce.html?view=help" data-i18n="Help Centre">Help Centre</a>
-          <a href="/commerce.html?view=orders" data-i18n="Track Your Order">Track Your Order</a>
-          <a href="/commerce.html?view=returns-policy" data-i18n="Returns &amp; Refunds">Returns &amp; Refunds</a>
-          <a href="/shipping.html" data-i18n="Shipping Info">Shipping Info</a>
-          <a href="/commerce.html?view=contact" data-i18n="Contact Us">Contact Us</a>
-        </nav>
-        <nav aria-label="About Nook"><h3 data-i18n="About Nook">About Nook</h3>
-          <a href="#footer-seo" data-i18n="About Us">About Us</a>
-          <a href="/commerce.html?view=seller-register" data-seller-footer data-i18n="Sell on Nook">Sell on Nook</a>
-          <a href="/commerce.html?view=seller" data-i18n="Seller Center">Seller Center</a>
-          <a href="/commerce.html?view=affiliate" data-i18n="Affiliate programme">Affiliate programme</a>
-          <span><a href="/terms.html" data-i18n="Terms">Terms</a> &amp; <a href="/privacy.html" data-i18n="Privacy">Privacy</a></span>
-        </nav>
-        <div class="footer-pay-col"><h3 data-i18n="We accept">We accept</h3>
-          <p class="rd-pay"><span class="bk">bKash</span><span class="ng">Nagad</span><span class="vs">VISA</span><span class="mc">●●</span><span class="cod">COD</span></p>
-          <p class="footer-tagline" data-i18n="Secure payments across Bangladesh">Secure payments across Bangladesh</p>
-          <p class="footer-tagline" data-i18n="No live payments are collected.">No live payments are collected.</p>
+        <div class="nk-trust-row">
+          <div><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h11v8H3zM14 10h4l3 3v2h-7z"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg></span><p><strong data-i18n="Free shipping">Free shipping</strong><small data-i18n="On orders of ৳1,500 or more">On orders of ৳1,500 or more</small></p></div>
+          <div><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span><p><strong data-i18n="Buyer Protection">Buyer Protection</strong><small data-i18n="15 days for general issues">15 days for general issues</small></p></div>
+          <div><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span><p><strong data-i18n="Secure checkout">Secure checkout</strong><small data-i18n="Cash on delivery available">Cash on delivery available</small></p></div>
+          <div><span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 13a8 8 0 0 1 16 0"/><rect x="3" y="13" width="4" height="7" rx="2"/><rect x="17" y="13" width="4" height="7" rx="2"/><path d="M19 20a3 3 0 0 1-3 2h-2"/></svg></span><p><strong data-i18n="Help Centre">Help Centre</strong><small data-i18n="Answers &amp; contact support">Answers &amp; contact support</small></p></div>
         </div>
+        <div class="nk-foot-cols">
+          <nav aria-label="Shop"><h3 data-i18n="Shop">Shop</h3>
+            <a href="/commerce.html?view=categories"><span data-i18n="All Categories">All Categories</span> <b aria-hidden="true">→</b></a>
+            <a href="/?department=deals#catalogue">SuperDeals <em class="nk-hot">HOT</em></a>
+            <a href="/?choice=1#catalogue"><span data-i18n="Nook Choice">Nook Choice</span> <em class="nk-edited" data-i18n="EDITED">EDITED</em></a>
+          </nav>
+          <nav aria-label="Help"><h3 data-i18n="Help">Help</h3>
+            <a href="/commerce.html?view=orders" data-i18n="Track Order">Track Order</a>
+            <a href="/commerce.html?view=returns-policy" data-i18n="Returns">Returns</a>
+            <a href="/shipping.html" data-i18n="Shipping">Shipping</a>
+          </nav>
+          <nav aria-label="Company"><h3 data-i18n="Company">Company</h3>
+            <a href="#footer-seo" data-i18n="About">About</a>
+            <span data-i18n="Careers">Careers</span>
+          </nav>
+          <nav aria-label="Earn"><h3 data-i18n="Earn">Earn</h3>
+            <a href="/commerce.html?view=seller-register"><span data-i18n="Sell on Nook">Sell on Nook</span> <b aria-hidden="true">↗</b></a>
+            <a href="/commerce.html?view=affiliate" data-i18n="Affiliate">Affiliate</a>
+          </nav>
+          <div class="nk-help-card"><h3 data-i18n="Need help?">Need help?</h3>
+            <p data-i18n="Chat with us or browse the help centre.">Chat with us or browse the help centre.</p>
+            <a href="/commerce.html?view=contact"><span aria-hidden="true">◌</span> <span data-i18n="Contact Support">Contact Support</span> <b aria-hidden="true">→</b></a>
+          </div>
+        </div>
+        <p class="footer-seo" id="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
       </div>
-      <p class="footer-seo" id="footer-seo" data-i18n="Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).">Nook Market is a marketplace for Bangladesh — shop fashion, tech, home and beauty from local stores, compare volume pricing, request quotes and check out end to end. Prices are shown in taka (BDT).</p>
-      <div class="footer-bottom footer-legal">
-        <p class="footer-base"><a href="/commerce.html?view=ipr" data-i18n="IP Protection">IP Protection</a> · <a href="/commerce.html?view=transparency" data-i18n="Transparency Center">Transparency Center</a> · <a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a> · <a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a> · <a href="/robots.txt" data-i18n="Robots">Robots</a></p>
-        <p class="footer-copy" data-i18n="© 2026 Nook. All rights reserved.">© 2026 Nook. All rights reserved.</p>
-        <p class="footer-made"><span data-i18n="Made for Bangladesh">Made for Bangladesh</span></p>
+      <div class="nk-legal-bar footer-legal">
+        <p class="nk-copy">© 2026 <strong>nook<i>.</i></strong> <span data-i18n="All rights reserved.">All rights reserved.</span></p>
+        <nav class="nk-legal-links" aria-label="Legal">
+          <a href="/privacy.html" data-i18n="Privacy">Privacy</a>
+          <a href="/terms.html" data-i18n="Terms">Terms</a>
+          <a href="/accessibility.html" data-i18n="Accessibility">Accessibility</a>
+          <a href="/commerce.html?view=ipr" data-i18n="IP Protection">IP Protection</a>
+          <a href="/sitemap.xml" data-i18n="Sitemap">Sitemap</a>
+        </nav>
+        <div class="nk-pay-wrap"><span class="nk-we-accept" data-i18n="WE ACCEPT">WE ACCEPT</span>
+          <p class="nk-pay-badges" aria-label="Visa, Mastercard, bKash, Nagad, Rocket, Cash on Delivery">
+            <span class="pay visa">VISA</span><span class="pay mc" aria-hidden="true"><i></i><i></i></span><span class="pay bkash">bKash</span><span class="pay nagad">Nagad</span><span class="pay rocket">Rocket</span><span class="pay cod">COD</span>
+          </p>
+          <small data-i18n="No live payments are collected yet.">No live payments are collected yet.</small>
+        </div>
       </div>
     </footer>
     <dialog id="suite-dialog">

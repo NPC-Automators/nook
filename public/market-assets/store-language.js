@@ -92,6 +92,25 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined") 
   const newsletter = document.getElementById("newsletter-email");
   if (newsletter && !newsletter.getAttribute("autocomplete"))
     newsletter.setAttribute("autocomplete", "email");
+  /* Footer redesign 2026-12-20: language buttons + newsletter honesty
+     note on shells without market.js (commerce). Idempotent with the
+     market.js handler on home (same note text). */
+  document.querySelectorAll("[data-footer-lang]").forEach((b) => {
+    b.setAttribute("aria-pressed", String(b.dataset.footerLang === current));
+    b.addEventListener("click", () => {
+      if (b.dataset.footerLang !== current) { updateLanguage(b.dataset.footerLang); location.reload(); }
+    });
+  });
+  document.getElementById("newsletter-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const input = document.getElementById("newsletter-email");
+    const note = document.getElementById("newsletter-note");
+    if (!input?.value.trim() || !note) return;
+    note.hidden = false;
+    note.textContent = current === "bn"
+      ? "নিউজলেটার এখনো চালু হয়নি — আপনার ইমেইল কোথাও পাঠানো হয়নি।"
+      : "Newsletter isn't live yet — your email wasn't sent anywhere.";
+  });
   const dialog = document.getElementById("panel") || document.getElementById("suite-dialog");
   if (dialog) {
     new MutationObserver(syncAuthAlert).observe(dialog, {
@@ -1422,6 +1441,30 @@ const labels = {
   "Valid until": "বৈধ থাকবে",
   "Code:": "কোড:",
   /* Static footers (data-i18n in commerce.html / index.html) */
+  /* Footer redesign 2026-12-20 */
+  "Everyday essentials, curated for you.": "প্রতিদিনের প্রয়োজনীয় জিনিস, আপনার জন্য বাছাই করা।",
+  "SuperDeals & new drops, first": "SuperDeals ও নতুন পণ্য, সবার আগে",
+  "Join the Nook list for early access to SuperDeals, Nook Choice picks and new arrivals.": "SuperDeals, Nook Choice বাছাই ও নতুন পণ্যের খবর আগে পেতে নুকের তালিকায় যোগ দিন।",
+  "Email address": "ইমেইল ঠিকানা",
+  "Enter your email address": "আপনার ইমেইল ঠিকানা দিন",
+  "No spam. Unsubscribe anytime. Launching soon — no email is sent yet. See our": "স্প্যাম নয়। যেকোনো সময় আনসাবস্ক্রাইব করুন। শীঘ্রই চালু হচ্ছে — এখনো কোনো ইমেইল পাঠানো হয় না। দেখুন আমাদের",
+  "On orders of ৳1,500 or more": "৳১,৫০০ বা তার বেশি অর্ডারে",
+  "15 days for general issues": "সাধারণ সমস্যায় ১৫ দিন",
+  "Cash on delivery available": "ক্যাশ অন ডেলিভারি আছে",
+  "Answers & contact support": "উত্তর ও সাপোর্টে যোগাযোগ",
+  "Company": "কোম্পানি",
+  "Earn": "আয় করুন",
+  "About": "আমাদের সম্পর্কে",
+  "Affiliate": "অ্যাফিলিয়েট",
+  "Need help?": "সাহায্য দরকার?",
+  "Chat with us or browse the help centre.": "আমাদের সাথে চ্যাট করুন বা সহায়তা কেন্দ্র দেখুন।",
+  "Contact Support": "সাপোর্টে যোগাযোগ",
+  "WE ACCEPT": "আমরা গ্রহণ করি",
+  "No live payments are collected yet.": "এখনো কোনো লাইভ পেমেন্ট নেওয়া হয় না।",
+  "EDITED": "বাছাইকৃত",
+  "Shop": "কেনাকাটা",
+  "Secure checkout": "নিরাপদ চেকআউট",
+  "Terms": "শর্তাবলি",
   "Get the Nook app": "নুক অ্যাপটি নিন",
   "Shop deals, track orders and check in for coins on the go. No app store listing exists yet.": "চলতে চলতে অফার কিনুন, অর্ডার ট্র্যাক করুন ও কয়েনের জন্য চেক-ইন করুন। এখনো কোনো অ্যাপ স্টোরে তালিকা নেই।",
   "Open My Coins": "আমার কয়েন খুলুন",
@@ -4019,6 +4062,9 @@ export function applyStaticLabels(root = document) {
   /* F100 Loop 29 W1: static-HTML aria-labels are screen-reader copy too —
      `data-i18n-aria="English text"` swaps in the dictionary translation
      the same way data-i18n does for visible text. */
+  for (const el of root.querySelectorAll("[data-i18n-placeholder]")) {
+    el.setAttribute("placeholder", label(el.dataset.i18nPlaceholder));
+  }
   for (const el of root.querySelectorAll("[data-i18n-aria]")) {
     el.setAttribute("aria-label", label(el.dataset.i18nAria));
   }
