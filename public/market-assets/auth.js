@@ -130,19 +130,19 @@ const ICON_APPLE = `<svg viewBox="0 0 24 24" fill="#000000" aria-hidden="true"><
    aria-hidden — decor only, no stock imagery. */
 const ILLUSTRATION_SVG = `
 <svg viewBox="0 0 340 240" aria-hidden="true">
-  <ellipse cx="150" cy="222" rx="112" ry="9" fill="#176B78" opacity="0.12"/>
-  <ellipse cx="272" cy="196" rx="34" ry="5" fill="#176B78" opacity="0.10"/>
-  <path d="M70 92 L250 92 L238 210 Q237 219 227 219 L93 219 Q83 219 82 210 Z" fill="#DFF3F6"/>
-  <path d="M80 94 L240 94 L230 210 Q229 219 219 219 L101 219 Q91 219 90 210 Z" fill="#FFFFFF" stroke="#DCEBF0" stroke-width="1.5"/>
+  <ellipse cx="150" cy="222" rx="112" ry="9" fill="#F45116" opacity="0.12"/>
+  <ellipse cx="272" cy="196" rx="34" ry="5" fill="#F45116" opacity="0.10"/>
+  <path d="M70 92 L250 92 L238 210 Q237 219 227 219 L93 219 Q83 219 82 210 Z" fill="#FFE9DD"/>
+  <path d="M80 94 L240 94 L230 210 Q229 219 219 219 L101 219 Q91 219 90 210 Z" fill="#FFFFFF" stroke="#FFD2BD" stroke-width="1.5"/>
   <path d="M122 96 C122 54 152 54 152 96" fill="none" stroke="#121820" stroke-width="5" stroke-linecap="round"/>
   <path d="M168 96 C168 54 198 54 198 96" fill="none" stroke="#121820" stroke-width="5" stroke-linecap="round"/>
   <circle cx="122" cy="98" r="4" fill="#121820"/><circle cx="152" cy="98" r="4" fill="#121820"/>
   <circle cx="168" cy="98" r="4" fill="#121820"/><circle cx="198" cy="98" r="4" fill="#121820"/>
   <text x="160" y="172" text-anchor="middle" font-family="Bricolage, 'Plus Jakarta Sans', sans-serif" font-size="36" font-weight="800" fill="#121820">nook<tspan fill="#FF641F">.</tspan></text>
   <g transform="rotate(-8 274 74)">
-    <rect x="238" y="42" width="74" height="64" rx="14" fill="#FFFFFF" stroke="#C8EDF1" stroke-width="1.5"/>
-    <g stroke="#176B78" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M254 62h24l-3 14h-18Z"/><path d="M256 62l-3-8h-5"/><circle cx="261" cy="82" r="1.6" fill="#176B78"/><circle cx="272" cy="82" r="1.6" fill="#176B78"/>
+    <rect x="238" y="42" width="74" height="64" rx="14" fill="#FFFFFF" stroke="#FFD2BD" stroke-width="1.5"/>
+    <g stroke="#F45116" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M254 62h24l-3 14h-18Z"/><path d="M256 62l-3-8h-5"/><circle cx="261" cy="82" r="1.6" fill="#F45116"/><circle cx="272" cy="82" r="1.6" fill="#F45116"/>
     </g>
   </g>
   <g transform="rotate(10 268 158)">

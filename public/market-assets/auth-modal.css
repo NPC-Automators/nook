@@ -10,8 +10,11 @@
 
 dialog.auth-premium {
   position: fixed;
-  inset: 0;
-  margin: auto;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  overscroll-behavior: contain;
   width: min(1188px, calc(100vw - 48px));
   height: fit-content;
   max-height: calc(100dvh - 48px);
@@ -33,7 +36,7 @@ dialog.auth-premium::backdrop {
 dialog.auth-premium .panel-head { display: none; }
 dialog.auth-premium .panel-body { padding: 0; }
 
-body.auth-modal-open { overflow: hidden; }
+body.auth-modal-open { overflow: hidden; overscroll-behavior: none; touch-action: none; }
 /* Council L1 P3: body-only lock still lets a programmatic
    window.scrollTo() move the page behind the open modal — lock <html>
    too (auth.js adds/removes the class on documentElement). CSS alone
@@ -41,7 +44,7 @@ body.auth-modal-open { overflow: hidden; }
    scrollable in Chrome), so auth.js also runs a scroll guard that
    snaps the page back while the modal is open; this rule stops the
    wheel/touch input. */
-html.auth-modal-open { overflow: hidden; }
+html.auth-modal-open { overflow: hidden; overscroll-behavior: none; }
 
 dialog.auth-premium :focus-visible {
   outline: 2px solid var(--red, #F45116);
@@ -72,7 +75,7 @@ dialog.auth-premium :focus-visible {
 .auth-brand {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(160deg, #eaf9fb, #d9f3f6 55%, #c8edf1);
+  background: linear-gradient(160deg, #fff7f2, #ffe9dd 55%, #ffdcc8);
   padding: 56px;
   display: flex;
   flex-direction: column;
@@ -91,14 +94,14 @@ dialog.auth-premium :focus-visible {
   height: 520px;
   right: -180px;
   bottom: -260px;
-  background: rgba(81, 195, 205, 0.22);
+  background: rgba(244, 81, 22, 0.14);
 }
 .auth-brand::after {
   width: 340px;
   height: 340px;
   left: -140px;
   bottom: -120px;
-  background: rgba(188, 235, 240, 0.55);
+  background: rgba(255, 255, 255, 0.55);
 }
 .auth-brand-blob {
   position: absolute;
@@ -164,11 +167,11 @@ dialog.auth-premium :focus-visible {
   height: 44px;
   border-radius: 12px;
   background: #fff;
-  border: 1px solid #bcebf0;
+  border: 1px solid #ffd2bd;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #176b78;
+  color: #F45116;
 }
 .auth-feature-icon svg { width: 22px; height: 22px; }
 .auth-feature span {
@@ -196,6 +199,8 @@ dialog.auth-premium :focus-visible {
   justify-content: center;
   gap: 10px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   min-width: 0;
 }
 .auth-close {
@@ -491,6 +496,7 @@ dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
     max-height: calc(100dvh - 24px);
     border-radius: 20px;
     overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .auth-modal-inner {
     grid-template-columns: 1fr;
