@@ -233,11 +233,26 @@ function restoreSocialToast() {
    modal is open, any scroll (user or programmatic) is snapped back to
    the position the page had when the modal opened. */
 let authScrollLockY = null;
-function authScrollGuard() {
-  if (authScrollLockY == null) return;
-  if (window.scrollY !== authScrollLockY) window.scrollTo(0, authScrollLockY);
+let authBodyLock = null;
+function lockAuthScroll() {
+  if (authBodyLock) return;
+  const y = window.scrollY;
+  const scrollbar = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
+  authBodyLock = { y, style: document.body.getAttribute("style") };
+  authScrollLockY = y;
+  Object.assign(document.body.style, {
+    position: "fixed", top: `-${y}px`, left: "0", right: "0", width: "100%",
+    overflow: "hidden", paddingRight: scrollbar ? `${scrollbar}px` : ""
+  });
 }
-let scrollGuardBound = false;
+function unlockAuthScroll() {
+  if (!authBodyLock) return;
+  const { y, style } = authBodyLock;
+  authBodyLock = null; authScrollLockY = null;
+  if (style == null) document.body.removeAttribute("style");
+  else document.body.setAttribute("style", style);
+  window.scrollTo({ top: y, left: 0, behavior: "instant" });
+}
 
 /* Council L1 F8/F9: the element that opened the modal is the Sign in /
    Register item inside the Account dropdown — hidden once the modal
@@ -416,10 +431,10 @@ function render(mode) {
       // Forgot password (scan 2026-12-18): backend reset is wired
       // (request + confirm, token by email) — open the reset form.
       (isLogin
-        ? `<p class="panel-note" style="margin:0;text-align:right"><button class="text-button auth-switch-btn" type="button" data-auth-forgot>${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</button></p>` +
+        ? `<p class="panel-note auth-link-row auth-link-row--first"><button class="text-button auth-switch-btn" type="button" data-auth-forgot>${t("Forgot password?", "পাসওয়ার্ড ভুলে গেছেন?")}</button></p>` +
           /* P1 wave 2: returning claim/verify users enter their emailed
              token here without registering again. */
-          `<p class="panel-note" style="margin:0;text-align:right"><button class="text-button auth-switch-btn" type="button" data-auth-verify-link>${t("Have a verification or claim token?", "যাচাই বা দাবি টোকেন আছে?")}</button></p>`
+          `<p class="panel-note auth-link-row"><button class="text-button auth-switch-btn" type="button" data-auth-verify-link>${t("Have a verification or claim token?", "যাচাই বা দাবি টোকেন আছে?")}</button></p>`
         : "") +
       // Social login (user order 2026-12-06): shown in BOTH modes, same
       // row — sign-in and register share the primary-button position, so
@@ -457,11 +472,7 @@ function render(mode) {
      (authScrollLockY), which is the part that actually stops JS
      scrolling: overflow:hidden never blocks window.scrollTo(). */
   document.documentElement.classList.add("auth-modal-open");
-  authScrollLockY = window.scrollY;
-  if (!scrollGuardBound) {
-    scrollGuardBound = true;
-    window.addEventListener("scroll", authScrollGuard);
-  }
+lockAuthScroll();
   if (!wasOpen) lastFocused = document.activeElement;
   // Backdrop click closes — attached once, only acts while auth-premium.
   if (!backdropBound) {
@@ -841,7 +852,7 @@ document.addEventListener("close", (event) => {
     }
     document.body.classList.remove("auth-modal-open");
     document.documentElement.classList.remove("auth-modal-open");
-    authScrollLockY = null; /* release the scroll guard */
+    unlockAuthScroll();
     /* Council L4 SFE3: put the page toast back where it lived if a
        social click borrowed it into the dialog, so later page toasts
        still show in their normal spot. */

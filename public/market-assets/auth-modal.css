@@ -430,10 +430,15 @@ dialog.auth-premium .suite-form .auth-submit svg { width: 20px; height: 20px; fl
    is untouched. NOTE: the dialog.auth-premium prefix is required —
    the base `dialog.auth-premium .suite-form` rule (0,2,1) beats a bare
    `.auth-mode-login .suite-form` (0,2,0) on gap. ---------- */
-dialog.auth-premium .auth-mode-login .auth-form-col { gap: 16px; }
-dialog.auth-premium .auth-mode-login .auth-form-sub { margin-bottom: 26px; }
-dialog.auth-premium .auth-mode-login .suite-form { gap: 26px; margin-bottom: 16px; }
-dialog.auth-premium .auth-mode-login .auth-social { gap: 22px; margin-bottom: 8px; }
+dialog.auth-premium .auth-mode-login .auth-form-col { gap: 0; }
+dialog.auth-premium .auth-mode-login .auth-form-sub { margin: 8px 0 24px; }
+dialog.auth-premium .auth-mode-login .suite-form { gap: 16px; margin: 0; }
+dialog.auth-premium .auth-link-row { margin: 0; text-align: right; line-height: 1; }
+dialog.auth-premium .auth-link-row--first { margin-top: 12px; }
+dialog.auth-premium .auth-link-row .auth-switch-btn { min-height: 32px; padding: 4px; }
+dialog.auth-premium .auth-mode-login .auth-social { gap: 16px; margin: 16px 0 0; }
+dialog.auth-premium .auth-mode-login .auth-switch { margin-top: 16px; line-height: 1; }
+dialog.auth-premium .auth-mode-login .auth-switch .auth-switch-btn { min-height: 32px; padding: 4px; }
 
 /* ---------- create-account switch ---------- */
 .auth-switch {
@@ -541,10 +546,10 @@ dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
   .auth-social { gap: 8px; }
   .auth-switch { font-size: 14px; }
   /* Mobile login: tighter rhythm so the single-column sheet stays compact. */
-  dialog.auth-premium .auth-mode-login .auth-form-col { gap: 8px; }
-  dialog.auth-premium .auth-mode-login .auth-form-sub { margin-bottom: 8px; }
-  dialog.auth-premium .auth-mode-login .suite-form { gap: 10px; margin-bottom: 4px; }
-  dialog.auth-premium .auth-mode-login .auth-social { gap: 10px; margin-bottom: 0; }
+  dialog.auth-premium .auth-mode-login .auth-form-sub { margin: 8px 0 16px; }
+  dialog.auth-premium .auth-mode-login .suite-form { gap: 12px; }
+  dialog.auth-premium .auth-mode-login .auth-social { gap: 12px; margin-top: 12px; }
+  dialog.auth-premium .auth-mode-login .auth-switch { margin-top: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
