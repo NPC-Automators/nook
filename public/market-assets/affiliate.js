@@ -197,7 +197,7 @@ function shellHTML() {
   <div class="af-shell">
     <div class="af-scrim" id="af-scrim"></div>
     <aside class="af-side" id="af-side" aria-label="${t("Affiliate Dashboard navigation", "অ্যাফিলিয়েট ড্যাশবোর্ড নেভিগেশন")}">
-      <a class="af-logo" href="/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
+      <a class="af-logo" href="https://nook.npcautomators.com/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
       <nav class="af-nav">
         ${SECTIONS.map((s) => `<a href="/affiliate.html?section=${s.name}" data-nav="${s.name}">${icon(s.icon)}${esc(s.label())}</a>`).join("")}
       </nav>
@@ -226,7 +226,7 @@ function shellHTML() {
             <div class="af-menu" id="af-menu" role="menu" hidden>
               <div class="af-menu-head"><strong>${esc(name)}</strong><span>${esc(state.user?.email || state.me?.email || "")}</span></div>
               <a href="/affiliate.html?section=account" data-nav="account" role="menuitem">${icon("user")}${t("Account", "অ্যাকাউন্ট")}</a>
-              <a href="/" role="menuitem">${icon("home")}${t("Back to Nook", "Nook-এ ফিরুন")}</a>
+              <a href="https://nook.npcautomators.com/" role="menuitem">${icon("home")}${t("Back to Nook", "Nook-এ ফিরুন")}</a>
               <button type="button" id="af-signout" role="menuitem">${icon("out")}${t("Sign out", "সাইন আউট")}</button>
             </div>
           </div>
@@ -285,7 +285,7 @@ function bindShell() {
   document.addEventListener("click", (e) => { if (!menu.hidden && !e.target.closest(".af-profile")) closeMenu(); });
   document.getElementById("af-signout").addEventListener("click", async () => {
     await logout();
-    location.href = "/";
+    location.href = "https://nook.npcautomators.com/";
   });
   loadUnread();
 }
@@ -364,9 +364,9 @@ function signedOutHTML() {
   return `
   <div class="afa-page">
     <header class="afa-head"><div class="afa-wrap afa-head-in">
-      <a class="afa-logo" href="/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
+      <a class="afa-logo" href="https://nook.npcautomators.com/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
       <span class="afa-divider" aria-hidden="true"></span>
-      <a class="afa-back" href="/">${icon("home")}${t("Back to Nook", "Nook-এ ফিরুন")}</a>
+      <a class="afa-back" href="https://nook.npcautomators.com/">${icon("home")}${t("Back to Nook", "Nook-এ ফিরুন")}</a>
       <div class="afa-head-right">
         <div class="af-lang" role="group" aria-label="${t("Language", "ভাষা")}">
           <button type="button" data-afa-lang="en" aria-pressed="${!bn}">EN</button>
@@ -433,7 +433,7 @@ function signedOutHTML() {
       </section>
     </main>
     <footer class="afa-foot"><div class="afa-wrap afa-foot-in">
-      <a class="afa-logo" href="/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
+      <a class="afa-logo" href="https://nook.npcautomators.com/" aria-label="Nook home">nook<span class="af-dot">.</span></a>
       <span>© ${new Date().getFullYear()} Nook. ${t("All rights reserved.", "সর্বস্বত্ব সংরক্ষিত।")}</span>
       <nav aria-label="${t("Legal and help", "আইনি ও সহায়তা")}">
         <a href="/privacy.html">${t("Privacy Policy", "গোপনীয়তা নীতি")}</a><span aria-hidden="true">|</span>
@@ -690,7 +690,7 @@ async function renderRoute() {
 
   const content = document.getElementById("af-content");
   content.innerHTML = `
-    <nav class="af-crumb" aria-label="Breadcrumb"><a href="/">${t("Home", "হোম")}</a><span aria-hidden="true">›</span><span aria-current="page">${t("Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড")}</span></nav>
+    <nav class="af-crumb" aria-label="Breadcrumb"><a href="https://nook.npcautomators.com/">${t("Home", "হোম")}</a><span aria-hidden="true">›</span><span aria-current="page">${t("Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড")}</span></nav>
     <div class="af-head">
       <div><h2 id="af-page-title">${esc(section.title())}</h2><p id="af-page-desc">${esc(section.desc())}</p></div>
       <div class="af-head-actions" id="af-head-actions"></div>

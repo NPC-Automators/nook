@@ -2791,6 +2791,23 @@ function subIsKnown(departments, catalog, deptSlug, subRaw) {
   }
   return sawAny ? false : null;
 }
+// Batch A #7: demo catalogue entries are not real listings —
+// [DEMO]-prefixed products and the demo store (slug demo-store /
+// nook-demo-store, name "Demo Store" / "Nook Demo Store") ship
+// noindex and stay out of the sitemap; real products/stores are
+// unaffected. Name/slug markers only, never a guess from price.
+const isDemoProductName = (name) =>
+  /^\[DEMO\]/i.test(String(name ?? "").trim());
+const isDemoStoreIdentity = (slug, name) => {
+  const slugText = String(slug ?? "").trim().toLowerCase();
+  const nameText = String(name ?? "").trim();
+  return (
+    slugText === "demo-store" ||
+    slugText === "nook-demo-store" ||
+    isDemoProductName(nameText) ||
+    /^(?:nook )?demo store$/i.test(nameText)
+  );
+};
 // Council Loop 31 (E5-31-2): product/store existence is verified
 // against the backend before the static shell's fail-closed
 // noindex is lifted. Short timeout, small TTL cache (valid 5
@@ -2852,6 +2869,11 @@ async function verifyEntityUncached(kind, id, key) {
                       // breadcrumb (Home > category > product).
                       category: body.data.category ?? null,
                       description: body.data.description ?? null,
+                      // Batch A #7: owning-store identity so a
+                      // demo-store product is noindex even if
+                      // its own name loses the [DEMO] prefix.
+                      storeName: body.data.store_name ?? null,
+                      storeSlug: body.data.store_slug ?? null,
                     }
                   : null,
             }
@@ -3148,11 +3170,26 @@ async function injectCommerceMeta(html, request, url) {
   // Loop 35 (E5 P2): the demo store is not a real storefront —
   // noindex + self-canonical (and out of the sitemap, see
   // sendSitemap) until real stores exist. Page stays usable.
+  // Batch A #7: same verdict for [DEMO] products (and products
+  // owned by the demo store), whatever slug/name spelling the
+  // backend currently uses for that store.
   const demoStore =
     view === "store" &&
     entity?.state === "valid" &&
-    (url.searchParams.get("id") || url.searchParams.get("slug")) ===
-      "demo-store";
+    (isDemoStoreIdentity(
+      url.searchParams.get("id") || url.searchParams.get("slug"),
+      entity.name,
+    ) ||
+      isDemoStoreIdentity(entity.slug, entity.name));
+  const demoProduct =
+    view === "product" &&
+    entity?.state === "valid" &&
+    (isDemoProductName(entity.name) ||
+      isDemoStoreIdentity(
+        entity.product?.storeSlug,
+        entity.product?.storeName,
+      ));
+  const demoEntity = demoStore || demoProduct;
   // Council Loop 37 (S2, E5 P3): filter/pagination params on
   // commerce views (view=categories&q=x, view=wholesale&min=5,
   // view=help&article=track&q=x, view=superdeals&page=2, …)
@@ -3174,7 +3211,7 @@ async function injectCommerceMeta(html, request, url) {
     gated ||
     deptEmpty ||
     articleNoindex ||
-    demoStore ||
+    demoEntity ||
     filterNoindex;
   // Council Loop 32 (E5-32-1): params are view-scoped in the
   // canonical keep-list. `id` used to be kept for EVERY view, so
@@ -3282,7 +3319,7 @@ async function injectCommerceMeta(html, request, url) {
     : noindex &&
         !deptEmpty &&
         !articleNoindex &&
-        !demoStore &&
+        !demoEntity &&
         !filterOnlyNoindex
       ? `${origin}/`
       : origin + (bn ? withLang("bn") : base);
@@ -3536,9 +3573,11 @@ async function injectCommerceMeta(html, request, url) {
     const conds = [
       `(!notFound && gatedViews.indexOf(view) === -1 && ${jsonForInlineScript(FILTER_NOINDEX_PARAMS)}.some(function (k) { return (q.get(k) || "").trim() !== ""; }))`,
     ];
-    if (demoStore) {
+    if (demoEntity) {
       conds.push(
-        `(view === "store" && (q.get("id") || q.get("slug")) === "demo-store")`,
+        view === "product"
+          ? `(view === "product" && q.get("id") === ${jsStringLiteral(url.searchParams.get("id"))})`
+          : `(view === "store" && (q.get("id") || q.get("slug")) === ${jsStringLiteral(url.searchParams.get("id") || url.searchParams.get("slug"))})`,
       );
     } else if (articleNoindex) {
       conds.push(
@@ -3583,7 +3622,7 @@ async function injectCommerceMeta(html, request, url) {
   // a seller-supplied javascript:/data: value never reaches a
   // meta content or JSON-LD. Price/stock validated as numbers;
   // no rating/condition invented.
-  if (view === "product" && entity?.state === "valid" && entity.product) {
+  if (view === "product" && entity?.state === "valid" && entity.product && !demoProduct) {
     const product = entity.product;
     const rawImage =
       typeof product.image === "string" ? product.image.trim() : "";
@@ -3707,16 +3746,20 @@ async function injectCommerceMeta(html, request, url) {
       () => `    <script type="application/ld+json">${ld}</script>\n  </head>`,
     );
   }
-  if (demoStore) {
-    // Rendered half vs storefront.js syncStoreMeta: it treats
-    // demo-store as a valid store and removes the robots meta +
-    // re-adds hreflang on title/lang changes. Re-assert noindex
-    // (state-checked, so the observer cannot loop) while the
-    // live URL is still the demo store.
+  if (demoEntity) {
+    // Rendered half vs storefront.js syncStoreMeta / PDP meta: it
+    // treats the demo store/product as valid and removes the
+    // robots meta + re-adds hreflang on title/lang changes.
+    // Re-assert noindex (state-checked, so the observer cannot
+    // loop) while the live URL is still this demo entity.
+    const demoCheck =
+      view === "product"
+        ? `q.get("view")!=="product"||q.get("id")!==${jsStringLiteral(url.searchParams.get("id"))}`
+        : `q.get("view")!=="store"||(q.get("id")||q.get("slug"))!==${jsStringLiteral(url.searchParams.get("id") || url.searchParams.get("slug"))}`;
     const script =
       `<script>(function(){try{var apply=function(){` +
       `var q=new URLSearchParams(location.search);` +
-      `if(q.get("view")!=="store"||(q.get("id")||q.get("slug"))!=="demo-store")return;` +
+      `if(${demoCheck})return;` +
       `var r=document.querySelector('meta[name="robots"]');` +
       `if(!r){r=document.createElement("meta");r.setAttribute("name","robots");document.head.appendChild(r);}` +
       `if(r.getAttribute("content")!=="noindex, follow")r.setAttribute("content","noindex, follow");` +
@@ -4845,7 +4888,15 @@ async function loadSitemapCatalogUncached() {
     if (!products.length) throw new Error("products empty");
     const data = {
       products: products
-        .filter((row) => row?.id && /^[\w-]+$/.test(String(row.id)))
+        .filter(
+          (row) =>
+            row?.id &&
+            /^[\w-]+$/.test(String(row.id)) &&
+            // Batch A #7: [DEMO] / demo-store products never
+            // enter the sitemap; real products still do.
+            !isDemoProductName(row.name) &&
+            !isDemoStoreIdentity(row.store_slug, row.store_name),
+        )
         .map((row) => ({
           id: String(row.id),
           name: typeof row.name === "string" ? row.name : "",
@@ -4866,8 +4917,9 @@ async function loadSitemapCatalogUncached() {
           (row) =>
             row?.slug &&
             /^[\w-]+$/.test(String(row.slug)) &&
-            // Loop 35 (E5 P2): demo store never in the sitemap.
-            String(row.slug) !== "demo-store" &&
+            // Loop 35 (E5 P2) + Batch A #7: demo store (any
+            // slug/name spelling) never in the sitemap.
+            !isDemoStoreIdentity(row.slug, row.name) &&
             (Number(row.product_count) || 0) > 0,
         )
         .map((row) => ({
@@ -4997,24 +5049,21 @@ async function buildSitemap(origin, info) {
         // its template loc stays, guarded by stocked() above.
         // The demo store is noindex — never advertised, even
         // if the template lists it.
-        if (/[?&](?:slug|id)=demo-store(?:&|&amp;|$)/.test(loc)) return "";
+        if (/[?&](?:slug|id)=(?:demo-store|nook-demo-store)(?:&|&amp;|$)/.test(loc)) return "";
+        // Batch A #7: a template /product/demo-… loc is a
+        // [DEMO] product (slugified prefix) — never advertised.
+        if (/\/product\/demo-/.test(loc)) return "";
         // Product name URLs (2026-12-16): a legacy
         // view=product&id= template loc leaves the sitemap —
         // the slug form is re-added from the catalogue below.
         // Only when the catalogue actually loaded, so a backend
         // outage never strips every product loc at once.
-        if (
-          sitemapCatalog?.products?.length &&
-          /view=product(?:&|&amp;)/.test(loc)
-        ) {
+        if (sitemapCatalog && /view=product(?:&|&amp;)/.test(loc)) {
           return "";
         }
         // Store id-spelling duplicates the slug canonical
         // (re-added from the catalogue below).
-        if (
-          sitemapCatalog?.stores?.length &&
-          /view=store(?:&|&amp;)id=/.test(loc)
-        ) {
+        if (sitemapCatalog && /view=store(?:&|&amp;)id=/.test(loc)) {
           return "";
         }
         // Loop 34: noindex help articles leave the sitemap
@@ -5675,6 +5724,17 @@ async function handleRequest(request, response) {
         host === "seller-nook.npcautomators.com";
       const view = url.searchParams.get("view");
       if (sellerHost && (path === "/" || path === "/index.html" || path === "/shop.html")) {
+        // Batch A 2026-12-21: marketplace links (footer SuperDeals/
+        // Nook Choice, department/search) carry a query — send those
+        // to the main marketplace preserving it instead of bouncing
+        // to Seller Center and dropping the query. Bare root is the
+        // seller portal home.
+        if (url.search) {
+          const loc = "https://nook.npcautomators.com/" + url.search;
+          response.writeHead(302, { ...baseHeaders, Location: loc, "Cache-Control": "no-cache" });
+          response.end(request.method === "HEAD" ? undefined : `Redirecting to ${loc}`);
+          return;
+        }
         sendRedirect(response, "/commerce.html?view=seller");
         return;
       }

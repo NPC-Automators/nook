@@ -141,6 +141,39 @@ let catalogHydrated = false;
    and suite.js already reads it directly — this file now does the
    same, so every byIdOf call sees late hydration with no refresh. */
 const byIdOf = (id) => byId.get(id);
+/* Batch A item 7 (FE): demo listings ("[DEMO] …" / "… Not for Sale",
+   or an explicit API flag if one appears) are display-only — no
+   Add to Cart on cards or quick view. Same rule as suite.js. */
+const isDemoProduct = (entry) =>
+  Boolean(entry) &&
+  (entry.is_demo === true ||
+    entry.isDemo === true ||
+    entry.not_for_sale === true ||
+    entry.notForSale === true ||
+    /\[demo\]|not for sale/i.test(String(entry.name ?? entry.product_name ?? "")));
+const demoNotForSaleLabel = () =>
+  t("Demo — Not for Sale", "ডেমো — বিক্রির জন্য নয়");
+/* Batch A item 3: guest Add to Cart opens the sign-in modal in
+   place, with no page jump to the top. auth.js restores focus to
+   the header account button on close without preventScroll (that
+   focus scrolls to y=0); capture scroll + trigger first and
+   restore both on close — this listener registers after auth.js's
+   and after the panel's own close handler, so it runs last. */
+function openSignInPreservingScroll(trigger) {
+  const scrollYBefore = window.scrollY;
+  const focusTarget = trigger?.isConnected ? trigger : document.activeElement;
+  const authAlreadyOpen = panel.open && panel.classList.contains("auth-premium");
+  showLogin();
+  if (panel.open && !authAlreadyOpen) {
+    panel.addEventListener("close", () => {
+      window.scrollTo({ top: scrollYBefore, left: 0, behavior: "instant" });
+      if (focusTarget?.isConnected) focusTarget.focus({ preventScroll: true });
+      requestAnimationFrame(() =>
+        window.scrollTo({ top: scrollYBefore, left: 0, behavior: "instant" }),
+      );
+    }, { once: true });
+  }
+}
 /* Loop 13 W2: staleness marker for the derived sets below — the
    catalogue length buildCatalogDerived() last ran against. The old
    refreshCatalogDerived() used `byId.size` as its "derived data is
@@ -1087,17 +1120,17 @@ function cleanCardHTML(item) {
     <article class="product-card clean-card">
       <div class="product-visual">
         <button class="product-photo" type="button" data-product="${item.id}" aria-label="${t(`View ${esc(item.name)}`, `${esc(item.name)} দেখুন`)}">${photo(item)}</button>
-        ${item.discount || item.choice || stock === 0 ? `<span class="card-badges">${item.discount ? `<span class="offer">−${displayNumber(item.discount)}%</span>` : ""}${item.choice ? `<span class="choice-badge">${local("Nook Choice")}</span>` : ""}${stock === 0 ? `<span class="oos-badge">${local("Out of stock")}</span>` : ""}</span>` : ""}
+        ${item.discount || item.choice || stock === 0 || isDemoProduct(item) ? `<span class="card-badges">${item.discount ? `<span class="offer">−${displayNumber(item.discount)}%</span>` : ""}${item.choice ? `<span class="choice-badge">${local("Nook Choice")}</span>` : ""}${isDemoProduct(item) ? `<span class="oos-badge">${demoNotForSaleLabel()}</span>` : stock === 0 ? `<span class="oos-badge">${local("Out of stock")}</span>` : ""}</span>` : ""}
         ${isPromotedLocal(item) ? `<span class="promo-tag">${t("Ad", "বিজ্ঞাপন")}</span>` : ""}
         <button class="icon-button save" type="button" data-save="${item.id}" aria-label="${t(`Save ${esc(item.name)}`, `${esc(item.name)} পছন্দের তালিকায় রাখুন`)}">${visual("heart")}</button>
         <span class="card-hover"><button type="button" class="preview-btn" data-preview="${item.id}">${local("See preview")}</button></span>
       </div>
       <div class="product-info">
         <h3><button class="product-title" type="button" data-product="${item.id}"><span class="product-title-text">${esc(item.name)}</span></button></h3>
-        <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
+        <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) && !isDemoProduct(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
         ${(() => { const r = ratingFor(item); const sold = salesFor(item); return (r || sold) ? `<p class="rd-meta"><span>${r ? `<span class="rd-stars">★★★★★</span> ${r}` : ""}</span><span>${sold ? `${displayNumber(sold)} ${local("sold")}` : ""}</span></p>` : ""; })()}${item.freeShipping || item.freeship ? `<p class="rd-free">▣ ${local("Free Shipping")}</p>` : ""}
         <p class="coins-note"${(!state.bulk && !available(item)) || item.choice ? "" : ` aria-hidden="true"`}>${!state.bulk && !available(item) ? `<button class="result-action result-action--inline" type="button" data-product="${item.id}">${local("Check availability")}</button>` : item.choice ? local("Pay with coins at checkout") : ""}</p>
-        ${!state.bulk && available(item) ? `<button class="rd-add-cart" type="button" data-add="${item.id}">${visual("shopping-cart-simple")} ${t("Add to Cart", "কার্টে যোগ করুন")}</button>` : ""}
+        ${!state.bulk && isDemoProduct(item) ? `<button class="rd-add-cart" type="button" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : !state.bulk && available(item) ? `<button class="rd-add-cart" type="button" data-add="${item.id}">${visual("shopping-cart-simple")} ${t("Add to Cart", "কার্টে যোগ করুন")}</button>` : ""}
         ${state.bulk ? `<button class="result-action result-bulk" type="button" data-product="${item.id}">${local("See wholesale pricing")}</button>` : ""}
       </div>
     </article>`;
@@ -2198,6 +2231,7 @@ function countCart() {
    EN->BN here (no dictionary keys existed); server messages pass
    through. D1-14 port: visible promptly, stays ~3.5s (was 2s). */
 const TOAST_BN = {
+  "Demo — Not for Sale": "ডেমো — বিক্রির জন্য নয়",
   "Sign in to add items to your cart.": "কার্টে পণ্য যোগ করতে সাইন ইন করুন।",
   "Sign in to save products.": "পণ্য সংরক্ষণ করতে সাইন ইন করুন।",
   "This product is unavailable.": "এই পণ্যটি এখন পাওয়া যাচ্ছে না।",
@@ -2385,7 +2419,7 @@ function showQuickView(id) {
       ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${local("See wholesale pricing")}</a>`
       : `<label class="qv-home-qty-label">${local("Quantity")} <span class="qv-home-stepper"><button type="button" class="qv-home-qty-btn" data-qv-qty="-1" aria-label="${local("Decrease quantity")}">−</button><span class="qv-home-qty" aria-live="polite">1</span><button type="button" class="qv-home-qty-btn" data-qv-qty="1" aria-label="${local("Increase quantity")}">+</button></span></label>
     <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
-    <button type="button" class="solid qv-home-add" data-qv-add="${item.id}">${local("Add to cart")}</button>`}
+    ${isDemoProduct(item) ? `<button type="button" class="solid qv-home-add" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="solid qv-home-add" data-qv-add="${item.id}">${local("Add to cart")}</button>`}`}
     <div class="qv-home-foot"><a class="quiet" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}">${local("View details")}</a><button type="button" class="quiet" data-save="${item.id}">${saved.has(item.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>
   </div>`;
   /* Qty stepper + Add to cart are wired here, not via the document
@@ -2400,8 +2434,12 @@ function showQuickView(id) {
   const addBtn = body.querySelector("[data-qv-add]");
   if (addBtn) {
     addBtn.addEventListener("click", async () => {
+      if (isDemoProduct(item)) {
+        announce(demoNotForSaleLabel());
+        return;
+      }
       if (!loggedIn) {
-        announce("Sign in to add items to your cart.");
+        openSignInPreservingScroll(addBtn);
         return;
       }
       if (!available(item)) {
@@ -2422,7 +2460,7 @@ function showQuickView(id) {
             loggedIn = false;
             serverCart = null;
             countCart();
-            announce("Sign in to add items to your cart.");
+            openSignInPreservingScroll(addBtn);
           } else {
             announce(err?.message || "Couldn't update your cart. Please try again.");
           }
@@ -2538,12 +2576,16 @@ document.addEventListener("click", async (event) => {
     const key = d.add ?? d.minus;
     const variantId = control.dataset.variant || undefined;
     const item = byIdOf(key);
+    if (d.add && item && isDemoProduct(item)) {
+      announce(demoNotForSaleLabel());
+      return;
+    }
     if (d.add && (!item || !available(item))) {
       announce("This product is unavailable.");
       return;
     }
     if (!loggedIn) {
-      announce("Sign in to add items to your cart.");
+      openSignInPreservingScroll(control);
       return;
     }
     /* L12 P2: ignore a second add for the same line while one is in
@@ -2583,7 +2625,10 @@ document.addEventListener("click", async (event) => {
           loggedIn = false;
           serverCart = null;
           countCart();
-          announce("Sign in to add items to your cart.");
+          /* Cart drawer re-renders below into the same panel body,
+             so only open sign-in when it will not be overwritten. */
+          if (mode === "cart") announce("Sign in to add items to your cart.");
+          else openSignInPreservingScroll(control);
         } else {
           announce(err?.message || "Couldn't update your cart. Please try again.");
         }

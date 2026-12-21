@@ -7,6 +7,20 @@ import { icons } from "./icons.js";
 import { api, isLoggedIn, logout } from "./api.js";
 import { showLogin, showRegister } from "./auth.js";
 
+/* Portal dead-loop fix (Batch A #4): this chrome also renders on the
+   seller landing (seller host), where a root-relative link/form
+   (Fashion /?department=fashion, header search /?q=...) bounces back
+   to Seller Center with the query dropped. On the seller host only,
+   marketplace root destinations point at the main marketplace with
+   the query preserved; every other host keeps relative URLs. */
+const MARKETPLACE_ORIGIN =
+  typeof location !== "undefined" &&
+  (location.hostname === "seller.nook.npcautomators.com" ||
+    location.hostname === "seller-nook.npcautomators.com")
+    ? "https://nook.npcautomators.com"
+    : "";
+const marketRoot = (path = "/") => MARKETPLACE_ORIGIN + path;
+
 /* Filled/empty stars by rounded rating (same helper as suite.js). */
 const stars = (rating) =>
   "★".repeat(Math.round(rating)) + "☆".repeat(Math.max(0, 5 - Math.round(rating)));
@@ -405,16 +419,16 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   const homeNavHTML = `
     <nav class="market-nav home-nav" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span><span class="nav-caret">⌄</span></button>
-      <a class="nav-super" href="/?department=deals#catalogue">🔥 ${label("SuperDeals")}</a>
-      <a href="/?choice=1#catalogue">${label("Nook Choice")} <span aria-hidden="true">✔</span></a>
-      <a href="${homeUrl("fashion")}">${label("Fashion")}</a>
-      <a href="${homeUrl("electronics")}">${label("Electronics")}</a>
-      <a href="${homeUrl("home-living")}">${label("Home & Living")}</a>
-      <a href="${homeUrl("beauty-health")}">${label("Beauty")}</a>
-      <a href="${homeUrl("grocery")}">${label("Groceries")}</a>
-      <a href="${homeUrl("sports")}">${label("Sports & Fitness")}</a>
+      <a class="nav-super" href="${marketRoot("/?department=deals#catalogue")}">🔥 ${label("SuperDeals")}</a>
+      <a href="${marketRoot("/?choice=1#catalogue")}">${label("Nook Choice")} <span aria-hidden="true">✔</span></a>
+      <a href="${marketRoot(homeUrl("fashion"))}">${label("Fashion")}</a>
+      <a href="${marketRoot(homeUrl("electronics"))}">${label("Electronics")}</a>
+      <a href="${marketRoot(homeUrl("home-living"))}">${label("Home & Living")}</a>
+      <a href="${marketRoot(homeUrl("beauty-health"))}">${label("Beauty")}</a>
+      <a href="${marketRoot(homeUrl("grocery"))}">${label("Groceries")}</a>
+      <a href="${marketRoot(homeUrl("sports"))}">${label("Sports & Fitness")}</a>
       <span class="nav-spacer"></span>
-      <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
+      <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${marketRoot(homeUrl(id))}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`;
   /* Search-bar restore (2026-12-08, user order): the 2026-12-06 homepage
      rebuild replaced the home bar with a search-only pill (no department
@@ -423,7 +437,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      bar as every other page — department select + input + camera +
      submit + suggestions + image panel. The home-search class stays so
      the home header grid placement still applies. */
-  const searchFormHTML = `<form id="search-form" class="market-search${homeHeader ? " home-search" : ""}" action="/" role="search">
+  const searchFormHTML = `<form id="search-form" class="market-search${homeHeader ? " home-search" : ""}" action="${marketRoot("/")}" role="search">
         <label class="sr-only" for="search-department">${label("Search department")}</label>
         <select id="search-department" name="department">
           <option value="all">${label("All")}</option>
@@ -445,7 +459,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   container.innerHTML = `
     ${utilityBarHTML}
     <div class="market-header-main${homeHeader ? " home-header-main" : ""}">
-      <a href="/" class="market-logo" aria-label="${label("Nook Market home")}">nook<span>.</span></a>
+      <a href="${marketRoot("/")}" class="market-logo" aria-label="${label("Nook Market home")}">nook<span>.</span></a>
       ${simpleHeader ? `<button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>` : ""}
       ${homeHeader ? "" : `<button type="button" class="market-header-action market-delivery" data-header="delivery">
         ${icon("package")}<span><small>${label("Deliver to")}</small><strong data-delivery-label>${esc(label(deliveryCity()))}</strong></span>
@@ -528,12 +542,12 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
     ${simpleHeader ? "" : homeHeader ? homeNavHTML : `
     <nav class="market-nav" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span></button>
-      <a class="nav-superdeals" href="/?department=deals&disableNav=YES#catalogue" target="_blank" rel="noopener">${label("SuperDeals")}</a>
+      <a class="nav-superdeals" href="${marketRoot("/?department=deals&disableNav=YES#catalogue")}" target="_blank" rel="noopener">${label("SuperDeals")}</a>
       <a href="${url("wholesale")}">${label("Nook Business")}</a>
-      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${homeUrl(id)}">${esc(departmentLabel(aeMenuLabel(id), departments.findIndex(([key]) => key === id)))}</a>`).join("")}
+      ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${marketRoot(homeUrl(id))}">${esc(departmentLabel(aeMenuLabel(id), departments.findIndex(([key]) => key === id)))}</a>`).join("")}
       <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
       <a href="${url("seller")}" class="market-sell" data-seller-nav>${isSeller ? t("Seller", "সেলার") : label("Sell on Nook")}</a>
-      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${homeUrl(id)}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
+      <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${marketRoot(homeUrl(id))}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`}`;
   /* Loop 18 FE-1: fit the placeholder to the squeezed commerce
      search input on every header (re)paint — see searchPlaceholderFor. */
@@ -597,7 +611,7 @@ export function renderBottomNav(count = 0) {
   let nav = document.getElementById("mobile-bottom-nav");
   if (nav && nav.dataset.state === state) return;
   const items = [
-    { id: "home", href: "/", label: "Home", glyph: icon("house") },
+    { id: "home", href: marketRoot("/"), label: "Home", glyph: icon("house") },
     { id: "categories", href: url("categories"), label: "Categories", glyph: icon("squares-four") },
     { id: "cart", href: url("cart"), label: "Cart", glyph: icon("shopping-cart-simple") },
     { id: "account", href: url("account"), label: "Account", glyph: userSvg },
@@ -1583,9 +1597,9 @@ export function bindStorefrontHeader(container, onDelivery) {
         if (dept) dept.value = "all";
         searchInput.closest("form")?.requestSubmit();
       } else if (hit.dataset.suggestBrand) {
-        location.href = `/?brand=${encodeURIComponent(hit.dataset.suggestBrand)}#catalogue`;
+        location.href = marketRoot(`/?brand=${encodeURIComponent(hit.dataset.suggestBrand)}#catalogue`);
       } else {
-        location.href = `/?department=${hit.dataset.suggestDept}#catalogue`;
+        location.href = marketRoot(`/?department=${hit.dataset.suggestDept}#catalogue`);
       }
     });
     searchInput.addEventListener("blur", () => setTimeout(closeSuggest, 150));
@@ -3102,7 +3116,7 @@ async function fillMegaBrands(menu) {
     .slice(0, 12)
     .map(
       (brand) =>
-        `<a href="/?brand=${encodeURIComponent(brand)}#catalogue">${esc(brand)}</a>`,
+        `<a href="${marketRoot(`/?brand=${encodeURIComponent(brand)}#catalogue`)}">${esc(brand)}</a>`,
     )
     .join("");
 }
@@ -3128,7 +3142,7 @@ function flyoutTilesHTML(id, subs) {
   return flyoutSections(id, subs).map(([heading, rows]) => `
     ${heading ? `<h4 class="mega-flyout-group">${esc(heading)}</h4>` : ""}
     <div class="mega-flyout-tiles">
-      ${rows.map((child) => `<a class="mega-tile" href="${homeUrl(id, child)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${esc(child)}</span></a>`).join("")}
+      ${rows.map((child) => `<a class="mega-tile" href="${marketRoot(homeUrl(id, child))}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${esc(child)}</span></a>`).join("")}
     </div>`).join("");
 }
 
@@ -3148,14 +3162,14 @@ function renderFlyout(menu, id) {
   flyout.innerHTML = `
     <div class="mega-flyout-head">
       <h3>${esc(departmentLabel(name, index))}</h3>
-      <a href="${homeUrl(id)}">${t("Shop all", "সব দেখুন")}${icon("arrow-right")}</a>
+      <a href="${marketRoot(homeUrl(id))}">${t("Shop all", "সব দেখুন")}${icon("arrow-right")}</a>
     </div>
     <h4 class="mega-flyout-group">${t("Recommended", "প্রস্তাবিত")}</h4>
     <div class="mega-recommended">
-      <a class="mega-tile" href="/?feed=best#catalogue"><span class="mega-tile-img">${icon("sparkle")}</span><span>${label("Best Sellers")}</span></a>
-      <a class="mega-tile" href="/?feed=new#catalogue"><span class="mega-tile-img">${icon("plus")}</span><span>${label("New Arrivals")}</span></a>
-      <a class="mega-tile" href="/?department=deals#catalogue"><span class="mega-tile-img">${icon("lightning")}</span><span>${label("SuperDeals")}</span></a>
-      <a class="mega-tile" href="${homeUrl(id)}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${t("Shop all", "সব দেখুন")}</span></a>
+      <a class="mega-tile" href="${marketRoot("/?feed=best#catalogue")}"><span class="mega-tile-img">${icon("sparkle")}</span><span>${label("Best Sellers")}</span></a>
+      <a class="mega-tile" href="${marketRoot("/?feed=new#catalogue")}"><span class="mega-tile-img">${icon("plus")}</span><span>${label("New Arrivals")}</span></a>
+      <a class="mega-tile" href="${marketRoot("/?department=deals#catalogue")}"><span class="mega-tile-img">${icon("lightning")}</span><span>${label("SuperDeals")}</span></a>
+      <a class="mega-tile" href="${marketRoot(homeUrl(id))}"><span class="mega-tile-img">${icon(deptIcon(id))}</span><span>${t("Shop all", "সব দেখুন")}</span></a>
     </div>
     ${flyoutTilesHTML(id, subList)}
     <div class="mega-flyout-brands"><p class="mega-loading">${t("Loading…", "লোড হচ্ছে…")}</p></div>
@@ -3168,7 +3182,7 @@ function renderFlyout(menu, id) {
     const brands = [...new Set(picks.map((item) => item.brand).filter(Boolean))].slice(0, 12);
     const brandsBox = flyout.querySelector(".mega-flyout-brands");
     if (brandsBox && brands.length) {
-      brandsBox.innerHTML = `<h4 class="mega-flyout-group">${t("Shop By Brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-tiles">${brands.map((brand) => `<a class="mega-brand-tile" href="/?brand=${encodeURIComponent(brand)}#catalogue" title="${esc(brand)}"><span>${esc(String(brand).slice(0, 2).toUpperCase())}</span>${esc(brand)}</a>`).join("")}</div>`;
+      brandsBox.innerHTML = `<h4 class="mega-flyout-group">${t("Shop By Brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-tiles">${brands.map((brand) => `<a class="mega-brand-tile" href="${marketRoot(`/?brand=${encodeURIComponent(brand)}#catalogue`)}" title="${esc(brand)}"><span>${esc(String(brand).slice(0, 2).toUpperCase())}</span>${esc(brand)}</a>`).join("")}</div>`;
     } else if (brandsBox) {
       /* No brands for this department (empty catalogue) — clear the
          loading line instead of leaving it spinning forever. */

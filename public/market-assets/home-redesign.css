@@ -617,3 +617,27 @@ body.rd-home #deals-row>*{flex:0 0 calc((100% - 6*28px)/7);scroll-snap-align:sta
  .rd-cat img{max-width:100%;height:auto;aspect-ratio:1}
 }
 @media(max-width:381px){.rd-sec-head{flex-wrap:wrap;row-gap:6px}}
+
+/* Batch A #2/#6 (scan 2026-12-21): filter chips + hero arrows.
+   #2: suite.css @<=760 makes .filters a nowrap scroller but never
+   stops the chips shrinking, so flex squeezed each .filter to ~50px
+   and clipped its label ("On sa/Footw/Acces"). Chips keep natural
+   width and the row scrolls sideways instead; no visible scrollbar.
+   #6: hero prev/next (44px at left/right:12px) sat over slide copy
+   starting at 28px/18px. Arrows inset to 8px and slides get an
+   arrow gutter (60px desktop, 58px mobile = 8+44+gap) so copy/CTA
+   start clear of prev; copy width is capped so it also ends clear
+   of next. Arrow size/style/vertical centring unchanged. */
+@media(max-width:760px){
+ .filters{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;scrollbar-width:none;-ms-overflow-style:none;-webkit-overflow-scrolling:touch}
+ .filters::-webkit-scrollbar{display:none;width:0;height:0}
+ .filters .filter{flex:0 0 auto;white-space:nowrap}
+}
+.rd-slider .rd-hero-prev{left:8px}
+.rd-slider .rd-hero-next{right:8px}
+.rd-slider .rd-slide{padding-left:60px;padding-right:60px}
+.rd-slider .rd-hero-copy{max-width:min(62%,calc(100% - 52px))}
+@media(max-width:760px){
+ .rd-slider .rd-slide{padding-left:58px;padding-right:18px}
+ .rd-slider .rd-slide .rd-hero-copy{max-width:calc(100% - 40px)}
+}

@@ -121,6 +121,21 @@ const stripProvenance = (text) => {
    UI still renders. */
 const isUuid = (value) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? ""));
+/* Batch A item 7 (FE): demo listings are display-only, never
+   purchasable. The catalogue normaliser carries no demo flag today,
+   so the marker is the listing name itself ("[DEMO] …" / "… Not for
+   Sale"); explicit flags are honoured too if the API starts sending
+   one. Description text is NOT matched — provenance tails mention
+   demo listings on ordinary products. */
+const isDemoProduct = (entry) =>
+  Boolean(entry) &&
+  (entry.is_demo === true ||
+    entry.isDemo === true ||
+    entry.not_for_sale === true ||
+    entry.notForSale === true ||
+    /\[demo\]|not for sale/i.test(String(entry.name ?? entry.product_name ?? "")));
+const demoNotForSaleLabel = () =>
+  t("Demo — Not for Sale", "ডেমো — বিক্রির জন্য নয়");
 /* Loop 19 (V1 P3): PDP "You may also like" rail arrows are dead when
    the rail fits — hide them when there is nothing to scroll, and
    disable the edge arrow at each end otherwise. Re-checked on
@@ -435,8 +450,34 @@ async function isAuthed() {
   try { return Boolean(c.isLoggedIn?.()); } catch { return false; }
 }
 async function ensureLoggedIn() {
+  /* Batch A item 3: a guest Add to Cart / Buy Now opens the sign-in
+     modal in place — the page must not jump to the top. auth.js
+     restores focus to the header account button on close without
+     preventScroll, which scrolls the page to y=0. Capture the
+     scroll position + trigger before opening and restore both
+     (preventScroll) when the dialog closes; this listener is
+     registered after auth.js's, so it runs after that focus. */
+  const scrollYBefore = window.scrollY;
+  const trigger = document.activeElement;
   const c = await loadCommerce();
-  if (typeof c.auth?.requireAuth === "function") return c.auth.requireAuth();
+  if (typeof c.auth?.requireAuth === "function") {
+    const dlgBefore = document.getElementById("suite-dialog");
+    const authAlreadyOpen = Boolean(dlgBefore?.open && dlgBefore.classList.contains("auth-premium"));
+    const ok = c.auth.requireAuth();
+    if (!ok && !authAlreadyOpen) {
+      const dlg = document.getElementById("suite-dialog");
+      if (dlg?.open) {
+        dlg.addEventListener("close", () => {
+          window.scrollTo({ top: scrollYBefore, left: 0, behavior: "instant" });
+          if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+          requestAnimationFrame(() =>
+            window.scrollTo({ top: scrollYBefore, left: 0, behavior: "instant" }),
+          );
+        }, { once: true });
+      }
+    }
+    return ok;
+  }
   notify("Sign-in is not available yet — please try again shortly.");
   return false;
 }
@@ -2517,7 +2558,7 @@ function richCard(entry, priority = false) {
   const rawTagline = stripProvenance(entry.description ?? "").split(". ")[0];
   const norm = (v) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   const tagline = rawTagline && norm(rawTagline).startsWith(norm(entry.name).slice(0, 24)) ? "" : rawTagline;
-  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, priority ? 'fetchpriority="high"' : 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="promo-tag">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}${available(entry) ? `<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="${t(`Add ${esc(entry.name)} to cart`, `${esc(entry.name)} কার্টে যোগ করুন`)}">${ico("shopping-cart-simple")}</button>` : `<span class="promo-tag">${local("Out of stock")}</span>`}<span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a><p class="rich-tagline"${tagline ? "" : ' aria-hidden="true"'}>${tagline ? esc(tagline) : "&nbsp;"}</p><p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span>${showStruck(entry, entry.price) ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">${t(`-${entry.discount}%`, `-${bnDigits(entry.discount)}%`)}</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}`, `সাশ্রয় ${cash(save)}`)}</p>` : `<p class="save-line" aria-hidden="true">&nbsp;</p>`}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${t(`Free shipping per store on store orders of ${cash(FREE_SHIP_THRESHOLD)} or more`, `প্রতি দোকানে ${cash(FREE_SHIP_THRESHOLD)} বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি`)}</p>` : `<p class="muted">${deliveryLine()}</p>`}</div></article>`;
+  return `<article class="rich-card"><div class="rich-image"><a href="${url("product", { id: entry.id })}">${productImage(entry, entry.name, priority ? 'fetchpriority="high"' : 'loading="lazy"')}</a>${isPromoted(entry) ? `<span class="promo-tag">Ad</span>` : ""}${isSaleLive() && entry.discount > 0 ? `<span class="bf-tag">${local("Sale")}</span>` : ""}${entry.welcomeDeal ? `<span class="welcome-strip">${local("WELCOME DEAL")} · ${local("Free shipping")}</span>` : ""}${isDemoProduct(entry) ? `<span class="promo-tag">${demoNotForSaleLabel()}</span>` : available(entry) ? `<button type="button" class="rich-cart" data-do="add-quick" data-value="${esc(entry.id)}" aria-label="${t(`Add ${esc(entry.name)} to cart`, `${esc(entry.name)} কার্টে যোগ করুন`)}">${ico("shopping-cart-simple")}</button>` : `<span class="promo-tag">${local("Out of stock")}</span>`}<span class="card-hover"><button type="button" class="preview-btn" data-do="see-preview" data-value="${esc(entry.id)}">${local("See preview")}</button><button type="button" class="similar-btn" data-do="similar-items" data-value="${esc(entry.id)}">${local("Similar items")}</button></span></div><div class="rich-copy"><a href="${url("product", { id: entry.id })}"><h3>${esc(entry.name)}</h3></a><p class="rich-tagline"${tagline ? "" : ' aria-hidden="true"'}>${tagline ? esc(tagline) : "&nbsp;"}</p><p class="rich-meta"><span class="stars">${stars(ratingFor(entry))}</span> ${local(ratingLabel(entry))} · ${sold ? soldLabel(sold) : local("New listing")}</p><p class="rich-price"><span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span>${showStruck(entry, entry.price) ? ` <s>${cash(entry.original)}</s> <span class="discount-pct">${t(`-${entry.discount}%`, `-${bnDigits(entry.discount)}%`)}</span>` : ""}</p>${save > 0 ? `<p class="save-line">${t(`Save ${cash(save)}`, `সাশ্রয় ${cash(save)}`)}</p>` : `<p class="save-line" aria-hidden="true">&nbsp;</p>`}${entry.choice ? `<p class="coins-note">${local("Pay with coins at checkout")}</p>` : ""}${entry.freeShipping ? `<p class="ship-note">${t(`Free shipping per store on store orders of ${cash(FREE_SHIP_THRESHOLD)} or more`, `প্রতি দোকানে ${cash(FREE_SHIP_THRESHOLD)} বা তার বেশি অর্ডারে বিনামূল্যে ডেলিভারি`)}</p>` : `<p class="muted">${deliveryLine()}</p>`}</div></article>`;
 }
 /* Council L7 (S-FE-2, E3-P2-2): the server's protection note is a
    fixed English sentence ("Protection starts once the order is
@@ -3319,7 +3360,7 @@ function errorState(title, note, cta = "", h1 = false, alert = false) {
 function card(entry, wholesale = false, wishlist = false, sample = false, heart = false) {
   /* D2-15: samples are single-unit requests — no MOQ 20 line (the
      20-unit minimum is the real bulk rule, so wholesale keeps it). */
-  return `<article class="mini-card">${heart ? `<button type="button" class="pdpx-card-heart" data-do="save" data-value="${esc(entry.id)}" aria-pressed="${saved.has(entry.id)}" aria-label="${esc(local(saved.has(entry.id) ? "Saved to wishlist" : "Save to wishlist"))}">${ico("heart")}</button>` : ""}<a href="${url("product", { id: entry.id, ...(wholesale && !sample ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, entry.name, 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${superDealBadge(entry)}${wholesale && !sample ? `${money(bulkUnitPrice(entry, 50))}<small>${t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি")}</small>` : `<span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span> ${showStruck(entry, entry.price) ? `<s>${cash(entry.original)}</s>` : ""}${sample ? `<small>${t("Sample available", "নমুনা পাওয়া যাবে")}</small>` : ""}`}</div></a>${wishlist ? `<div class="pdp-shortcuts wishlist-actions"><button type="button" class="quiet" data-do="add-quick" data-value="${esc(entry.id)}">${local("Add to cart")}</button><button type="button" class="quiet" data-do="unsave" data-value="${esc(entry.id)}">${local("Remove")}</button></div>` : ""}</article>`;
+  return `<article class="mini-card">${heart ? `<button type="button" class="pdpx-card-heart" data-do="save" data-value="${esc(entry.id)}" aria-pressed="${saved.has(entry.id)}" aria-label="${esc(local(saved.has(entry.id) ? "Saved to wishlist" : "Save to wishlist"))}">${ico("heart")}</button>` : ""}<a href="${url("product", { id: entry.id, ...(wholesale && !sample ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, entry.name, 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${isDemoProduct(entry) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}${superDealBadge(entry)}${wholesale && !sample ? `${money(bulkUnitPrice(entry, 50))}<small>${t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি")}</small>` : `<span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span> ${showStruck(entry, entry.price) ? `<s>${cash(entry.original)}</s>` : ""}${sample ? `<small>${t("Sample available", "নমুনা পাওয়া যাবে")}</small>` : ""}`}</div></a>${wishlist ? `<div class="pdp-shortcuts wishlist-actions">${isDemoProduct(entry) ? `<button type="button" class="quiet" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="quiet" data-do="add-quick" data-value="${esc(entry.id)}">${local("Add to cart")}</button>`}<button type="button" class="quiet" data-do="unsave" data-value="${esc(entry.id)}">${local("Remove")}</button></div>` : ""}</article>`;
 }
 function tiles(entries, wholesale = false, wishlist = false, sample = false, heart = false) {
   return `<div class="suite-grid">${entries.map((entry) => card(entry, wholesale, wishlist, sample, heart)).join("")}</div>`;
@@ -3690,11 +3731,16 @@ function productPage() {
      until a successful load confirms the product is really absent.
      Checked before the skeleton guard: once the failure is recorded
      the skeleton must give way to the error state. */
-  /* Council L28 FE-2 (E6 P2): a missing/malformed id can never
-     resolve, and a detail 404 already proves absence — render the
-     honest localized not-found at once instead of a blank main /
-     skeleton while the catalogue hydrates (id=1 measured blank). */
-  if (!item && (!p.get("id") || !isUuid(p.get("id")) || pdpDetailNotFoundId === p.get("id"))) {
+  /* Batch A item 1: a non-UUID / demo id is NOT proof of absence —
+     it may resolve via the detail fetch or the catalogue, so it
+     keeps the skeleton below until that resolution settles
+     (pdpResolved) or the detail fetch confirms a miss (404). Only a
+     missing id (nothing to fetch) or a confirmed 404 renders the
+     honest not-found at once. A 404 for a non-UUID id is only
+     confirmed once the catalogue has also settled — the detail
+     endpoint may reject a demo/slug id that the catalogue carries,
+     and painting not-found before that check is the flash. */
+  if (!item && (!p.get("id") || (pdpDetailNotFoundId === p.get("id") && (isUuid(p.get("id")) || pdpResolved)))) {
     setProductNoindex(true);
     return (
       crumb("Product") +
@@ -3951,8 +3997,7 @@ function pdpMobileGallery(entry, galleryImages) {
 function pdpBuybar(entry) {
   return `<div class="pdp-buybar" id="pdp-buybar" aria-label="${local("Buy this product")}">
     <span class="pdp-buybar-price" id="pdp-buybar-price">${cash(pdpUnitPrice(entry, amount))}</span>
-    ${button("Add to cart", "add-detail", "", "quiet")}
-    ${button("Buy now", "buy-now", "", "solid")}
+    ${isDemoProduct(entry) ? button(demoNotForSaleLabel(), "add-detail", "", "quiet", "disabled aria-disabled=\"true\"") + button("Buy now", "buy-now", "", "solid", "disabled aria-disabled=\"true\"") : button("Add to cart", "add-detail", "", "quiet") + button("Buy now", "buy-now", "", "solid")}
   </div>`;
 }
 /* Keep the buy-bar price identical to the buy box's unit price. */
@@ -4125,7 +4170,7 @@ function fbtHTML(entry) {
       : `<section class="surface fbt-block fbt-reserve" aria-hidden="true"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span></section>`;
   const all = [entry, ...companions];
   const total = all.reduce((s, x) => s + (x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1)), 0);
-  return `<section class="surface fbt-block"><h2>${local("Frequently bought together")}</h2><div class="fbt-items">${all.map((x, i) => `${i ? `<span class="fbt-plus" aria-hidden="true">+</span>` : ""}<a class="fbt-item" href="${url("product", { id: x.id })}" title="${esc(x.name)}"><span class="fbt-thumb">${productImage(x, x.name, 'loading="lazy" decoding="async" fetchpriority="low"')}</span><span>${esc(x.name)}</span><strong>${cash(x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1))}</strong></a>`).join("")}</div><div class="pdpx-fbt-side"><p class="fbt-total">${t(`Total for ${all.length} items: `, `${bnDigits(all.length)}টি পণ্যের মোট: `)}<strong>${cash(total)}</strong></p><button type="button" class="solid" data-do="fbt-add-all" data-value="${esc(entry.id)}">${local("Add all to cart")}</button></div></section>`;
+  return `<section class="surface fbt-block"><h2>${local("Frequently bought together")}</h2><div class="fbt-items">${all.map((x, i) => `${i ? `<span class="fbt-plus" aria-hidden="true">+</span>` : ""}<a class="fbt-item" href="${url("product", { id: x.id })}" title="${esc(x.name)}"><span class="fbt-thumb">${productImage(x, x.name, 'loading="lazy" decoding="async" fetchpriority="low"')}</span><span>${esc(x.name)}</span><strong>${cash(x === entry ? pdpUnitPrice(x, 1) : effectiveUnitPrice(x, 1))}</strong></a>`).join("")}</div><div class="pdpx-fbt-side"><p class="fbt-total">${t(`Total for ${all.length} items: `, `${bnDigits(all.length)}টি পণ্যের মোট: `)}<strong>${cash(total)}</strong></p>${all.some((x) => isDemoProduct(x)) ? `<button type="button" class="solid" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="solid" data-do="fbt-add-all" data-value="${esc(entry.id)}">${local("Add all to cart")}</button>`}</div></section>`;
 }
 /* L38 FE-2 (F2-1): on a reviews-load failure the count comes from
    the catalogue/detail summary (liveResolved=false), never a fake
@@ -4256,6 +4301,8 @@ function peopleSearched(entry) {
    bulkUnitPrice() in suite-data.js: the listed price, or a real API
    bundle price when one applies.) */
 function buyContent() {
+  if (isDemoProduct(item))
+    return `<p class="muted"><span class="suite-badge red">${demoNotForSaleLabel()}</span></p><p class="muted">${t("This is a demo listing — it cannot be bought or added to your cart.", "এটি একটি ডেমো লিস্টিং — এটি কেনা যাবে না এবং কার্টেও যোগ করা যাবে না।")}</p>${button("Buy now", "buy-now", "", "solid block", "disabled aria-disabled=\"true\"")}${button("Add to cart", "add-detail", "", "quiet block", "disabled aria-disabled=\"true\"")}`;
   if (buyMode === "bulk")
     return `<p class="purchase-price">${money(bulkUnitPrice(item, amount))} <small>${t("/ unit", "/ পণ্য")}</small></p><p class="muted">${local("Minimum order: 20 units")}</p><p class="muted">${local("Volume discounts are by quote — the price shown is the listed per-unit price (or a real bundle price when one applies); checkout charges the listed price unless a bundle price applies.")}</p>${quantity()}<p class="muted" id="buy-estimate">${t("Estimated subtotal: ", "আনুমানিক উপমোট: ")}${cash(bulkUnitPrice(item, amount) * amount)}</p>${button("Request a quote", "quote", item.id, "solid block")}${button("Request a sample", "sample", item.id, "quiet block")}`;
   if (!available(item))
@@ -4387,7 +4434,7 @@ function productTab(which) {
     return `<h2>${local("More to love")}</h2>${loved.length ? tiles(loved) : `<p class="muted">${local("More recommendations will appear once sellers list products.")}</p>`}`;
   }
   if (which === "wholesale")
-    return `<h2>${local("Wholesale pricing")}</h2><p class="muted">${local("Per-unit price at the listed price — no tiered discount is set for this item. Minimum order quantity is 20 units; volume discounts are by quote.")}</p>${button("Request a quote", "quote", item.id, "solid")}`;
+    return `<h2>${local("Wholesale pricing")}</h2><p class="muted">${local("Per-unit price at the listed price — no tiered discount is set for this item. Minimum order quantity is 20 units; volume discounts are by quote.")}</p>${isDemoProduct(item) ? button(demoNotForSaleLabel(), "quote", item.id, "solid", "disabled aria-disabled=\"true\"") : button("Request a quote", "quote", item.id, "solid")}`;
   /* Description tab: the seller's full description, not the one-line
      summary under the buy box. Split on line breaks into paragraphs. */
   const descParas = String(stripProvenance(item.description ?? "")).split(/\n+/).map((s) => s.trim()).filter(Boolean);
@@ -7354,7 +7401,7 @@ function accountPage() {
   );
 }
 function wishlistTiles(items) {
-  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3><span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a><div class="pdp-shortcuts wishlist-actions"><button type="button" class="quiet" data-do="add-quick" data-value="${esc(w.product_id)}">${local("Add to cart")}</button><button type="button" class="quiet" data-do="unsave" data-value="${esc(w.product_id)}">${local("Remove")}</button></div></article>`).join("")}</div>`;
+  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3>${isDemoProduct(w) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}<span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a><div class="pdp-shortcuts wishlist-actions">${isDemoProduct(w) ? `<button type="button" class="quiet" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="quiet" data-do="add-quick" data-value="${esc(w.product_id)}">${local("Add to cart")}</button>`}<button type="button" class="quiet" data-do="unsave" data-value="${esc(w.product_id)}">${local("Remove")}</button></div></article>`).join("")}</div>`;
 }
 /* Loop 4, F4 — public shared wishlist (?view=wishlist&user=<id>).
    No sign-in needed: anyone with the link sees the saved items and
@@ -7406,7 +7453,7 @@ async function sharedWishlistPage() {
 /* Read-only wishlist cards: a product link and nothing else — no
    Add to cart, no Remove, no account actions for visitors. */
 function sharedWishlistTiles(items) {
-  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3><span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a></article>`).join("")}</div>`;
+  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3>${isDemoProduct(w) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}<span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a></article>`).join("")}</div>`;
 }
 function notificationsTab() {
   const page = serverNotifications ?? {};
@@ -7937,6 +7984,10 @@ function downloadGuide(entry, specsheet = false) {
   notify("Document downloaded");
 }
 async function addCart() {
+  if (isDemoProduct(item)) {
+    notify(demoNotForSaleLabel());
+    return false;
+  }
   if (!available(item)) {
     notify("This item is unavailable.");
     return false;
@@ -8168,7 +8219,7 @@ function quickViewHTML() {
       <div class="service-commitment"><strong>${local("Service commitment")}</strong><p>${local("Shipping")} ${std && std.fee ? cash(std.fee) + " (" + local("estimated") + ")" : local("Free")}</p><p>${t(`Delivery ${deliveryRange(deliveryCity()).label}`, `${bnDateLabel(deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন`)}</p><p>${link(local("Return & refund policy") + " →", url("protection"))}</p><p>${local("Security & Privacy — Safe payments · Secure personal details")}</p></div>
       <label class="quantity-label">${t("Quantity", "পরিমাণ")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="${local("Decrease quantity")}">−</button><input type="number" inputmode="numeric" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="${local("Increase quantity")}">+</button></span></label>
       <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
-      <button type="button" class="solid block qv-add" data-do="qv-add">${local("Add to cart")}</button>
+      ${isDemoProduct(entry) ? `<button type="button" class="solid block qv-add" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="solid block qv-add" data-do="qv-add">${local("Add to cart")}</button>`}
       <div class="qv-foot"><a class="quiet" href="${url("product", { id: entry.id })}">${local("View details")}</a><button type="button" class="quiet qv-heart" data-do="qv-save" data-value="${esc(entry.id)}">${saved.has(entry.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>
     </div>
   </div></div>`;
@@ -8594,6 +8645,7 @@ document.addEventListener("click", (event) => {
        mid-flight product switch added the WRONG product. */
     const qvEntry = qv?.entry, qvQty = qv?.qty ?? 1, qvVariant = qv?.variant;
     if (!qvEntry) return;
+    if (isDemoProduct(qvEntry)) { notify(demoNotForSaleLabel()); return; }
     /* FX1 (W12-13): no availability check — a 0-stock item's Add POST
        failed server-side with a raw error toast. */
     if ((qvVariant?.stock ?? stockFor(qvEntry)) <= 0) { notify(t("This product is currently unavailable.", "এই পণ্যটি এখন উপলভ্য নয়।")); return; }
@@ -8704,6 +8756,7 @@ document.addEventListener("click", (event) => {
       `<p class="muted">${t("Review reporting isn't available on Nook yet — there is no review-report endpoint. If the review breaks the rules, you can report the listing instead.", "Nook-এ এখনো রিভিউ রিপোর্ট করা যায় না — রিভিউ রিপোর্টের কোনো এন্ডপয়েন্ট নেই। রিভিউটি নিয়ম ভাঙলে তার বদলে লিস্টিংটি রিপোর্ট করতে পারেন।")}</p><div class="pdp-shortcuts"><button type="button" class="quiet" data-do="report-fraud" data-value="${esc(item?.id ?? "")}">${t("Report this listing", "এই লিস্টিংটি রিপোর্ট করুন")}</button></div>`,
     );
   } else if (action === "fbt-add-all") {
+    if (isDemoProduct(item) || fbtCompanions(item).some((x) => isDemoProduct(x))) { notify(demoNotForSaleLabel()); return; }
     void (async () => {
       if (!(await ensureLoggedIn())) return;
       const c = await loadCommerce();
@@ -8873,6 +8926,7 @@ document.addEventListener("click", (event) => {
           if (det?.ok && det.item) entry = det.item;
         } catch { /* fall through to the honest message below */ }
       }
+      if (entry && isDemoProduct(entry)) { notify(demoNotForSaleLabel()); return; }
       if (!entry) { notify(t("Couldn't load this item — open it to add it to your cart.", "এই পণ্যটি লোড করা যায়নি — কার্টে যোগ করতে এটি খুলুন।")); return; }
       if (!available(entry)) { notify("This item is unavailable."); return; }
       if (!(await ensureLoggedIn())) return;
@@ -10745,10 +10799,12 @@ let recentCatalogRequested = false;
   } catch { /* brands fill in on the re-paint */ }
   if (view === "product" && p.get("id")) {
     if (byId.get(p.get("id"))) item = byId.get(p.get("id"));
-    /* Loop 19 (V1): legacy id (p1001) is not a UUID and can never
-       resolve — skip the detail fetch so it logs no console 404.
-       The PDP still renders its honest not-found state. */
-    if (isUuid(p.get("id"))) {
+    /* Batch A item 1: fetch the detail for EVERY id, UUID or not —
+       a non-UUID/demo id may still resolve, and only the fetch (or
+       the settled catalogue) can confirm a miss. Skipping the fetch
+       for non-UUID ids painted "Product not found" before either
+       source had answered. */
+    if (p.get("id")) {
       try {
         const det = await fetchProductDetail(p.get("id"));
         if (det?.ok && det.item) {
