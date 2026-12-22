@@ -3,11 +3,15 @@
 //! `wishlists` is a `(user_id, product_id, created_at)` table, so list
 //! order is most-recently-saved first. Only live products can be saved
 //! or listed (`deleted = 0 AND status = 'active'`). All endpoints are
-//! auth-required and scoped to the calling user.
+//! auth-required and scoped to the calling user, except the shared
+//! view: sharing is OPT-IN (batch C) — the owner mints a revocable
+//! random token (`POST /wishlist/share`, only its SHA-256 hash is
+//! stored) and only `GET /wishlist/shared/<token>` resolves. The
+//! old public `/wishlist/shared/<user_id>` enumeration is gone.
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
@@ -22,11 +26,13 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/wishlist", get(list_wishlist).post(add_to_wishlist))
         .route("/api/v1/wishlist/:product_id", delete(remove_from_wishlist))
-        // Loop 4, F4: a PUBLIC read-only view of one user's wishlist,
-        // reached from a share link — no auth, no account data, no edit
-        // actions. Only live products are listed, same as the owner's
-        // own list. The owner's name/email are never exposed.
-        .route("/api/v1/wishlist/shared/:user_id", get(shared_wishlist))
+        // Opt-in sharing (batch C): mint/rotate + revoke require
+        // auth; the shared view resolves ONLY by the random token.
+        .route(
+            "/api/v1/wishlist/share",
+            post(mint_share_token).delete(revoke_share_token),
+        )
+        .route("/api/v1/wishlist/shared/:token", get(shared_wishlist))
 }
 
 // ---------------------------------------------------------------------------
@@ -47,6 +53,7 @@ pub struct WishlistItem {
     pub choice: bool,
     pub free_shipping: bool,
     pub stock: i64,
+    pub is_demo: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,7 +83,7 @@ async fn product_exists(pool: &SqlitePool, product_id: &str) -> Result<bool> {
 async fn fetch_item(pool: &SqlitePool, product_id: &str) -> Result<WishlistItem> {
     let row = sqlx::query(
         "SELECT id, store_id, category, name, price, original, discount, rating, \
-         image_path, choice, free_shipping, stock FROM products
+         image_path, choice, free_shipping, stock, is_demo FROM products
          WHERE id = ? AND deleted = 0 AND status = 'active'",
     )
     .bind(product_id)
@@ -96,6 +103,7 @@ async fn fetch_item(pool: &SqlitePool, product_id: &str) -> Result<WishlistItem>
         choice: row.try_get::<i64, _>("choice")? != 0,
         free_shipping: row.try_get::<i64, _>("free_shipping")? != 0,
         stock: row.try_get("stock")?,
+        is_demo: row.try_get::<i64, _>("is_demo").unwrap_or(0) != 0,
     })
 }
 
@@ -195,7 +203,7 @@ async fn fetch_wishlist_page(
     .await?;
     let rows = sqlx::query(
         "SELECT p.id, p.store_id, p.category, p.name, p.price, p.original, \
-         p.discount, p.rating, p.image_path, p.choice, p.free_shipping, p.stock \
+         p.discount, p.rating, p.image_path, p.choice, p.free_shipping, p.stock, p.is_demo \
          FROM wishlists w JOIN products p ON p.id = w.product_id \
          JOIN stores s ON s.id = p.store_id \
          WHERE w.user_id = ? AND p.deleted = 0 AND p.status = 'active' \
@@ -222,32 +230,92 @@ async fn fetch_wishlist_page(
             choice: row.try_get::<i64, _>("choice")? != 0,
             free_shipping: row.try_get::<i64, _>("free_shipping")? != 0,
             stock: row.try_get("stock")?,
+            is_demo: row.try_get::<i64, _>("is_demo").unwrap_or(0) != 0,
         });
     }
     Ok(Paginated::new(items, total as u64, pagination))
 }
 
-/// GET /api/v1/wishlist/shared/:user_id — PUBLIC (no auth). The shared
-/// wishlist of one user, same items as their own list, nothing else:
-/// no name, no email, no edit affordances (the frontend renders it
-/// read-only). Unknown user → 404; a user with an empty wishlist
-/// returns an empty page, not an error.
+fn share_token_hash(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(token.as_bytes());
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[derive(Debug, Serialize)]
+pub struct ShareTokenResponse {
+    /// Raw token, shown ONCE at mint/rotate; only its hash is stored.
+    pub token: String,
+    pub share_path: String,
+}
+
+/// POST /api/v1/wishlist/share — opt in to sharing: mint (or
+/// rotate) the owner's share token. Any previous link stops
+/// working immediately.
+async fn mint_share_token(
+    State(state): State<AppState>,
+    auth: AuthUser,
+) -> Result<(StatusCode, Json<ApiResponse<ShareTokenResponse>>)> {
+    check_write_churn(&auth.user_id)?;
+    // Two UUIDv4s = ~244 bits of randomness, hex-encoded.
+    let token = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    sqlx::query(
+        "INSERT INTO wishlist_shares (user_id, token_hash) VALUES (?, ?) \
+         ON CONFLICT(user_id) DO UPDATE SET token_hash = excluded.token_hash, \
+           updated_at = datetime('now')",
+    )
+    .bind(&auth.user_id)
+    .bind(share_token_hash(&token))
+    .execute(&state.pool)
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(ApiResponse::new(ShareTokenResponse {
+            share_path: format!("/commerce.html?view=wishlist&share={token}"),
+            token,
+        })),
+    ))
+}
+
+/// DELETE /api/v1/wishlist/share — revoke sharing; the link 404s.
+async fn revoke_share_token(State(state): State<AppState>, auth: AuthUser) -> Result<StatusCode> {
+    check_write_churn(&auth.user_id)?;
+    sqlx::query("DELETE FROM wishlist_shares WHERE user_id = ?")
+        .bind(&auth.user_id)
+        .execute(&state.pool)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// GET /api/v1/wishlist/shared/:token — PUBLIC (no auth), but only
+/// for a token the owner minted (opt-in). Unknown/revoked/rotated
+/// tokens and bare user ids all 404 identically. Items only: no
+/// owner name/email/id.
 async fn shared_wishlist(
     State(state): State<AppState>,
-    Path(user_id): Path<String>,
+    Path(token): Path<String>,
     Query(pagination): Query<Pagination>,
     Query(raw_query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Paginated<WishlistItem>>> {
     crate::models::validate_query_params(&raw_query, &["page", "per_page"])?;
-    let exists: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE id = ?")
-        .bind(&user_id)
-        .fetch_one(&state.pool)
-        .await?;
-    if exists == 0 {
-        return Err(ApiError::NotFound(format!(
-            "no shared wishlist for user {user_id}"
-        )));
+    let token = token.trim();
+    // Shape gate: minted tokens are 64 hex chars; anything else
+    // (including a user id) is not a share link.
+    if token.len() != 64 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(ApiError::NotFound("no shared wishlist at this link".into()));
     }
+    let user_id: Option<String> =
+        sqlx::query_scalar("SELECT user_id FROM wishlist_shares WHERE token_hash = ?")
+            .bind(share_token_hash(token))
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some(user_id) = user_id else {
+        return Err(ApiError::NotFound("no shared wishlist at this link".into()));
+    };
     let page = fetch_wishlist_page(&state.pool, &user_id, &pagination).await?;
     Ok(Json(page))
 }
@@ -399,11 +467,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn shared_wishlist_is_public_and_lists_only_live_items() {
-        // Loop 4, F4: the shared view needs no auth, lists the owner's
-        // live wishlist items, 404s for an unknown user, and never
-        // exposes the owner's identity (the response carries items
-        // only — no user fields at all).
+    async fn shared_wishlist_requires_opt_in_token_batch_c() {
+        // Batch C: no share exists until the owner mints a token;
+        // a bare user id no longer resolves.
         use axum::extract::State as AxumState;
         let (pool, _dir) = test_pool().await;
         add_item(&pool, "u1", "p1").await.unwrap();
@@ -412,9 +478,38 @@ mod tests {
             pool: pool.clone(),
             jwt_secret: "test-secret".into(),
         };
-        let page = shared_wishlist(
+        // Bare user id -> 404 (the old enumeration path).
+        let err = shared_wishlist(
             AxumState(state.clone()),
             Path("u1".to_string()),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)));
+        // Owner opts in: mint, then the token resolves publicly.
+        let auth = AuthUser {
+            user_id: "u1".into(),
+            email: "a@t".into(),
+            role: "buyer".into(),
+        };
+        let (_, minted) = mint_share_token(AxumState(state.clone()), auth.clone())
+            .await
+            .unwrap();
+        let token = minted.data.token.clone();
+        assert_eq!(token.len(), 64);
+        // Only the hash is stored.
+        let stored: String =
+            sqlx::query_scalar("SELECT token_hash FROM wishlist_shares WHERE user_id = 'u1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_ne!(stored, token);
+        assert_eq!(stored, share_token_hash(&token));
+        let page = shared_wishlist(
+            AxumState(state.clone()),
+            Path(token.clone()),
             Query(Pagination::default()),
             Query(vec![]),
         )
@@ -429,16 +524,40 @@ mod tests {
         assert!(v.get("user_id").is_none());
         assert!(v.get("email").is_none());
         assert!(v.get("name").is_none());
-        // Unknown user -> 404.
+        // Unknown token -> 404; rotate kills the old token;
+        // revoke kills sharing entirely.
         let err = shared_wishlist(
-            AxumState(state),
-            Path("nobody".to_string()),
+            AxumState(state.clone()),
+            Path("0".repeat(64)),
             Query(Pagination::default()),
             Query(vec![]),
         )
         .await
         .unwrap_err();
         assert!(matches!(err, ApiError::NotFound(_)));
+        let (_, rotated) = mint_share_token(AxumState(state.clone()), auth.clone())
+            .await
+            .unwrap();
+        assert_ne!(rotated.data.token, token);
+        assert!(shared_wishlist(
+            AxumState(state.clone()),
+            Path(token),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .is_err());
+        revoke_share_token(AxumState(state.clone()), auth)
+            .await
+            .unwrap();
+        assert!(shared_wishlist(
+            AxumState(state),
+            Path(rotated.data.token.clone()),
+            Query(Pagination::default()),
+            Query(vec![]),
+        )
+        .await
+        .is_err());
     }
 
     #[tokio::test]

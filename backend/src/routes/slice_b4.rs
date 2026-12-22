@@ -525,6 +525,18 @@ async fn collect_coupon(
     if bound_owner.as_deref().is_some_and(|o| o != auth.user_id) {
         return Err(ApiError::NotFound(format!("coupon not found: {code}")));
     }
+    // Batch C mirror of validate/checkout: a non-genuine AFF-
+    // lookalike is unknown here too, and while coupons are OFF
+    // (owner decision) no non-AFF coupon can be collected into
+    // the wallet. Genuine AFF coupons keep collecting.
+    let is_aff = coupon_code.trim().to_ascii_uppercase().starts_with("AFF-");
+    if is_aff {
+        if !super::coupons::aff_code_genuine_by_code(&state.pool, &coupon_code).await? {
+            return Err(ApiError::NotFound(format!("coupon not found: {code}")));
+        }
+    } else if !super::orders::coupons_enabled(&state.pool).await {
+        return Err(ApiError::NotFound(format!("coupon not found: {code}")));
+    }
     if row.try_get::<i64, _>("active")? == 0 {
         return Err(ApiError::Conflict(
             "coupon is inactive and cannot be collected".into(),
@@ -2395,6 +2407,35 @@ mod tests {
                 .0
                 .data;
         assert!(!res.choice);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn collect_mirrors_coupons_off_and_aff_gate_batch_c() {
+        let (pool, dir) = test_pool().await;
+        fixture(&pool).await;
+        let st = state(pool.clone());
+        // Fake AFF lookalike: unknown even while coupons ON.
+        sqlx::query(
+            "INSERT INTO product_coupons (id, store_id, code, kind, percent, off, min_spend, scope, max_discount, active, is_select) \
+             VALUES ('c-fake-aff', 'urban', 'AFF-FAKE100', 'percent', 100, 0, 0, 'store', NULL, 1, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let err = collect_coupon(State(st.clone()), Path("AFF-FAKE100".into()), buyer())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)), "{err:?}");
+        // Coupons OFF: ordinary coupon collect is unknown too.
+        sqlx::query("UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let err = collect_coupon(State(st), Path("NOOK10".into()), buyer())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::NotFound(_)), "{err:?}");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

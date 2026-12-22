@@ -457,11 +457,13 @@ async fn resolve_city(
 }
 
 /// Platform coupons ON/OFF (owner decision 2026-12-03: OFF,
-/// migration 055 `platform_settings.coupons_enabled`). While OFF,
-/// sitewide platform coupons do not redeem/list/validate and
-/// coin-exchange does not mint. Seller store/product coupons,
-/// genuine AFF coupons and already-issued user-bound coin coupons
-/// are separate systems. Missing row = OFF (fail closed).
+/// migration 055 `platform_settings.coupons_enabled`). While OFF
+/// it is a full kill switch (hacker batch C): NO non-AFF coupon
+/// redeems/lists/validates/collects — sitewide, seller
+/// store/product and user-bound coin coupons alike — and no new
+/// active coupon may be created/reactivated by admin or seller.
+/// Genuine AFF affiliate coupons are the one separate system
+/// that keeps working. Missing row = OFF (fail closed).
 pub(crate) async fn coupons_enabled(pool: &SqlitePool) -> bool {
     match pool.acquire().await {
         Ok(mut conn) => coupons_enabled_conn(&mut conn).await,
@@ -762,14 +764,12 @@ async fn build_breakdown(
                     });
                     continue;
                 }
-                // Platform coupons OFF (owner decision): an
-                // unbound sitewide coupon does not redeem. A
-                // user-bound sitewide coupon is a coin-exchange
-                // coupon the buyer already paid coins for.
-                if !platform_coupons_on
-                    && matches!(db.coupon.scope, CouponScope::Sitewide)
-                    && owners.get(&db.id).is_none_or(|o| o != user_id)
-                {
+                // Platform coupons OFF (owner decision, batch C
+                // kill switch): every non-AFF coupon is unknown
+                // at preview/checkout while OFF, whatever its
+                // scope or binding. Genuine AFF codes (checked
+                // above) are the only exception.
+                if !platform_coupons_on && !is_aff_code(code) {
                     if strict_coupons {
                         return Err(ApiError::BadRequest(format!(
                             "coupon {code} is unknown, inactive or expired"
@@ -2103,12 +2103,9 @@ async fn build_breakdown_in_tx(
                         "coupon {code} is unknown, inactive or expired"
                     )));
                 }
-                // Platform coupons OFF: unbound sitewide coupons
-                // do not redeem (see build_breakdown).
-                if !platform_coupons_on
-                    && matches!(db.coupon.scope, CouponScope::Sitewide)
-                    && owners.get(&db.id).is_none_or(|o| o != user_id)
-                {
+                // Platform coupons OFF kill switch: no non-AFF
+                // coupon redeems in-tx either (see build_breakdown).
+                if !platform_coupons_on && !is_aff_code(code) {
                     return Err(ApiError::BadRequest(format!(
                         "coupon {code} is unknown, inactive or expired"
                     )));
@@ -7976,5 +7973,82 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(product_sold(&pool, "p1").await, 1);
+    }
+
+    #[tokio::test]
+    async fn coupons_off_kills_store_coupon_and_demo_checkout_batch_c() {
+        let (pool, state, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        // The agent-07 repro: active 100% STORE coupon while OFF.
+        sqlx::query(
+            "INSERT INTO product_coupons (id, store_id, code, kind, percent, off, min_spend, scope, max_discount, active) \
+             VALUES ('c-hack100', 'urban', 'HACK100', 'percent', 100, 0, 0, 'store', NULL, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE platform_settings SET value = '0' WHERE key = 'coupons_enabled'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        add_cart(&pool, "p1", 1).await;
+        let preview = checkout_preview(
+            State(state.clone()),
+            test_user(),
+            Json(CheckoutPreviewBody {
+                address_id: Some("a1".into()),
+                city: None,
+                shipping_method: Some("standard".into()),
+                coupon_codes: Some(vec!["HACK100".into()]),
+                coupon_code: None,
+                use_coins: None,
+                buyer_note: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            preview.data.discount_total, 0,
+            "store coupon dead while OFF"
+        );
+        assert!(!preview.data.placeable);
+        let mut body = checkout_body("a1");
+        body.coupon_codes = Some(vec!["HACK100".into()]);
+        let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        // Demo-only cart cannot check out at all.
+        sqlx::query("DELETE FROM carts")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, is_demo) \
+             VALUES ('demo-row-01-a', 'urban', 'home', '[DEMO] Headphones — Not for Sale', 2490, 2490, 20, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        add_cart(&pool, "demo-row-01-a", 1).await;
+        let err = checkout(
+            State(state.clone()),
+            test_user(),
+            HeaderMap::new(),
+            Json(checkout_body("a1")),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        let orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(orders, 0, "no demo order created");
     }
 }

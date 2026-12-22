@@ -3736,11 +3736,14 @@ async fn get_product(
     // Coupons applicable to this product: its own product-scope and
     // its store's store-scope coupons (active, unexpired). AFF
     // affiliate codes and user-bound coin coupons are never public
-    // PDP coupons, and sitewide platform coupons list only while
-    // coupons are ON (owner decision: OFF, migration 055).
+    // PDP coupons. While coupons are OFF (owner decision,
+    // migration 055; batch C kill switch) NO coupon lists here.
     let platform_coupons_on = super::orders::coupons_enabled(&state.pool).await;
-    let coupons: Vec<ProductCoupon> = sqlx::query_as(
-        "SELECT id, code, kind, percent, off, min_spend, scope, max_discount, expires_at \
+    let coupons: Vec<ProductCoupon> = if !platform_coupons_on {
+        Vec::new()
+    } else {
+        sqlx::query_as(
+            "SELECT id, code, kind, percent, off, min_spend, scope, max_discount, expires_at \
          FROM product_coupons WHERE active = 1 \
          AND (expires_at IS NULL OR expires_at > datetime('now')) \
          AND UPPER(code) NOT LIKE 'AFF-%' \
@@ -3749,12 +3752,13 @@ async fn get_product(
          AND ((scope = 'product' AND product_id = ?) \
            OR (scope = 'store' AND store_id = ?) \
            OR (scope = 'sitewide' AND ? = 1)) ORDER BY code",
-    )
-    .bind(&id)
-    .bind(&summary.store_id)
-    .bind(i64::from(platform_coupons_on))
-    .fetch_all(&state.pool)
-    .await?;
+        )
+        .bind(&id)
+        .bind(&summary.store_id)
+        .bind(1i64)
+        .fetch_all(&state.pool)
+        .await?
+    };
     let summary_review = review_summary(&state.pool, &id).await?;
     Ok(Json(ApiResponse::new(ProductDetail {
         product: summary,

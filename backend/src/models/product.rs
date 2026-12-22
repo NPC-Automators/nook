@@ -60,6 +60,10 @@ pub struct ProductSummary {
     pub brand: Option<String>,
     pub choice: bool,
     pub free_shipping: bool,
+    /// Demo / not-for-sale listing (migration 063): display-only,
+    /// never purchasable. The frontend disables Add to Cart on it;
+    /// the backend rejects cart/checkout regardless.
+    pub is_demo: bool,
     pub image_path: Option<String>,
     pub created_at: String,
     // --- 058 product-upload gap-fix fields (additive) ---
@@ -146,6 +150,7 @@ impl ProductSummary {
             brand,
             choice,
             free_shipping,
+            is_demo: ext.is_demo,
             image_path,
             created_at,
             slug: ext.slug,
@@ -195,6 +200,7 @@ pub struct ProductExtRow {
     pub package_height_cm: Option<f64>,
     pub processing_days: Option<i64>,
     pub shipping_template_id: Option<String>,
+    pub is_demo: bool,
 }
 
 /// SQL fragment selecting every `ProductSummary` column, joined to the
@@ -206,7 +212,7 @@ pub const PRODUCT_COLUMNS: &str = "p.id, p.store_id, s.name AS store_name, p.cat
     p.slug, p.seller_sku, p.status, p.video_url, p.search_keywords, p.condition, \
     p.model_number, p.origin_country, p.sale_start, p.sale_end, p.warranty_type, \
     p.warranty_months, p.warranty_policy, p.package_weight_g, p.package_length_cm, \
-    p.package_width_cm, p.package_height_cm, p.processing_days, p.shipping_template_id";
+    p.package_width_cm, p.package_height_cm, p.processing_days, p.shipping_template_id, p.is_demo";
 
 /// Row shape for `PRODUCT_COLUMNS` (bundle fields kept raw so
 /// `ProductSummary::from_row` can compute `bundle_unit_price` / `bundle`).
@@ -254,6 +260,7 @@ pub struct ProductRow {
     pub package_height_cm: Option<f64>,
     pub processing_days: Option<i64>,
     pub shipping_template_id: Option<String>,
+    pub is_demo: bool,
 }
 
 impl From<ProductRow> for ProductSummary {
@@ -302,6 +309,7 @@ impl From<ProductRow> for ProductSummary {
                 package_height_cm: r.package_height_cm,
                 processing_days: r.processing_days,
                 shipping_template_id: r.shipping_template_id,
+                is_demo: r.is_demo,
             },
         )
     }

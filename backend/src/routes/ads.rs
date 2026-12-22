@@ -7,12 +7,13 @@
 //! Admin: CRUD + image upload under /api/v1/admin/ads (admin_authz_guard
 //! + require_role, audit-logged). No billing — counts only, never invented.
 
-use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
+use std::net::{IpAddr, SocketAddr};
 use uuid::Uuid;
 
 use crate::auth::{require_role, AuthUser};
@@ -20,8 +21,8 @@ use crate::error::{ApiError, Result};
 use crate::models::ApiResponse;
 use crate::state::AppState;
 use crate::uploads::{
-    image_dimensions_ok, image_extension, image_extension_from_bytes, upload_path, upload_url,
-    MAX_IMAGE_BYTES, UPLOAD_DIR,
+    image_dimensions_ok, image_extension, image_extension_from_bytes, strip_image_metadata,
+    upload_path, upload_url, MAX_IMAGE_BYTES, UPLOAD_DIR,
 };
 
 pub fn router() -> Router<AppState> {
@@ -140,11 +141,34 @@ fn session_hash(raw: &str) -> String {
     format!("{h:016x}")
 }
 
+/// Per-IP beacon caps (batch C): session-id rotation from one IP
+/// must not mint unbounded counted impressions/clicks. Generous
+/// enough for shared/NAT IPs (a household or office behind one
+/// address), far below scripted inflation. Only a hash of the IP
+/// is stored, never the raw address.
+const BEACON_PER_IP_AD_KIND_PER_HOUR: i64 = 60;
+const BEACON_PER_IP_PER_HOUR: i64 = 300;
+/// Dedupe rows older than this are pruned (a session returning
+/// after 90 days may count once more; the table stays bounded).
+const BEACON_EVENT_RETENTION_SECS: i64 = 90 * 24 * 3600;
+
+async fn prune_hero_events(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    now_ts: i64,
+) -> Result<u64> {
+    let res = sqlx::query("DELETE FROM hero_ad_events WHERE created_at < ?")
+        .bind(now_ts - BEACON_EVENT_RETENTION_SECS)
+        .execute(&mut **tx)
+        .await?;
+    Ok(res.rows_affected())
+}
+
 async fn record_event(
     state: &AppState,
     id: &str,
     kind: &str,
     body: Beacon,
+    ip: Option<IpAddr>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
     let ad = fetch_one(&state.pool, id).await?;
     if !view(ad).live {
@@ -156,16 +180,52 @@ async fn record_event(
         .filter(|s| s.len() >= 8)
         .ok_or_else(|| ApiError::BadRequest("session_id required".into()))?;
     let hash = session_hash(&session);
+    let ip_hash = ip.map(|addr| session_hash(&format!("ip:{addr}")));
+    let now_ts = now();
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    // Opportunistic pruning, at most once an hour of wall time
+    // (first beacon in the hour) so the delete never rides every
+    // request; the created_at index keeps it a range delete.
+    if now_ts % 3600 < 60 {
+        let _ = prune_hero_events(&mut tx, now_ts).await;
+    }
+    if let Some(ip_hash) = &ip_hash {
+        let since = now_ts - 3600;
+        let (per_ad_kind, per_ip): (i64, i64) = sqlx::query_as(
+            "SELECT \
+               (SELECT COUNT(*) FROM hero_ad_events \
+                 WHERE ip_hash = ? AND ad_id = ? AND event_type = ? AND created_at >= ?), \
+               (SELECT COUNT(*) FROM hero_ad_events \
+                 WHERE ip_hash = ? AND created_at >= ?)",
+        )
+        .bind(ip_hash)
+        .bind(id)
+        .bind(kind)
+        .bind(since)
+        .bind(ip_hash)
+        .bind(since)
+        .fetch_one(&mut *tx)
+        .await?;
+        if per_ad_kind >= BEACON_PER_IP_AD_KIND_PER_HOUR || per_ip >= BEACON_PER_IP_PER_HOUR {
+            // Over cap: silently not counted (same shape as a
+            // deduped beacon — no oracle, no error for real users
+            // behind a shared IP).
+            tx.commit().await?;
+            return Ok(Json(ApiResponse::new(
+                serde_json::json!({ "counted": false }),
+            )));
+        }
+    }
     let inserted = sqlx::query(
-        "INSERT OR IGNORE INTO hero_ad_events (id, ad_id, event_type, session_hash, created_at) \
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO hero_ad_events (id, ad_id, event_type, session_hash, created_at, ip_hash) \
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(Uuid::new_v4().to_string())
     .bind(id)
     .bind(kind)
     .bind(&hash)
-    .bind(now())
+    .bind(now_ts)
+    .bind(&ip_hash)
     .execute(&mut *tx)
     .await?;
     let counted = inserted.rows_affected() > 0;
@@ -191,17 +251,21 @@ async fn record_event(
 async fn record_impression(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(body): Json<Beacon>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    record_event(&state, &id, "impression", body).await
+    // ConnectInfo is rewritten to the real client IP by the
+    // trusted-proxy middleware in main.rs.
+    record_event(&state, &id, "impression", body, ip.map(|c| c.0.ip())).await
 }
 
 async fn record_click(
     State(state): State<AppState>,
     Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
     Json(body): Json<Beacon>,
 ) -> Result<Json<ApiResponse<serde_json::Value>>> {
-    record_event(&state, &id, "click", body).await
+    record_event(&state, &id, "click", body, ip.map(|c| c.0.ip())).await
 }
 
 /* ---------------- admin ---------------- */
@@ -504,6 +568,8 @@ async fn upload_ad_image(
             "missing multipart field \"image\"".into(),
         ));
     };
+    // Batch C: hero images get the same metadata strip.
+    let bytes = strip_image_metadata(&bytes);
     let filename = format!("ad-{}.{ext}", Uuid::new_v4());
     tokio::fs::create_dir_all(UPLOAD_DIR)
         .await
@@ -565,5 +631,84 @@ mod tests {
         assert!(v.live);
         ad.status = "paused".into();
         assert!(!view(ad).live);
+    }
+
+    #[tokio::test]
+    async fn beacon_per_ip_cap_and_pruning_batch_c() {
+        let dir = std::env::temp_dir().join(format!("nook-ads-test-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let url = format!("sqlite://{}/test.db?mode=rwc", dir.display());
+        let pool = crate::db::connect_and_migrate(&url).await.unwrap();
+        let state = AppState {
+            pool: pool.clone(),
+            jwt_secret: "test-secret".into(),
+        };
+        sqlx::query(
+            "INSERT INTO hero_ads (id, advertiser, title, status, created_at, updated_at) \
+             VALUES ('ad1', 'Adv', 'T', 'active', 0, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let ip: IpAddr = "203.0.113.9".parse().unwrap();
+        // Rotate session ids from one IP: only the cap counts.
+        let mut counted = 0;
+        for i in 0..(BEACON_PER_IP_AD_KIND_PER_HOUR + 5) {
+            let out = record_event(
+                &state,
+                "ad1",
+                "impression",
+                Beacon {
+                    session_id: Some(format!("session-{i:04}")),
+                },
+                Some(ip),
+            )
+            .await
+            .unwrap();
+            if out.data["counted"] == true {
+                counted += 1;
+            }
+        }
+        assert_eq!(counted, BEACON_PER_IP_AD_KIND_PER_HOUR);
+        let impressions: i64 =
+            sqlx::query_scalar("SELECT impressions FROM hero_ads WHERE id = 'ad1'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(impressions, BEACON_PER_IP_AD_KIND_PER_HOUR);
+        // A different IP still counts; raw IP is never stored.
+        let out = record_event(
+            &state,
+            "ad1",
+            "impression",
+            Beacon {
+                session_id: Some("session-other".into()),
+            },
+            Some("198.51.100.4".parse().unwrap()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.data["counted"], true);
+        let raw: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM hero_ad_events WHERE ip_hash LIKE '%203.0.113%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(raw, 0);
+        // Pruning removes only rows past retention.
+        sqlx::query(
+            "INSERT INTO hero_ad_events (id, ad_id, event_type, session_hash, created_at) \
+             VALUES ('old1', 'ad1', 'click', 'oldhash', ?)",
+        )
+        .bind(now() - BEACON_EVENT_RETENTION_SECS - 10)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let pruned = prune_hero_events(&mut tx, now()).await.unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(pruned, 1);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

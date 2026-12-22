@@ -333,6 +333,23 @@ fn aff_coupon_genuine(row: &CouponRow, keys: &HashSet<(String, String, i64)>) ->
         })
 }
 
+/// Genuine-AFF check by code for the collect endpoint
+/// (slice_b4): non-AFF codes pass here (the coupons-OFF gate is
+/// the caller's); an AFF- code passes only if it is the genuine
+/// synced row, exactly as validate/checkout require.
+pub(crate) async fn aff_code_genuine_by_code(pool: &SqlitePool, code: &str) -> Result<bool> {
+    if !is_aff_code(code) {
+        return Ok(true);
+    }
+    let Some(row) = load_coupon(pool, code).await? else {
+        return Ok(false);
+    };
+    Ok(aff_coupon_genuine(
+        &row,
+        &genuine_aff_coupon_keys(pool).await?,
+    ))
+}
+
 /// Drop non-genuine AFF rows from a listing (no-op, and no extra
 /// queries, when the listing contains no AFF codes).
 async fn retain_genuine_aff(pool: &SqlitePool, rows: Vec<CouponRow>) -> Result<Vec<CouponRow>> {
@@ -563,8 +580,9 @@ async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<Pr
     // multiplied across every sequential call; `validate-many` prices
     // the cart once for all codes.
     let mut qb = sqlx::QueryBuilder::new(
-        "SELECT id, store_id, price, bundle_qty, bundle_unit, stock, max_per_shopper, \
-         deleted, status FROM products WHERE id IN (",
+        "SELECT p.id, p.store_id, p.price, p.bundle_qty, p.bundle_unit, p.stock, \
+         p.max_per_shopper, p.deleted, p.status, p.is_demo, p.name, s.slug AS store_slug \
+         FROM products p JOIN stores s ON s.id = p.store_id WHERE p.id IN (",
     );
     {
         let mut separated = qb.separated(", ");
@@ -583,7 +601,14 @@ async fn price_items(pool: &SqlitePool, items: &[ValidateItem]) -> Result<Vec<Pr
         existing.insert(id.clone());
         let deleted: i64 = r.try_get("deleted")?;
         let status: String = r.try_get("status")?;
-        if deleted != 0 || status != "active" {
+        // Demo / not-for-sale lines never price into a coupon
+        // (batch C): same predicate as cart load/checkout.
+        let demo = super::cart::is_not_for_sale(
+            r.try_get::<i64, _>("is_demo").unwrap_or(0) != 0,
+            &r.try_get::<String, _>("name").unwrap_or_default(),
+            &r.try_get::<String, _>("store_slug").unwrap_or_default(),
+        );
+        if deleted != 0 || status != "active" || demo {
             continue;
         }
         sellable.insert(
@@ -853,12 +878,9 @@ async fn list_coupons(
         {
             continue;
         }
-        // Platform coupons OFF: unbound sitewide coupons do not
-        // list (user-bound coin coupons already paid for stay).
-        if !platform_coupons_on
-            && row.scope == "sitewide"
-            && (owners.get(&row.id) != Some(&auth.user_id))
-        {
+        // Platform coupons OFF kill switch (batch C): no non-AFF
+        // coupon lists while OFF, whatever its scope/binding.
+        if !platform_coupons_on && !is_aff_code(&row.code) {
             continue;
         }
         out.push(to_view(
@@ -938,6 +960,10 @@ async fn get_coupon(
     {
         return Err(ApiError::NotFound(format!("coupon not found: {code}")));
     }
+    // OFF kill switch: a non-AFF coupon is not-found while OFF.
+    if !is_aff_code(&row.code) && !super::orders::coupons_enabled(&state.pool).await {
+        return Err(ApiError::NotFound(format!("coupon not found: {code}")));
+    }
     let redeemed = already_redeemed(&state.pool, &auth.user_id, &row.id).await?;
     let collected = already_collected(&state.pool, &auth.user_id, &row.id).await?;
     Ok(Json(ApiResponse::new(to_view(&row, redeemed, collected))))
@@ -1009,16 +1035,14 @@ async fn validate_coupon(
         ),
         None => (false, false),
     };
-    // Platform coupons OFF: unbound sitewide = unknown code
-    // (user-bound coin coupons already paid for still validate).
+    // Platform coupons OFF kill switch (batch C): every non-AFF
+    // code validates as unknown while OFF.
     let coupon = match coupon {
-        Some(c) if c.scope == "sitewide" => {
-            let owners = coupon_owners(&state.pool, std::slice::from_ref(&c.id)).await?;
-            let mine = owners.get(&c.id).is_some_and(|o| o == &auth.user_id);
-            if !mine && !super::orders::coupons_enabled(&state.pool).await {
-                None
-            } else {
+        Some(c) if !is_aff_code(&c.code) => {
+            if super::orders::coupons_enabled(&state.pool).await {
                 Some(c)
+            } else {
+                None
             }
         }
         other => other,
@@ -1099,16 +1123,14 @@ async fn validate_many(
     let coupons = retain_genuine_aff(&state.pool, coupons).await?;
     let coupon_ids: Vec<String> = coupons.iter().map(|c| c.id.clone()).collect();
     let owners = coupon_owners(&state.pool, &coupon_ids).await?;
-    // Platform coupons OFF: unbound sitewide codes evaluate as
-    // not-found (user-bound coin coupons still validate).
+    // Platform coupons OFF kill switch (batch C): only genuine
+    // AFF codes evaluate while OFF; the rest are not-found.
     let coupons: Vec<CouponRow> = if super::orders::coupons_enabled(&state.pool).await {
         coupons
     } else {
         coupons
             .into_iter()
-            .filter(|c| {
-                c.scope != "sitewide" || owners.get(&c.id).is_some_and(|o| o == &auth.user_id)
-            })
+            .filter(|c| is_aff_code(&c.code))
             .collect()
     };
     let redeemed = redeemed_coupon_ids(&state.pool, &auth.user_id, &coupon_ids).await?;

@@ -288,6 +288,167 @@ fn remove_kyc_store_dir_in(store_id: &str, kyc_dir: &std::path::Path) {
     let _ = std::fs::remove_dir_all(kyc_dir.join(store_id));
 }
 
+/// Strip image metadata (EXIF/GPS, XMP, text/comment chunks) and
+/// any payload appended after the image end, without decoding
+/// (hacker batch C). Sellers photographing products at home were
+/// leaking precise GPS/device data in files served publicly with
+/// a 1-year immutable cache. Container-level surgery only:
+/// - JPEG: drop APP1 (EXIF/XMP), APP13 (Photoshop IRB) and COM
+///   segments; keep JFIF/ICC/Adobe and all scan data; truncate
+///   after EOI.
+/// - PNG: drop eXIf/tEXt/zTXt/iTXt/tIME chunks; truncate after
+///   IEND. (CRC bytes of kept chunks are copied verbatim.)
+/// - WebP: drop EXIF/XMP chunks, clear their VP8X feature bits,
+///   rebuild the RIFF size; truncate past the RIFF payload.
+/// A malformed container is returned unchanged (the magic-byte +
+/// dimension gates already ran; this must never corrupt a file
+/// it does not understand).
+pub fn strip_image_metadata(bytes: &[u8]) -> Vec<u8> {
+    match image_extension_from_bytes(bytes) {
+        Some("jpg") => strip_jpeg(bytes).unwrap_or_else(|| bytes.to_vec()),
+        Some("png") => strip_png(bytes).unwrap_or_else(|| bytes.to_vec()),
+        Some("webp") => strip_webp(bytes).unwrap_or_else(|| bytes.to_vec()),
+        _ => bytes.to_vec(),
+    }
+}
+
+fn strip_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&bytes[..2]);
+    let mut i = 2usize;
+    loop {
+        // Marker: FF, optional FF padding, marker byte.
+        if i + 1 >= bytes.len() || bytes[i] != 0xFF {
+            return None;
+        }
+        let mut j = i + 1;
+        while j < bytes.len() && bytes[j] == 0xFF {
+            j += 1;
+        }
+        if j >= bytes.len() {
+            return None;
+        }
+        let marker = bytes[j];
+        if marker == 0xD9 {
+            // EOI: keep it, drop everything appended after.
+            out.extend_from_slice(&[0xFF, 0xD9]);
+            return Some(out);
+        }
+        if marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            out.extend_from_slice(&[0xFF, marker]);
+            i = j + 1;
+            continue;
+        }
+        if j + 3 > bytes.len() {
+            return None;
+        }
+        let len = u16::from_be_bytes([bytes[j + 1], bytes[j + 2]]) as usize;
+        if len < 2 || j + 1 + len > bytes.len() {
+            return None;
+        }
+        let seg_end = j + 1 + len;
+        // APP1 = EXIF/XMP, APP13 = Photoshop IRB, COM = comment.
+        let drop = matches!(marker, 0xE1 | 0xED | 0xFE);
+        if !drop {
+            out.extend_from_slice(&bytes[i..seg_end]);
+        }
+        i = seg_end;
+        if marker == 0xDA {
+            // SOS: entropy-coded scan follows. Copy until the next
+            // real marker (FF followed by non-00, non-RST), then
+            // resume segment parsing there (progressive JPEGs
+            // have several scans).
+            let start = i;
+            let mut k = i;
+            loop {
+                if k + 1 >= bytes.len() {
+                    return None;
+                }
+                if bytes[k] == 0xFF {
+                    let next = bytes[k + 1];
+                    if next != 0x00 && !(0xD0..=0xD7).contains(&next) {
+                        break;
+                    }
+                    k += 2;
+                } else {
+                    k += 1;
+                }
+            }
+            out.extend_from_slice(&bytes[start..k]);
+            i = k;
+        }
+    }
+}
+
+fn strip_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 8 || bytes[..8] != [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_from_slice(&bytes[..8]);
+    let mut i = 8usize;
+    loop {
+        if i + 12 > bytes.len() {
+            return None;
+        }
+        let len = u32::from_be_bytes(bytes[i..i + 4].try_into().ok()?) as usize;
+        let kind = &bytes[i + 4..i + 8];
+        let end = i.checked_add(12)?.checked_add(len)?;
+        if end > bytes.len() {
+            return None;
+        }
+        let drop = matches!(kind, b"eXIf" | b"tEXt" | b"zTXt" | b"iTXt" | b"tIME");
+        if !drop {
+            out.extend_from_slice(&bytes[i..end]);
+        }
+        i = end;
+        if kind == b"IEND" {
+            // Truncate anything appended after IEND.
+            return Some(out);
+        }
+    }
+}
+
+fn strip_webp(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let riff_len = u32::from_le_bytes(bytes[4..8].try_into().ok()?) as usize;
+    let payload_end = (8 + riff_len).min(bytes.len());
+    let mut chunks: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 12usize;
+    while i + 8 <= payload_end {
+        let kind = &bytes[i..i + 4];
+        let len = u32::from_le_bytes(bytes[i + 4..i + 8].try_into().ok()?) as usize;
+        let data_end = i.checked_add(8)?.checked_add(len)?;
+        if data_end > payload_end {
+            return None;
+        }
+        let padded_end = data_end + (len % 2);
+        if !matches!(kind, b"EXIF" | b"XMP ") {
+            let mut chunk = bytes[i..padded_end.min(payload_end)].to_vec();
+            if kind == b"VP8X" && chunk.len() > 8 {
+                // Clear EXIF (0x08) and XMP (0x04) feature bits.
+                chunk[8] &= !(0x08 | 0x04);
+            }
+            chunks.extend_from_slice(&chunk);
+        }
+        i = padded_end;
+    }
+    if i != payload_end && payload_end - i >= 8 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(12 + chunks.len());
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&((4 + chunks.len()) as u32).to_le_bytes());
+    out.extend_from_slice(b"WEBP");
+    out.extend_from_slice(&chunks);
+    Some(out)
+}
+
 /// `GET /uploads/:file` — serve a stored product image by its filename.
 pub async fn serve_upload(Path(file): Path<String>) -> impl IntoResponse {
     if !is_safe_upload_filename(&file) {
@@ -510,5 +671,81 @@ mod tests {
         // Missing dir is not an error.
         remove_kyc_store_dir_in(store, &dir);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn strip_metadata_jpeg_png_webp_batch_c() {
+        // JPEG: SOI, APP1 EXIF+GPS, APP0, SOS scan, EOI, appended HTML.
+        let mut jpg = vec![0xFF, 0xD8];
+        let exif = b"Exif\0\0GPSLatitude-GPSLongitude";
+        jpg.extend_from_slice(&[0xFF, 0xE1]);
+        jpg.extend_from_slice(&((exif.len() + 2) as u16).to_be_bytes());
+        jpg.extend_from_slice(exif);
+        jpg.extend_from_slice(&[0xFF, 0xE0, 0x00, 0x04, 0x4A, 0x46]); // APP0
+        jpg.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x04, 0x01, 0x02]); // SOS hdr
+        jpg.extend_from_slice(&[0x11, 0xFF, 0x00, 0x22, 0xFF, 0xD0, 0x33]); // scan
+        jpg.extend_from_slice(&[0xFF, 0xD9]);
+        jpg.extend_from_slice(b"<script>alert(1)</script>");
+        let out = strip_image_metadata(&jpg);
+        assert!(!out.windows(3).any(|w| w == b"GPS"), "EXIF GPS gone");
+        assert!(
+            !out.windows(6).any(|w| w == b"script"),
+            "appended payload gone"
+        );
+        assert!(out.ends_with(&[0xFF, 0xD9]));
+        assert!(out.windows(2).any(|w| w == [0xFF, 0xE0]), "APP0 kept");
+
+        // PNG: IHDR, tEXt, eXIf, IDAT, IEND, appended script.
+        fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+            let mut c = (data.len() as u32).to_be_bytes().to_vec();
+            c.extend_from_slice(kind);
+            c.extend_from_slice(data);
+            c.extend_from_slice(&[0, 0, 0, 0]); // CRC placeholder
+            c
+        }
+        let mut png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        png.extend(chunk(b"IHDR", &[0; 13]));
+        png.extend(chunk(b"tEXt", b"Comment\0GPSLatitude"));
+        png.extend(chunk(b"eXIf", b"GPSLongitude"));
+        png.extend(chunk(b"IDAT", &[1, 2, 3]));
+        png.extend(chunk(b"IEND", &[]));
+        png.extend_from_slice(b"<script>x</script>");
+        let out = strip_image_metadata(&png);
+        assert!(!out.windows(3).any(|w| w == b"GPS"));
+        assert!(!out.windows(6).any(|w| w == b"script"));
+        assert!(out.windows(4).any(|w| w == b"IDAT"));
+
+        // WebP: VP8X (EXIF+XMP bits set), VP8L, EXIF, XMP.
+        fn wchunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+            let mut c = kind.to_vec();
+            c.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            c.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                c.push(0);
+            }
+            c
+        }
+        let mut body = b"WEBP".to_vec();
+        let mut vp8x = vec![0x0C, 0, 0, 0];
+        vp8x.extend_from_slice(&[0; 6]);
+        body.extend(wchunk(b"VP8X", &vp8x));
+        body.extend(wchunk(b"VP8L", &[0x2F, 1, 2, 3]));
+        body.extend(wchunk(b"EXIF", b"GPSLatitude"));
+        body.extend(wchunk(b"XMP ", b"<x:xmpmeta>GPS</x:xmpmeta>"));
+        let mut webp = b"RIFF".to_vec();
+        webp.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        webp.extend_from_slice(&body);
+        webp.extend_from_slice(b"trailing-junk");
+        let out = strip_image_metadata(&webp);
+        assert!(!out.windows(3).any(|w| w == b"GPS"));
+        assert!(!out.windows(8).any(|w| w == b"trailing"));
+        // VP8X flags cleared, RIFF size consistent.
+        assert_eq!(out[20] & 0x0C, 0);
+        let riff = u32::from_le_bytes(out[4..8].try_into().unwrap()) as usize;
+        assert_eq!(riff + 8, out.len());
+
+        // Malformed containers pass through unchanged.
+        let junk = [0xFF, 0xD8, 0xFF, 0xE1, 0x00];
+        assert_eq!(strip_image_metadata(&junk), junk.to_vec());
     }
 }

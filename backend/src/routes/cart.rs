@@ -40,6 +40,23 @@ pub fn router() -> Router<AppState> {
 // Shared DB shapes / helpers (pub(crate) — used by orders.rs checkout)
 // ---------------------------------------------------------------------------
 
+/// Demo / not-for-sale predicate (hacker batch C): the
+/// `products.is_demo` flag (migration 063, backfilled from the
+/// demo store/name markers) is authoritative. The name/store
+/// markers stay as a fallback so a demo row inserted later by a
+/// script that does not set the flag still cannot be bought —
+/// the frontend has always treated those markers as display-only.
+pub(crate) fn is_not_for_sale(is_demo: bool, product_name: &str, store_slug: &str) -> bool {
+    if is_demo {
+        return true;
+    }
+    let name = product_name.to_ascii_lowercase();
+    name.contains("[demo")
+        || name.contains("not for sale")
+        || store_slug == "demo-store"
+        || store_slug.starts_with("demo-")
+}
+
 /// One cart line joined to its product, variant and store.
 #[derive(Debug, Clone)]
 pub struct CartLineRow {
@@ -147,7 +164,7 @@ where
                 p.image_path, p.price, p.bundle_qty, p.bundle_unit,
                 p.stock, p.max_per_shopper, p.free_shipping, p.choice,
                 p.shipping_template_id, p.package_weight_g,
-                p.deleted, p.status, s.status AS store_status,
+                p.deleted, p.status, p.is_demo, s.slug AS store_slug, s.status AS store_status,
                 s.owner_user_id AS store_owner_user_id,
                 v.id AS variant_row_id,
                 v.name AS variant_name, v.price_delta, v.stock AS variant_stock,
@@ -187,6 +204,20 @@ where
             // no variant stock guard, so checkout sold a variant
             // the seller had removed. Surface it as unavailable.
             Some("the selected variant is no longer available".to_string())
+        } else if is_not_for_sale(
+            r.try_get::<Option<i64>, _>("is_demo")?.unwrap_or(0) != 0,
+            r.try_get::<Option<String>, _>("product_name")?
+                .as_deref()
+                .unwrap_or(""),
+            r.try_get::<Option<String>, _>("store_slug")?
+                .as_deref()
+                .unwrap_or(""),
+        ) {
+            // Demo listings are display-only (migration 063):
+            // a demo line already in a cart (added before the
+            // flag, or by direct DB/API) is unavailable at load,
+            // so preview excludes it and checkout cannot sell it.
+            Some("demo product is not for sale".to_string())
         } else if store_status.as_deref() == Some("suspended") {
             // A suspended store must not sell even when the buyer
             // reaches checkout with the product already in the cart
@@ -948,7 +979,8 @@ async fn add_to_cart_tx(
     let mut tx = begin_write_tx(&state.pool).await?;
     // Product must exist and be sellable; variant (if given) must belong to it.
     let product = sqlx::query(
-        "SELECT p.price, p.stock, p.max_per_shopper FROM products p
+        "SELECT p.price, p.stock, p.max_per_shopper, p.is_demo, p.name, s.slug AS store_slug \
+         FROM products p
          JOIN stores s ON s.id = p.store_id
          WHERE p.id = ? AND p.deleted = 0 AND p.status = 'active'
            AND s.status <> 'suspended'",
@@ -962,6 +994,13 @@ async fn add_to_cart_tx(
             body.product_id
         ))
     })?;
+    if is_not_for_sale(
+        product.try_get::<i64, _>("is_demo")? != 0,
+        &product.try_get::<String, _>("name")?,
+        &product.try_get::<String, _>("store_slug")?,
+    ) {
+        return Err(ApiError::BadRequest("demo product is not for sale".into()));
+    }
     let (stock, max_per_shopper): (i64, Option<i64>) = (
         product.try_get("stock")?,
         product.try_get("max_per_shopper")?,
@@ -1279,6 +1318,20 @@ async fn update_cart_item_tx(
     );
     // FIX2-B1 (L2-D N2): same clamp notice as the add path; a qty-0
     // delete carries no clamp.
+    if body.qty > 0 {
+        let demo: Option<(i64, String, String)> = sqlx::query_as(
+            "SELECT p.is_demo, p.name, s.slug FROM products p \
+             JOIN stores s ON s.id = p.store_id WHERE p.id = ?",
+        )
+        .bind(product_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((is_demo, name, slug)) = demo {
+            if is_not_for_sale(is_demo != 0, &name, &slug) {
+                return Err(ApiError::BadRequest("demo product is not for sale".into()));
+            }
+        }
+    }
     let mut clamp = None;
     if body.qty <= 0 {
         // qty 0 removes the line.
@@ -2294,5 +2347,76 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
         assert!(err.to_string().contains("per shopper"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn demo_product_cannot_be_carted_or_loaded_batch_c() {
+        let (pool, _dir) = test_pool().await;
+        seed_shop(&pool).await;
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, is_demo) \
+             VALUES ('demo-row-01-a', 'urban', 'home', '[DEMO] Headphones — Not for Sale', 2490, 2490, 20, 1), \
+                    ('p-renamed-demo', 'urban', 'home', 'Ordinary Name', 100, 100, 5, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let state = test_state(pool.clone());
+        for pid in ["demo-row-01-a", "p-renamed-demo"] {
+            let err = add_to_cart(
+                State(state.clone()),
+                buyer(),
+                axum::http::HeaderMap::new(),
+                Json(AddToCartBody {
+                    product_id: pid.into(),
+                    variant_id: None,
+                    qty: Some(1),
+                }),
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(err, ApiError::BadRequest(_)), "{pid}: {err:?}");
+            assert!(err.to_string().contains("not for sale"), "{err}");
+        }
+        // A demo line planted directly in the cart loads as
+        // unavailable, never as a sellable line (checkout path).
+        sqlx::query(
+            "INSERT INTO carts (user_id, product_id, variant_id, qty) \
+             VALUES ('00000000-0000-4000-8000-000000000001', 'demo-row-01-a', NULL, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (lines, unavailable) =
+            load_cart_lines_with_unavailable(&pool, "00000000-0000-4000-8000-000000000001")
+                .await
+                .unwrap();
+        assert!(lines.is_empty());
+        assert_eq!(unavailable.len(), 1);
+        assert!(unavailable[0].reason.contains("not for sale"));
+        // Qty stepper cannot revive it; qty 0 removal still works.
+        let err = update_cart_item(
+            State(state.clone()),
+            buyer(),
+            Path("demo-row-01-a".to_string()),
+            Json(UpdateCartBody {
+                qty: 2,
+                variant_id: None,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("not for sale"), "{err}");
+        update_cart_item(
+            State(state),
+            buyer(),
+            Path("demo-row-01-a".to_string()),
+            Json(UpdateCartBody {
+                qty: 0,
+                variant_id: None,
+            }),
+        )
+        .await
+        .unwrap();
     }
 }
