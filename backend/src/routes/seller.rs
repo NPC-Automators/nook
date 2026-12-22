@@ -70,8 +70,9 @@ use crate::upload_gate::{
 };
 use crate::uploads::{
     image_dimensions_ok, image_extension, image_extension_from_bytes, kyc_upload_path,
-    mime_for_extension, mime_for_video_extension, remove_local_upload, upload_path, upload_url,
-    video_extension_from_bytes, KYC_UPLOAD_DIR, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, UPLOAD_DIR,
+    mime_for_extension, mime_for_video_extension, remove_local_upload, strip_image_metadata,
+    upload_path, upload_url, video_extension_from_bytes, KYC_UPLOAD_DIR, MAX_IMAGE_BYTES,
+    MAX_VIDEO_BYTES, UPLOAD_DIR,
 };
 
 /// Reserved affiliate-coupon prefix (P1, 2026-12-16): `AFF-` codes
@@ -381,16 +382,19 @@ async fn check_duplicate_store_identity(
     Ok(())
 }
 
-/// Image-ownership guard (full-scan 2026-12-18 P1 #12): a seller
-/// could reference another store's public `/uploads/...` image URL
-/// on their own product, then delete their product and delete the
-/// victim's underlying file. Referencing a local upload that
-/// another store's product already uses is now rejected at
-/// create/update; `delete_product` additionally refuses to remove
-/// a file any other product still references (defence in depth for
-/// rows written before this guard). Remote URLs and unreferenced
-/// local uploads (just-uploaded, not yet attached) pass. Runs in
-/// the caller's transaction where the write happens.
+/// Image-ownership guard (full-scan 2026-12-18 P1 #12; hacker
+/// batch C): a seller could reference another store's public
+/// `/uploads/...` image URL on their own product, then delete
+/// their product and delete the victim's underlying file — and
+/// the same trick against the homepage hero-ad image, whose URL
+/// is public and which no product referenced. Referencing a
+/// local upload that another store's product/variant OR any
+/// hero ad already uses is rejected at create/update;
+/// `delete_product` additionally refuses to remove a file any
+/// product, variant or hero ad still references (defence in
+/// depth for rows written before this guard). Remote URLs and
+/// unreferenced local uploads (just-uploaded, not yet attached)
+/// pass. Runs in the caller's transaction.
 async fn check_image_urls_owned(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     store_id: &str,
@@ -405,12 +409,19 @@ async fn check_image_urls_owned(
                      JOIN products p ON p.id = pi.product_id \
                      WHERE pi.url = ? AND p.store_id <> ?) \
                   + (SELECT COUNT(*) FROM products \
-                     WHERE image_path = ? AND store_id <> ?)",
+                     WHERE image_path = ? AND store_id <> ?) \
+                  + (SELECT COUNT(*) FROM product_variants v \
+                     JOIN products p ON p.id = v.product_id \
+                     WHERE v.image_path = ? AND p.store_id <> ?) \
+                  + (SELECT COUNT(*) FROM hero_ads WHERE image_url = ?)",
         )
         .bind(url)
         .bind(store_id)
         .bind(url)
         .bind(store_id)
+        .bind(url)
+        .bind(store_id)
+        .bind(url)
         .fetch_one(&mut **tx)
         .await?;
         if foreign > 0 {
@@ -2110,6 +2121,12 @@ async fn upload_kyc_document(
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| ApiError::Internal(format!("cannot create upload dir: {e}")))?;
+    // Batch C: KYC photos must not retain EXIF/GPS metadata.
+    let bytes = if is_video {
+        bytes
+    } else {
+        strip_image_metadata(&bytes)
+    };
     if let Err(e) = tokio::fs::write(kyc_upload_path(&store_id, &file_name), &bytes).await {
         return Err(ApiError::Internal(format!(
             "cannot store uploaded document: {e}"
@@ -5114,6 +5131,9 @@ async fn upload_product_image(
             "image dimensions are too large (max 10000px per side / 50 megapixels)".into(),
         ));
     }
+    // Batch C: strip EXIF/GPS + appended payloads before storing
+    // (served publicly with a 1-year immutable cache).
+    let bytes = strip_image_metadata(&bytes);
     let filename = format!("{}.{ext}", Uuid::new_v4());
     let url = upload_url(&filename);
     tokio::fs::create_dir_all(UPLOAD_DIR)
@@ -5881,13 +5901,23 @@ async fn delete_product(
         if !url.starts_with("/uploads/") {
             continue;
         }
+        // Batch C: hero-ad and variant references count too — a
+        // seller product that referenced the public hero image
+        // (row written before the ownership guard, or via any
+        // other path) must not delete the homepage file.
         let refs: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM product_images pi \
                      JOIN products p ON p.id = pi.product_id \
                      WHERE pi.url = ? AND p.deleted = 0) \
                   + (SELECT COUNT(*) FROM products \
-                     WHERE image_path = ? AND deleted = 0)",
+                     WHERE image_path = ? AND deleted = 0) \
+                  + (SELECT COUNT(*) FROM product_variants v \
+                     JOIN products p ON p.id = v.product_id \
+                     WHERE v.image_path = ? AND p.deleted = 0) \
+                  + (SELECT COUNT(*) FROM hero_ads WHERE image_url = ?)",
         )
+        .bind(url)
+        .bind(url)
         .bind(url)
         .bind(url)
         .fetch_one(&mut *tx)
@@ -14895,6 +14925,64 @@ mod tests {
                 .unwrap();
         assert_eq!(rows_left, 0, "product_images rows must go with the product");
         assert!(!path.exists(), "local image file must be removed");
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[tokio::test]
+    async fn seller_cannot_delete_hero_ad_image_batch_c() {
+        let (pool, _test_dir) = test_pool().await;
+        let state = test_state(pool.clone());
+        let (seller_id, store_id) = make_seller(&pool, "herodel@nook.test", "herodel-store").await;
+        let filename = format!("ad-{}-batchc.png", Uuid::new_v4());
+        let path = std::path::Path::new(UPLOAD_DIR).join(&filename);
+        std::fs::create_dir_all(UPLOAD_DIR).unwrap();
+        std::fs::write(&path, b"hero-png").unwrap();
+        let url = format!("/uploads/{filename}");
+        sqlx::query(
+            "INSERT INTO hero_ads (id, advertiser, title, image_url, status, created_at, updated_at) \
+             VALUES ('hero-batch-c', 'Adv', 'T', ?, 'active', 0, 0)",
+        )
+        .bind(&url)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Ownership guard rejects referencing the hero image.
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let err = check_image_urls_owned(&mut tx, &store_id, std::slice::from_ref(&url))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ApiError::BadRequest(_)), "{err:?}");
+        tx.rollback().await.unwrap();
+        // Even a pre-guard row referencing it cannot delete the
+        // file by deleting the product.
+        let product_id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO products (id, store_id, category, name, price, original, stock, image_path) \
+             VALUES (?, ?, 'women', 'Hero Thief', 500, 500, 5, ?)",
+        )
+        .bind(&product_id)
+        .bind(&store_id)
+        .bind(&url)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO product_images (id, product_id, url, position) VALUES (?, ?, ?, 0)",
+        )
+        .bind(Uuid::new_v4().to_string())
+        .bind(&product_id)
+        .bind(&url)
+        .execute(&pool)
+        .await
+        .unwrap();
+        delete_product(
+            State(state),
+            auth(&seller_id, "herodel@nook.test", "seller"),
+            Path(product_id),
+        )
+        .await
+        .unwrap();
+        assert!(path.exists(), "hero image file must survive seller delete");
         std::fs::remove_file(&path).ok();
     }
 

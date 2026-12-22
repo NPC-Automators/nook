@@ -3929,6 +3929,36 @@ async fn patch_coupon(
     .ok_or_else(|| ApiError::NotFound("coupon not found".into()))?;
     let current_active: i64 = current.try_get("active")?;
     let current_code: String = current.try_get("code")?;
+    // Coupons OFF kill switch (owner decision 2026-12-03, batch
+    // C): while OFF an admin cannot activate/reactivate a non-AFF
+    // coupon, nor edit the terms of one that is already active.
+    // Deactivating (active=false) and editing an inactive draft
+    // stay allowed, so a coupon can always be switched off.
+    // (A rename INTO AFF- is rejected by the reservation check
+    // below with its own error, so it skips this gate.)
+    if !is_aff_code(&current_code)
+        && !body.code.as_deref().is_some_and(is_aff_code)
+        && body.active != Some(false)
+    {
+        let terms_present = body.code.is_some()
+            || body.kind.is_some()
+            || body.percent.is_some()
+            || body.off.is_some()
+            || body.min_spend.is_some()
+            || body.max_discount.is_some()
+            || body.expires_at.is_some()
+            || body.scope.is_some()
+            || body.product_id.is_some()
+            || body.store_id.is_some()
+            || body.is_select.is_some();
+        let activating = body.active == Some(true) && current_active == 0;
+        let editing_active = current_active != 0 && (body.active == Some(true) || terms_present);
+        if (activating || editing_active) && !super::orders::coupons_enabled(&state.pool).await {
+            return Err(ApiError::Forbidden(
+                "coupons are currently disabled on Nook; a coupon cannot be activated while coupons are off".into(),
+            ));
+        }
+    }
     // P1 AFF- reservation: renaming INTO the reserved prefix is
     // refused; a synced AFF row's discount terms (code/percent/
     // cap/kind/off/min_spend/is_select/scope/store) are immutable
@@ -5705,6 +5735,16 @@ async fn create_coupon(
                 "store '{sid}' does not exist"
             )));
         }
+    }
+    // Coupons OFF kill switch (batch C): while OFF an admin
+    // cannot mint an ACTIVE coupon of any scope (the HACK100
+    // store-coupon hole). Creating an inactive draft stays
+    // allowed; activation and redemption stay blocked until
+    // the owner turns coupons back on.
+    if body.active.unwrap_or(false) && !super::orders::coupons_enabled(&state.pool).await {
+        return Err(ApiError::Forbidden(
+            "coupons are currently disabled on Nook; a coupon cannot be created active while coupons are off".into(),
+        ));
     }
     // Coupons are decided OFF as a programme: a new coupon is
     // created inactive unless the admin explicitly sends
@@ -8501,6 +8541,80 @@ mod tests {
         .unwrap();
         assert_eq!(attrs.0.items[0]["distinct_values"], 2);
         assert_eq!(attrs.0.items[0]["values"].as_array().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn coupon_active_blocked_while_coupons_off_batch_c() {
+        // Default coupons_enabled = '0' (migration 055).
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        let mut body = coupon_body();
+        body.active = Some(true);
+        body.code = Some("HACK100".into());
+        body.kind = Some("percent".into());
+        body.percent = Some(100);
+        body.scope = Some("store".into());
+        body.store_id = Some("store1".into());
+        let err = create_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        // Inactive draft creation stays allowed...
+        let mut body = coupon_body();
+        body.code = Some("HACK100".into());
+        body.kind = Some("percent".into());
+        body.percent = Some(100);
+        body.scope = Some("store".into());
+        body.store_id = Some("store1".into());
+        let (_, out) = create_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["active"], false);
+        let id = out.0.data["id"].as_str().unwrap().to_string();
+        // ...but activating it while OFF is refused.
+        let mut body = coupon_body();
+        body.active = Some(true);
+        let err = patch_coupon(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path(id.clone()),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::Forbidden(_)), "{err:?}");
+        // Turning coupons ON (owner switch) allows activation.
+        sqlx::query(
+            "INSERT INTO platform_settings (key, value) VALUES ('coupons_enabled', '1') \
+             ON CONFLICT(key) DO UPDATE SET value = '1'",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+        let mut body = coupon_body();
+        body.active = Some(true);
+        let out = patch_coupon(
+            State(state),
+            auth("admin1", "admin"),
+            Path(id),
+            None,
+            Json(body),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.0.data["active"], true);
     }
 
     #[tokio::test]
