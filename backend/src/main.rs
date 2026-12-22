@@ -1715,6 +1715,7 @@ fn build_router(state: AppState, config: &Config) -> Router {
         .merge(nook_backend::routes::contact::router())
         .merge(nook_backend::routes::deliveries::router())
         .merge(nook_backend::routes::ads::router())
+        .merge(nook_backend::routes::chat::router())
         .fallback(fallback_404)
         // Loop 54 (E7 P3-3): named-field / Bangla-digit query
         // guard. Innermost layer, so the admin-authz guard

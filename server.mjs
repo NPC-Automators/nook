@@ -5,7 +5,7 @@ import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
-import { isIP } from "node:net";
+import { isIP, connect as netConnect } from "node:net";
 
 const root = fileURLToPath(new URL("./public/", import.meta.url));
 const mime = {
@@ -6315,6 +6315,30 @@ function gracefulShutdown(signal) {
 }
 process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
 process.on("SIGINT", () => gracefulShutdown("SIGINT"));
+// Buyer-seller chat WebSocket (2026-12-22): raw upgrade TCP proxy for
+// /api/v1/chat/ws ONLY. The normal /api proxy strips the upgrade header
+// (hop-by-hop), so WS needs this dedicated path. Ticket auth happens in
+// the Rust backend; this layer only forwards bytes.
+server.on("upgrade", (request, socket, head) => {
+  const path = (request.url ?? "").split("?")[0];
+  if (path !== "/api/v1/chat/ws") { socket.destroy(); return; }
+  let backend;
+  try { backend = new URL(backendUrl); } catch { socket.destroy(); return; }
+  const upstream = netConnect(Number(backend.port || 3001), backend.hostname, () => {
+    const headers = { ...request.headers, host: backend.host };
+    const lines = [`GET ${request.url} HTTP/1.1`];
+    for (const [k, v] of Object.entries(headers)) {
+      if (Array.isArray(v)) v.forEach((x) => lines.push(`${k}: ${x}`));
+      else if (v !== undefined) lines.push(`${k}: ${v}`);
+    }
+    upstream.write(lines.join("\r\n") + "\r\n\r\n");
+    if (head?.length) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  upstream.on("error", () => socket.destroy());
+  socket.on("error", () => upstream.destroy());
+});
 server.listen(port, "127.0.0.1", () =>
   console.log(
     `Nook is live at http://localhost:${port} (trusted proxy peers for forwarded client IP: ${trustProxy.describe})`,

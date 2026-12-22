@@ -3,6 +3,7 @@
 
 pub mod admin_otp;
 pub mod auth;
+pub mod chat_detect;
 pub mod config;
 pub mod db;
 pub mod error;

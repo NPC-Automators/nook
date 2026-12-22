@@ -10,6 +10,7 @@ pub mod affiliate_plus;
 pub mod affiliate_studio;
 pub mod auth;
 pub mod cart;
+pub mod chat;
 pub mod coins;
 pub mod contact;
 pub mod coupons;
