@@ -180,7 +180,7 @@ function updateRailArrows() {
    "not available" notice instead of breaking the whole page. The
    server is the pricing authority: checkout totals are displayed from
    POST /checkout/preview, never recomputed locally. */
-const STORE_FNS = ["ensureCatalog","catalogLoadError","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","clearCheckoutKey","getOrders","getOrder","getOrderDetails","deleteOrder","cancelOrder","getInvoice","confirmReceipt","getProtection","getCoins","checkIn","exchangeCoins","getCoupons","validateCoupon","validateCouponsMany","collectCoupon","getWishlist","getSharedWishlist","addWishlist","removeWishlist","getProfile","updateProfile","changePassword","getAddresses","addAddress","updateAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","getDisputeMessages","replyDispute","followStore","unfollowStore","getFollowStatus","getFollowedStores","getStoreFeedbackSummary","getStoreFeedback","submitIpr","getIpr","listIpr","affiliateSignup","getAffiliateMe","getAffiliateStats","getPublicStats","getServiceRecords"];
+const STORE_FNS = ["ensureCatalog","catalogLoadError","getCart","addToCart","setCartQty","removeFromCart","clearCart","checkoutPreview","doCheckout","clearCheckoutKey","getOrders","getOrder","getOrderDetails","deleteOrder","cancelOrder","getInvoice","confirmReceipt","getProtection","getCoins","checkIn","exchangeCoins","getCoupons","validateCoupon","validateCouponsMany","collectCoupon","getWishlist","getSharedWishlist","createWishlistShare","addWishlist","removeWishlist","getProfile","updateProfile","changePassword","getAddresses","addAddress","updateAddress","setDefaultAddress","deleteAddress","getPaymentMethods","addPaymentMethod","setDefaultPaymentMethod","deletePaymentMethod","getNotifications","getUnreadCount","markNotificationRead","markAllNotificationsRead","openDispute","getDisputes","getDispute","getDisputeMessages","replyDispute","followStore","unfollowStore","getFollowStatus","getFollowedStores","getStoreFeedbackSummary","getStoreFeedback","submitIpr","getIpr","listIpr","affiliateSignup","getAffiliateMe","getAffiliateStats","getPublicStats","getServiceRecords"];
 let commerce = null;
 let commerceMissing = [];
 async function loadCommerce() {
@@ -246,6 +246,11 @@ const BN_ERROR_EXACT = {
   "delivery address is required": "ডেলিভারির ঠিকানা দেওয়া আবশ্যক।",
   "new password must be different from the current password": "নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ডের থেকে আলাদা হতে হবে।",
   "current password is incorrect": "বর্তমান পাসওয়ার্ডটি ভুল — আবার চেষ্টা করুন।",
+  /* Batch A: account-OTP verdicts (400 malformed-code path reaches
+     friendlyErrorText; the 401s are mapped in apiErrorMessage). */
+  "invalid otp code": "কোডটি ভুল — ইমেইল দেখে আবার চেষ্টা করুন, অথবা নতুন কোড চান।",
+  "otp code expired": "কোডটির মেয়াদ শেষ — নতুন কোড চান।",
+  "email otp confirmation required: request a code and enter it to continue": "আপনার ইমেইলে পাঠানো ৬-সংখ্যার কোডটি লিখুন — অথবা নতুন কোড চান।",
   "password is too common; choose a less predictable password": "পাসওয়ার্ডটি খুব সাধারণ — আরও অনুমান-কঠিন পাসওয়ার্ড বেছে নিন।",
   "nothing to update: provide name and/or phone": "হালনাগাদ করার মতো কিছু নেই — নাম বা মোবাইল নম্বর দিন।",
   "nothing to update: provide rating, title or body": "হালনাগাদ করার মতো কিছু নেই — রেটিং, শিরোনাম বা লেখা দিন।",
@@ -432,6 +437,15 @@ function apiErrorMessage(err) {
   if (status === 401) {
     if (/current password is incorrect/i.test(err.message ?? ""))
       return t("Current password is incorrect — please try again.", "বর্তমান পাসওয়ার্ডটি ভুল — আবার চেষ্টা করুন।");
+    /* Batch A: social-only account-OTP verdicts are credential
+       401s too (api.js keeps the session) — name the fix, never
+       "session expired". */
+    if (/email otp confirmation required/i.test(err.message ?? ""))
+      return t("Enter the 6-digit code sent to your email — or request a new code.", "আপনার ইমেইলে পাঠানো ৬-সংখ্যার কোডটি লিখুন — অথবা নতুন কোড চান।");
+    if (/otp code expired/i.test(err.message ?? ""))
+      return t("That code has expired — request a new code.", "কোডটির মেয়াদ শেষ — নতুন কোড চান।");
+    if (/invalid otp code/i.test(err.message ?? ""))
+      return t("That code is wrong — check your email and try again, or request a new code.", "কোডটি ভুল — ইমেইল দেখে আবার চেষ্টা করুন, অথবা নতুন কোড চান।");
     return t("Your session expired — please sign in again.", "আপনার সেশন শেষ হয়ে গেছে — আবার সাইন ইন করুন।");
   }
   if (status === 403)
@@ -7203,6 +7217,24 @@ function addressesTab() {
    untouched, the user stays signed in. Account deletion is self-serve
    here: DELETE /api/v1/auth/account (confirm modal first). */
 const LOCAL_DATA_KEYS = ["cart-selection", "cart-selection-known", "checkout-address-extras", "checkout-preview", "compare", "compared-suppliers", "delivery-city", "feedback", "followed-stores", "held-cart-lines", "messages", "notif-prefs", "orders", "quotes", "recent", "reports", "returns", "reviews", "saved-for-later", "ship-option", "use-coins", "nook-market-store-language", "ipr-reports", "nook-eva-history", "nook-eva-rating"];
+/* Batch A (hacker F4): social-only accounts (Google/Facebook, no
+   password yet) confirm password set/change and account deletion
+   with a fresh 6-digit code emailed to the account address
+   (POST /auth/account-otp/request, code sent back as otp_code).
+   The frontend cannot know whether a password exists (/auth/me
+   does not expose it), so the code option sits beside the password
+   field in both forms and the backend decides: empty password +
+   code works only for social-only accounts; a password account
+   leaving the password empty still gets "current password is
+   incorrect". The request button is handled by the
+   "account-otp-request" click action; status/cooldown paint into
+   [data-account-otp-status] without a repaint, so typed fields
+   survive. */
+function accountOtpFieldsHtml(errorId) {
+  return `<p class="muted"><small>${t("Signed in with Google/Facebook and have no password yet? Leave the password empty and confirm with a code emailed to you instead.", "Google/Facebook দিয়ে সাইন ইন করেছেন এবং এখনো পাসওয়ার্ড নেই? পাসওয়ার্ড খালি রেখে ইমেইলে পাঠানো কোড দিয়ে নিশ্চিত করুন।")}</small></p><label>${t("Email confirmation code (only if you have no password)", "ইমেইল নিশ্চিতকরণ কোড (শুধু পাসওয়ার্ড না থাকলে)")}<input name="otp_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••"></label>${errorId ? `<p class="field-error" role="alert" id="${errorId}" hidden></p>` : ""}<div class="pdp-shortcuts"><button type="button" class="quiet" data-do="account-otp-request">${t("Email me a code", "আমাকে কোড ইমেইল করুন")}</button></div><p class="muted" role="status" data-account-otp-status hidden></p>`;
+}
+/* Accept Bengali digits and pasted spaces; backend wants 6 ASCII digits. */
+const normalizeOtpCode = (v) => String(v ?? "").replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))).replace(/\D/g, "").slice(0, 6);
 function settingsTab() {
   /* FE-2: server prefs win when loaded; the local copy is only the
      fallback while the server fetch fails. */
@@ -7211,7 +7243,7 @@ function settingsTab() {
     : null;
   const prefs = serverPrefs ?? read("notif-prefs", { orders: true, promotions: false, messages: true });
   const lang = storeLanguage();
-  return `<section class="surface pad"><h2>${local("Settings")}</h2><form class="suite-form" data-form="settings" novalidate><h3>${local("Language")}</h3><p class="muted">${local("Nook is available in English and বাংলা only.")}</p><div class="ship-options-field" role="group" aria-label="${local("Shopping language")}"><p><strong>${local("Shopping language")}</strong></p><label class="facet-check"><input type="radio" name="language" value="en" ${lang === "en" ? "checked" : ""}> <span>English</span></label><label class="facet-check"><input type="radio" name="language" value="bn" ${lang === "bn" ? "checked" : ""}> <span>বাংলা</span></label></div><h3>${local("Currency")}</h3><p class="muted">${local("Prices are shown in Bangladeshi taka (৳) only — no other currency is offered.")}</p><h3>${local("Notifications")}</h3><p class="muted">${serverNotifPrefs ? local("Saved to your account — these choices travel with your account.") : local("Saved on this device only for now — your saved notification settings couldn't be loaded from the server.")}</p><label class="facet-check"><input type="checkbox" name="notifOrders" ${prefs.orders ? "checked" : ""}> ${local("Order updates")}</label><label class="facet-check"><input type="checkbox" name="notifPromotions" ${prefs.promotions ? "checked" : ""}> ${local("Deals and promotions")}</label><label class="facet-check"><input type="checkbox" name="notifMessages" ${prefs.messages ? "checked" : ""}> ${local("Messages")}</label><button class="solid">${local("Save settings")}</button></form><h3>${local("Change password")}</h3><p class="muted">${local("Changing your password signs you out everywhere — you'll need to sign in again with the new password.")}</p><form class="suite-form" data-form="change-password" novalidate><label>${local("Current password")}<input name="currentPassword" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></label><p class="field-error" role="alert" id="change-password-current-error" hidden></p><label>${local("New password")}<input name="newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><p class="field-error" role="alert" id="change-password-new-error" hidden></p><label>${local("Confirm new password")}<input name="confirmPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><p class="field-error" role="alert" id="change-password-confirm-error" hidden></p><button class="solid">${local("Change my password")}</button></form><h3>${local("Privacy")}</h3><p class="muted">${local("Your account data — profile, addresses, orders, coins, coupons — lives on Nook's server. This device only holds display choices (language, notification choices, cart selection, recently viewed, followed stores).")}</p><div class="pdp-shortcuts">${button("Clear my data", "clear-local-data", "", "quiet")}</div><p class="muted"><small>${local("Clear my data removes the Nook data stored on this device only. Your server account and its orders are untouched, and you stay signed in.")}</small></p><h3>${local("Delete account")}</h3><p class="muted">${local("Permanently deletes your Nook account and signs you out. This cannot be undone.")}</p><div class="pdp-shortcuts"><button type="button" class="quiet" data-do="delete-account" data-value="" style="background:var(--red-soft);color:var(--red-dark);border-color:var(--red-soft)">${local("Delete my account")}</button></div><h3>${local("Sign out")}</h3><div class="pdp-shortcuts">${button("Sign out", "account-sign-out", "", "quiet")}</div></section>`;
+  return `<section class="surface pad"><h2>${local("Settings")}</h2><form class="suite-form" data-form="settings" novalidate><h3>${local("Language")}</h3><p class="muted">${local("Nook is available in English and বাংলা only.")}</p><div class="ship-options-field" role="group" aria-label="${local("Shopping language")}"><p><strong>${local("Shopping language")}</strong></p><label class="facet-check"><input type="radio" name="language" value="en" ${lang === "en" ? "checked" : ""}> <span>English</span></label><label class="facet-check"><input type="radio" name="language" value="bn" ${lang === "bn" ? "checked" : ""}> <span>বাংলা</span></label></div><h3>${local("Currency")}</h3><p class="muted">${local("Prices are shown in Bangladeshi taka (৳) only — no other currency is offered.")}</p><h3>${local("Notifications")}</h3><p class="muted">${serverNotifPrefs ? local("Saved to your account — these choices travel with your account.") : local("Saved on this device only for now — your saved notification settings couldn't be loaded from the server.")}</p><label class="facet-check"><input type="checkbox" name="notifOrders" ${prefs.orders ? "checked" : ""}> ${local("Order updates")}</label><label class="facet-check"><input type="checkbox" name="notifPromotions" ${prefs.promotions ? "checked" : ""}> ${local("Deals and promotions")}</label><label class="facet-check"><input type="checkbox" name="notifMessages" ${prefs.messages ? "checked" : ""}> ${local("Messages")}</label><button class="solid">${local("Save settings")}</button></form><h3>${local("Change password")}</h3><p class="muted">${local("Changing your password signs you out everywhere — you'll need to sign in again with the new password.")}</p><form class="suite-form" data-form="change-password" novalidate><label>${local("Current password")}<input name="currentPassword" type="password" maxlength="128" autocomplete="current-password"></label><p class="field-error" role="alert" id="change-password-current-error" hidden></p>${accountOtpFieldsHtml("change-password-otp-error")}<label>${local("New password")}<input name="newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><p class="field-error" role="alert" id="change-password-new-error" hidden></p><label>${local("Confirm new password")}<input name="confirmPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><p class="field-error" role="alert" id="change-password-confirm-error" hidden></p><button class="solid">${local("Change my password")}</button></form><h3>${local("Privacy")}</h3><p class="muted">${local("Your account data — profile, addresses, orders, coins, coupons — lives on Nook's server. This device only holds display choices (language, notification choices, cart selection, recently viewed, followed stores).")}</p><div class="pdp-shortcuts">${button("Clear my data", "clear-local-data", "", "quiet")}</div><p class="muted"><small>${local("Clear my data removes the Nook data stored on this device only. Your server account and its orders are untouched, and you stay signed in.")}</small></p><h3>${local("Delete account")}</h3><p class="muted">${local("Permanently deletes your Nook account and signs you out. This cannot be undone.")}</p><div class="pdp-shortcuts"><button type="button" class="quiet" data-do="delete-account" data-value="" style="background:var(--red-soft);color:var(--red-dark);border-color:var(--red-soft)">${local("Delete my account")}</button></div><h3>${local("Sign out")}</h3><div class="pdp-shortcuts">${button("Sign out", "account-sign-out", "", "quiet")}</div></section>`;
 }
 
 /* PK-F-A (#1): Overview — profile card, 4 shortcut tiles, order
@@ -7403,14 +7435,13 @@ function accountPage() {
 function wishlistTiles(items) {
   return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3>${isDemoProduct(w) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}<span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a><div class="pdp-shortcuts wishlist-actions">${isDemoProduct(w) ? `<button type="button" class="quiet" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="quiet" data-do="add-quick" data-value="${esc(w.product_id)}">${local("Add to cart")}</button>`}<button type="button" class="quiet" data-do="unsave" data-value="${esc(w.product_id)}">${local("Remove")}</button></div></article>`).join("")}</div>`;
 }
-/* Loop 4, F4 — public shared wishlist (?view=wishlist&user=<id>).
-   No sign-in needed: anyone with the link sees the saved items and
-   nothing else — no owner name or email, no Add to cart, no Remove.
-   The owner visiting their own link gets a pointer to their Wishlist
-   tab instead. */
+/* Batch C — opt-in shared wishlist (?view=wishlist&share=<token>).
+   No sign-in needed: anyone with the owner's minted link sees the
+   saved items and nothing else. Old ?user=<id> links no longer
+   resolve (that was enumerable). */
 let sharedWishlistCache = { user: "", items: null, error: "" };
 async function sharedWishlistPage() {
-  const userId = (p.get("user") || "").trim();
+  const userId = (p.get("share") || "").trim();
   if (!userId) {
     /* Parallel-copy D3-03 port: view=wishlist with no user param was
        a dead end for the owner (header heart / bookmarks land here).
@@ -7422,10 +7453,9 @@ async function sharedWishlistPage() {
     return signInEmpty("Wishlist", t("Sign in to see your saved products.", "সংরক্ষিত পণ্য দেখতে সাইন ইন করুন।"), { continueShopping: true });
   }
   if (sharedWishlistCache.user !== userId) sharedWishlistCache = { user: userId, items: null, error: "" };
-  /* Loop 19 (V1): user ids are UUIDs — a malformed id ("me") can
-     never resolve, so skip the fetch and its console 404; the
-     honest "no list at this link" state below still renders. */
-  if (!isUuid(userId)) sharedWishlistCache.error = "not-found";
+  /* Minted tokens are 64 hex chars — anything else can never
+     resolve, so skip the fetch and its console 404. */
+  if (!/^[0-9a-f]{64}$/i.test(userId)) sharedWishlistCache.error = "not-found";
   if (sharedWishlistCache.items === null && !sharedWishlistCache.error) {
     try {
       const c = await loadCommerce();
@@ -7441,7 +7471,7 @@ async function sharedWishlistPage() {
   if (sharedWishlistCache.error)
     return head + empty("This wishlist couldn't be loaded", "Please try again in a moment.", actionLink("Browse products", "/"));
   const items = sharedWishlistCache.items ?? [];
-  const ownLink = authedNow && serverProfile?.id === userId;
+  const ownLink = false;
   if (!items.length)
     return head + empty("This wishlist is empty", "Nothing has been saved to it yet.", actionLink("Browse products", "/"));
   return (
@@ -8514,7 +8544,48 @@ document.addEventListener("click", (event) => {
     }, 350);
     return;
   }
-  if (action === "sign-in") {
+  if (action === "account-otp-request") {
+    /* Batch A: "Email me a code" inside the change-password /
+       delete-account / seller set-password forms. Paints status +
+       the server's 60 s resend cooldown in place (no repaint, so
+       typed passwords survive); the code itself is submitted as
+       otp_code by the enclosing form. */
+    void (async () => {
+      const form = control.closest("form");
+      const statusEl = form?.querySelector("[data-account-otp-status]");
+      const codeInput = form?.querySelector('[name="otp_code"]');
+      const showStatus = (msg) => { if (statusEl) { statusEl.textContent = msg; statusEl.hidden = false; } else notify(msg); };
+      if (control.disabled) return;
+      control.disabled = true;
+      const label = control.textContent;
+      try {
+        if (!(await ensureLoggedIn())) { control.disabled = false; return; }
+        const apiMod = await import("./api.js");
+        const res = await apiMod.requestAccountOtp();
+        showStatus(t("Code sent to your account email. It expires in 5 minutes — use only the newest code.", "আপনার অ্যাকাউন্ট ইমেইলে কোড পাঠানো হয়েছে। ৫ মিনিটে মেয়াদ শেষ হবে — শুধু সবচেয়ে নতুন কোডটি ব্যবহার করুন।"));
+        codeInput?.focus();
+        let cooldown = Math.max(0, Number(res?.cooldown_secs) || 60);
+        const paintCooldown = () => {
+          control.textContent = cooldown > 0
+            ? t(`Resend code (${cooldown}s)`, `কোড আবার পাঠান (${bnDigits(cooldown)}s)`)
+            : label;
+          control.disabled = cooldown > 0;
+        };
+        paintCooldown();
+        const timer = setInterval(() => {
+          cooldown -= 1;
+          if (!control.isConnected || cooldown <= 0) { cooldown = 0; clearInterval(timer); }
+          if (control.isConnected) paintCooldown();
+        }, 1000);
+      } catch (e) {
+        control.disabled = false;
+        control.textContent = label;
+        showStatus(apiErrorStatus(e) === 429
+          ? t("A code was just sent — wait a minute before requesting another, and use the newest email.", "একটি কোড সদ্য পাঠানো হয়েছে — আরেকটি চাওয়ার আগে এক মিনিট অপেক্ষা করুন, এবং সবচেয়ে নতুন ইমেইলের কোডটি ব্যবহার করুন।")
+          : apiErrorMessage(e));
+      }
+    })();
+  } else if (action === "sign-in") {
     showSignIn();
   } else if (action === "register") {
     /* Council L2 (S-FE-2): the gate card's Create account button —
@@ -9135,23 +9206,29 @@ document.addEventListener("click", (event) => {
         ),
       );
   } else if (action === "share-wishlist") {
-    /* Loop 4, F4: copy a public read-only link to this wishlist.
-       The link carries only the owner's user id — the shared view
-       shows items only, never the owner's name or email. */
-    const ownerId = serverProfile?.id;
-    if (!ownerId) {
+    /* Batch C: sharing is opt-in — mint/rotate a revocable token
+       server-side, then copy the link. Each mint rotates, so any
+       previously copied link stops working. */
+    if (!serverProfile?.id) {
       notify(t("Sign in to share your wishlist.", "আপনার উইশলিস্ট শেয়ার করতে সাইন ইন করুন।"));
       return;
     }
-    const link = `${location.origin}/commerce.html?view=wishlist&user=${encodeURIComponent(ownerId)}`;
-    (navigator.clipboard?.writeText(link) ?? Promise.reject())
-      .then(() => notify(t("Wishlist link copied — anyone with the link can view it (read-only).", "উইশলিস্টের লিংক কপি হয়েছে — লিংক থাকলে যে কেউ দেখতে পারবেন (শুধু পড়ার জন্য)।")))
-      .catch(() =>
-        modal(
-          "Wishlist link",
-          `<input aria-label="${local("Wishlist URL")}" readonly value="${esc(link)}">`,
-        ),
-      );
+    void (async () => {
+      try {
+        const c = await loadCommerce();
+        const minted = await c.store.createWishlistShare();
+        const link = `${location.origin}${minted.share_path}`;
+        await (navigator.clipboard?.writeText(link) ?? Promise.reject()).catch(() =>
+          modal(
+            "Wishlist link",
+            `<input aria-label="${local("Wishlist URL")}" readonly value="${esc(link)}">`,
+          ),
+        );
+        notify(t("Wishlist link copied — anyone with the link can view it (read-only).", "উইশলিস্টের লিংক কপি হয়েছে — লিংক থাকলে যে কেউ দেখতে পারবেন (শুধু পড়ার জন্য)।"));
+      } catch {
+        notify(t("Couldn't create a share link. Please try again.", "শেয়ার লিংক তৈরি করা যায়নি। আবার চেষ্টা করুন।"));
+      }
+    })();
   } else if (action === "add-detail" || action === "buy-now") {
     updateAmount($("purchase-qty"));
     /* L12 P2: guard — the PDP double-click race (two clicks ~80ms
@@ -9580,7 +9657,7 @@ document.addEventListener("click", (event) => {
        already routes through local() in modal(); the body is raw HTML,
        so each piece is localised here (body sentence via t() — it
        carries <strong>, per the L15 W1 convention). */
-    modal("Delete my account?", `<p>${t("This <strong>permanently deletes your Nook account</strong> — profile, addresses, coins, coupons and saved data. This cannot be undone.", "এটি আপনার Nook অ্যাকাউন্ট <strong>স্থায়ীভাবে মুছে ফেলবে</strong> — প্রোফাইল, ঠিকানা, কয়েন, কুপন এবং সংরক্ষিত তথ্য। এটি আর ফেরানো যাবে না।")}</p><form class="suite-form" data-form="delete-account-confirm" novalidate><label>${local("Current password (to confirm)")}<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label><p class="field-error" data-form-error hidden></p><button class="solid">${local("Yes, delete my account")}</button> ${button("Cancel", "modal-close", "", "quiet")}</form>`);
+    modal("Delete my account?", `<p>${t("This <strong>permanently deletes your Nook account</strong> — profile, addresses, coins, coupons and saved data. This cannot be undone.", "এটি আপনার Nook অ্যাকাউন্ট <strong>স্থায়ীভাবে মুছে ফেলবে</strong> — প্রোফাইল, ঠিকানা, কয়েন, কুপন এবং সংরক্ষিত তথ্য। এটি আর ফেরানো যাবে না।")}</p><form class="suite-form" data-form="delete-account-confirm" novalidate><label>${local("Current password (to confirm)")}<input name="password" type="password" maxlength="128" autocomplete="current-password"></label>${accountOtpFieldsHtml("")}<p class="field-error" data-form-error hidden></p><button class="solid">${local("Yes, delete my account")}</button> ${button("Cancel", "modal-close", "", "quiet")}</form>`);
   } else if (action === "invoice") {
     void (async () => {
       if (!(await ensureLoggedIn())) return;
@@ -10456,10 +10533,15 @@ document.addEventListener("submit", async (event) => {
     return;
   } else if (type === "delete-account-confirm") {
     /* FE-2: DELETE /api/v1/auth/account {password} — wrong password
-       is 401, a store with live orders is 409. Then sign out locally. */
+       is 401, a store with live orders is 409. Then sign out locally.
+       Batch A: a social-only account (no password) confirms with
+       {password: "", otp_code} instead; the backend only accepts
+       the empty-password path for genuinely social-only accounts. */
     if (!(await ensureLoggedIn())) return;
     const pw = String(value.password || "");
-    if (!pw) { showInlineFormError(form, t("Enter your current password to confirm deletion.", "মুছে ফেলা নিশ্চিত করতে আপনার বর্তমান পাসওয়ার্ড লিখুন।"), "password"); return; }
+    const otpCode = normalizeOtpCode(value.otp_code);
+    if (!pw && !otpCode) { showInlineFormError(form, t("Enter your current password to confirm deletion — or, if you have no password, request an email code and enter it.", "মুছে ফেলা নিশ্চিত করতে আপনার বর্তমান পাসওয়ার্ড লিখুন — অথবা পাসওয়ার্ড না থাকলে ইমেইল কোড চেয়ে সেটি লিখুন।"), "password"); return; }
+    if (!pw && otpCode.length !== 6) { showInlineFormError(form, t("Enter the 6-digit code sent to your email.", "আপনার ইমেইলে পাঠানো ৬-সংখ্যার কোডটি লিখুন।"), "otp_code"); return; }
     /* Council L1 (E05 P2): the cascade delete is slow and the old
        code showed nothing while it ran — label the (already
        disabled) submit button as progress so the wait is visible,
@@ -10467,7 +10549,7 @@ document.addEventListener("submit", async (event) => {
     const submitLabel = submitter?.textContent ?? "";
     if (submitter) submitter.textContent = t("Deleting your account…", "আপনার অ্যাকাউন্ট মুছে ফেলা হচ্ছে…");
     try {
-      await c.api("/api/v1/auth/account", { method: "DELETE", body: { password: pw }, auth: true });
+      await c.api("/api/v1/auth/account", { method: "DELETE", body: { password: pw, ...(pw ? {} : { otp_code: otpCode }) }, auth: true });
     } catch (e) { if (submitter) submitter.textContent = submitLabel; notify(apiErrorMessage(e)); return; }
     /* Success is claimed ONLY after the account is actually gone: a
        login with the just-deleted credentials must 401. The cascade
@@ -10476,7 +10558,11 @@ document.addEventListener("submit", async (event) => {
        succeeded, re-authenticating the "deleted" account. */
     let email = serverProfile?.email ?? "";
     if (!email) { try { email = (await c.store.getProfile())?.email ?? ""; } catch { /* unverifiable — fall through to the DELETE response */ } }
-    let gone = !email;
+    /* Batch A: the login probe needs the password; a social-only
+       deletion (empty pw, OTP-confirmed) has none to probe with —
+       an empty-password login 401s whether or not the account is
+       gone, so trust the DELETE 200 there. */
+    let gone = !email || !pw;
     for (let attempt = 0; attempt < 4 && !gone; attempt++) {
       if (attempt) await new Promise((r) => setTimeout(r, 4000));
       try {
@@ -10512,7 +10598,7 @@ document.addEventListener("submit", async (event) => {
        stays too) and wire aria-invalid/aria-describedby on the input;
        typing in the field clears it. The error elements live in the
        settings template, so a repaint resets them. */
-    const pwErrorIds = { currentPassword: "change-password-current-error", newPassword: "change-password-new-error", confirmPassword: "change-password-confirm-error" };
+    const pwErrorIds = { currentPassword: "change-password-current-error", newPassword: "change-password-new-error", confirmPassword: "change-password-confirm-error", otp_code: "change-password-otp-error" };
     const showPwError = (fieldName, message) => {
       const input = form.querySelector(`[name="${fieldName}"]`);
       const errorEl = document.getElementById(pwErrorIds[fieldName]);
@@ -10528,12 +10614,17 @@ document.addEventListener("submit", async (event) => {
       }
       if (errorEl) { errorEl.textContent = local(message); errorEl.hidden = false; }
     };
-    if (!current) { showPwError("currentPassword", t("Enter your current password.", "আপনার বর্তমান পাসওয়ার্ড লিখুন।")); notify("Enter your current password and a new password."); return; }
+    /* Batch A: empty current password + emailed otp_code is the
+       social-only set-first-password path; the backend accepts it
+       only when the account truly has no password. */
+    const otpCode = normalizeOtpCode(value.otp_code);
+    if (!current && !otpCode) { showPwError("currentPassword", t("Enter your current password — or, if you have no password yet, request an email code and enter it below.", "আপনার বর্তমান পাসওয়ার্ড লিখুন — অথবা এখনো পাসওয়ার্ড না থাকলে ইমেইল কোড চেয়ে নিচে লিখুন।")); notify(t("Enter your current password, or an email confirmation code.", "আপনার বর্তমান পাসওয়ার্ড, অথবা ইমেইল নিশ্চিতকরণ কোড লিখুন।")); return; }
+    if (!current && otpCode.length !== 6) { showPwError("otp_code", t("Enter the 6-digit code sent to your email.", "আপনার ইমেইলে পাঠানো ৬-সংখ্যার কোডটি লিখুন।")); notify(t("Enter the 6-digit code sent to your email.", "আপনার ইমেইলে পাঠানো ৬-সংখ্যার কোডটি লিখুন।")); return; }
     if (!next) { showPwError("newPassword", t("Enter a new password.", "একটি নতুন পাসওয়ার্ড লিখুন।")); notify("Enter your current password and a new password."); return; }
     if (next.length < 8) { showPwError("newPassword", "Password must be at least 8 characters."); notify("Password must be at least 8 characters."); return; }
     if (next !== confirm) { showPwError("confirmPassword", "New passwords don't match."); notify("New passwords don't match."); return; }
     try {
-      await c.store.changePassword(current, next);
+      await c.store.changePassword(current, next, current ? undefined : otpCode);
     } catch (e) {
       const message = apiErrorMessage(e);
       /* A 401 here is the wrong-current-password verdict, not a dead
@@ -10543,7 +10634,8 @@ document.addEventListener("submit", async (event) => {
          meant the BN retest saw no error at all (the 2.4s English
          toast was the whole feedback) while the server had answered
          in ~20ms without ever checking the password. */
-      if (apiErrorStatus(e) === 401 || apiErrorStatus(e) === 429) showPwError("currentPassword", message);
+      if (/otp/i.test(String(e?.message || ""))) showPwError("otp_code", message);
+      else if (apiErrorStatus(e) === 401 || apiErrorStatus(e) === 429) showPwError("currentPassword", message);
       notify(message);
       return;
     }
