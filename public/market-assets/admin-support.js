@@ -883,7 +883,24 @@
         const res = await fetch(`/api/v1/admin/backup/download/${encodeURIComponent(name)}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         });
-        if (!res.ok) throw new Error(L(`Download failed (${res.status}).`, `ডাউনলোড ব্যর্থ হয়েছে (${res.status})।`));
+        if (!res.ok) {
+          /* Batch A: backup download is a sensitive admin action —
+             a login OTP older than 15 min refuses with 401 "admin
+             otp reverify required". This raw fetch bypasses api.js,
+             so dispatch the same event api.js does: admin.js shows
+             the explanation and routes to admin re-login instead of
+             a bare "Download failed (401)". */
+          const errJson = await res.json().catch(() => null);
+          const errMsg = String(errJson?.error?.message || "");
+          if (res.status === 401 && /admin otp (reverify )?required/i.test(errMsg)) {
+            try {
+              window.dispatchEvent(new CustomEvent("nook:admin-otp-reverify", { detail: { reverify: /reverify/i.test(errMsg) } }));
+            } catch { /* toast below still explains */ }
+            throw new Error(L("For security, downloading a backup needs a login code verified within the last 15 minutes. Sign in again, then retry.",
+              "নিরাপত্তার জন্য ব্যাকআপ ডাউনলোডে ১৫ মিনিটের মধ্যে যাচাই করা লগইন কোড লাগে। আবার সাইন ইন করে চেষ্টা করুন।"));
+          }
+          throw new Error(L(`Download failed (${res.status}).`, `ডাউনলোড ব্যর্থ হয়েছে (${res.status})।`));
+        }
         const url = URL.createObjectURL(await res.blob());
         const a = document.createElement("a");
         a.href = url; a.download = name;

@@ -493,6 +493,20 @@ const baseHeaders = {
   "Permissions-Policy":
     "camera=(self), microphone=(), geolocation=(self), payment=(), usb=()",
   "Cross-Origin-Opener-Policy": "same-origin",
+  // Batch C CSP safe subset: a REPORT-ONLY strict policy (no
+  // 'unsafe-inline') alongside the enforcing HTML_CSP below. It
+  // never blocks anything; violations surface in the console so
+  // the inline-script/handler inventory can be burned down
+  // before enforcement. Remainder (not done, needs bundling or
+  // per-response nonces across every HTML serve path + moving
+  // seller.js/chat-admin.js inline onclick handlers and inline
+  // <style>/style attributes): enforcing script-src/style-src
+  // without 'unsafe-inline', and narrowing img-src https:.
+  "Content-Security-Policy-Report-Only":
+    "default-src 'self'; script-src 'self'; style-src 'self'; " +
+    "img-src 'self' data: blob:; media-src 'self' blob:; " +
+    "font-src 'self' data:; connect-src 'self'; object-src 'none'; " +
+    "base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
   // Logical scan 2026-12-14: HSTS (public site is HTTPS-only via tunnel).
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
 };

@@ -424,6 +424,52 @@ document.addEventListener("click", (e) => {
   if (fn) fn(btn.dataset.page ? Number(btn.dataset.page) : undefined);
 });
 
+/* Batch A (hacker F1): sensitive admin actions (settings, coupons,
+   payouts, backup, role/suspension, broadcast…) now refuse with
+   401 "admin otp reverify required" when the login OTP was
+   verified more than 15 minutes ago. api.js keeps the session,
+   throws a clear message for the caller toast, and dispatches
+   this event; here we explain and route to the EXISTING admin
+   re-login flow (Google -> emailed 6-digit code -> OTP gate),
+   which mints a fresh OTP-verified session. The refused action
+   was NOT saved — the dialog says so, and nothing is retried
+   automatically after re-login (the admin redoes it deliberately).
+   markOAuthFlow() is required: the return fragment is only
+   accepted when this browser started the OAuth flow (login-CSRF
+   guard above), and a programmatic redirect fires no anchor click
+   to set that marker. No logout() first — that would bump
+   token_version and sign the account out on every device; the
+   Google flow replaces the token, and the OTP-pending return
+   drops the old one. Guarded to the booted shell (state.user):
+   at boot the sign-in gate is already the route, no dialog over
+   it. One dialog at a time, however many calls refused together. */
+let adminReverifyOpen = false;
+window.addEventListener("nook:admin-otp-reverify", async (event) => {
+  if (adminReverifyOpen || !state.user) return;
+  adminReverifyOpen = true;
+  try {
+    const reverify = Boolean(event?.detail?.reverify);
+    const ok = await confirmDialog({
+      title: reverify
+        ? L("Verify again to continue", "চালিয়ে যেতে আবার যাচাই করুন")
+        : L("Admin session expired", "অ্যাডমিন সেশনের মেয়াদ শেষ"),
+      body: reverify
+        ? L("For security, sensitive admin actions need a login code verified within the last 15 minutes. This action was not saved. Sign in again — a new 6-digit code will be emailed to you — then retry it.",
+            "নিরাপত্তার জন্য সংবেদনশীল অ্যাডমিন কাজে ১৫ মিনিটের মধ্যে যাচাই করা লগইন কোড লাগে। এই কাজটি সংরক্ষণ হয়নি। আবার সাইন ইন করুন — নতুন ৬-সংখ্যার কোড ইমেইল করা হবে — তারপর আবার চেষ্টা করুন।")
+        : L("Your admin session has expired, so this action was not saved. Sign in again — a new 6-digit code will be emailed to you — then retry it.",
+            "আপনার অ্যাডমিন সেশনের মেয়াদ শেষ, তাই এই কাজটি সংরক্ষণ হয়নি। আবার সাইন ইন করুন — নতুন ৬-সংখ্যার কোড ইমেইল করা হবে — তারপর আবার চেষ্টা করুন।"),
+      confirmLabel: L("Sign in again", "আবার সাইন ইন করুন"),
+      danger: false,
+    });
+    if (ok) {
+      markOAuthFlow();
+      location.href = "/api/v1/auth/google?next=admin";
+    }
+  } finally {
+    adminReverifyOpen = false;
+  }
+});
+
 /* ---------------- shell ---------------- */
 const root = document.getElementById("adm-root");
 

@@ -31,6 +31,29 @@ import { label as local, storeLanguage, t } from "./store-language.js";
    Store the token via api.js setToken(), strip the fragment so the
    token never sits in the URL/history, then reload so every header/
    account surface re-renders signed-in. Errors toast after reload. */
+
+/* Login-CSRF / session-fixation guard (batch C): a fragment token
+   is accepted ONLY when this browser started an OAuth flow in
+   the last 10 minutes (marker set on the social-button/anchor
+   click, consumed on return). An attacker's own valid token in
+   a planted link has no marker and is dropped without touching
+   any existing session. */
+const OAUTH_FLOW_KEY = "nook-oauth-flow-started";
+function markOAuthFlow() {
+  try { sessionStorage.setItem(OAUTH_FLOW_KEY, String(Date.now())); } catch {}
+}
+function consumeOAuthFlow() {
+  try {
+    const started = Number(sessionStorage.getItem(OAUTH_FLOW_KEY) || 0);
+    sessionStorage.removeItem(OAUTH_FLOW_KEY);
+    return started > 0 && Date.now() - started < 10 * 60 * 1000;
+  } catch { return false; }
+}
+document.addEventListener("click", (event) => {
+  const anchor = event.target?.closest?.('a[href*="/api/v1/auth/"]');
+  if (anchor) markOAuthFlow();
+}, true);
+
 (function handleSocialReturn() {
   const hash = window.location.hash || "";
   const tokenMatch = hash.match(/[#&]auth_token=([^&]+)/);
@@ -52,6 +75,12 @@ import { label as local, storeLanguage, t } from "./store-language.js";
     return;
   }
   try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+  if (!consumeOAuthFlow()) {
+    // Planted fragment (no flow started here): drop it, keep any
+    // existing session exactly as it was.
+    try { sessionStorage.setItem("nook-auth-error", "invalid_token"); } catch {}
+    return;
+  }
   if (tokenMatch) {
     /* Scan 2026-12-18 (login CSRF hardening): never store a fragment
        token unverified — confirm it against /auth/me first and drop
@@ -593,6 +622,7 @@ lockAuthScroll();
     btn.addEventListener("click", () => {
       const provider = btn.getAttribute("data-social");
       if (provider === "google" || provider === "facebook") {
+        markOAuthFlow();
         window.location.href = `/api/v1/auth/${provider}` + (location.hostname.startsWith("seller") ? "?next=seller" : "");
         return;
       }

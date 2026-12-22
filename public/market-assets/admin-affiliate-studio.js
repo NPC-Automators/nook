@@ -10,7 +10,16 @@
     o = o || {};
     return fetch(p, { method: o.method || "GET", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token() }, body: o.body ? JSON.stringify(o.body) : undefined })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) {
-        if (!r.ok) { var m = (j && j.error && (j.error.message || j.error)) || L("Request failed.", "অনুরোধ ব্যর্থ হয়েছে।"); throw new Error(typeof m === "string" ? m : L("Request failed.", "অনুরোধ ব্যর্থ হয়েছে।")); }
+        if (!r.ok) { var m = (j && j.error && (j.error.message || j.error)) || L("Request failed.", "অনুরোধ ব্যর্থ হয়েছে।");
+          /* Batch A: this raw fetch bypasses api.js — an admin
+             fresh-OTP refusal ("admin otp reverify required") must
+             still route to admin re-login via the same event
+             admin.js listens for, with a clear message here. */
+          if (r.status === 401 && typeof m === "string" && /admin otp (reverify )?required/i.test(m)) {
+            try { window.dispatchEvent(new CustomEvent("nook:admin-otp-reverify", { detail: { reverify: /reverify/i.test(m) } })); } catch (e) {}
+            throw new Error(L("For security, this admin action needs a login code verified within the last 15 minutes. It was not saved — sign in again, then retry.", "নিরাপত্তার জন্য এই অ্যাডমিন কাজটির আগে নতুন লগইন কোড যাচাই প্রয়োজন (১৫ মিনিটের মধ্যে যাচাই করা)। কাজটি সংরক্ষণ হয়নি — আবার সাইন ইন করে চেষ্টা করুন।"));
+          }
+          throw new Error(typeof m === "string" ? m : L("Request failed.", "অনুরোধ ব্যর্থ হয়েছে।")); }
         return j.data; }); });
   }
   function field(id, label, input) { return '<div class="adm-field"><label class="adm-label" for="' + id + '">' + esc(label) + "</label>" + input + "</div>"; }

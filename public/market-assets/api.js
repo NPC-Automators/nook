@@ -314,8 +314,32 @@ export async function refreshToken() {
 /* P1 wave 2: the payout-destination step-up 401s are credential
    verdicts too ("current password is required to change the payout
    destination", "set an account password first …") — the session is
-   still valid, so they must not clear the token or pop sign-in. */
-const CREDENTIAL_401_RE = /current password is incorrect|current password is required to change the payout|set an account password first|seller otp/i;
+   still valid, so they must not clear the token or pop sign-in.
+   Batch A (hacker-fix): same for the admin fresh-OTP step-up
+   ("admin otp reverify required" / "admin otp required") and the
+   social-only account-OTP verdicts ("email otp confirmation
+   required…", "invalid otp code", "otp code expired") — the
+   session is still valid; only the sensitive action was refused.
+   Clearing the token here would sign the admin out locally and pop
+   the BUYER sign-in modal over the admin dashboard. The admin
+   reverify case additionally dispatches "nook:admin-otp-reverify"
+   below so admin.js can route to the admin re-login/OTP flow. */
+const CREDENTIAL_401_RE = /current password is incorrect|current password is required to change the payout|set an account password first|seller otp|admin otp|email otp confirmation|invalid otp code|otp code expired/i;
+
+/* Batch A: friendly EN/BN text for the admin fresh-OTP refusal, so
+   every caller toast shows a clear message instead of the raw
+   backend string. Language read the same way ensureSellerToken
+   reads it (store-language localStorage key). */
+function adminOtpRefusalMessage(reverify) {
+  const bn = (() => { try { return localStorage.getItem("nook-market-store-language") === "bn"; } catch { return false; } })();
+  if (reverify)
+    return bn
+      ? "নিরাপত্তার জন্য এই অ্যাডমিন কাজটির আগে নতুন লগইন কোড যাচাই প্রয়োজন (১৫ মিনিটের মধ্যে যাচাই করা)। কাজটি সংরক্ষণ হয়নি — আবার সাইন ইন করে চেষ্টা করুন।"
+      : "For security, this admin action needs a login code verified within the last 15 minutes. It was not saved — sign in again, then retry.";
+  return bn
+    ? "আপনার অ্যাডমিন সেশনের মেয়াদ শেষ। আবার সাইন ইন করুন — নতুন কোড ইমেইল করা হবে।"
+    : "Your admin session has expired. Sign in again — a new code will be emailed to you.";
+}
 
 /* Friendly fallback for errors that carry no usable backend message
    (bare `http_<status>` codes / statusText). Real backend messages are
@@ -479,6 +503,22 @@ async function apiRequest(path, { method = "GET", body, auth = true, headers = {
       clearSellerToken();
       await ensureSellerToken(true);
       return apiRequest(path, { method, body, auth, headers, authRequired, keepalive, skipProactiveRefresh, _retried: true });
+    }
+    /* Batch A (hacker F1): sensitive admin action with an OTP older
+       than 15 min (or a dead admin session) — 401 "admin otp
+       reverify required" / "admin otp required". Refreshing cannot
+       help (the backend preserves the OTP-verification time across
+       refresh) and clearing the token + buyer sign-in modal is the
+       wrong surface, so: keep the session, tell admin.js via event
+       (it shows the explanation and routes to the existing admin
+       Google + emailed-OTP re-login), and throw a clear message
+       for whichever caller toast fires. Never silently fail. */
+    if (res.status === 401 && /admin otp (reverify )?required/i.test(message)) {
+      const reverify = /reverify/i.test(message);
+      try {
+        window.dispatchEvent(new CustomEvent("nook:admin-otp-reverify", { detail: { reverify } }));
+      } catch { /* non-browser context */ }
+      throw new ApiError(res.status, code, adminOtpRefusalMessage(reverify));
     }
     const isCredential401 =
       res.status === 401 && CREDENTIAL_401_RE.test(message);
@@ -733,10 +773,68 @@ export async function uploadKycDocument(kind, file) {
   throw new ApiError(0, "network_error", "Could not reach the Nook server.");
 }
 
-/** Clear the stored token. No backend call. Dispatches "nook:auth-changed". */
+/* Batch A (hacker F2): sign-out revokes server-side.
+   POST /api/v1/auth/logout bumps users.token_version, so the
+   presented token — and every other live token for the account,
+   all devices — dies at once (a stolen token no longer survives
+   sign-out for up to 30 days). Best-effort: the local session is
+   cleared even if the call fails (offline, already-revoked token
+   after a password change / account deletion, backend down), so
+   sign-out never traps the user in a signed-in UI. Raw fetch, not
+   api(): a 401 here must not trigger refresh-retry, clear-then-
+   login-modal, or any other session machinery — we are ending the
+   session on purpose. keepalive lets the POST survive the
+   navigation most callers do immediately after awaiting logout();
+   the 4 s bound keeps a dead network from hanging sign-out.
+   Concurrent calls share one in-flight revocation. */
+let logoutPromise = null;
 export async function logout() {
-  clearToken();
-  window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+  if (logoutPromise) return logoutPromise;
+  const token = getToken();
+  logoutPromise = (async () => {
+    if (token) {
+      try {
+        await fetch(`${API_BASE}/api/v1/auth/logout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: "{}",
+          keepalive: true,
+          signal: AbortSignal.timeout(4000),
+        });
+      } catch {
+        /* Best-effort revocation — local sign-out proceeds anyway. */
+      }
+    }
+    /* Only clear if the session we revoked is still the stored one:
+       a fresh login that landed while the POST was in flight must
+       not be signed out by the previous session's logout. */
+    if (!getToken() || getToken() === token) clearToken();
+    window.dispatchEvent(new CustomEvent("nook:auth-changed"));
+  })();
+  try {
+    return await logoutPromise;
+  } finally {
+    logoutPromise = null;
+  }
+}
+
+/**
+ * POST /api/v1/auth/account-otp/request (signed-in) — Batch A:
+ * emails a fresh 6-digit confirmation code (5 min, 60 s resend
+ * cooldown) to the account's own email. Required to set/change
+ * password or delete the account when there is no current password
+ * to prove (social-only Google/Facebook account); the code goes
+ * back as `otp_code` on change-password / set-password /
+ * DELETE account. -> {ok, cooldown_secs}. authRequired:false — a
+ * failure surfaces in the form, never pops sign-in over it.
+ */
+export async function requestAccountOtp() {
+  return api("/api/v1/auth/account-otp/request", {
+    method: "POST",
+    body: {},
+    auth: true,
+    authRequired: false,
+  });
 }
 
 /** GET /api/v1/auth/me -> the current user's profile (incl. email_verified). */

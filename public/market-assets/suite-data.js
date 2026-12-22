@@ -633,6 +633,8 @@ export function normalizeApiProduct(p) {
     videoUrl: p.video_url ?? null,
     video: p.video_url && /\.(mp4|webm)(\?|$)/i.test(p.video_url) ? p.video_url : null,
     coupon: null,
+    // Batch C: authoritative demo/not-for-sale flag (migration 063).
+    is_demo: p.is_demo === true,
     image_path: p.image_path ?? null,
   };
 }
@@ -1011,10 +1013,15 @@ export async function getServiceRecords() {
 export async function getWishlist() {
   return api(`${API}/wishlist`);
 }
-/* Loop 4, F4 — public shared wishlist: no auth, read-only. The
-   response carries items only (no owner name/email). */
-export async function getSharedWishlist(userId) {
-  return api(`${API}/wishlist/shared/${encodeURIComponent(userId)}`, { auth: false, authRequired: false });
+/* Batch C — opt-in shared wishlist: the owner mints a revocable
+   random token; only that token resolves the public read-only
+   view (items only, no owner name/email/id). A bare user id
+   no longer works. */
+export async function getSharedWishlist(token) {
+  return api(`${API}/wishlist/shared/${encodeURIComponent(token)}`, { auth: false, authRequired: false });
+}
+export async function createWishlistShare() {
+  return api(`${API}/wishlist/share`, { method: "POST", body: {} });
 }
 export async function addWishlist(id) {
   return api(`${API}/wishlist`, { method: "POST", body: { product_id: id } });
@@ -1038,6 +1045,24 @@ export async function getProfile() {
 }
 export async function updateProfile(patch) {
   return api(`${API}/auth/me`, { method: "PATCH", body: patch });
+}
+/* Batch A: suite.js STORE_FNS has always listed changePassword but
+   the export was missing, so the Settings form could never reach
+   the backend. POST /auth/change-password {current_password,
+   new_password, otp_code?} — otp_code is the emailed confirmation
+   code required when current_password is empty (social-only
+   account with no password yet); omitted otherwise. Success bumps
+   token_version (every session revoked); the caller signs out
+   locally and opens sign-in for the new password. */
+export async function changePassword(currentPassword, newPassword, otpCode) {
+  return api(`${API}/auth/change-password`, {
+    method: "POST",
+    body: {
+      current_password: currentPassword,
+      new_password: newPassword,
+      ...(otpCode ? { otp_code: otpCode } : {}),
+    },
+  });
 }
 export async function getAddresses() {
   return api(`${API}/addresses`);

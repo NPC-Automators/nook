@@ -5715,8 +5715,11 @@ export function sellerEvent(action, value, { modal, notify, paint }) {
     <label>${t("Current password", "বর্তমান পাসওয়ার্ড")}<input name="current_password" type="password" autocomplete="current-password" maxlength="128" placeholder="${t("Required to change the payout destination", "পেআউটের গন্তব্য বদলাতে প্রয়োজন")}"></label>
     <p class="muted">${t("Saved to your store on Nook — payouts go here. bKash / Nagad need a BD mobile number (01XXXXXXXXX); Bank transfer needs a 10–17 digit account number. Changing the destination needs your current password and cancels any pending payout request.", "আপনার Nook দোকানে সংরক্ষিত — পেআউট এখানেই যাবে। bKash / Nagad-এর জন্য বাংলাদেশি মোবাইল নম্বর (01XXXXXXXXX) লাগবে; ব্যাংক ট্রান্সফারের জন্য ১০–১৭ অঙ্কের অ্যাকাউন্ট নম্বর লাগবে। গন্তব্য বদলাতে বর্তমান পাসওয়ার্ড লাগবে এবং অপেক্ষমাণ পেআউট অনুরোধ বাতিল হয়ে যাবে।")}</p><button class="solid">${t("Save payout method", "পেআউট পদ্ধতি সংরক্ষণ করুন")}</button></form>
     <form class="suite-form" data-form="seller-set-password">
-    <p class="muted">${t("Signed in with Google/Facebook and have no password yet? Set one first — then use it above to change the payout destination. Setting a password signs you out everywhere; sign in again with it.", "Google/Facebook দিয়ে সাইন ইন করেছেন এবং এখনো পাসওয়ার্ড নেই? আগে একটি পাসওয়ার্ড সেট করুন — তারপর উপরে সেটি দিয়ে পেআউটের গন্তব্য বদলান। পাসওয়ার্ড সেট করলে সব জায়গা থেকে সাইন আউট হয়ে যাবেন; আবার সেটি দিয়ে সাইন ইন করুন।")}</p>
+    <p class="muted">${t("Signed in with Google/Facebook and have no password yet? Set one first — then use it above to change the payout destination. For security, confirm with a 6-digit code emailed to you. Setting a password signs you out everywhere; sign in again with it.", "Google/Facebook দিয়ে সাইন ইন করেছেন এবং এখনো পাসওয়ার্ড নেই? আগে একটি পাসওয়ার্ড সেট করুন — তারপর উপরে সেটি দিয়ে পেআউটের গন্তব্য বদলান। নিরাপত্তার জন্য ইমেইলে পাঠানো ৬-সংখ্যার কোড দিয়ে নিশ্চিত করুন। পাসওয়ার্ড সেট করলে সব জায়গা থেকে সাইন আউট হয়ে যাবেন; আবার সেটি দিয়ে সাইন ইন করুন।")}</p>
     <label>${t("New account password", "নতুন অ্যাকাউন্ট পাসওয়ার্ড")}<input name="new_password" type="password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="${t("At least 8 characters", "কমপক্ষে ৮ অক্ষর")}"></label>
+    <label>${t("Email confirmation code", "ইমেইল নিশ্চিতকরণ কোড")}<input name="otp_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="••••••"></label>
+    <div class="pdp-shortcuts"><button type="button" class="quiet" data-do="account-otp-request">${t("Email me a code", "আমাকে কোড ইমেইল করুন")}</button></div>
+    <p class="muted" role="status" data-account-otp-status hidden></p>
     <button class="solid">${t("Set account password", "অ্যাকাউন্ট পাসওয়ার্ড সেট করুন")}</button></form>`);
   } else if (action === "seller-payment-new" || action === "seller-payment-edit") {
     const m = action === "seller-payment-edit" ? list("payments").find((x) => x.id === value) : null;
@@ -6944,10 +6947,16 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
   } else if (type === "seller-set-password") {
     /* P1 wave 2: first password for a social-only seller
        (POST /auth/set-password). Success bumps token_version, so
-       this session is revoked — clear it and go to sign-in. */
+       this session is revoked — clear it and go to sign-in.
+       Batch A: a fresh emailed otp_code is now required (request
+       via the form's "Email me a code" button, handled by
+       suite.js's account-otp-request action) so a stolen session
+       token alone cannot set the first password. */
     const newPassword = String(data.new_password ?? "");
     if (newPassword.length < 8 || newPassword.length > 128) { notify(t("Password must be 8–128 characters.", "পাসওয়ার্ড ৮–১২৮ অক্ষরের হতে হবে।")); return false; }
-    void api("/api/v1/auth/set-password", { method: "POST", body: { new_password: newPassword }, auth: true, authRequired: false })
+    const otpCode = String(data.otp_code ?? "").replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))).replace(/\D/g, "").slice(0, 6);
+    if (otpCode.length !== 6) { notify(t("Request an email code and enter the 6-digit code to set your password.", "পাসওয়ার্ড সেট করতে ইমেইল কোড চেয়ে ৬-সংখ্যার কোডটি লিখুন।")); return false; }
+    void api("/api/v1/auth/set-password", { method: "POST", body: { new_password: newPassword, otp_code: otpCode }, auth: true, authRequired: false })
       .then(() => {
         clearToken();
         document.querySelector("dialog[open]")?.close();
@@ -6957,8 +6966,13 @@ export function sellerSubmit(type, data, { paint, notify, modal, form }) {
         showLogin();
       })
       .catch((err) => {
-        if (/password is already set/i.test(String(err?.message || "")))
+        const msg = String(err?.message || "");
+        if (/password is already set/i.test(msg))
           notify(t("A password is already set — enter it as your current password above.", "ইতিমধ্যে পাসওয়ার্ড সেট আছে — উপরে বর্তমান পাসওয়ার্ড হিসেবে সেটি লিখুন।"));
+        else if (/otp code expired/i.test(msg))
+          notify(t("That code has expired — request a new code.", "কোডটির মেয়াদ শেষ — নতুন কোড চান।"));
+        else if (/otp/i.test(msg))
+          notify(t("That code is wrong — check your email and try again, or request a new code.", "কোডটি ভুল — ইমেইল দেখে আবার চেষ্টা করুন, অথবা নতুন কোড চান।"));
         else notify(apiErrMessage(err));
       });
     return false;
