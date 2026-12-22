@@ -88,10 +88,32 @@ async function openThread(threadId, title) {
   const el = bodyEl();
   const chips = isSellerPortal ? TEMPLATES : CHIPS;
   el.innerHTML = `<div class="nk-msgs"></div>
+    <div class="nk-chips" style="justify-content:flex-end">
+      <button class="nk-chip nk-report">${L("Report", "রিপোর্ট করুন")}</button>
+      <button class="nk-chip nk-block">${L("Block", "ব্লক করুন")}</button>
+    </div>
     <div class="nk-chips">${chips.map((c, i) => `<button class="nk-chip" data-i="${i}">${esc(L(c[0], c[1]))}</button>`).join("")}</div>
     <form class="nk-composer"><textarea rows="1" maxlength="2000" placeholder="${L("Write a message…", "মেসেজ লিখুন…")}"></textarea>
     <button type="submit">${L("Send", "পাঠান")}</button></form>`;
-  el.querySelectorAll(".nk-chip").forEach((b) => b.onclick = () => {
+  el.querySelector(".nk-report").onclick = async (e) => {
+    const reason = prompt(L("Why are you reporting this conversation?", "কেন এই কথোপকথন রিপোর্ট করছেন?"));
+    if (reason === null) return;
+    const { status } = await api(`/api/v1/chat/threads/${threadId}/report`, {
+      method: "POST", body: JSON.stringify({ reason: reason || "reported from chat" }),
+    });
+    e.target.textContent = status === 200 ? L("Reported", "রিপোর্ট হয়েছে") : L("Report failed", "রিপোর্ট ব্যর্থ");
+    e.target.disabled = status === 200;
+  };
+  el.querySelector(".nk-block").onclick = async (e) => {
+    if (!confirm(L("Block this user? They will no longer be able to message you in this conversation.",
+      "এই ব্যবহারকারীকে ব্লক করবেন? তিনি এই কথোপকথনে আর মেসেজ পাঠাতে পারবেন না।"))) return;
+    const { status } = await api(`/api/v1/chat/threads/${threadId}/block-user`, {
+      method: "POST", body: "{}",
+    });
+    e.target.textContent = status === 200 ? L("Blocked", "ব্লক হয়েছে") : L("Block failed", "ব্লক ব্যর্থ");
+    e.target.disabled = status === 200;
+  };
+  el.querySelectorAll(".nk-chip[data-i]").forEach((b) => b.onclick = () => {
     const c = chips[Number(b.dataset.i)];
     const ta = el.querySelector("textarea");
     ta.value = L(c[0], c[1]); ta.focus();

@@ -62,6 +62,12 @@ pub struct UpdateMeRequest {
 pub struct ChangePasswordRequest {
     pub current_password: String,
     pub new_password: String,
+    /// Batch A: fresh emailed OTP, required only when
+    /// `current_password` is empty (social-only account with no
+    /// password to prove). Ignored when the current password
+    /// verifies. Request via POST /auth/account-otp/request.
+    #[serde(default)]
+    pub otp_code: Option<String>,
 }
 
 /// `POST /api/v1/auth/change-password` success payload.

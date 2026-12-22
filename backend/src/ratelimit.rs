@@ -70,6 +70,15 @@ pub struct RateCheck {
     pub reset_secs: u64,
 }
 
+/// Buckets minted from unverified bearer material, before auth:
+/// anyone can mint these keys at will, so they are the evictable
+/// partition of the shared map (Batch A F2).
+fn is_unverified_key(key: &str) -> bool {
+    key.starts_with("admin-write:tok:")
+        || key.starts_with("coupon-validate:tok:")
+        || key.starts_with("auth-refresh:sess:")
+}
+
 impl RateLimiter {
     pub fn new() -> Self {
         Self {
@@ -169,6 +178,27 @@ impl RateLimiter {
         self.prune_expired(now);
         if self.windows.len() < MAX_TRACKED_KEYS {
             return Ok(());
+        }
+        // Batch A (hacker agent-02 F2, map-fill DoS): buckets
+        // keyed on UNVERIFIED bearer material (fake-token admin
+        // writes, coupon validate, forged refresh sessions) are
+        // evictable. A new legitimate key at cap evicts the
+        // oldest unverified window instead of fail-closing;
+        // a new unverified key at cap is refused rather than
+        // evicting legitimate windows. Evicting a live token
+        // bucket only resets that session's cap — the per-IP
+        // backstops (checked first) still bound the flood.
+        if !is_unverified_key(key) {
+            let victim = self
+                .windows
+                .iter()
+                .filter(|(k, _)| is_unverified_key(k))
+                .min_by_key(|(_, w)| w.started)
+                .map(|(k, _)| k.clone());
+            if let Some(victim) = victim {
+                self.windows.remove(&victim);
+                return Ok(());
+            }
         }
         let soonest = self
             .windows
@@ -485,6 +515,15 @@ pub mod limits {
     /// validate (raw token never stored), IP as fallback.
     /// Broadcast/backup carry stricter in-handler hourly caps.
     pub const ADMIN_WRITE_PER_MIN: u32 = 120;
+    /// Batch A (hacker agent-02 F2): per-IP backstop for
+    /// admin/affiliate writes, checked BEFORE the unverified
+    /// bearer-token bucket is minted, so rotating fake bearers
+    /// from one IP cannot fill the shared limiter map. Generous
+    /// for shared NAT with several real admins.
+    pub const ADMIN_WRITE_IP_PER_MIN: u32 = 600;
+    /// Batch A: per-IP backstop for refresh session buckets
+    /// (forged sub+iat mints a key per request), checked first.
+    pub const AUTH_REFRESH_IP_PER_MIN: u32 = 240;
 }
 
 /// Parameterized GET routes, as templates (Loop 16, E8 P3 / BE-7).
@@ -521,7 +560,7 @@ const READ_ROUTE_TEMPLATES: &[&str] = &[
     "/api/v1/orders/:id/invoice",
     "/api/v1/orders/:id/protection",
     "/api/v1/ipr/:ref",
-    "/api/v1/wishlist/shared/:user_id",
+    "/api/v1/wishlist/shared/:token",
     "/api/v1/seller/kyc/documents/:id/file",
     "/api/v1/seller/admin/kyc/:store_id",
     "/api/v1/seller/products/:id",
@@ -745,11 +784,26 @@ async fn coupon_validate_rate_limit(req: Request<Body>, next: Next, many: bool) 
         return next.run(req).await;
     }
     let window = Duration::from_secs(60);
-    // Per-session bucket first: when it blocks, the shared IP
-    // bucket is not drained by the abuser. The IP bucket then
-    // bounds aggregate guessing across rotated sessions.
+    // Batch A (F2): IP backstop FIRST, before minting the
+    // unverified token bucket — rotating fake bearers from one
+    // IP now stops at the IP cap instead of filling the map.
+    // (Trade-off vs the old order: a session-blocked abuser also
+    // drains the shared IP bucket; the IP cap is 4x the session
+    // cap and guessing is the abuse being bounded.)
     let mut limit = limits::COUPON_VALIDATE_IP_PER_MIN;
     let mut check: Option<RateCheck> = None;
+    if let Some(ip) = ip {
+        let c = lock_limiter().check_info_n(
+            &format!("coupon-validate:ip:{ip}"),
+            limits::COUPON_VALIDATE_IP_PER_MIN,
+            window,
+            weight,
+        );
+        if !c.allowed {
+            return rate_limited_response(limit, &c);
+        }
+        check = Some(c);
+    }
     if let Some(token) = token {
         limit = limits::COUPON_VALIDATE_PER_MIN;
         let c = lock_limiter().check_info_n(
@@ -761,23 +815,11 @@ async fn coupon_validate_rate_limit(req: Request<Body>, next: Next, many: bool) 
         if !c.allowed {
             return rate_limited_response(limit, &c);
         }
-        check = Some(c);
-    }
-    if let Some(ip) = ip {
-        let c = lock_limiter().check_info_n(
-            &format!("coupon-validate:ip:{ip}"),
-            limits::COUPON_VALIDATE_IP_PER_MIN,
-            window,
-            weight,
-        );
-        if !c.allowed {
-            return rate_limited_response(limit, &c);
-        }
         check = Some(match check {
             Some(prev) => RateCheck {
                 allowed: true,
                 remaining: prev.remaining.min(c.remaining),
-                reset_secs: prev.reset_secs,
+                reset_secs: c.reset_secs,
             },
             None => c,
         });
@@ -897,6 +939,18 @@ async fn auth_refresh_rate_limit(req: Request<Body>, next: Next) -> Response {
         insert_rate_headers(&mut res, limit, &check);
         return res;
     };
+    // Batch A (F2): per-IP backstop before minting the forged-
+    // session bucket.
+    if let Some(ip) = peer_ip(&req) {
+        let ip_check = lock_limiter().check_info(
+            &format!("auth-refresh:ip-backstop:{ip}"),
+            limits::AUTH_REFRESH_IP_PER_MIN,
+            Duration::from_secs(60),
+        );
+        if !ip_check.allowed {
+            return rate_limited_response(limits::AUTH_REFRESH_IP_PER_MIN, &ip_check);
+        }
+    }
     let limit = limits::AUTH_REFRESH_PER_MIN;
     let check = lock_limiter().check_info(
         &format!("auth-refresh:sess:{session:016x}"),
@@ -1124,9 +1178,27 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
                 && !path.starts_with("/api/v1/affiliate/partner/")
                 && path != "/api/v1/affiliate/events");
         if capped_write {
-            let key = match auth_bucket_id(&req) {
+            // Batch A (F2): per-IP backstop checked FIRST, so
+            // rotating fake bearers from one IP hit the IP cap
+            // (600/min) instead of minting 10k token buckets and
+            // starving every new limiter key sitewide.
+            let token = auth_bucket_id(&req);
+            let ip = peer_ip(&req);
+            if token.is_some() {
+                if let Some(ip) = ip {
+                    let ip_check = lock_limiter().check_info(
+                        &format!("admin-write:ip:{ip}"),
+                        limits::ADMIN_WRITE_IP_PER_MIN,
+                        Duration::from_secs(60),
+                    );
+                    if !ip_check.allowed {
+                        return rate_limited_response(limits::ADMIN_WRITE_IP_PER_MIN, &ip_check);
+                    }
+                }
+            }
+            let key = match token {
                 Some(token) => Some(format!("admin-write:tok:{token:016x}")),
-                None => peer_ip(&req).map(|ip| format!("admin-write:ip:{ip}")),
+                None => ip.map(|ip| format!("admin-write:ip:{ip}")),
             };
             if let Some(key) = key {
                 let limit = limits::ADMIN_WRITE_PER_MIN;
@@ -1633,7 +1705,7 @@ mod tests {
             ),
             (
                 "/api/v1/wishlist/shared/u-123",
-                "/api/v1/wishlist/shared/:user_id",
+                "/api/v1/wishlist/shared/:token",
             ),
             (
                 "/api/v1/seller/kyc/documents/doc-1/file",
@@ -2334,5 +2406,35 @@ mod tests {
         assert!(matches!(err, ApiError::TooManyRequests(..)));
         assert!(check_cart_write("l20-cart-other").is_ok());
         assert!(check_write_churn("l20-cart-user").is_ok());
+    }
+
+    #[test]
+    fn batch_a_fake_bearer_fill_cannot_starve_new_keys() {
+        // Hacker F2: 10k rotating fake-bearer keys fill the shared
+        // map; a NEW legitimate key (read IP bucket) must still be
+        // admitted by evicting an unverified-token window.
+        let mut limiter = RateLimiter::new();
+        let window = Duration::from_secs(60);
+        for i in 0..MAX_TRACKED_KEYS {
+            assert!(
+                limiter
+                    .check_info(&format!("admin-write:tok:{i:016x}"), 120, window)
+                    .allowed
+            );
+        }
+        assert!(
+            limiter
+                .check_info("read-get:203.0.113.9:/api/v1/products", 600, window)
+                .allowed,
+            "new legitimate key starved by fake-bearer fill"
+        );
+        assert!(limiter.windows.len() <= MAX_TRACKED_KEYS);
+        // A further NEW fake-bearer key at cap is refused instead
+        // of evicting legitimate windows.
+        assert!(
+            !limiter
+                .check_info("admin-write:tok:ffffffffffffffff", 120, window)
+                .allowed
+        );
     }
 }

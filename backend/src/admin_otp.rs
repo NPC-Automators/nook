@@ -43,6 +43,17 @@ pub const SELLER_SESSION_TTL_SECS: i64 = 2 * 60 * 60;
 /// Sensitive seller actions need an OTP verified within this window.
 pub const SELLER_SENSITIVE_FRESH_SECS: i64 = 15 * 60;
 pub const OTP_PENDING_TTL_SECS: i64 = 10 * 60;
+/// Batch A (hacker F1, 2026-12-22): an OTP-verified admin session
+/// lives at most 12 hours from the OTP verification (`iat`),
+/// however often it is refreshed. Enforced at mint (exp cap),
+/// at refresh (remaining TTL), and in the AuthUser extractor
+/// (age cap), so pre-fix 30-day admin tokens die at 12h too.
+pub const ADMIN_SESSION_TTL_SECS: i64 = 12 * 60 * 60;
+/// Sensitive admin actions (money settings, coupons, payout
+/// approval, backup download, user role/suspension, settings
+/// PUT — see `crate::auth::admin_sensitive_action`) need an OTP
+/// verified within this window, mirroring the seller pattern.
+pub const ADMIN_SENSITIVE_FRESH_SECS: i64 = 15 * 60;
 pub const OTP_MAX_ATTEMPTS: i64 = 5;
 pub const OTP_RESEND_COOLDOWN_SECS: i64 = 60;
 

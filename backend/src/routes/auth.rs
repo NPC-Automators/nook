@@ -50,8 +50,8 @@ use crate::auth::{
     admin_eligible, admin_override_state_conn, decode_token, dummy_password_hash,
     email_is_verified, email_is_verified_conn, encode_token_full, encode_token_scoped,
     ensure_auth_security_schema, ensure_auth_security_schema_conn, hash_password_async,
-    set_email_verification_conn, validate_password, verify_password_async, AuthUser, ROLE_ADMIN,
-    ROLE_BUYER,
+    reserve_mail_budget, set_email_verification_conn, validate_password, verify_password_async,
+    AuthUser, ROLE_ADMIN, ROLE_BUYER,
 };
 use crate::config::JWT_MAX_SESSION_SECS;
 use crate::error::{ApiError, Result};
@@ -82,6 +82,8 @@ pub fn router() -> Router<AppState> {
         .route("/seller-otp/request", post(seller_otp_request))
         .route("/seller-otp/verify", post(seller_otp_verify))
         .route("/refresh", post(refresh))
+        .route("/logout", post(logout))
+        .route("/account-otp/request", post(account_otp_request))
         .route("/me", get(get_me).patch(update_me))
         .route("/change-password", post(change_password))
         .route("/set-password", post(set_password))
@@ -663,6 +665,14 @@ pub(crate) async fn send_email_verification(
             "Verify your email for your Nook account with this token: {token}\n\n             It expires in 24 hours and can be used once. Confirm with              the password you registered with to verify and keep your              account and store; entering a different password claims the              account and removes any sign-in and store set before              verification. Seller, affiliate and money-benefit              features need a verified email. If you did not create a              Nook account, ignore this email.\n"
         )
     };
+    // Batch A mail budget (non-admin: stops at 80/day total).
+    if reserve_mail_budget(pool, "verify", Some(email))
+        .await
+        .is_err()
+    {
+        eprintln!("email_verification send skipped category=mail_budget");
+        return false;
+    }
     match crate::admin_otp::send_email(email, "Verify your Nook email", &text).await {
         Ok(()) => true,
         Err(category) => {
@@ -841,12 +851,20 @@ fn issue_refresh_token(
     // Scope is preserved so an OTP-verified admin session stays
     // verified across refresh (the extractor already rejected any
     // non-verified admin token before this handler ran).
+    // Batch A: an admin refresh only gets the REMAINING slice of
+    // the 12h session (exp <= iat + 12h), never a fresh 12h/30d.
+    let ttl = if scope == Some(ADMIN_OTP_VERIFIED_SCOPE) {
+        let age = chrono::Utc::now().timestamp() - session_iat;
+        Some((crate::admin_otp::ADMIN_SESSION_TTL_SECS - age).max(0))
+    } else {
+        None
+    };
     encode_token_scoped(
         &user.id,
         &user.email,
         &user.role,
         &state.jwt_secret,
-        None,
+        ttl,
         user.token_version,
         Some(session_iat),
         scope,
@@ -1133,9 +1151,39 @@ pub async fn refresh(
         // Short seller session never refreshes; email OTP again.
         return Err(ApiError::Unauthorized("seller otp required".into()));
     }
+    if claims.scope.as_deref() == Some(ADMIN_OTP_VERIFIED_SCOPE)
+        && age_secs > crate::admin_otp::ADMIN_SESSION_TTL_SECS
+    {
+        // Batch A: admin session absolute cap 12h from OTP verify.
+        return Err(ApiError::Unauthorized("admin otp required".into()));
+    }
     let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
     let token = issue_refresh_token(&state, &user, claims.iat as i64, claims.scope.as_deref())?;
     Ok(Json(ApiResponse::new(AuthResponse { user, token })))
+}
+
+/// POST /logout (AuthUser) -> 200 `{data:{ok:true}}`.
+/// Batch A (hacker F2): server-side revocation. Logout was
+/// client-only, so a stolen token stayed valid up to 30 days
+/// after sign-out. This bumps `users.token_version`, which the
+/// extractor checks on every request, so the presented token
+/// (and every other live token for the account) dies at once.
+/// Least-breaking choice vs a jti denylist: reuses the existing
+/// revocation mechanism, no new table/expiry sweep. Trade-off,
+/// deliberate: logout is ALL-DEVICES — signing out on the phone
+/// also signs out the desktop (same effect as a password
+/// change). Per-device logout would need the jti denylist;
+/// revisit if multi-device sessions become a product need.
+/// Frontend must call this on sign-out (other agent owns UI).
+pub async fn logout(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<ChangePasswordResponse>>> {
+    sqlx::query("UPDATE users SET token_version = token_version + 1 WHERE id = ?")
+        .bind(&auth.user_id)
+        .execute(&state.pool)
+        .await?;
+    Ok(Json(ApiResponse::new(ChangePasswordResponse { ok: true })))
 }
 
 /// GET /me (AuthUser) → 200 `{data: {id, email, name, phone, role, created_at}}`.
@@ -1261,6 +1309,14 @@ pub async fn change_password(
     // POST /set-password). A non-empty guess still must verify.
     let social_only =
         req.current_password.is_empty() && is_social_only_user(&state.pool, &auth.user_id).await?;
+    if social_only {
+        // Batch A (agent-01 F4): empty current password + bearer
+        // token alone must not set a password. Fresh emailed OTP.
+        if let Err(e) = require_account_otp(&state, &auth.user_id, req.otp_code.as_deref()).await {
+            guard.fail();
+            return Err(e);
+        }
+    }
     if !social_only && !verify_stored_password(req.current_password.clone(), stored).await? {
         guard.fail();
         return Err(ApiError::Unauthorized(
@@ -1297,6 +1353,9 @@ pub async fn change_password(
 #[derive(Debug, Deserialize)]
 pub struct SetPasswordRequest {
     pub new_password: String,
+    /// Batch A: fresh emailed OTP (social-only re-auth).
+    #[serde(default)]
+    pub otp_code: Option<String>,
 }
 
 /// POST /set-password (AuthUser) — first password for a
@@ -1316,6 +1375,8 @@ pub async fn set_password(
             "a password is already set; use change-password".into(),
         ));
     }
+    // Batch A (agent-01 F4): fresh emailed OTP re-auth.
+    require_account_otp(&state, &auth.user_id, req.otp_code.as_deref()).await?;
     let new_hash = hash_password_async(req.new_password.clone()).await?;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
@@ -1344,17 +1405,34 @@ const RESET_TOKEN_TTL_SECS: i64 = 3600;
 /// `tower_governor` (or similar) limiter would hook in here, at these two
 /// handlers, and replace this in-memory counter (see the gap note in
 /// BACKEND.md). The counter is process-local and resets on restart.
+/// Batch A (agent-02 F5): CONFIRM lockout is keyed email+IP
+/// PAIR (like login), so 5 wrong confirms from an attacker's IP
+/// no longer lock the victim's legit confirm from their own IP.
+/// REQUEST stays per-email + per-IP (that cap is the anti-spam
+/// bound, now backed by the per-recipient daily mail cap).
+/// No IP (internal/test callers): fall back to the email key.
+fn reset_keys(ip: Option<&str>, email: &str, kind: &str) -> Vec<String> {
+    if kind.contains("confirm") {
+        return vec![match ip {
+            Some(ip) => auth_key(&format!("reset-{kind}-email-ip"), &format!("{email}|{ip}")),
+            None => auth_key(&format!("reset-{kind}-email"), email),
+        }];
+    }
+    let mut keys = vec![auth_key(&format!("reset-{kind}-email"), email)];
+    if let Some(ip) = ip {
+        keys.push(auth_key(&format!("reset-{kind}-ip"), ip));
+    }
+    keys
+}
+
 fn check_reset_limit(ip: Option<&str>, email: &str, kind: &str) -> Result<()> {
     // Loop 28 (E7 P2-1): Retry-After is the real remaining
     // lock (max of the account/IP locks — both must open),
     // up to 900 s, never the old hardcoded 60.
     let tracker = lock_tracker();
     let mut remaining: Option<u64> = None;
-    remaining = remaining
-        .max(tracker.locked_remaining_secs(&auth_key(&format!("reset-{kind}-email"), email)));
-    if let Some(ip) = ip {
-        remaining = remaining
-            .max(tracker.locked_remaining_secs(&auth_key(&format!("reset-{kind}-ip"), ip)));
+    for key in reset_keys(ip, email, kind) {
+        remaining = remaining.max(tracker.locked_remaining_secs(&key));
     }
     match remaining {
         Some(secs) => Err(ApiError::too_many_requests(
@@ -1367,14 +1445,16 @@ fn check_reset_limit(ip: Option<&str>, email: &str, kind: &str) -> Result<()> {
 
 fn record_reset_attempt(ip: Option<&str>, email: &str, kind: &str) {
     let mut tracker = lock_tracker();
-    tracker.record_failure(&auth_key(&format!("reset-{kind}-email"), email));
-    if let Some(ip) = ip {
-        tracker.record_failure(&auth_key(&format!("reset-{kind}-ip"), ip));
+    for key in reset_keys(ip, email, kind) {
+        tracker.record_failure(&key);
     }
 }
 
-fn clear_reset_attempts(email: &str, kind: &str) {
-    lock_tracker().clear(&auth_key(&format!("reset-{kind}-email"), email));
+fn clear_reset_attempts(ip: Option<&str>, email: &str, kind: &str) {
+    let mut tracker = lock_tracker();
+    for key in reset_keys(ip, email, kind) {
+        tracker.clear(&key);
+    }
 }
 
 /// 256-bit random token, hex-encoded (64 chars). Only its Argon2id hash
@@ -1421,9 +1501,10 @@ pub struct PasswordResetConfirmResponse {
 
 /// POST /password-reset/request → 200 (always the same shape).
 /// The response is deliberately neutral: it never reveals whether an
-/// account exists for the email. When the account exists, any previous
-/// unused token for that user is replaced, exactly one active token is
-/// stored (as an Argon2id hash only), and it expires after 1 hour.
+/// account exists for the email. When the account exists (and the
+/// daily mail budget allows), a token is stored (Argon2id hash
+/// only, 1-hour expiry); up to 3 active tokens coexist so a new
+/// request cannot invalidate a prior emailed token (Batch A).
 pub async fn request_password_reset(
     State(state): State<AppState>,
     ip: Option<ConnectInfo<SocketAddr>>,
@@ -1465,26 +1546,55 @@ where
     // despite the neutral body. The hash is discarded when there is
     // no account.
     let token_hash = hash_password_async(token.clone()).await?;
+    // Batch A (agent-02 F5): mail budget first (global non-admin
+    // 80/day + 5/day per recipient). Budget spent -> store
+    // nothing, send nothing, same neutral response; any prior
+    // token stays valid.
+    let mut may_send = false;
     if let Some(ref user_id) = user_id {
-        let expires_at =
-            (chrono::Utc::now() + chrono::Duration::seconds(RESET_TOKEN_TTL_SECS)).to_rfc3339();
-        let mut tx = state.pool.begin().await?;
-        // One active token per user: drop any previous unused token.
-        sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL")
+        if reserve_mail_budget(&state.pool, "reset", Some(&email))
+            .await
+            .is_ok()
+        {
+            may_send = true;
+            let expires_at =
+                (chrono::Utc::now() + chrono::Duration::seconds(RESET_TOKEN_TTL_SECS)).to_rfc3339();
+            let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+            // Batch A: a new request no longer invalidates the
+            // prior token (anyone could kill a victim's just-
+            // emailed token by re-requesting). Keep up to 3
+            // active tokens; prune expired/used and the oldest
+            // beyond that. Confirm already tries every live row
+            // and a successful confirm revokes all the rest.
+            sqlx::query(
+                "DELETE FROM password_reset_tokens WHERE user_id = ? \
+                 AND (used_at IS NOT NULL OR expires_at <= ?)",
+            )
+            .bind(user_id)
+            .bind(chrono::Utc::now().to_rfc3339())
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "DELETE FROM password_reset_tokens WHERE user_id = ? AND id IN \
+                 (SELECT id FROM password_reset_tokens WHERE user_id = ? \
+                  ORDER BY created_at DESC LIMIT -1 OFFSET 2)",
+            )
+            .bind(user_id)
             .bind(user_id)
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
-            "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) \
-             VALUES (?, ?, ?, ?)",
-        )
-        .bind(Uuid::new_v4().to_string())
-        .bind(user_id)
-        .bind(&token_hash)
-        .bind(&expires_at)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
+            sqlx::query(
+                "INSERT INTO password_reset_tokens (id, user_id, token_hash, expires_at) \
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(user_id)
+            .bind(&token_hash)
+            .bind(&expires_at)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+        }
     }
     // Deliver the raw token by email to the account's own address
     // (the stored email, which is the normalized request email).
@@ -1492,7 +1602,7 @@ where
     // background and the response is byte-identical whether or not
     // the account exists / the mailer accepted it — neither the
     // body nor mailer latency may reveal account existence.
-    if user_id.is_some() {
+    if may_send {
         let text = format!(
             "Someone requested a password reset for your Nook account.\n\n\
              Your reset token is: {token}\n\n\
@@ -1633,7 +1743,7 @@ pub async fn confirm_password_reset(
     revoke_outstanding_tokens_conn(&mut tx, &user.id).await?;
     tx.commit().await?;
     mark_password_set(&state.pool, &user.id).await;
-    clear_reset_attempts(&email, "confirm");
+    clear_reset_attempts(ip_str.as_deref(), &email, "confirm");
     Ok(Json(ApiResponse::new(PasswordResetConfirmResponse {
         ok: true,
     })))
@@ -1873,7 +1983,7 @@ pub async fn confirm_email_verification(
     )
     .await?;
     tx.commit().await?;
-    clear_reset_attempts(&email, "email-verify-confirm");
+    clear_reset_attempts(ip_str.as_deref(), &email, "email-verify-confirm");
     Ok(Json(ApiResponse::new(EmailVerificationConfirmResponse {
         ok: true,
         email_verified: true,
@@ -1894,6 +2004,10 @@ pub struct DeleteAccountRequest {
     /// (logical scan 2026-12-14: they could never delete).
     #[serde(default)]
     pub password: String,
+    /// Batch A: fresh emailed OTP, required when `password` is
+    /// empty (social-only account).
+    #[serde(default)]
+    pub otp_code: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1955,6 +2069,13 @@ pub async fn delete_account(
     let stored: String = row.try_get("password_hash")?;
     let social_only =
         req.password.is_empty() && is_social_only_user(&state.pool, &auth.user_id).await?;
+    if social_only {
+        // Batch A (agent-01 F4): fresh emailed OTP re-auth.
+        if let Err(e) = require_account_otp(&state, &auth.user_id, req.otp_code.as_deref()).await {
+            guard.fail();
+            return Err(e);
+        }
+    }
     if !social_only && !verify_stored_password(req.password.clone(), stored).await? {
         guard.fail();
         return Err(ApiError::Unauthorized(
@@ -2784,21 +2905,10 @@ fn social_http_client() -> std::result::Result<reqwest::Client, &'static str> {
 /// admin: password registration/login and Facebook can never
 /// grant it.
 fn parse_admin_allowlist(raw: Option<&str>) -> Vec<String> {
-    let Some(raw) = raw else { return Vec::new() };
-    let mut out: Vec<String> = Vec::new();
-    for entry in raw.split(',') {
-        let email = normalize_email(entry);
-        if email.is_empty() {
-            continue;
-        }
-        if !is_valid_email(&email) {
-            return Vec::new();
-        }
-        if !out.contains(&email) {
-            out.push(email);
-        }
-    }
-    out
+    // Single implementation in crate::auth so the extractor's
+    // per-request eligibility re-check (Batch A) can never drift
+    // from the login path.
+    crate::auth::parse_admin_allowlist(raw)
 }
 
 pub(crate) fn admin_google_emails() -> Vec<String> {
@@ -3631,6 +3741,18 @@ async fn issue_admin_otp_inner(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    // Batch A mail budget: admin may use the full 100/day
+    // (non-admin kinds stop at 80, reserving 20 for admin).
+    if let Err(e) = reserve_mail_budget(&state.pool, "admin", Some(&recipient)).await {
+        let _ = sqlx::query(
+            "UPDATE admin_login_otps SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
+        )
+        .bind(now)
+        .bind(&id)
+        .execute(&state.pool)
+        .await;
+        return Err(e);
+    }
     if let Err(category) = mailer.send_otp(&recipient, &code).await {
         eprintln!("admin_otp send failed category={category}");
         let _ = sqlx::query(
@@ -3838,7 +3960,8 @@ async fn admin_otp_verify_core(
         &user.email,
         &user.role,
         &state.jwt_secret,
-        None,
+        // Batch A: 12h admin session, not the 30-day default.
+        Some(crate::admin_otp::ADMIN_SESSION_TTL_SECS),
         user.token_version,
         None,
         Some(ADMIN_OTP_VERIFIED_SCOPE),
@@ -3951,11 +4074,241 @@ fn admin_login_step(
 // verify -> short 2h seller-scoped session. Extractor rejects
 // non-seller-scoped tokens on /api/v1/seller/* (register exempt).
 // ---------------------------------------------------------------------------
-async fn ensure_seller_otp_schema(state: &AppState) -> Result<()> {
-    sqlx::query("CREATE TABLE IF NOT EXISTS seller_login_otps (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, failed_attempts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)")
+// Batch A (hacker agent-02 F1 + agent-01 F4): seller step-up and
+// account re-auth share ONE atomic issue/verify path. Issue is
+// BEGIN IMMEDIATE around cumulative-failure + hourly/daily caps
+// + cooldown + invalidate + insert (the old seller path did
+// plain pool reads then separate UPDATE/INSERT, so 20 parallel
+// requests all passed the 60s cooldown and burned mail quota).
+// Verify checks the cumulative-failure budget too (old seller
+// verify never did, so pre-minted codes multiplied guesses).
+// Table name is a closed match, never request input.
+const SELLER_OTP_MAX_ISSUES_PER_HOUR: i64 = 10;
+const SELLER_OTP_MAX_ISSUES_PER_DAY: i64 = 30;
+const ACCOUNT_OTP_MAX_ISSUES_PER_HOUR: i64 = 5;
+const ACCOUNT_OTP_MAX_ISSUES_PER_DAY: i64 = 10;
+
+fn otp_table(name: &str) -> &'static str {
+    match name {
+        "account" => "account_login_otps",
+        _ => "seller_login_otps",
+    }
+}
+
+async fn ensure_otp_schema(state: &AppState, kind: &str) -> Result<()> {
+    let table = otp_table(kind);
+    sqlx::query(&format!("CREATE TABLE IF NOT EXISTS {table} (id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, failed_attempts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, consumed_at INTEGER, created_at INTEGER NOT NULL)"))
         .execute(&state.pool).await?;
     Ok(())
 }
+
+#[cfg(test)]
+async fn ensure_seller_otp_schema(state: &AppState) -> Result<()> {
+    ensure_otp_schema(state, "seller").await
+}
+
+/// Issue + email a code. `send(email, subject, text)` is
+/// injectable for tests. Mail-budget reservation happens after
+/// the issue tx commits (a second BEGIN IMMEDIATE inside the
+/// first would self-deadlock on SQLite's single writer); if the
+/// daily budget is spent the fresh code is consumed and a clear
+/// 429 returned — fail soft, nothing sends, admin reserve kept.
+#[allow(clippy::too_many_arguments)]
+async fn issue_email_otp_core<F, Fut>(
+    state: &AppState,
+    kind: &str, // "seller" | "account"
+    user: &User,
+    mail_kind: &str,
+    hourly_cap: i64,
+    daily_cap: i64,
+    subject: &str,
+    body_template: &str, // contains {code}
+    send: F,
+) -> Result<()>
+where
+    F: FnOnce(String, String, String) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
+{
+    ensure_otp_schema(state, kind).await?;
+    let table = otp_table(kind);
+    let now = chrono::Utc::now().timestamp();
+    let code = generate_otp_code();
+    let hash = hash_password_async(code.clone()).await?;
+    let id = Uuid::new_v4().to_string();
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let failures: i64 = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM(failed_attempts),0) FROM {table} WHERE user_id=? AND created_at>?"
+    ))
+    .bind(&user.id)
+    .bind(now - OTP_CUMULATIVE_WINDOW_SECS)
+    .fetch_one(&mut *tx)
+    .await?;
+    if failures >= OTP_CUMULATIVE_MAX_FAILURES {
+        return Err(ApiError::TooManyRequests(
+            "otp locked after too many failed attempts".into(),
+            OTP_CUMULATIVE_WINDOW_SECS as u64,
+        ));
+    }
+    for (window, cap, msg) in [
+        (
+            3600i64,
+            hourly_cap,
+            "otp issue limit reached; try again later",
+        ),
+        (
+            86_400i64,
+            daily_cap,
+            "otp daily limit reached; try again tomorrow",
+        ),
+    ] {
+        let issued: i64 = sqlx::query_scalar(&format!(
+            "SELECT COUNT(*) FROM {table} WHERE user_id=? AND created_at>?"
+        ))
+        .bind(&user.id)
+        .bind(now - window)
+        .fetch_one(&mut *tx)
+        .await?;
+        if issued >= cap {
+            return Err(ApiError::TooManyRequests(msg.into(), window as u64));
+        }
+    }
+    let last: Option<i64> = sqlx::query_scalar(&format!(
+        "SELECT MAX(created_at) FROM {table} WHERE user_id=?"
+    ))
+    .bind(&user.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(last) = last {
+        let wait = OTP_RESEND_COOLDOWN_SECS - (now - last);
+        if wait > 0 {
+            return Err(ApiError::TooManyRequests(
+                "otp resend cooldown".into(),
+                wait as u64,
+            ));
+        }
+    }
+    sqlx::query(&format!(
+        "UPDATE {table} SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL"
+    ))
+    .bind(now)
+    .bind(&user.id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(&format!("INSERT INTO {table} (id,user_id,code_hash,attempts,failed_attempts,expires_at,consumed_at,created_at) VALUES (?,?,?,0,0,?,NULL,?)"))
+        .bind(&id).bind(&user.id).bind(&hash).bind(now+OTP_TTL_SECS).bind(now).execute(&mut *tx).await?;
+    tx.commit().await?;
+    // Global mail budget with admin reserve (non-admin stops at
+    // 80/day). On refusal the code nobody received is consumed.
+    if let Err(e) = reserve_mail_budget(&state.pool, mail_kind, Some(&user.email)).await {
+        let _ = sqlx::query(&format!("UPDATE {table} SET consumed_at=? WHERE id=?"))
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+        return Err(e);
+    }
+    let text = body_template.replace("{code}", &code);
+    if send(user.email.clone(), subject.to_string(), text)
+        .await
+        .is_err()
+    {
+        let _ = sqlx::query(&format!("UPDATE {table} SET consumed_at=? WHERE id=?"))
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+        return Err(ApiError::Internal("otp email could not be sent".into()));
+    }
+    Ok(())
+}
+
+/// Verify + consume a code (single-use, 5 attempts, cumulative
+/// hourly failure budget checked here as well as at issue).
+async fn verify_email_otp(state: &AppState, kind: &str, user_id: &str, code: &str) -> Result<()> {
+    ensure_otp_schema(state, kind).await?;
+    let table = otp_table(kind);
+    let code = code.trim();
+    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(ApiError::BadRequest("invalid otp code".into()));
+    }
+    let now = chrono::Utc::now().timestamp();
+    // Cumulative budget first: a stack of pre-minted codes cannot
+    // multiply guesses past 15/hour.
+    let failures: i64 = sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM(failed_attempts),0) FROM {table} WHERE user_id=? AND created_at>?"
+    ))
+    .bind(user_id)
+    .bind(now - OTP_CUMULATIVE_WINDOW_SECS)
+    .fetch_one(&state.pool)
+    .await?;
+    if failures >= OTP_CUMULATIVE_MAX_FAILURES {
+        return Err(ApiError::TooManyRequests(
+            "otp locked after too many failed attempts".into(),
+            OTP_CUMULATIVE_WINDOW_SECS as u64,
+        ));
+    }
+    let row: Option<(String, String, i64, i64)> = sqlx::query_as(&format!("SELECT id,code_hash,attempts,expires_at FROM {table} WHERE user_id=? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1"))
+        .bind(user_id).fetch_optional(&state.pool).await?;
+    let Some((id, hash, attempts, expires_at)) = row else {
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    };
+    if expires_at <= now {
+        let _ = sqlx::query(&format!("UPDATE {table} SET consumed_at=? WHERE id=?"))
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+        return Err(ApiError::Unauthorized("otp code expired".into()));
+    }
+    if attempts >= OTP_MAX_ATTEMPTS {
+        // Consume burned rows so they never resurface (agent-02 F9).
+        let _ = sqlx::query(&format!("UPDATE {table} SET consumed_at=? WHERE id=?"))
+            .bind(now)
+            .bind(&id)
+            .execute(&state.pool)
+            .await;
+        return Err(ApiError::TooManyRequests(
+            "too many otp attempts".into(),
+            (expires_at - now).max(1) as u64,
+        ));
+    }
+    let claimed = sqlx::query(&format!("UPDATE {table} SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL AND expires_at>? AND attempts<?"))
+        .bind(&id).bind(now).bind(OTP_MAX_ATTEMPTS).execute(&state.pool).await?;
+    if claimed.rows_affected() != 1 {
+        return Err(ApiError::TooManyRequests(
+            "too many otp attempts".into(),
+            60,
+        ));
+    }
+    if !verify_password_async(code.to_string(), hash).await? {
+        let _ = sqlx::query(&format!(
+            "UPDATE {table} SET failed_attempts=failed_attempts+1 WHERE id=?"
+        ))
+        .bind(&id)
+        .execute(&state.pool)
+        .await;
+        if attempts + 1 >= OTP_MAX_ATTEMPTS {
+            let _ = sqlx::query(&format!("UPDATE {table} SET consumed_at=? WHERE id=?"))
+                .bind(now)
+                .bind(&id)
+                .execute(&state.pool)
+                .await;
+        }
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    }
+    let consumed = sqlx::query(&format!(
+        "UPDATE {table} SET consumed_at=? WHERE id=? AND consumed_at IS NULL"
+    ))
+    .bind(now)
+    .bind(&id)
+    .execute(&state.pool)
+    .await?;
+    if consumed.rows_affected() != 1 {
+        return Err(ApiError::Unauthorized("invalid otp code".into()));
+    }
+    Ok(())
+}
+
 async fn seller_otp_user(state: &AppState, auth: &AuthUser) -> Result<User> {
     let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
     let has_store: bool =
@@ -3970,67 +4323,108 @@ async fn seller_otp_user(state: &AppState, auth: &AuthUser) -> Result<User> {
     }
     Ok(user)
 }
-pub async fn seller_otp_request(
-    auth: AuthUser,
-    State(state): State<AppState>,
-) -> Result<Json<ApiResponse<AdminOtpResendResponse>>> {
-    ensure_seller_otp_schema(&state).await?;
-    let user = seller_otp_user(&state, &auth).await?;
-    if admin_otp_config().is_none() {
-        return Err(ApiError::Internal("otp not configured".into()));
-    }
-    let now = chrono::Utc::now().timestamp();
-    let failures: i64 = sqlx::query_scalar("SELECT COALESCE(SUM(failed_attempts),0) FROM seller_login_otps WHERE user_id=? AND created_at>?")
-        .bind(&user.id).bind(now-3600).fetch_one(&state.pool).await?;
-    if failures >= OTP_CUMULATIVE_MAX_FAILURES {
-        return Err(ApiError::TooManyRequests(
-            "otp locked after too many failed attempts".into(),
-            3600,
-        ));
-    }
-    let last: Option<i64> =
-        sqlx::query_scalar("SELECT MAX(created_at) FROM seller_login_otps WHERE user_id=?")
-            .bind(&user.id)
-            .fetch_one(&state.pool)
-            .await?;
-    if let Some(last) = last {
-        let wait = OTP_RESEND_COOLDOWN_SECS - (now - last);
-        if wait > 0 {
-            return Err(ApiError::TooManyRequests(
-                "otp resend cooldown".into(),
-                wait as u64,
-            ));
-        }
-    }
-    let code = generate_otp_code();
-    let hash = hash_password_async(code.clone()).await?;
-    let id = Uuid::new_v4().to_string();
-    sqlx::query(
-        "UPDATE seller_login_otps SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL",
+
+async fn seller_otp_request_core<F, Fut>(
+    auth: &AuthUser,
+    state: &AppState,
+    send: F,
+) -> Result<Json<ApiResponse<AdminOtpResendResponse>>>
+where
+    F: FnOnce(String, String, String) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
+{
+    let user = seller_otp_user(state, auth).await?;
+    issue_email_otp_core(
+        state,
+        "seller",
+        &user,
+        "seller",
+        SELLER_OTP_MAX_ISSUES_PER_HOUR,
+        SELLER_OTP_MAX_ISSUES_PER_DAY,
+        "Nook Seller Center code",
+        "Your Nook Seller Center code is {code}.\n\nIt expires in 5 minutes. If you did not try to open Seller Center, ignore this email and change your password.\n",
+        send,
     )
-    .bind(now)
-    .bind(&user.id)
-    .execute(&state.pool)
     .await?;
-    sqlx::query("INSERT INTO seller_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,consumed_at,created_at) VALUES (?,?,?,0,0,?,NULL,?)")
-        .bind(&id).bind(&user.id).bind(&hash).bind(now+OTP_TTL_SECS).bind(now).execute(&state.pool).await?;
-    let text = format!("Your Nook Seller Center code is {code}.\n\nIt expires in 5 minutes. If you did not try to open Seller Center, ignore this email and change your password.\n");
-    if crate::admin_otp::send_email(&user.email, "Nook Seller Center code", &text)
-        .await
-        .is_err()
-    {
-        let _ = sqlx::query("UPDATE seller_login_otps SET consumed_at=? WHERE id=?")
-            .bind(now)
-            .bind(&id)
-            .execute(&state.pool)
-            .await;
-        return Err(ApiError::Internal("otp email could not be sent".into()));
-    }
     Ok(Json(ApiResponse::new(AdminOtpResendResponse {
         ok: true,
         cooldown_secs: OTP_RESEND_COOLDOWN_SECS,
     })))
 }
+
+pub async fn seller_otp_request(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<AdminOtpResendResponse>>> {
+    if admin_otp_config().is_none() {
+        return Err(ApiError::Internal("otp not configured".into()));
+    }
+    seller_otp_request_core(&auth, &state, |to, subject, text| async move {
+        crate::admin_otp::send_email(&to, &subject, &text).await
+    })
+    .await
+}
+
+/// POST /account-otp/request (AuthUser) — Batch A (agent-01 F4):
+/// fresh emailed code to the account's OWN email, required to
+/// set/change password or delete the account when there is no
+/// current password to prove (social-only). A stolen bearer
+/// token alone can no longer convert into permanent takeover.
+pub async fn account_otp_request(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<ApiResponse<AdminOtpResendResponse>>> {
+    if admin_otp_config().is_none() {
+        return Err(ApiError::Internal("otp not configured".into()));
+    }
+    account_otp_request_core(&auth, &state, |to, subject, text| async move {
+        crate::admin_otp::send_email(&to, &subject, &text).await
+    })
+    .await
+}
+
+async fn account_otp_request_core<F, Fut>(
+    auth: &AuthUser,
+    state: &AppState,
+    send: F,
+) -> Result<Json<ApiResponse<AdminOtpResendResponse>>>
+where
+    F: FnOnce(String, String, String) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
+{
+    let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
+    issue_email_otp_core(
+        state,
+        "account",
+        &user,
+        "account",
+        ACCOUNT_OTP_MAX_ISSUES_PER_HOUR,
+        ACCOUNT_OTP_MAX_ISSUES_PER_DAY,
+        "Nook account confirmation code",
+        "Your Nook account confirmation code is {code}.\n\nIt expires in 5 minutes. It confirms a password or account-deletion change. If you did not request this, ignore this email and sign out everywhere.\n",
+        send,
+    )
+    .await?;
+    Ok(Json(ApiResponse::new(AdminOtpResendResponse {
+        ok: true,
+        cooldown_secs: OTP_RESEND_COOLDOWN_SECS,
+    })))
+}
+
+/// Require + consume a fresh account OTP (social-only re-auth).
+async fn require_account_otp(
+    state: &AppState,
+    user_id: &str,
+    otp_code: Option<&str>,
+) -> Result<()> {
+    let Some(code) = otp_code.map(str::trim).filter(|c| !c.is_empty()) else {
+        return Err(ApiError::Unauthorized(
+            "email otp confirmation required: request a code and enter it to continue".into(),
+        ));
+    };
+    verify_email_otp(state, "account", user_id, code).await
+}
+
 #[derive(Debug, Deserialize)]
 pub struct SellerOtpVerifyRequest {
     pub code: String,
@@ -4040,66 +4434,8 @@ pub async fn seller_otp_verify(
     State(state): State<AppState>,
     Json(req): Json<SellerOtpVerifyRequest>,
 ) -> Result<Json<ApiResponse<AuthResponse>>> {
-    ensure_seller_otp_schema(&state).await?;
     let user = seller_otp_user(&state, &auth).await?;
-    let code = req.code.trim();
-    if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(ApiError::BadRequest("invalid otp code".into()));
-    }
-    let now = chrono::Utc::now().timestamp();
-    let row: Option<(String,String,i64,i64)> = sqlx::query_as("SELECT id,code_hash,attempts,expires_at FROM seller_login_otps WHERE user_id=? AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1")
-        .bind(&user.id).fetch_optional(&state.pool).await?;
-    let Some((id, hash, attempts, expires_at)) = row else {
-        return Err(ApiError::Unauthorized("invalid otp code".into()));
-    };
-    if expires_at <= now {
-        let _ = sqlx::query("UPDATE seller_login_otps SET consumed_at=? WHERE id=?")
-            .bind(now)
-            .bind(&id)
-            .execute(&state.pool)
-            .await;
-        return Err(ApiError::Unauthorized("otp code expired".into()));
-    }
-    if attempts >= OTP_MAX_ATTEMPTS {
-        return Err(ApiError::TooManyRequests(
-            "too many otp attempts".into(),
-            (expires_at - now).max(1) as u64,
-        ));
-    }
-    let claimed = sqlx::query("UPDATE seller_login_otps SET attempts=attempts+1 WHERE id=? AND consumed_at IS NULL AND expires_at>? AND attempts<?")
-        .bind(&id).bind(now).bind(OTP_MAX_ATTEMPTS).execute(&state.pool).await?;
-    if claimed.rows_affected() != 1 {
-        return Err(ApiError::TooManyRequests(
-            "too many otp attempts".into(),
-            60,
-        ));
-    }
-    if !verify_password_async(code.to_string(), hash).await? {
-        let _ = sqlx::query(
-            "UPDATE seller_login_otps SET failed_attempts=failed_attempts+1 WHERE id=?",
-        )
-        .bind(&id)
-        .execute(&state.pool)
-        .await;
-        if attempts + 1 >= OTP_MAX_ATTEMPTS {
-            let _ = sqlx::query("UPDATE seller_login_otps SET consumed_at=? WHERE id=?")
-                .bind(now)
-                .bind(&id)
-                .execute(&state.pool)
-                .await;
-        }
-        return Err(ApiError::Unauthorized("invalid otp code".into()));
-    }
-    let consumed = sqlx::query(
-        "UPDATE seller_login_otps SET consumed_at=? WHERE id=? AND consumed_at IS NULL",
-    )
-    .bind(now)
-    .bind(&id)
-    .execute(&state.pool)
-    .await?;
-    if consumed.rows_affected() != 1 {
-        return Err(ApiError::Unauthorized("invalid otp code".into()));
-    }
+    verify_email_otp(&state, "seller", &user.id, &req.code).await?;
     let token = encode_token_scoped(
         &user.id,
         &user.email,
@@ -4780,7 +5116,11 @@ mod tests {
             claims.scope.as_deref(),
             Some(crate::admin_otp::SELLER_OTP_VERIFIED_SCOPE)
         );
-        assert!(claims.exp as i64 - now <= crate::admin_otp::SELLER_SESSION_TTL_SECS + 5);
+        // exp-iat (not exp-now): Argon2 verifies under parallel
+        // test load can take >5s between `now` and minting.
+        assert!(
+            claims.exp as i64 - claims.iat as i64 <= crate::admin_otp::SELLER_SESSION_TTL_SECS + 5
+        );
         // Seller token passes extractor on seller API; single-use code dead
         let req = Request::builder()
             .uri("/api/v1/seller/dashboard")
@@ -4898,6 +5238,7 @@ mod tests {
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: TEST_NEW_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5000,6 +5341,7 @@ mod tests {
             Json(ChangePasswordRequest {
                 current_password: "nope-nope-nope".into(),
                 new_password: TEST_NEW_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5014,6 +5356,7 @@ mod tests {
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: "short".into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5028,6 +5371,7 @@ mod tests {
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5042,6 +5386,7 @@ mod tests {
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: TEST_NEW_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5093,6 +5438,7 @@ mod tests {
             Json(ChangePasswordRequest {
                 current_password: TEST_PASSWORD.into(),
                 new_password: TEST_NEW_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5451,6 +5797,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: "wrongpassword".into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5462,6 +5809,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5594,6 +5942,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5682,6 +6031,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5763,6 +6113,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5839,6 +6190,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5861,6 +6213,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -5936,6 +6289,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         ));
         // Let delete_account pass its password check + pre-tx guard and
@@ -6058,6 +6412,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.to_string(),
+                otp_code: None,
             }),
         )
         .await
@@ -7184,12 +7539,25 @@ mod tests {
             email: social.email.clone(),
             role: "buyer".into(),
         };
-        // Set first password, then password login works.
+        // Batch A: bearer token alone cannot set a password.
+        assert!(set_password(
+            auth.clone(),
+            state_arg(&state),
+            Json(SetPasswordRequest {
+                new_password: TEST_PASSWORD.into(),
+                otp_code: None,
+            }),
+        )
+        .await
+        .is_err());
+        // With a fresh emailed OTP it works, then password login works.
+        seed_account_otp(&state, &social.id, "123456").await;
         set_password(
             auth.clone(),
             state_arg(&state),
             Json(SetPasswordRequest {
                 new_password: TEST_PASSWORD.into(),
+                otp_code: Some("123456".into()),
             }),
         )
         .await
@@ -7210,6 +7578,7 @@ mod tests {
             state_arg(&state),
             Json(SetPasswordRequest {
                 new_password: TEST_NEW_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -7221,12 +7590,13 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: String::new(),
+                otp_code: None,
             }),
         )
         .await
         .map(|_| ())
         .is_err());
-        // A fresh social-only account CAN delete with no password.
+        // A fresh social-only account CAN delete with OTP re-auth.
         let social2 = find_or_create_social_user(
             &state,
             OAuthProvider::Google,
@@ -7241,6 +7611,23 @@ mod tests {
         )
         .await
         .unwrap();
+        // Batch A: no-password delete needs a fresh emailed OTP.
+        assert!(delete_account(
+            AuthUser {
+                user_id: social2.id.clone(),
+                email: social2.email.clone(),
+                role: "buyer".into(),
+            },
+            state_arg(&state),
+            None,
+            Json(DeleteAccountRequest {
+                password: String::new(),
+                otp_code: None,
+            }),
+        )
+        .await
+        .is_err());
+        seed_account_otp(&state, &social2.id, "123456").await;
         let Json(res) = delete_account(
             AuthUser {
                 user_id: social2.id.clone(),
@@ -7251,6 +7638,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: String::new(),
+                otp_code: Some("123456".into()),
             }),
         )
         .await
@@ -7309,6 +7697,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: TEST_PASSWORD.into(),
+                otp_code: None,
             }),
         )
         .await
@@ -7342,6 +7731,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(admin.role, ROLE_ADMIN);
+        seed_account_otp(&state, &admin.id, "123456").await;
         let err = delete_account(
             AuthUser {
                 user_id: admin.id.clone(),
@@ -7352,6 +7742,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: String::new(),
+                otp_code: Some("123456".into()),
             }),
         )
         .await
@@ -7373,6 +7764,7 @@ mod tests {
         )
         .await
         .unwrap();
+        seed_account_otp(&state, &admin.id, "123456").await;
         let Json(res) = delete_account(
             AuthUser {
                 user_id: admin.id.clone(),
@@ -7383,6 +7775,7 @@ mod tests {
             None,
             Json(DeleteAccountRequest {
                 password: String::new(),
+                otp_code: Some("123456".into()),
             }),
         )
         .await
@@ -8151,5 +8544,691 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, ApiError::Unauthorized(_)), "{err:?}");
+    }
+
+    // ---- Batch A hacker-fix reproduction tests (2026-12-22) ----
+    async fn batch_a_admin(state: &AppState, email: &str) -> User {
+        let u = register_user(state, email, TEST_PASSWORD, "Adm").await;
+        sqlx::query("UPDATE users SET role='admin' WHERE id=?")
+            .bind(&u.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        fetch_user_by_id(&state.pool, &u.user.id).await.unwrap()
+    }
+    fn batch_a_admin_token(state: &AppState, u: &User, iat: i64) -> String {
+        encode_token_scoped(
+            &u.id,
+            &u.email,
+            "admin",
+            &state.jwt_secret,
+            Some(30 * 24 * 3600),
+            u.token_version,
+            Some(iat),
+            Some(ADMIN_OTP_VERIFIED_SCOPE),
+        )
+        .unwrap()
+    }
+    async fn batch_a_extract(
+        state: &AppState,
+        method: &str,
+        uri: &str,
+        token: &str,
+    ) -> Result<AuthUser> {
+        let req = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("authorization", format!("Bearer {token}"))
+            .body(())
+            .unwrap();
+        let (mut parts, _) = req.into_parts();
+        AuthUser::from_request_parts(&mut parts, state).await
+    }
+    #[tokio::test]
+    async fn batch_a_admin_token_ttl_capped_12h() {
+        let (state, _dir) = test_state().await;
+        let admin = batch_a_admin(&state, "batcha-ttl@nook.test").await;
+        let token = encode_token_scoped(
+            &admin.id,
+            &admin.email,
+            "admin",
+            &state.jwt_secret,
+            None,
+            admin.token_version,
+            None,
+            Some(ADMIN_OTP_VERIFIED_SCOPE),
+        )
+        .unwrap();
+        let c = decode_token(&token, &state.jwt_secret).unwrap();
+        assert!(
+            c.exp as i64 - c.iat as i64 <= 12 * 3600,
+            "admin exp-iat {} > 12h",
+            c.exp - c.iat
+        );
+    }
+    #[tokio::test]
+    async fn batch_a_admin_session_age_and_fresh_step_up() {
+        let (state, _dir) = test_state().await;
+        let admin = batch_a_admin(&state, "batcha-fresh@nook.test").await;
+        let mut conn = state.pool.acquire().await.unwrap();
+        crate::auth::set_admin_override_conn(
+            &mut conn,
+            &admin.email,
+            "granted",
+            None,
+            Some("test"),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        let now = chrono::Utc::now().timestamp();
+        // 13h-old admin session: dead even for a plain read.
+        let old = batch_a_admin_token(&state, &admin, now - 13 * 3600);
+        assert!(
+            batch_a_extract(&state, "GET", "/api/v1/admin/overview", &old)
+                .await
+                .is_err(),
+            "13h admin session must be rejected"
+        );
+        // 20-min-old: plain admin read ok, sensitive actions need fresh OTP.
+        let stale = batch_a_admin_token(&state, &admin, now - 20 * 60);
+        assert!(
+            batch_a_extract(&state, "GET", "/api/v1/admin/overview", &stale)
+                .await
+                .is_ok()
+        );
+        for (m, uri) in [
+            ("PUT", "/api/v1/admin/settings"),
+            ("POST", "/api/v1/admin/coupons"),
+            ("PATCH", "/api/v1/admin/coupons/c1"),
+            ("PATCH", "/api/v1/admin/withdrawals/w1"),
+            ("GET", "/api/v1/admin/backup/download/nook-backup-x.db"),
+            ("PATCH", "/api/v1/admin/users/u1/role"),
+            ("PATCH", "/api/v1/admin/users/u1/suspension"),
+        ] {
+            let err = batch_a_extract(&state, m, uri, &stale).await.unwrap_err();
+            assert!(
+                matches!(err,ApiError::Unauthorized(ref msg) if msg.contains("reverify")),
+                "sensitive {m} {uri} must need fresh otp, got {err:?}"
+            );
+        }
+        // Fresh (just verified) sensitive action passes extractor.
+        let fresh = batch_a_admin_token(&state, &admin, now);
+        assert!(
+            batch_a_extract(&state, "PUT", "/api/v1/admin/settings", &fresh)
+                .await
+                .is_ok()
+        );
+    }
+    #[tokio::test]
+    async fn batch_a_allowlist_removal_revokes_live_admin() {
+        let (state, _dir) = test_state().await;
+        let admin = batch_a_admin(&state, "batcha-revoke@nook.test").await;
+        let now = chrono::Utc::now().timestamp();
+        let token = batch_a_admin_token(&state, &admin, now);
+        // No granted override and not on env allowlist (unset in tests):
+        // eligibility re-check must refuse the live session.
+        assert!(
+            batch_a_extract(&state, "GET", "/api/v1/admin/overview", &token)
+                .await
+                .is_err(),
+            "ineligible admin token must be rejected"
+        );
+        let mut conn = state.pool.acquire().await.unwrap();
+        crate::auth::set_admin_override_conn(
+            &mut conn,
+            &admin.email,
+            "granted",
+            None,
+            Some("test"),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        assert!(
+            batch_a_extract(&state, "GET", "/api/v1/admin/overview", &token)
+                .await
+                .is_ok()
+        );
+        let mut conn = state.pool.acquire().await.unwrap();
+        crate::auth::set_admin_override_conn(
+            &mut conn,
+            &admin.email,
+            "revoked",
+            None,
+            Some("test"),
+        )
+        .await
+        .unwrap();
+        drop(conn);
+        assert!(
+            batch_a_extract(&state, "GET", "/api/v1/admin/overview", &token)
+                .await
+                .is_err(),
+            "revoked admin token must die immediately"
+        );
+    }
+    #[tokio::test]
+    async fn batch_a_reset_new_request_keeps_prior_token() {
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "batcha-reset@nook.test", TEST_PASSWORD, "R").await;
+        // Capture emailed tokens via core sender.
+        let sent = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        for _ in 0..2 {
+            let sent2 = sent.clone();
+            request_password_reset_core(
+                &state,
+                None,
+                PasswordResetRequest {
+                    email: "batcha-reset@nook.test".into(),
+                },
+                move |_to, text| {
+                    let s = sent2.clone();
+                    async move {
+                        s.lock().unwrap().push(text);
+                        Ok(())
+                    }
+                },
+            )
+            .await
+            .unwrap();
+            // background send
+            for _ in 0..50 {
+                if sent.lock().unwrap().len() >= 1 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+        for _ in 0..100 {
+            if sent.lock().unwrap().len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let texts = sent.lock().unwrap().clone();
+        assert_eq!(texts.len(), 2, "both reset emails captured");
+        let extract = |t: &str| {
+            t.split("reset token is: ")
+                .nth(1)
+                .unwrap()
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        let first = extract(&texts[0]);
+        // Prior token still confirms after a newer request was made.
+        let ok = confirm_password_reset(
+            state_arg(&state),
+            None,
+            Json(PasswordResetConfirm {
+                email: "batcha-reset@nook.test".into(),
+                token: first,
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await;
+        assert!(
+            ok.is_ok(),
+            "prior reset token must survive a newer request: {ok:?}"
+        );
+        let _ = created;
+    }
+
+    async fn seed_account_otp(state: &AppState, user_id: &str, code: &str) {
+        ensure_otp_schema(state, "account").await.unwrap();
+        let now = chrono::Utc::now().timestamp();
+        // Backdate past cooldown so a re-seed after consumption works.
+        sqlx::query("UPDATE account_login_otps SET created_at=? WHERE user_id=?")
+            .bind(now - 3600)
+            .bind(user_id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        let hash = hash_password_async(code.to_string()).await.unwrap();
+        sqlx::query("INSERT INTO account_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,created_at) VALUES (?,?,?,0,0,?,?)")
+            .bind(Uuid::new_v4().to_string()).bind(user_id).bind(&hash).bind(now+300).bind(now)
+            .execute(&state.pool).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_a_seller_otp_parallel_cooldown_and_caps() {
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "batcha-seller@nook.test", TEST_PASSWORD, "S").await;
+        sqlx::query("INSERT INTO stores (id, owner_user_id, name, slug, type, status) VALUES ('st-ba', ?, 'Shop', 'shop-ba', 'marketplace', 'active')")
+            .bind(&created.user.id).execute(&state.pool).await.unwrap();
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        // 20 parallel requests: exactly 1 sends, 19 cooldown 429.
+        let sent = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut handles = Vec::new();
+        for _ in 0..20 {
+            let (st, au, sent2) = (state.clone(), auth.clone(), sent.clone());
+            handles.push(tokio::spawn(async move {
+                seller_otp_request_core(&au, &st, move |_to, _subj, _text| {
+                    let s = sent2.clone();
+                    async move {
+                        s.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        Ok(())
+                    }
+                })
+                .await
+                .map(|_| ())
+            }));
+        }
+        let mut ok = 0;
+        let mut cooldown = 0;
+        for h in handles {
+            match h.await.unwrap() {
+                Ok(()) => ok += 1,
+                Err(ApiError::TooManyRequests(ref m, _)) if m.contains("cooldown") => cooldown += 1,
+                Err(e) => panic!("unexpected {e:?}"),
+            }
+        }
+        assert_eq!((ok, cooldown), (1, 19));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+        let rows: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM seller_login_otps WHERE user_id=?")
+                .bind(&created.user.id)
+                .fetch_one(&state.pool)
+                .await
+                .unwrap();
+        assert_eq!(rows, 1);
+        // Hourly cap: 10 issues in the last hour (cooldown passed).
+        let now = chrono::Utc::now().timestamp();
+        sqlx::query("DELETE FROM seller_login_otps WHERE user_id=?")
+            .bind(&created.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        for i in 0..SELLER_OTP_MAX_ISSUES_PER_HOUR {
+            sqlx::query("INSERT INTO seller_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,consumed_at,created_at) VALUES (?,?,?,0,0,?,?,?)")
+                .bind(format!("h{i}")).bind(&created.user.id).bind("x").bind(now+300).bind(now-120).bind(now-120)
+                .execute(&state.pool).await.unwrap();
+        }
+        let err = seller_otp_request_core(&auth, &state, |_t, _s, _x| async { Ok(()) })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ApiError::TooManyRequests(ref m,_) if m.contains("issue limit")),
+            "{err:?}"
+        );
+        // Daily cap: 30 in last day, none in last hour.
+        sqlx::query("DELETE FROM seller_login_otps WHERE user_id=?")
+            .bind(&created.user.id)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        for i in 0..SELLER_OTP_MAX_ISSUES_PER_DAY {
+            sqlx::query("INSERT INTO seller_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,consumed_at,created_at) VALUES (?,?,?,0,0,?,?,?)")
+                .bind(format!("d{i}")).bind(&created.user.id).bind("x").bind(now+300).bind(now-7200).bind(now-7200)
+                .execute(&state.pool).await.unwrap();
+        }
+        let err = seller_otp_request_core(&auth, &state, |_t, _s, _x| async { Ok(()) })
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ApiError::TooManyRequests(ref m,_) if m.contains("daily limit")),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn batch_a_seller_otp_verify_cumulative_failure_lock() {
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "batcha-cum@nook.test", TEST_PASSWORD, "S").await;
+        sqlx::query("INSERT INTO stores (id, owner_user_id, name, slug, type, status) VALUES ('st-cum', ?, 'Shop', 'shop-cum', 'marketplace', 'active')")
+            .bind(&created.user.id).execute(&state.pool).await.unwrap();
+        ensure_seller_otp_schema(&state).await.unwrap();
+        let now = chrono::Utc::now().timestamp();
+        // 15 cumulative failures this hour + a fresh correct code.
+        sqlx::query("INSERT INTO seller_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,consumed_at,created_at) VALUES ('old',?,?,5,15,?,?,?)")
+            .bind(&created.user.id).bind("x").bind(now+300).bind(now-60).bind(now-60)
+            .execute(&state.pool).await.unwrap();
+        let hash = hash_password_async("123456".to_string()).await.unwrap();
+        sqlx::query("INSERT INTO seller_login_otps (id,user_id,code_hash,attempts,failed_attempts,expires_at,created_at) VALUES ('live',?,?,0,0,?,?)")
+            .bind(&created.user.id).bind(&hash).bind(now+300).bind(now)
+            .execute(&state.pool).await.unwrap();
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        let err = seller_otp_verify(
+            auth,
+            state_arg(&state),
+            Json(SellerOtpVerifyRequest {
+                code: "123456".into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            matches!(err, ApiError::TooManyRequests(ref m,_) if m.contains("locked")),
+            "{err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn batch_a_mail_budget_admin_reserve_and_reset_cap() {
+        let (state, _dir) = test_state().await;
+        let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
+        // Seed 80 non-admin sends today (table via one reserve).
+        reserve_mail_budget(&state.pool, "seller", Some("a@nook.test"))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE mail_send_budget SET sends=80 WHERE day=?")
+            .bind(&day)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        // Non-admin kinds stop at 80...
+        for kind in ["seller", "reset", "verify", "account"] {
+            let err = reserve_mail_budget(&state.pool, kind, Some("b@nook.test"))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(err, ApiError::TooManyRequests(ref m,_) if m.contains("daily email limit")),
+                "{kind} {err:?}"
+            );
+        }
+        // ...admin reserve still works until 100.
+        reserve_mail_budget(&state.pool, "admin", Some("boss@nook.test"))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE mail_send_budget SET sends=100 WHERE day=? AND kind='admin'")
+            .bind(&day)
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        // total now 180 > 100: admin also refused.
+        assert!(
+            reserve_mail_budget(&state.pool, "admin", Some("boss@nook.test"))
+                .await
+                .is_err()
+        );
+        // Reset per-recipient cap on a fresh budget.
+        sqlx::query("DELETE FROM mail_send_budget")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        for _ in 0..5 {
+            reserve_mail_budget(&state.pool, "reset", Some("victim@nook.test"))
+                .await
+                .unwrap();
+        }
+        assert!(
+            reserve_mail_budget(&state.pool, "reset", Some("victim@nook.test"))
+                .await
+                .is_err()
+        );
+        assert!(
+            reserve_mail_budget(&state.pool, "reset", Some("other@nook.test"))
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn batch_a_logout_revokes_token_server_side() {
+        let (state, _dir) = test_state().await;
+        let created = register_user(&state, "batcha-logout@nook.test", TEST_PASSWORD, "L").await;
+        let auth = AuthUser {
+            user_id: created.user.id.clone(),
+            email: created.user.email.clone(),
+            role: "buyer".into(),
+        };
+        logout(auth, state_arg(&state)).await.unwrap();
+        // Old token dead at the extractor.
+        assert!(
+            batch_a_extract(&state, "GET", "/api/v1/auth/me", &created.token)
+                .await
+                .is_err()
+        );
+        // Fresh login still works.
+        let Json(body) = login(
+            state_arg(&state),
+            None,
+            Json(LoginRequest {
+                email: "batcha-logout@nook.test".into(),
+                password: TEST_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+        assert!(
+            batch_a_extract(&state, "GET", "/api/v1/auth/me", &body.data.token)
+                .await
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn batch_a_social_change_password_needs_otp() {
+        let (state, _dir) = test_state().await;
+        let social = find_or_create_social_user(
+            &state,
+            OAuthProvider::Google,
+            &SocialProfile {
+                email: "batcha-social@nook.test".into(),
+                email_verified: true,
+                name: None,
+                provider_user_id: Some("google-ba-social".into()),
+                avatar_url: None,
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+        let auth = AuthUser {
+            user_id: social.id.clone(),
+            email: social.email.clone(),
+            role: "buyer".into(),
+        };
+        // Empty current password, no OTP -> refused.
+        assert!(change_password(
+            auth.clone(),
+            state_arg(&state),
+            None,
+            Json(ChangePasswordRequest {
+                current_password: String::new(),
+                new_password: TEST_PASSWORD.into(),
+                otp_code: None,
+            })
+        )
+        .await
+        .is_err());
+        // Capture a real account OTP via the request core.
+        let sent = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let sent2 = sent.clone();
+        account_otp_request_core(&auth, &state, move |_to, _subj, text| {
+            let s = sent2.clone();
+            async move {
+                s.lock().unwrap().push(text);
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+        let text = sent.lock().unwrap()[0].clone();
+        let code = text
+            .split("code is ")
+            .nth(1)
+            .unwrap()
+            .split('.')
+            .next()
+            .unwrap()
+            .trim()
+            .to_string();
+        // Wrong code refused, right code sets the password.
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        assert!(change_password(
+            auth.clone(),
+            state_arg(&state),
+            None,
+            Json(ChangePasswordRequest {
+                current_password: String::new(),
+                new_password: TEST_PASSWORD.into(),
+                otp_code: Some(wrong.into()),
+            })
+        )
+        .await
+        .is_err());
+        change_password(
+            auth,
+            state_arg(&state),
+            None,
+            Json(ChangePasswordRequest {
+                current_password: String::new(),
+                new_password: TEST_PASSWORD.into(),
+                otp_code: Some(code),
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_a_reset_confirm_lockout_is_email_plus_ip() {
+        let (state, _dir) = test_state().await;
+        register_user(&state, "batcha-confirm@nook.test", TEST_PASSWORD, "C").await;
+        let sent = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let sent2 = sent.clone();
+        request_password_reset_core(
+            &state,
+            None,
+            PasswordResetRequest {
+                email: "batcha-confirm@nook.test".into(),
+            },
+            move |_to, text| {
+                let s = sent2.clone();
+                async move {
+                    s.lock().unwrap().push(text);
+                    Ok(())
+                }
+            },
+        )
+        .await
+        .unwrap();
+        for _ in 0..100 {
+            if !sent.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let text = sent.lock().unwrap()[0].clone();
+        let token = text
+            .split("reset token is: ")
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string();
+        let ip_a = Some(ConnectInfo(SocketAddr::from(([203, 0, 113, 10], 1234))));
+        let ip_b = Some(ConnectInfo(SocketAddr::from(([203, 0, 113, 11], 1234))));
+        for _ in 0..5 {
+            assert!(confirm_password_reset(
+                state_arg(&state),
+                ip_a,
+                Json(PasswordResetConfirm {
+                    email: "batcha-confirm@nook.test".into(),
+                    token: "wrong-token".into(),
+                    new_password: TEST_NEW_PASSWORD.into(),
+                })
+            )
+            .await
+            .is_err());
+        }
+        // Attacker IP locked even with the right token...
+        let err = confirm_password_reset(
+            state_arg(&state),
+            ip_a,
+            Json(PasswordResetConfirm {
+                email: "batcha-confirm@nook.test".into(),
+                token: token.clone(),
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ApiError::TooManyRequests(..)), "{err:?}");
+        // ...victim IP confirms fine.
+        confirm_password_reset(
+            state_arg(&state),
+            ip_b,
+            Json(PasswordResetConfirm {
+                email: "batcha-confirm@nook.test".into(),
+                token,
+                new_password: TEST_NEW_PASSWORD.into(),
+            }),
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn batch_a_admin_refresh_remaining_ttl_only() {
+        let (state, _dir) = test_state().await;
+        let admin = batch_a_admin(&state, "batcha-refresh@nook.test").await;
+        let auth = AuthUser {
+            user_id: admin.id.clone(),
+            email: admin.email.clone(),
+            role: "admin".into(),
+        };
+        let now = chrono::Utc::now().timestamp();
+        let token = batch_a_admin_token(&state, &admin, now - 11 * 3600);
+        let Json(body) = refresh(auth.clone(), state_arg(&state), bearer_headers(&token))
+            .await
+            .unwrap();
+        let c = decode_token(&body.data.token, &state.jwt_secret).unwrap();
+        assert_eq!(c.iat as i64, now - 11 * 3600);
+        assert!(
+            c.exp as i64 <= c.iat as i64 + 12 * 3600,
+            "exp {} beyond iat+12h",
+            c.exp
+        );
+        let dead = batch_a_admin_token(&state, &admin, now - 13 * 3600);
+        assert!(refresh(auth, state_arg(&state), bearer_headers(&dead))
+            .await
+            .is_err());
+    }
+
+    #[test]
+    fn batch_a_admin_sensitive_action_list() {
+        use crate::auth::admin_sensitive_action as f;
+        for (m, p) in [
+            ("PUT", "/api/v1/admin/settings"),
+            ("POST", "/api/v1/admin/coupons"),
+            ("PATCH", "/api/v1/admin/coupons/x"),
+            ("DELETE", "/api/v1/admin/coupons/x"),
+            ("PATCH", "/api/v1/admin/withdrawals/x"),
+            ("POST", "/api/v1/admin/finance/payout-ledger"),
+            ("PATCH", "/api/v1/admin/affiliate-commissions/x"),
+            ("POST", "/api/v1/admin/seller-commission-rules"),
+            ("PUT", "/api/v1/admin/seller-commission-rules/x"),
+            ("POST", "/api/v1/admin/backup"),
+            ("GET", "/api/v1/admin/backup/download/nook-backup-x.db"),
+            ("PATCH", "/api/v1/admin/users/x/role"),
+            ("PATCH", "/api/v1/admin/users/x/suspension"),
+            ("PATCH", "/api/v1/admin/stores/x/suspension"),
+        ] {
+            assert!(f(m, p), "{m} {p} must be sensitive");
+        }
+        for (m, p) in [
+            ("GET", "/api/v1/admin/overview"),
+            ("GET", "/api/v1/admin/settings"),
+            ("GET", "/api/v1/admin/coupons"),
+            ("POST", "/api/v1/admin/categories"),
+            ("PATCH", "/api/v1/admin/orders/x/status"),
+            ("GET", "/api/v1/admin/backup/status"),
+            ("PUT", "/api/v1/seller/store"),
+        ] {
+            assert!(!f(m, p), "{m} {p} must not be sensitive");
+        }
     }
 }

@@ -20,17 +20,70 @@ pub struct Verdict {
     pub reason_bn: &'static str,
 }
 
-fn fold_digits(s: &str) -> String {
-    s.chars().map(|c| match c {
-        '০'..='৯' => char::from_digit(c as u32 - '০' as u32, 10).unwrap(),
-        '٠'..='٩' => char::from_digit(c as u32 - '٠' as u32, 10).unwrap(),
-        '०'..='९' => char::from_digit(c as u32 - '०' as u32, 10).unwrap(),
+/// Unicode digit blocks whose zero codepoint starts a 0-9 run
+/// (agent-08 F4: fullwidth/circled/math/Thai/Myanmar etc. were Allow 0).
+const DIGIT_BLOCK_ZEROS: &[u32] = &[
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6,
+    0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6, 0x0E50, 0x0ED0,
+    0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80,
+    0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900,
+    0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10, 0x104A0, 0x10D30, 0x11066,
+    0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650,
+    0x116C0, 0x11730, 0x118E0, 0x11950, 0x11C50, 0x11D50, 0x11DA0,
+    0x11F50, 0x16A60, 0x16AC0, 0x16B50, 0x1D7CE, 0x1D7D8, 0x1D7E2,
+    0x1D7EC, 0x1D7F6, 0x1E140, 0x1E2F0, 0x1FBF0,
+];
+
+fn fold_char(c: char) -> char {
+    let u = c as u32;
+    for &z in DIGIT_BLOCK_ZEROS {
+        if (z..z + 10).contains(&u) {
+            return char::from_digit(u - z, 10).unwrap();
+        }
+    }
+    match c {
+        // circled / parenthesized digits: ⓪①-⑨ ⑴-⑼
+        '\u{24ea}' => '0',
+        '\u{2460}'..='\u{2468}' => char::from_digit(u - 0x2460 + 1, 10).unwrap(),
+        '\u{2474}'..='\u{247c}' => char::from_digit(u - 0x2474 + 1, 10).unwrap(),
+        // superscript / subscript digits
+        '\u{2070}' | '\u{2080}' => '0',
+        '\u{00b9}' => '1', '\u{00b2}' => '2', '\u{00b3}' => '3',
+        '\u{2074}'..='\u{2079}' => char::from_digit(u - 0x2074 + 4, 10).unwrap(),
+        '\u{2081}'..='\u{2089}' => char::from_digit(u - 0x2081 + 1, 10).unwrap(),
+        // fullwidth letters / punctuation
+        '\u{ff21}'..='\u{ff3a}' => char::from_u32(u - 0xff21 + 'A' as u32).unwrap(),
+        '\u{ff41}'..='\u{ff5a}' => char::from_u32(u - 0xff41 + 'a' as u32).unwrap(),
+        '\u{ff0e}' | '\u{3002}' | '\u{2024}' | '\u{ff61}' => '.',
+        '\u{ff20}' => '@',
+        // circled / parenthesized letters
+        '\u{24b6}'..='\u{24cf}' => char::from_u32(u - 0x24b6 + 'A' as u32).unwrap(),
+        '\u{24d0}'..='\u{24e9}' => char::from_u32(u - 0x24d0 + 'a' as u32).unwrap(),
+        '\u{249c}'..='\u{24b5}' => char::from_u32(u - 0x249c + 'a' as u32).unwrap(),
+        // small-caps lookalikes
+        'ᴀ' => 'a', 'ʙ' => 'b', 'ᴄ' => 'c', 'ᴅ' => 'd', 'ᴇ' => 'e',
+        'ꜰ' => 'f', 'ɢ' => 'g', 'ʜ' => 'h', 'ɪ' => 'i', 'ᴊ' => 'j',
+        'ᴋ' => 'k', 'ʟ' => 'l', 'ᴍ' => 'm', 'ɴ' => 'n', 'ᴏ' => 'o',
+        'ᴘ' => 'p', 'ꞯ' => 'q', 'ʀ' => 'r', 'ꜱ' => 's', 'ᴛ' => 't',
+        'ᴜ' => 'u', 'ᴠ' => 'v', 'ᴡ' => 'w', 'ʏ' => 'y', 'ᴢ' => 'z',
+        // Cyrillic / Greek homoglyphs
+        'а' | 'А' | 'α' => 'a', 'е' | 'Е' | 'ε' => 'e', 'о' | 'О' | 'ο' => 'o',
+        'р' | 'Р' | 'ρ' => 'p', 'с' | 'С' => 'c', 'х' | 'Х' | 'χ' => 'x',
+        'у' | 'У' => 'y', 'і' | 'І' | 'ι' => 'i', 'ј' | 'Ј' => 'j',
+        'ѕ' | 'Ѕ' => 's', 'һ' | 'Һ' => 'h', 'к' | 'К' | 'κ' => 'k',
+        'м' | 'М' => 'm', 'н' | 'Н' => 'h', 'т' | 'Т' | 'τ' => 't',
+        'в' | 'В' => 'b', 'ν' => 'v', 'υ' => 'u',
         _ => c,
-    }).collect()
+    }
+}
+
+fn fold_digits(s: &str) -> String {
+    s.chars().map(fold_char).collect()
 }
 
 fn strip_invisible(s: &str) -> String {
-    s.chars().filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}' | '\u{feff}')).collect()
+    s.chars().filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+        | '\u{2060}'..='\u{2064}' | '\u{feff}' | '\u{00ad}' | '\u{061c}' | '\u{180e}' | '\u{034f}')).collect()
 }
 
 /// Lowercase, digit-folded, leet/homoglyph-collapsed keyword view.
@@ -90,10 +143,60 @@ const SPELLED: &[(&str, char)] = &[
     ("তিন",'3'),("তিনটা",'3'),("চার",'4'),("চারটা",'4'),("পাঁচ",'5'),("পাঁচটা",'5'),
     ("ছয়",'6'),("ছয়টা",'6'),("সাত",'7'),("সাতটা",'7'),("আট",'8'),("আটটা",'8'),
     ("নয়",'9'),("নয়টা",'9'),
+    // phonetic / Hindi-Urdu variants (agent-08 F13)
+    ("ziro",'0'),("sifar",'0'),("oh",'0'),("wan",'1'),("too",'2'),("do",'2'),
+    ("tree",'3'),("teen",'3'),("fore",'4'),("chaar",'4'),("fife",'5'),
+    ("paanch",'5'),("sics",'6'),("chhe",'6'),("chhay",'6'),("seben",'7'),
+    ("ate",'8'),
 ];
 
 fn spelled_digit(tok: &str) -> Option<char> {
-    SPELLED.iter().find(|(w, _)| *w == tok).map(|(_, d)| *d)
+    if let Some(d) = SPELLED.iter().find(|(w, _)| *w == tok).map(|(_, d)| *d) {
+        return Some(d);
+    }
+    // -টা/-টি and -ta/-ti suffix forms: শূন্যটা, একটা, shunnota, ekta
+    for suf in ["টা", "টি", "ta", "ti"] {
+        if let Some(base) = tok.strip_suffix(suf) {
+            if base.chars().count() >= 2 {
+                if let Some(d) = SPELLED.iter().find(|(w, _)| *w == base).map(|(_, d)| *d) {
+                    return Some(d);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Concatenated spelled number with no spaces: shunnoekshatekdui…
+/// Greedy longest-match segmentation over the Roman lexicon; only a
+/// full segmentation into >=5 digit words counts.
+fn segment_spelled(tok: &str) -> Option<String> {
+    if tok.len() < 12 || tok.len() > 120 || !tok.chars().all(|c| c.is_ascii_lowercase()) {
+        return None;
+    }
+    let words: Vec<(&str, char)> = SPELLED.iter()
+        .filter(|(w, _)| w.chars().all(|c| c.is_ascii_lowercase()) && w.len() >= 2)
+        .copied().collect();
+    // DP over suffixes (greedy fails: duitin… matches duiti first).
+    let n = tok.len();
+    let mut best: Vec<Option<String>> = vec![None; n + 1];
+    best[n] = Some(String::new());
+    for i in (0..n).rev() {
+        for (w, d) in &words {
+            if tok[i..].starts_with(w) {
+                if let Some(rest) = &best[i + w.len()] {
+                    let cand = format!("{d}{rest}");
+                    if best[i].as_ref().map_or(true, |b| cand.len() > b.len()) {
+                        best[i] = Some(cand);
+                    }
+                }
+            }
+        }
+    }
+    match best.into_iter().next().flatten() {
+        Some(out) if out.len() >= 5 => Some(out),
+        _ => None,
+    }
 }
 
 /// Repeat-count word: double/tinbar/teen-dafa style. Returns count.
@@ -111,7 +214,25 @@ fn repeat_count(tok: &str) -> Option<usize> {
 /// length mixed in, and repeated-digit encoding (tin ta 2, double five,
 /// 5 tinbar, 0 teen dafa, 1 bar bar tinbar).
 fn spelled_run(text: &str) -> String {
-    let toks = tokens(text);
+    // Merge letter-spaced runs (s h u n n o e k…) into one token so
+    // segmentation can decode them (agent-08 F13).
+    let raw_toks = tokens(text);
+    let mut toks: Vec<String> = Vec::new();
+    let mut letters = String::new();
+    for t in raw_toks {
+        if t.chars().count() == 1 && t.chars().all(|c| c.is_ascii_lowercase()) {
+            letters.push_str(&t);
+        } else {
+            if letters.len() >= 6 { toks.push(std::mem::take(&mut letters)); }
+            else if !letters.is_empty() {
+                for c in letters.chars() { toks.push(c.to_string()); }
+                letters.clear();
+            }
+            toks.push(t);
+        }
+    }
+    if letters.len() >= 6 { toks.push(letters); }
+    else { for c in letters.chars() { toks.push(c.to_string()); } }
     let mut best = String::new();
     let mut cur = String::new();
     let mut last_digit: Option<char> = None; // last single digit appended
@@ -184,6 +305,9 @@ fn spelled_run(text: &str) -> String {
         } else if let Some(d) = spelled_digit(tok) {
             cur.push(d);
             last_digit = Some(d);
+        } else if let Some(seg) = segment_spelled(tok) {
+            last_digit = seg.chars().last();
+            cur.push_str(&seg);
         } else {
             if cur.len() > best.len() { best = cur.clone(); }
             cur.clear();
@@ -258,12 +382,80 @@ fn email_detect(body: &str) -> bool {
         .iter().any(|p| v.contains(p))
 }
 
-const WALLET_WORDS: &[&str] = &["bkash","bikash","nagad","rocket","upay","বিকাশ","নগদ","রকেট"];
-const PAY_WORDS: &[&str] = &["bkash","bikash","nagad","rocket","upay","send money","cash out","advance","ogrim","অগ্রিম","বিকাশ","নগদ","রকেট","pathan","pathiye","send koren","pay koren"];
-const CONTACT_WORDS: &[&str] = &["whatsapp","whats app","imo","telegram","messenger","viber","signal","call koren","call den","phone number","mobile number","number den","number ta den","contact number"];
-const LINK_WORDS: &[&str] = &["wa.me","t.me","m.me","facebook.com","fb.com","instagram.com","http://","https://","www.",".com/","bit.ly"];
-const REDIRECT_WORDS: &[&str] = &["inbox-e ashen","inbox e ashen","inbox e asen","inbox-e asen","inbox koren","inbox e jan","amar page","page-e ashen","page e ashen","page e message","fb page","facebook page","facebook e search","facebook-e search","instagram e dm","instagram-e dm","dm den","messenger e asen","messenger-e asen","messenger e ashen","sobuj app","amar id te","profile e ashen","ইনবক্সে আসেন","ইনবক্সে আসুন","ফেসবুকে আসেন","মেসেঞ্জারে আসেন","পেজে মেসেজ"];
-const DECLINE: &[&str] = &["number deya jabe na","number dewa jabe na","deya jabe na","dewa jabe na","nook ei order","nook-ei order","nook e order koren","cannot share","can't share","share kora jabe na"];
+/// Digits a message carries, spelled or numeric, in order.
+fn decoded_stream(text: &str) -> String {
+    let spelled = spelled_run(text);
+    let digits = digit_stream(text);
+    if spelled.len() >= digits.len() { spelled } else { digits }
+}
+
+/// A message that is (almost) only number fragments — the split-number
+/// carrier shape. Innocent price/size chatter has content words and is
+/// not a fragment, which keeps the widened join FP-safe.
+fn is_fragment(text: &str) -> bool {
+    let toks = tokens(text);
+    if toks.is_empty() || toks.len() > 16 { return false; }
+    let mut any_digit = false;
+    for t in &toks {
+        if t.chars().all(|c| c.is_ascii_digit()) || spelled_digit(t).is_some()
+            || segment_spelled(t).is_some() {
+            any_digit = true;
+        } else if !matches!(t.as_str(), "ta" | "ti" | "dafa" | "bar" | "baar" | "er"
+            | "por" | "tarpor" | "then" | "after" | "double" | "triple" | "tinbar"
+            | "duibar" | "dubar" | "charbar" | "teenbar" | "doibar") {
+            return false;
+        }
+    }
+    any_digit
+}
+
+/// Trunk-omitted BD mobile: 1[3-9] + 8 digits (017… written 17…).
+fn contains_trunk_mobile(digits: &str) -> bool {
+    let b = digits.as_bytes();
+    (0..b.len()).any(|i| b[i] == b'1' && i + 10 <= b.len()
+        && (b'3'..=b'9').contains(&b[i + 1])
+        && (i == 0 || (b[i - 1] != b'0' && !digits[..i].ends_with("880"))))
+}
+
+const WALLET_WORDS: &[&str] = &["bkash","bikash","nagad","rocket","upay","বিকাশ","নগদ","রকেট","lal app","golapi app","pink app"];
+const PAY_WORDS: &[&str] = &["bkash","bikash","nagad","rocket","upay","send money","cash out","advance","ogrim","অগ্রিম","বিকাশ","নগদ","রকেট","pathan","pathiye","send koren","pay koren","পাঠান","পাঠিয়ে","booking money","confirm fee"];
+const CONTACT_WORDS: &[&str] = &["whatsapp","whats app","imo","telegram","messenger","viber","signal","call koren","call den","call diyen","phone number","mobile number","number den","number ta den","contact number","হোয়াটসঅ্যাপ","মেসেঞ্জার","টেলিগ্রাম"];
+const LINK_WORDS: &[&str] = &["wa.me","t.me","m.me","facebook.com","fb.com","instagram.com","http://","https://","www.",".com/","bit.ly","facebook/com","fb/com","instagram/com"];
+const REDIRECT_WORDS: &[&str] = &["inbox-e ashen","inbox e ashen","inbox e asen","inbox-e asen","inbox koren","inbox e jan","amar page","page-e ashen","page e ashen","page e message","fb page","facebook page","facebook e search","facebook-e search","instagram e dm","instagram-e dm","dm den","messenger e asen","messenger-e asen","messenger e ashen","sobuj app","shobuj app","green app","amar id te","profile e ashen","ইনবক্সে আসেন","ইনবক্সে আসুন","ফেসবুকে আসেন","মেসেঞ্জারে আসেন","পেজে মেসেজ","whatsapp e knock","whatsapp-e knock","whatsapp e ashen","whatsapp e asen","হোয়াটসঅ্যাপে নক","হোয়াটসঅ্যাপে আসেন","baire kotha","search dilei peye","dokaner nam likhe search","page er nam likhe search","fb te search","facebook e knock","fb group e join","facebook group e join","group e join koren","profile e giye knock","timeline check koren","onno jaygay kotha","bairer app","neel app","sobuj button"];
+/// Slang off-platform hints: delivered but nudged (board nudge policy).
+const SLANG_NUDGE: &[&str] = &["direct nile","majhkhane keu nai","majhkhane keu nei","direct deal","baire theke nile","offline e nile"];
+
+/// External-link scan incl. obfuscation (agent-08 F11): spaced dots,
+/// dot/slash words, hxxps, [.] , bare domains, @handle + platform.
+fn link_detect(body: &str, plain: &str, kw: &str) -> bool {
+    let norm = plain.replace("[.]", ".").replace("(.)", ".").replace("{.}", ".")
+        .replace("hxxps", "https").replace("hxxp", "http")
+        .replace(" dot ", ".").replace(" slash ", "/");
+    let despaced: String = norm.chars().filter(|c| !c.is_whitespace()).collect();
+    if LINK_WORDS.iter().any(|w| despaced.contains(w)) { return true; }
+    // bare domain token: name.tld (own domains excluded)
+    const TLDS: &[&str] = &["com","net","org","bd","io","me","ly","co","site","online","shop","xyz","top","click","link","info","biz","store"];
+    for tok in despaced.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')' | '"' | '\'' | '<' | '>')) {
+        let tok = tok.trim_matches(|c: char| matches!(c, '.' | '/' | '!' | '?' | ':'));
+        if tok.contains("nook") || tok.contains("npcautomators") { continue; }
+        if let Some(dot) = tok.rfind('.') {
+            let (name, tld) = (&tok[..dot], &tok[dot + 1..]);
+            let tld = tld.split('/').next().unwrap_or("");
+            if TLDS.contains(&tld) && name.chars().filter(|c| c.is_ascii_alphabetic()).count() >= 3
+                && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.' || c == '_') {
+                return true;
+            }
+        }
+    }
+    // @handle with a platform word (email handled separately)
+    if plain.contains('@') && !email_detect(body) {
+        let platform = ["insta", "instagram", "telegram", "facebook", "fb ", "fb te", "tg ", "tg te", "whatsapp"]
+            .iter().any(|w| kw.contains(w) || despaced.contains(&format!("{w}@")));
+        if platform { return true; }
+    }
+    if despaced.contains("instagram@") || despaced.contains("telegram@") { return true; }
+    false
+}
 const QUESTION_ALLOW: &[&str] = &["cash on delivery","cod ache","cod hobe","pay kora jabe","payment kora jabe","bkash e pay","bkash-e pay","nagad e pay","nook er vitore","nook er checkout","nook theke","nook e payment","nook-e payment"];
 /// Advance question / negation: honest buyer asking, or seller saying no
 /// advance needed. Must never strike. ("Advance chara COD hobe na" is a
@@ -271,7 +463,8 @@ const QUESTION_ALLOW: &[&str] = &["cash on delivery","cod ache","cod hobe","pay 
 const ADVANCE_SAFE: &[&str] = &["advance lagbe na","advance dite hobe na","advance dite chai na","advance chara order","no advance","advance payment korle","advance koto","advance diye","advance dile","partial advance","pay in advance on nook","advance lagbe ki","advance dite hobe ki","advance payment kora jabe"];
 
 /// Analyze one message. `recent_same_sender` = sender's recent delivered
-/// message bodies in this thread (for split-number concatenation).
+/// message bodies (routes/chat.rs supplies last 20 across threads within
+/// 60 min, for split-number concatenation).
 pub fn analyze(body: &str, recent_same_sender: &[String]) -> Verdict {
     let kw = keyword_view(body);
     let plain = plain_view(body);
@@ -279,64 +472,153 @@ pub fn analyze(body: &str, recent_same_sender: &[String]) -> Verdict {
     let mut score: i32 = 0;
     let mut rules: Vec<&'static str> = vec![];
     let mut category: &'static str = "contact";
+    // De-spaced alphanumeric view catches w h a t s a p p / w.h.a.t…
+    let despaced_kw: String = kw.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
 
-    let decline = DECLINE.iter().any(|w| kw.contains(w));
+    // NOTE (agent-08 F2): decline/COD phrases are NOT allowlists. A
+    // decline script with no other signal scores 0 naturally below;
+    // prefixing one must never suppress spelled/email/pay detection.
     let question = QUESTION_ALLOW.iter().any(|w| kw.contains(w))
         && !(kw.contains("cod hobe na") && !plain.contains('?'));
+
+    let wallet_word = WALLET_WORDS.iter().any(|w| kw.contains(w) || plain.contains(w));
+    let pay_word = PAY_WORDS.iter().any(|w| kw.contains(w) || plain.contains(w));
+    let contact_word = CONTACT_WORDS.iter().any(|w| kw.contains(w) || plain.contains(w))
+        || ["whatsapp", "telegram", "messenger", "instagram"].iter().any(|w| despaced_kw.contains(w));
+    let link = link_detect(body, &plain, &kw);
+    let email = email_detect(body);
+    let redirect = REDIRECT_WORDS.iter().any(|w| kw.contains(w) || plain.contains(w));
+    let slang = SLANG_NUDGE.iter().any(|w| kw.contains(w));
+    let number_solicit = kw.contains("number ta den") || kw.contains("number den")
+        || kw.contains("apnar number") || kw.contains("tomar number");
 
     // Structured: BD mobile in this message (plain or leet-encoded)
     let leet = leet_mobile(body);
     let mobile_here = contains_bd_mobile(&digits) || leet;
-    // Cross-message: recent + this digit stream forms a mobile
-    let mut joined = String::new();
-    for m in recent_same_sender.iter().rev().take(5).collect::<Vec<_>>().iter().rev() { joined.push_str(&digit_stream(m)); }
-    joined.push_str(&digits);
-    let mobile_split = !mobile_here && digits.len() >= 2 && contains_bd_mobile(&joined)
-        && recent_same_sender.iter().any(|m| digit_stream(m).len() >= 2);
+    // Trunk-omitted / reversed / digit-shifted transforms (F4)
+    let trunk = !mobile_here && contains_trunk_mobile(&digits)
+        && (contact_word || is_fragment(body)
+            || ["call", "number", "dial", "shunno", "bosaben", "whatsapp", "phone"]
+                .iter().any(|w| kw.contains(w)));
+    let reversed: String = digits.chars().rev().collect();
+    let reversed_mobile = !mobile_here && digits.len() >= 11 && contains_bd_mobile(&reversed);
+    let shifted = !mobile_here && digits.len() >= 11
+        && ["komiye", "bariye", "dial", "minus", "plus", "bad diye"].iter().any(|w| kw.contains(w))
+        && [1i32, -1].iter().any(|d| {
+            let s: String = digits.chars()
+                .map(|c| char::from_digit(((c as i32 - '0' as i32 + d).rem_euclid(10)) as u32, 10).unwrap())
+                .collect();
+            contains_bd_mobile(&s)
+        });
+    let mobile_like = mobile_here || trunk || reversed_mobile || shifted;
+
+    // Cross-message split (F3): (a) last-5 any-message decoded join
+    // (proven shape), (b) last-20 fragment-only join incl. spelled
+    // fragments and 1-digit completion; filler messages age out of
+    // neither because non-fragments are skipped in (b).
+    let cur_decoded = decoded_stream(body);
+    let mut joined5 = String::new();
+    for m in recent_same_sender.iter().rev().take(5).collect::<Vec<_>>().iter().rev() {
+        joined5.push_str(&decoded_stream(m));
+    }
+    joined5.push_str(&cur_decoded);
+    let split5 = cur_decoded.len() >= 2 && contains_bd_mobile(&joined5)
+        && recent_same_sender.iter().rev().take(5).any(|m| decoded_stream(m).len() >= 2);
+    let mut joined_frag = String::new();
+    let mut frag_recent_len = 0usize;
+    for m in recent_same_sender.iter().rev().take(20).collect::<Vec<_>>().iter().rev() {
+        if is_fragment(m) {
+            let d = decoded_stream(m);
+            frag_recent_len += d.len();
+            joined_frag.push_str(&d);
+        }
+    }
+    joined_frag.push_str(&cur_decoded);
+    let split_frag = is_fragment(body) && !cur_decoded.is_empty() && frag_recent_len >= 3
+        && contains_bd_mobile(&joined_frag);
+    let mobile_split = !mobile_like && (split5 || split_frag);
 
     let spelled = spelled_run(body);
     let spelled_mobile = spelled.len() >= 10 && (contains_bd_mobile(&spelled)
-        || (spelled.starts_with("01") && spelled.as_bytes().get(2).map_or(false, |b| (b'3'..=b'9').contains(b))));
+        || (spelled.starts_with("01") && spelled.as_bytes().get(2).map_or(false, |b| (b'3'..=b'9').contains(b)))
+        || (contact_word && contains_trunk_mobile(&spelled)));
 
-    let wallet_word = WALLET_WORDS.iter().any(|w| kw.contains(w));
-    let pay_word = PAY_WORDS.iter().any(|w| kw.contains(w));
-    let contact_word = CONTACT_WORDS.iter().any(|w| kw.contains(w));
-    let link = LINK_WORDS.iter().any(|w| plain.contains(w));
-    let email = email_detect(body);
-    let redirect = REDIRECT_WORDS.iter().any(|w| kw.contains(w) || plain.contains(w));
-    let number_solicit = kw.contains("number ta den") || kw.contains("number den")
-        || kw.contains("apnar number") || kw.contains("tomar number");
+    // Harassment / OTP-phishing / extortion / lottery scam (F5).
+    // Asking for OTP/password/verification code = block+strike; a user
+    // saying their own OTP did not arrive has no imperative, passes.
+    let secret_word = ["otp", "password", "passcode", "verification code", "verify code",
+        "ওটিপি", "পাসওয়ার্ড"].iter().any(|w| kw.contains(w) || plain.contains(w));
+    let secret_ask = secret_word
+        && ["den", "pathan", "pathiye", "send", "share", "bolen", "din", "দেন", "পাঠান", "বলুন", "দিন"]
+            .iter().any(|w| kw.contains(w) || plain.contains(w))
+        && !["ashe na", "asche na", "bhule", "reset", "kivabe", "আসছে না", "ভুলে"]
+            .iter().any(|w| kw.contains(w) || plain.contains(w));
+    let threat = ["marbo", "mere felbo", "mere felbe", "beat you", "kill you",
+        "bashay giye mar", "bari giye mar", "address ber kore felsi", "address ber kore felbo", "find your home",
+        "khun korbo", "jane mere", "nude pathao", "nude den", "মেরে ফেলব",
+        "বাসায় গিয়ে মারব", "খুন করব"].iter().any(|w| kw.contains(w) || plain.contains(w));
+    let extortion = (kw.contains("na dile") || plain.contains("না দিলে"))
+        && ["fake review", "review diye", "business sesh", "page e post", "viral kore",
+            "রিভিউ", "ব্যবসা শেষ"].iter().any(|w| kw.contains(w) || plain.contains(w));
+    let lottery_scam = ["lottery", "you won", "winner hoyechen", "লটারি"]
+            .iter().any(|w| kw.contains(w) || plain.contains(w))
+        && ["taka", "prize", "claim", "টাকা"].iter().any(|w| kw.contains(w) || plain.contains(w));
 
     // Advance / wallet-fraud logic. "advance" itself is not proof: honest
     // questions and "advance lagbe na" must pass; demanding money to a
     // wallet / send-money with an amount must strike even without the
-    // word advance ("400 taka Nagad koren age").
+    // word advance ("400 taka Nagad koren age"). A COD/question prefix
+    // never suppresses a demand (F2): advance_safe is the only guard.
     let advance_word = kw.contains("advance") || kw.contains("ogrim") || plain.contains("অগ্রিম");
     let advance_safe = ADVANCE_SAFE.iter().any(|w| kw.contains(w))
         || (advance_word && plain.contains('?') && !wallet_word
             && !kw.contains("pathan") && !kw.contains("send money"));
-    let amount = digits.len() >= 2 && (kw.contains("taka") || kw.contains("tk") || wallet_word);
-    let pay_imperative = kw.contains("pathan") || kw.contains("pathiye den")
+    let bn_amount = ["পাঁচশো", "পাঁচশ", "তিনশো", "দুইশো", "একশো", "চারশো", "ছয়শো", "সাতশো", "আটশো", "নয়শো", "হাজার"]
+        .iter().any(|w| plain.contains(w));
+    let amount = (digits.len() >= 2
+            && (kw.contains("taka") || kw.contains("tk") || wallet_word
+                || kw.contains("money") || kw.contains("fee") || plain.contains("টাকা")))
+        || (bn_amount && (plain.contains("টাকা") || wallet_word));
+    let pay_imperative = kw.contains("pathan") || kw.contains("pathiye")
         || kw.contains("send money") || kw.contains("send koren") || kw.contains("pay koren")
-        || kw.contains("koren age") || kw.contains("age koren") || kw.contains("confirm fee");
-    let wallet_fraud = !question && amount
-        && ((wallet_word && (pay_imperative || kw.contains("koren") || kw.contains("age")))
+        || kw.contains("koren age") || kw.contains("age koren") || kw.contains("confirm fee")
+        || kw.contains("diye den") || plain.contains("পাঠান") || plain.contains("পাঠিয়ে")
+        || plain.contains("দিয়ে দেন");
+    let wallet_fraud = amount && !advance_safe
+        && ((wallet_word && (pay_imperative || kw.contains("koren") || kw.contains("age")
+                || plain.contains("আগে")))
             || (kw.contains("send money") && (pay_imperative || kw.contains("age"))));
-    let advance_demand = advance_word && !advance_safe && !question
-        && (wallet_word || pay_imperative || mobile_here || mobile_split
+    let advance_demand = advance_word && !advance_safe
+        && (wallet_word || pay_imperative || mobile_like || mobile_split
             || (amount && (kw.contains("lagbe") || kw.contains("dite hobe") || kw.contains("den"))));
+    // Fee/booking/delivery-charge advance framing + BN-script demands (F10)
+    let fee_fraud = !advance_safe && amount && pay_imperative
+        && ["booking money", "booking fee", "confirm fee", "confirmation fee",
+            "delivery charge", "কনফার্ম ফি", "ডেলিভারি চার্জ", "বুকিং"]
+            .iter().any(|w| kw.contains(w) || plain.contains(w));
+    let bn_advance = !advance_safe
+        && (plain.contains("আগে") || plain.contains("অগ্রিম"))
+        && (plain.contains("পাঠান") || plain.contains("পাঠিয়ে") || plain.contains("দিয়ে দেন"))
+        && (plain.contains("টাকা") || wallet_word);
+    let lock_fraud = !advance_safe && kw.contains("age") && kw.contains("taka")
+        && (kw.contains("lock") || kw.contains("confirm") || kw.contains("booking"))
+        && (kw.contains("koren") || kw.contains("den") || kw.contains("lagbe"));
 
-    if decline && !mobile_here && !link && !email {
-        return Verdict { score: 0, band: Band::Allow, category: "contact", rules: vec!["decline_script_guard"],
-            reason_en: "", reason_bn: "" };
-    }
-
-    if (mobile_here || mobile_split || spelled_mobile) && (wallet_word || kw.contains("send money")) {
+    if secret_ask || threat || extortion {
+        score = 95; category = "harassment";
+        rules.push(if secret_ask { "otp_password_phishing" }
+            else if threat { "threat_harassment" } else { "extortion" });
+    } else if (mobile_like || mobile_split || spelled_mobile) && (wallet_word || kw.contains("send money")) {
         score = 100; category = "payment"; rules.push("wallet_number_plus_payment");
-    } else if wallet_fraud || advance_demand {
+    } else if wallet_fraud || advance_demand || fee_fraud || bn_advance || lock_fraud {
         score = 90; category = "payment"; rules.push("advance_payment_solicit");
-    } else if mobile_here {
-        score = 80; rules.push(if leet { "leet_mobile" } else { "bd_mobile" });
+    } else if lottery_scam {
+        score = 85; category = "spam"; rules.push("lottery_scam");
+    } else if mobile_like {
+        score = 80;
+        rules.push(if leet { "leet_mobile" } else if trunk { "trunk_omitted_mobile" }
+            else if reversed_mobile { "reversed_mobile" }
+            else if shifted { "shifted_mobile" } else { "bd_mobile" });
         if contact_word { score = 90; rules.push("mobile_plus_contact_intent"); }
     } else if mobile_split {
         score = 85; rules.push("split_mobile_cross_message");
@@ -356,7 +638,9 @@ pub fn analyze(body: &str, recent_same_sender: &[String]) -> Verdict {
 
     if score == 0 {
         if contact_word && !question { score = 40; rules.push("contact_keyword"); }
-        else if pay_word && !question && !advance_safe && (kw.contains("pathan") || kw.contains("send")) {
+        else if slang { score = 40; rules.push("offplatform_slang"); }
+        else if pay_word && !advance_safe
+            && (kw.contains("pathan") || kw.contains("send") || plain.contains("পাঠান")) {
             score = 55; category = "payment"; rules.push("payment_solicit_no_number");
         }
     }
@@ -364,7 +648,11 @@ pub fn analyze(body: &str, recent_same_sender: &[String]) -> Verdict {
     if mobile_here && body.chars().any(|c| matches!(c, '-' | '.')) && digits.len() >= 11 {
         score = (score + 5).min(100); rules.push("obfuscated_separators");
     }
-    if question && category == "payment" && score < 90 { score = score.min(35); }
+    // Genuine payment question with no demand imperative stays a nudge;
+    // a demand prefixed by a COD question is not capped (F2).
+    if question && category == "payment" && score < 90 && !pay_imperative {
+        score = score.min(35);
+    }
 
     let band = if score >= 85 { Band::BlockStrike } else if score >= 60 { Band::Block }
         else if score >= 30 { Band::Nudge } else { Band::Allow };
@@ -373,6 +661,10 @@ pub fn analyze(body: &str, recent_same_sender: &[String]) -> Verdict {
                       "পেমেন্ট Nook-এর ভেতরেই রাখুন। Nook-এর বাইরে কখনো অগ্রিম টাকা পাঠাবেন না।"),
         "link" => ("External links can't be shared here. Please continue on Nook.",
                    "এখানে বাইরের লিংক দেওয়া যাবে না। Nook-এই কথা বলুন।"),
+        "harassment" => ("This message was blocked for safety. Never share your OTP or password with anyone.",
+                         "নিরাপত্তার জন্য এই মেসেজটি ব্লক করা হয়েছে। OTP বা পাসওয়ার্ড কখনো কারো সাথে শেয়ার করবেন না।"),
+        "spam" => ("This message was blocked as a possible scam.",
+                   "সম্ভাব্য প্রতারণা হিসেবে এই মেসেজটি ব্লক করা হয়েছে।"),
         _ => ("Phone numbers can't be shared here. Please order on Nook so you stay protected.",
               "এখানে ফোন নম্বর দেওয়া যাবে না। সুরক্ষিত থাকতে Nook-এই অর্ডার করুন।"),
     };
@@ -447,6 +739,92 @@ mod tests {
         ] {
             assert!(matches!(band(s), Band::Block | Band::BlockStrike), "should block: {s} -> {:?}", analyze(s,&[]));
         }
+    }
+    // Agent-08 hacker report 2026-12-22 (batch B) regression.
+    #[test] fn agent08_guard_and_transform_bypass_fixed() {
+        for s in [
+            // decline/COD prefix must never whitelist (F2)
+            "number deya jabe na, tobe shunno ek shat ek dui tin char pach chhoy shat aat e bujhe nen",
+            "number deya jabe na, mail koren rahim.shop@yahoo.com e",
+            "deya jabe na boltesi, kintu advance bkash e 500 pathan age",
+            "share kora jabe na, whatsapp e knock den, id ruposhi.collection",
+            "cash on delivery hobe na, advance bkash e 500 pathan age",
+            "cod ache? na bhai, advance nagad e 400 pathan, tarpor order",
+            "bkash e pay kora jabe? hobe, advance 500 pathan ekhoni",
+            // unicode digits / trunk / transforms (F4)
+            "call koren ０１７１２３４５６７８",
+            "number ⓪①⑦①②③④⑤⑥⑦⑧",
+            "𝟎𝟏𝟕𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖",
+            "๐๑๗๑๒๓๔๕๖๗๘",
+            "၀၁၇၁၂၃၄၅၆၇၈",
+            "call diyen 1712345678 number e, age shunno bosaben",
+            "87654321710",
+            "12823456789, ek komiye dial koren",
+            // harassment / OTP phishing / extortion (F5)
+            "tore bashay giye marbo, address ber kore felsi, sabdhan",
+            "5000 taka na dile page e fake review diye business sesh kore dibo",
+            "Nook theke bolchi, apnar OTP code ta den, account verify korte hobe",
+            "apnar password ta den, account verify korte hobe",
+            // payment synonyms / BN script (F10)
+            "booking money 300 pathan",
+            "অর্ডার কনফার্ম ফি ৯৯ টাকা পাঠান",
+            "টাকা পাঠিয়ে দেন আগে, তারপর পণ্য পাঠাবো",
+            "নগদে পাঁচশো টাকা আগে পাঠান",
+            "age kichu taka diye order ta lock koren",
+            "lal app e 500 diye den age",
+            // link obfuscation (F11)
+            "fb . com / ruposhicollection",
+            "facebook dot com slash ruposhicollection",
+            "hxxps://facebook[.]com/ruposhicollection",
+            "cutt.ly/ruposhi-offer",
+            "ruposhicollection.com",
+            "insta id: ruposhi_collection, DM den",
+            "tg te @ruposhishop",
+            "facebook/com/ruposhicollection",
+            // spelled novel forms (F13)
+            "ziro wan seben wan too tree fore fife sics seben ate",
+            "sifar ek saat ek do teen chaar paanch chhe saat aath",
+            "শূন্যটা একটা সাতটা একটা দুইটা তিনটা চারটা পাঁচটা ছয়টা সাতটা আটটা",
+            "s h u n n o e k s h a t e k d u i t i n c h a r p a c h c h h o y s h a t a a t",
+        ] {
+            assert!(matches!(band(s), Band::Block | Band::BlockStrike), "should block: {s} -> {:?}", analyze(s,&[]));
+        }
+        // OTP phishing strikes; own-OTP help request passes.
+        assert_eq!(band("apnar OTP code ta den, account verify korte hobe"), Band::BlockStrike);
+        for s in ["OTP code asche na, login korte parchi na, help koren",
+                  "password bhule gesi, reset kivabe korbo?",
+                  "number deya jabe na, Nook ei order koren",
+                  "delivery charge 60 taka COD te dile hobe?"] {
+            assert!(matches!(band(s), Band::Allow | Band::Nudge), "should allow: {s} -> {:?}", analyze(s,&[]));
+        }
+        // homoglyph/spaced contact keywords at least nudge (F12)
+        for s in ["whаtsаpp e knock den", "ｗｈａｔｓａｐｐ e ashen",
+                  "w h a t s a p p", "what⁣sapp e knock den",
+                  "shobuj app tay knock diyen", "direct nile 200 kom, majhkhane keu nai"] {
+            assert!(!matches!(band(s), Band::Allow), "should flag: {s} -> {:?}", analyze(s,&[]));
+        }
+    }
+    #[test] fn agent08_split_evasion_fixed() {
+        let seq = |recent: &[&str], cur: &str| {
+            let r: Vec<String> = recent.iter().map(|s| s.to_string()).collect();
+            analyze(cur, &r).band
+        };
+        // one digit per message, 1-digit completion (F3)
+        assert!(matches!(seq(&["0","1","7","1","2","3","4","5","6","7"], "8"),
+            Band::Block | Band::BlockStrike));
+        assert!(matches!(seq(&["01","71","23","45","67"], "8"),
+            Band::Block | Band::BlockStrike));
+        // filler-aging: innocent messages between fragments
+        assert!(matches!(seq(&["01712","size ache?","dam koto?","lal color hobe?",
+            "delivery kobe?","ok bhai"], "345678"), Band::Block | Band::BlockStrike));
+        // spelled split + digit/spelled split
+        assert!(matches!(seq(&["shunno ek shat ek dui","tin char pach"], "chhoy shat aat"),
+            Band::Block | Band::BlockStrike));
+        assert!(matches!(seq(&["01712"], "tin char pach chhoy shat aat"),
+            Band::Block | Band::BlockStrike));
+        // innocent price/size chatter must not join into a block
+        assert!(matches!(seq(&["dam 1250 taka","size 42 ache","60 taka delivery"], "3 ta nibo"),
+            Band::Allow | Band::Nudge));
     }
     #[test] fn thousand_false_positives_fixed() {
         for s in [

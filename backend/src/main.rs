@@ -445,8 +445,9 @@ const ROUTE_METHODS: &[(&str, &str)] = &[
     ("/api/v1/users/me/notifications", "GET,HEAD,PATCH"),
     ("/api/v1/users/me/service-records", "GET,HEAD"),
     ("/api/v1/wishlist", "GET,HEAD,POST"),
+    ("/api/v1/wishlist/share", "POST,DELETE"),
     ("/api/v1/wishlist/:product_id", "DELETE"),
-    ("/api/v1/wishlist/shared/:user_id", "GET,HEAD"),
+    ("/api/v1/wishlist/shared/:token", "GET,HEAD"),
     ("/health", "GET,HEAD"),
     ("/health/", "GET,HEAD"),
     ("/healthz", "GET,HEAD"),
@@ -3792,6 +3793,21 @@ mod tests {
             .bind(email)
             .bind(role)
             .execute(&pool)
+            .await
+            .unwrap();
+        }
+        // Batch A: extractor re-checks admin eligibility per
+        // request; grant the override a role-patch promotion
+        // would write (env allowlist is unset in tests).
+        {
+            let mut conn = pool.acquire().await.unwrap();
+            nook_backend::auth::set_admin_override_conn(
+                &mut conn,
+                "l43-admin@nook.test",
+                "granted",
+                None,
+                Some("test"),
+            )
             .await
             .unwrap();
         }

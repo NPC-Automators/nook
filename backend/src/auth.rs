@@ -133,7 +133,18 @@ pub fn encode_token_scoped(
     scope: Option<&str>,
 ) -> Result<String, ApiError> {
     let now = Utc::now().timestamp();
-    let exp = Utc::now() + Duration::seconds(ttl_secs.unwrap_or(JWT_TTL_SECS));
+    // Batch A (hacker F1): admin-scoped tokens are capped at
+    // ADMIN_SESSION_TTL_SECS (12h) at mint, whatever TTL the
+    // caller asked for — a future caller passing None/30d can
+    // no longer recreate the 30-day super-admin token. The
+    // extractor age cap covers tokens minted before this fix.
+    let ttl = ttl_secs.unwrap_or(JWT_TTL_SECS);
+    let ttl = if scope == Some(crate::admin_otp::ADMIN_OTP_VERIFIED_SCOPE) {
+        ttl.min(crate::admin_otp::ADMIN_SESSION_TTL_SECS)
+    } else {
+        ttl
+    };
+    let exp = Utc::now() + Duration::seconds(ttl);
     let claims = Claims {
         sub: user_id.to_string(),
         email: email.to_string(),
@@ -262,6 +273,48 @@ impl FromRequestParts<AppState> for AuthUser {
                 {
                     return Err(ApiError::Unauthorized("admin otp required".into()));
                 }
+                if live_role == ROLE_ADMIN {
+                    // Batch A (hacker F1): 12h absolute admin
+                    // session from OTP verification (`iat`,
+                    // preserved across refresh). Kills pre-fix
+                    // 30-day admin tokens at 12h too.
+                    let age = Utc::now().timestamp() - claims.iat as i64;
+                    if age > crate::admin_otp::ADMIN_SESSION_TTL_SECS {
+                        return Err(ApiError::Unauthorized("admin otp required".into()));
+                    }
+                    // Allowlist removal revokes: eligibility is
+                    // re-checked on EVERY admin request, not
+                    // only at login. Granted override admits,
+                    // revoked always refuses, otherwise the
+                    // live env allowlist decides.
+                    let live_email: String = row.try_get("email")?;
+                    let allowlisted = admin_allowlist_from_env()
+                        .iter()
+                        .any(|a| a == &live_email.trim().to_lowercase());
+                    // Fast path: direct SELECT (no CREATE IF NOT
+                    // EXISTS write statements on this hot path);
+                    // a missing table means no overrides exist.
+                    let override_state: Option<String> = match sqlx::query_scalar(
+                        "SELECT state FROM admin_access_overrides WHERE email = ?",
+                    )
+                    .bind(live_email.trim().to_lowercase())
+                    .fetch_optional(&state.pool)
+                    .await
+                    {
+                        Ok(v) => v,
+                        Err(e) if e.to_string().contains("no such table") => None,
+                        Err(e) => return Err(ApiError::from(e)),
+                    };
+                    if !admin_eligible(allowlisted, override_state.as_deref()) {
+                        return Err(ApiError::Unauthorized("admin otp required".into()));
+                    }
+                    // Fresh-OTP step-up for sensitive actions.
+                    if admin_sensitive_action(parts.method.as_str(), parts.uri.path())
+                        && age > crate::admin_otp::ADMIN_SENSITIVE_FRESH_SECS
+                    {
+                        return Err(ApiError::Unauthorized("admin otp reverify required".into()));
+                    }
+                }
                 // Seller step-up (2026-12-20): buyer/main token never
                 // opens seller APIs. Seller paths need the short
                 // email-OTP seller session (or admin OTP session).
@@ -304,6 +357,187 @@ impl FromRequestParts<AppState> for AuthUser {
             None => Err(ApiError::Unauthorized("user no longer exists".into())),
         }
     }
+}
+
+/// Batch A (hacker F1, 2026-12-22): admin actions that need a
+/// FRESH OTP (verified <= ADMIN_SENSITIVE_FRESH_SECS ago), on top
+/// of the 12h admin session. `iat` is the OTP-verification time
+/// and is preserved across refresh, so freshness cannot be
+/// laundered by refreshing. Covered: settings PUT (incl. money
+/// settings), coupon create/patch/delete, payout approval
+/// (withdrawals PATCH, payout-ledger POST, affiliate-commission
+/// PATCH), seller commission rules (money), DB backup create +
+/// download, user role/suspension, store suspension, broadcast.
+/// NOT covered (left for RBAC batch, plan note below): category/
+/// brand/product/order/dispute/review/ipr/contact mutations and
+/// all admin reads except backup download — those stay on the
+/// 12h session only.
+///
+/// RBAC plan note (not built in Batch A): no admin sub-roles
+/// exist in the data model and the report scopes RBAC at 3-5d
+/// with product decisions owed (which roles: support / finance /
+/// super?). Minimal feasible step when Mahin decides: an
+/// `admin_roles(user_id, role)` table + this same extractor
+/// chokepoint checking role per path family (finance paths
+/// above = finance/super, role/suspension/settings/backup =
+/// super only), defaulting existing admins to super so nobody
+/// is locked out on deploy.
+pub fn admin_sensitive_action(method: &str, path: &str) -> bool {
+    let seg: Vec<&str> = path.split('/').filter(|x| !x.is_empty()).collect();
+    // seg: ["api","v1","admin", ...]
+    if seg.len() < 4 || seg[0] != "api" || seg[1] != "v1" || seg[2] != "admin" {
+        return false;
+    }
+    match (method, seg[3]) {
+        ("PUT", "settings") => seg.len() == 4,
+        ("POST", "coupons") => seg.len() == 4,
+        ("PATCH" | "DELETE", "coupons") => seg.len() == 5,
+        ("PATCH", "withdrawals") => seg.len() == 5,
+        ("POST", "finance") => seg.len() == 5 && seg[4] == "payout-ledger",
+        ("PATCH", "affiliate-commissions") => seg.len() == 5,
+        ("POST", "seller-commission-rules") => seg.len() == 4,
+        ("PUT" | "DELETE", "seller-commission-rules") => seg.len() == 5,
+        ("POST", "backup") => seg.len() == 4,
+        ("GET", "backup") => seg.len() == 6 && seg[4] == "download",
+        ("PATCH", "users") => seg.len() == 6 && (seg[5] == "role" || seg[5] == "suspension"),
+        ("PATCH", "stores") => seg.len() == 6 && seg[5] == "suspension",
+        ("POST", "notifications") => seg.len() == 5 && seg[4] == "broadcast",
+        _ => false,
+    }
+}
+
+/// Parse `ADMIN_GOOGLE_EMAIL` (comma-separated). Strict, same
+/// contract as the login path: unset/empty/any invalid entry =
+/// empty list (fail closed). Lives here so the extractor can
+/// re-check eligibility on every admin request (Batch A:
+/// removing an email from the env allowlist now revokes live
+/// admin sessions, not just future logins); `routes::auth`
+/// delegates to this.
+pub fn parse_admin_allowlist(raw: Option<&str>) -> Vec<String> {
+    let Some(raw) = raw else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for entry in raw.split(',') {
+        let email = entry.trim().to_lowercase();
+        if email.is_empty() {
+            continue;
+        }
+        if !crate::routes::auth::is_valid_email(&email) {
+            return Vec::new();
+        }
+        if !out.contains(&email) {
+            out.push(email);
+        }
+    }
+    out
+}
+
+/// Live env allowlist (read per admin request; the watchdog
+/// reloads .live-env on backend restart, so an allowlist edit
+/// takes effect for live sessions at the next restart).
+pub fn admin_allowlist_from_env() -> Vec<String> {
+    parse_admin_allowlist(std::env::var("ADMIN_GOOGLE_EMAIL").ok().as_deref())
+}
+
+// ---------------------------------------------------------------------------
+// Global daily mail budget (Batch A, hacker agent-02 F1)
+// ---------------------------------------------------------------------------
+//
+// Resend free quota is 100/day shared by admin OTP, seller OTP,
+// password reset and email verification, with no budget in code:
+// one seller could burn it and lock admins out (fail-closed).
+// Counter table (in-code schema, same pattern as the P1-9/11
+// tables): one row per (UTC day, kind, recipient). A send must
+// RESERVE a slot atomically (BEGIN IMMEDIATE) before sending;
+// the slot is counted on attempt, not only on success — a
+// rejected/failed attempt is exactly the quota-burn shape, and
+// counting it bounds retry loops too. Non-admin kinds stop at
+// 80/day total, reserving 20 for admin OTP; admin stops at 100.
+// Password-reset mail additionally caps at 5/day per recipient
+// (agent-02 F5 victim-spam). Fail soft: callers turn the 429
+// into their existing neutral/clear error; nothing sends.
+
+pub const MAIL_DAILY_TOTAL: i64 = 100;
+pub const MAIL_NON_ADMIN_DAILY: i64 = 80;
+pub const MAIL_RESET_PER_RECIPIENT_DAILY: i64 = 5;
+
+async fn ensure_mail_budget_schema_conn(conn: &mut sqlx::SqliteConnection) -> Result<(), ApiError> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS mail_send_budget (\
+            day TEXT NOT NULL, kind TEXT NOT NULL, \
+            recipient TEXT NOT NULL DEFAULT '', \
+            sends INTEGER NOT NULL DEFAULT 0, \
+            PRIMARY KEY (day, kind, recipient))",
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+fn secs_to_utc_midnight(now: i64) -> u64 {
+    let day = 86_400i64;
+    (day - now.rem_euclid(day)).max(1) as u64
+}
+
+/// Reserve one mail slot for `kind`
+/// ("admin"|"seller"|"reset"|"verify"|"account") to `recipient`
+/// (account's own stored email; used for the reset per-recipient
+/// cap). Err(429) when the daily budget (or reset recipient cap)
+/// is spent — caller must NOT send.
+pub async fn reserve_mail_budget(
+    pool: &sqlx::SqlitePool,
+    kind: &str,
+    recipient: Option<&str>,
+) -> Result<(), ApiError> {
+    let now = Utc::now().timestamp();
+    let day = Utc::now().format("%Y-%m-%d").to_string();
+    let recipient = recipient
+        .map(|r| r.trim().to_lowercase())
+        .unwrap_or_default();
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    ensure_mail_budget_schema_conn(&mut tx).await?;
+    let total: i64 =
+        sqlx::query_scalar("SELECT COALESCE(SUM(sends),0) FROM mail_send_budget WHERE day = ?")
+            .bind(&day)
+            .fetch_one(&mut *tx)
+            .await?;
+    let limit = if kind == "admin" {
+        MAIL_DAILY_TOTAL
+    } else {
+        MAIL_NON_ADMIN_DAILY
+    };
+    if total >= limit {
+        return Err(ApiError::TooManyRequests(
+            "daily email limit reached; try again tomorrow".into(),
+            secs_to_utc_midnight(now),
+        ));
+    }
+    if kind == "reset" && !recipient.is_empty() {
+        let per_recipient: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(sends),0) FROM mail_send_budget \
+             WHERE day = ? AND kind = 'reset' AND recipient = ?",
+        )
+        .bind(&day)
+        .bind(&recipient)
+        .fetch_one(&mut *tx)
+        .await?;
+        if per_recipient >= MAIL_RESET_PER_RECIPIENT_DAILY {
+            return Err(ApiError::TooManyRequests(
+                "daily email limit reached; try again tomorrow".into(),
+                secs_to_utc_midnight(now),
+            ));
+        }
+    }
+    sqlx::query(
+        "INSERT INTO mail_send_budget (day, kind, recipient, sends) VALUES (?, ?, ?, 1) \
+         ON CONFLICT(day, kind, recipient) DO UPDATE SET sends = sends + 1",
+    )
+    .bind(&day)
+    .bind(kind)
+    .bind(&recipient)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Require the authenticated user to have one of `roles`.

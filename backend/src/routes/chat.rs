@@ -83,6 +83,31 @@ async fn store_of_seller(state: &AppState, user_id: &str) -> Result<String> {
         .ok_or_else(|| ApiError::Forbidden("no store for this account".into()))
 }
 
+/// Seller canned text (offline auto-reply, templates) is delivered by
+/// Nook itself, so it must pass the same detection as a chat message
+/// (agent-08 F1: unchecked auto-reply was a leakage billboard).
+fn check_canned_text(text: &str, max_chars: usize, what: &str) -> Result<()> {
+    if text.chars().count() > max_chars {
+        return Err(ApiError::BadRequest(format!("{what} must be at most {max_chars} characters")));
+    }
+    let v = analyze(text, &[]);
+    if matches!(v.band, Band::Block | Band::BlockStrike) {
+        return Err(ApiError::BadRequest(format!(
+            "{what} cannot contain phone numbers, payment requests or external links. {}",
+            v.reason_en)));
+    }
+    Ok(())
+}
+
+fn collect_strings(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(t) => out.push(t.clone()),
+        Value::Array(a) => a.iter().for_each(|x| collect_strings(x, out)),
+        Value::Object(o) => o.values().for_each(|x| collect_strings(x, out)),
+        _ => {}
+    }
+}
+
 fn is_demo_name(name: &str) -> bool {
     name.contains("[DEMO") || name.contains("Not for Sale")
 }
@@ -111,6 +136,9 @@ async fn open_thread(State(state): State<AppState>, auth: AuthUser, Json(body): 
     let store = sqlx::query("SELECT id, name, owner_user_id, status FROM stores WHERE id = ?")
         .bind(&store_id).fetch_optional(&state.pool).await?
         .ok_or_else(|| ApiError::NotFound("store not found".into()))?;
+    if store.get::<String, _>("status") == "suspended" {
+        return Err(ApiError::Forbidden("this store is suspended; chat is unavailable".into()));
+    }
     if store.get::<Option<String>, _>("owner_user_id").as_deref() == Some(auth.user_id.as_str()) {
         return Err(ApiError::BadRequest("you cannot chat with your own store".into()));
     }
@@ -150,7 +178,7 @@ async fn insert_system(state: &AppState, thread_id: &str, kind: &str, body: &str
 }
 
 async fn thread_row(state: &AppState, thread_id: &str) -> Result<sqlx::sqlite::SqliteRow> {
-    sqlx::query("SELECT t.*, s.name AS store_name, s.owner_user_id AS seller_user_id \
+    sqlx::query("SELECT t.*, s.name AS store_name, s.owner_user_id AS seller_user_id, s.status AS store_status \
                  FROM chat_threads t JOIN stores s ON s.id = t.store_id WHERE t.id = ?")
         .bind(thread_id).fetch_optional(&state.pool).await?
         .ok_or_else(|| ApiError::NotFound("thread not found".into()))
@@ -265,6 +293,9 @@ async fn send_message(state: &AppState, auth: &AuthUser, thread_id: &str, body: 
         if auth.user_id != buyer { return Err(ApiError::NotFound("thread not found".into())); }
         ("buyer", seller.clone())
     };
+    if t.get::<String, _>("store_status") == "suspended" {
+        return Err(ApiError::Forbidden("this store is suspended; chat is unavailable".into()));
+    }
     if (role == "buyer" && t.get::<i64, _>("seller_blocked") == 1)
         || (role == "seller" && t.get::<i64, _>("buyer_blocked") == 1) {
         return Err(ApiError::Forbidden("this conversation is blocked".into()));
@@ -279,10 +310,14 @@ async fn send_message(state: &AppState, auth: &AuthUser, thread_id: &str, body: 
                 "moderation_state": d.get::<String,_>("moderation_state"), "duplicate": true })))));
         }
     }
-    // Recent same-sender bodies for split-number detection
-    let recent_rows = sqlx::query("SELECT body FROM chat_messages WHERE thread_id = ? AND sender_user_id = ? \
-        AND kind = 'text' ORDER BY created_at DESC LIMIT 5")
-        .bind(thread_id).bind(&auth.user_id).fetch_all(&state.pool).await?;
+    // Recent same-sender bodies for split-number detection: last 20
+    // delivered/nudged across ALL threads within 60 min (agent-08 F3:
+    // same-thread last-5 was evaded by filler-aging and cross-thread
+    // splits; blocked bodies were never seen by the recipient).
+    let recent_rows = sqlx::query("SELECT body FROM chat_messages WHERE sender_user_id = ? \
+        AND kind = 'text' AND moderation_state != 'blocked' \
+        AND created_at > datetime('now','-60 minutes') ORDER BY created_at DESC LIMIT 20")
+        .bind(&auth.user_id).fetch_all(&state.pool).await?;
     let recent: Vec<String> = recent_rows.iter().rev().map(|r| r.get::<String, _>("body")).collect();
     let verdict = analyze(text, &recent);
     let msg_id = Uuid::new_v4().to_string();
@@ -341,7 +376,7 @@ async fn send_message(state: &AppState, auth: &AuthUser, thread_id: &str, body: 
     }
     // Offline auto-reply (seller away/vacation), labelled, once per thread per day
     let mut auto_reply = false;
-    if role == "buyer" {
+    if role == "buyer" && t.get::<i64, _>("buyer_blocked") == 0 {
         let store_id: String = t.get("store_id");
         if let Some(s) = sqlx::query("SELECT availability, offline_reply_en FROM chat_seller_settings WHERE store_id = ?")
             .bind(&store_id).fetch_optional(&state.pool).await? {
@@ -349,8 +384,15 @@ async fn send_message(state: &AppState, auth: &AuthUser, thread_id: &str, body: 
                 let recent_auto: i64 = sqlx::query("SELECT COUNT(*) AS c FROM chat_messages WHERE thread_id = ? AND kind = 'system' AND body LIKE 'AUTO:%' AND created_at > datetime('now','-1 day')")
                     .bind(thread_id).fetch_one(&state.pool).await?.get("c");
                 if recent_auto == 0 {
-                    let txt = s.get::<Option<String>, _>("offline_reply_en")
+                    let stored = s.get::<Option<String>, _>("offline_reply_en")
                         .unwrap_or_else(|| "The shop is away right now and will reply soon.".into());
+                    // Re-check at send time: rows saved before detection
+                    // existed (or by any other path) must not leak.
+                    let txt = if check_canned_text(&stored, 300, "offline reply").is_ok() {
+                        stored
+                    } else {
+                        "The shop is away right now and will reply soon.".into()
+                    };
                     insert_system(state, thread_id, "system", &format!("AUTO:{txt}"), None, None).await?;
                     auto_reply = true;
                 }
@@ -396,6 +438,7 @@ async fn send_seller(State(state): State<AppState>, auth: AuthUser, Path(id): Pa
     -> Result<(StatusCode, Json<ApiResponse<Value>>)> { send_message(&state, &auth, &id, &b, true).await }
 
 async fn mark_read(state: &AppState, auth: &AuthUser, thread_id: &str, as_seller: bool) -> Result<Json<ApiResponse<Value>>> {
+    check_rate("chat_read", &auth.user_id, 120)?;
     let t = thread_row(state, thread_id).await?;
     let buyer: String = t.get("buyer_user_id");
     let seller: Option<String> = t.get("seller_user_id");
@@ -435,12 +478,18 @@ async fn unread_seller(State(state): State<AppState>, auth: AuthUser) -> Result<
 struct ReportBody { reason: String }
 async fn report_thread(State(state): State<AppState>, auth: AuthUser, Path(id): Path<String>, Json(b): Json<ReportBody>)
     -> Result<Json<ApiResponse<Value>>> {
+    check_rate("chat_report", &auth.user_id, 5)?;
     let t = thread_row(&state, &id).await?;
     let buyer: String = t.get("buyer_user_id");
     let seller: Option<String> = t.get("seller_user_id");
     let reported = if auth.user_id == buyer { seller.clone() }
         else if seller.as_deref() == Some(auth.user_id.as_str()) { Some(buyer) }
         else { return Err(ApiError::NotFound("thread not found".into())); };
+    let open: i64 = sqlx::query("SELECT COUNT(*) AS c FROM chat_reports WHERE thread_id = ? AND reporter_id = ? AND status = 'open'")
+        .bind(&id).bind(&auth.user_id).fetch_one(&state.pool).await?.get("c");
+    if open > 0 {
+        return Ok(Json(ApiResponse::new(json!({ "ok": true, "duplicate": true }))));
+    }
     sqlx::query("INSERT INTO chat_reports (id, thread_id, reporter_id, reported_id, reason) VALUES (?, ?, ?, ?, ?)")
         .bind(Uuid::new_v4().to_string()).bind(&id).bind(&auth.user_id)
         .bind(reported.unwrap_or_default()).bind(b.reason.chars().take(500).collect::<String>())
@@ -449,6 +498,7 @@ async fn report_thread(State(state): State<AppState>, auth: AuthUser, Path(id): 
 }
 
 async fn block_user(State(state): State<AppState>, auth: AuthUser, Path(id): Path<String>) -> Result<Json<ApiResponse<Value>>> {
+    check_rate("chat_block", &auth.user_id, 10)?;
     let t = thread_row(&state, &id).await?;
     let buyer: String = t.get("buyer_user_id");
     if auth.user_id == buyer {
@@ -463,6 +513,7 @@ async fn block_user(State(state): State<AppState>, auth: AuthUser, Path(id): Pat
 struct AppealBody { note: Option<String> }
 async fn appeal(State(state): State<AppState>, auth: AuthUser, Path(msg_id): Path<String>, Json(b): Json<AppealBody>)
     -> Result<Json<ApiResponse<Value>>> {
+    check_rate("chat_appeal", &auth.user_id, 5)?;
     let ev = sqlx::query("SELECT id FROM chat_moderation_events WHERE message_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 1")
         .bind(&msg_id).bind(&auth.user_id).fetch_optional(&state.pool).await?
         .ok_or_else(|| ApiError::NotFound("no moderation event for this message".into()))?;
@@ -475,6 +526,11 @@ async fn appeal(State(state): State<AppState>, auth: AuthUser, Path(msg_id): Pat
 
 /// Response-time badge: median first reply over threads with both stamps.
 async fn store_badge(State(state): State<AppState>, Path(store_id): Path<String>) -> Result<Json<ApiResponse<Value>>> {
+    let exists = sqlx::query("SELECT id FROM stores WHERE id = ?")
+        .bind(&store_id).fetch_optional(&state.pool).await?;
+    if exists.is_none() {
+        return Err(ApiError::NotFound("store not found".into()));
+    }
     let rows = sqlx::query("SELECT (julianday(first_seller_reply_at) - julianday(first_buyer_msg_at)) * 24.0 AS hrs \
         FROM chat_threads WHERE store_id = ? AND first_buyer_msg_at IS NOT NULL AND first_seller_reply_at IS NOT NULL \
         AND first_buyer_msg_at > datetime('now','-30 days')")
@@ -489,46 +545,68 @@ async fn store_badge(State(state): State<AppState>, Path(store_id): Path<String>
         (n, Some(m)) if n >= 5 && m <= 24.0 => Some("Usually replies within a day"),
         _ => None,
     };
-    Ok(Json(ApiResponse::new(json!({ "conversations": n, "median_hours": median,
+    // Bucketed median only; exact float + counts were an enumeration oracle.
+    let median_bucket = match median {
+        Some(m) if n >= 5 && m <= 1.0 => Some(1.0),
+        Some(m) if n >= 5 && m <= 6.0 => Some(6.0),
+        Some(m) if n >= 5 && m <= 24.0 => Some(24.0),
+        _ => None,
+    };
+    Ok(Json(ApiResponse::new(json!({ "conversations": if n >= 5 { n } else { 0 }, "median_hours": median_bucket,
         "label_en": label, "fast_responder": matches!((n, median), (n, Some(m)) if n >= 10 && m <= 1.0) }))))
 }
 
 // ---------- WS ticket + socket ----------
-fn mint_ticket(user_id: &str, mode: &str) -> String {
+fn mint_ticket(user_id: &str, mode: &str) -> Result<String> {
+    check_rate("chat_ws_ticket", user_id, 10)?;
     let ticket = Uuid::new_v4().to_string();
     if let Ok(mut h) = hub().lock() {
         h.tickets.retain(|_, (_, _, exp)| *exp > Instant::now());
+        let outstanding = h.tickets.values().filter(|(u, _, _)| u == user_id).count();
+        if outstanding >= 5 {
+            return Err(ApiError::TooManyRequests("too many outstanding chat tickets".into(), 60));
+        }
         h.tickets.insert(ticket.clone(), (user_id.to_string(), mode.to_string(), Instant::now() + Duration::from_secs(60)));
     }
-    ticket
+    Ok(ticket)
 }
 async fn ws_ticket_buyer(State(_s): State<AppState>, auth: AuthUser) -> Result<Json<ApiResponse<Value>>> {
-    Ok(Json(ApiResponse::new(json!({ "ticket": mint_ticket(&auth.user_id, "buyer") }))))
+    Ok(Json(ApiResponse::new(json!({ "ticket": mint_ticket(&auth.user_id, "buyer")? }))))
 }
 async fn ws_ticket_seller(State(_s): State<AppState>, auth: AuthUser) -> Result<Json<ApiResponse<Value>>> {
-    Ok(Json(ApiResponse::new(json!({ "ticket": mint_ticket(&auth.user_id, "seller") }))))
+    Ok(Json(ApiResponse::new(json!({ "ticket": mint_ticket(&auth.user_id, "seller")? }))))
 }
 
 #[derive(Deserialize)]
 struct WsQuery { ticket: String }
-async fn ws_upgrade(ws: WebSocketUpgrade, Query(q): Query<WsQuery>) -> impl IntoResponse {
+async fn ws_upgrade(State(state): State<AppState>, ws: WebSocketUpgrade, Query(q): Query<WsQuery>) -> impl IntoResponse {
     let claim = hub().lock().ok().and_then(|mut h| {
         let v = h.tickets.remove(&q.ticket)?;
         if v.2 < Instant::now() { None } else { Some((v.0, v.1)) }
     });
     match claim {
         Some((user_id, _mode)) => ws.max_message_size(16 * 1024)
-            .on_upgrade(move |socket| ws_session(socket, user_id)).into_response(),
+            .on_upgrade(move |socket| ws_session(socket, user_id, state)).into_response(),
         None => (StatusCode::UNAUTHORIZED, "invalid ticket").into_response(),
     }
 }
 
-async fn ws_session(mut socket: WebSocket, user_id: String) {
+async fn ws_session(mut socket: WebSocket, user_id: String, state: AppState) {
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     if let Ok(mut h) = hub().lock() {
-        h.sockets.entry(user_id.clone()).or_default().push(tx);
+        let list = h.sockets.entry(user_id.clone()).or_default();
+        list.retain(|t| !t.is_closed());
+        if list.len() >= 5 {
+            return; // per-user socket cap (agent-08 F7)
+        }
+        list.push(tx);
         h.presence.insert(user_id.clone(), Instant::now());
     }
+    // Typing relay guard: only to the other participant of a real
+    // thread, max 30 frames/min per socket. thread -> recipient cache.
+    let mut typing_cache: HashMap<String, Option<String>> = HashMap::new();
+    let mut typing_window = Instant::now();
+    let mut typing_count = 0u32;
     let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
     loop {
         tokio::select! {
@@ -544,8 +622,38 @@ async fn ws_session(mut socket: WebSocket, user_id: String) {
                         // typing relay only; body never trusted for content
                         if let Ok(v) = serde_json::from_str::<Value>(&t) {
                             if v["type"] == "typing" {
-                                if let Some(to) = v["to"].as_str() {
-                                    publish(to, &json!({"type":"typing","thread_id":v["thread_id"]}).to_string());
+                                if typing_window.elapsed() > Duration::from_secs(60) {
+                                    typing_window = Instant::now();
+                                    typing_count = 0;
+                                }
+                                typing_count += 1;
+                                if typing_count <= 30 {
+                                    if let Some(thread_id) = v["thread_id"].as_str() {
+                                        let recipient = match typing_cache.get(thread_id) {
+                                            Some(r) => r.clone(),
+                                            None => {
+                                                let row = sqlx::query(
+                                                    "SELECT t.buyer_user_id AS buyer, s.owner_user_id AS seller \
+                                                     FROM chat_threads t JOIN stores s ON s.id = t.store_id WHERE t.id = ?")
+                                                    .bind(thread_id).fetch_optional(&state.pool).await
+                                                    .ok().flatten();
+                                                let r = row.and_then(|row| {
+                                                    let buyer: String = row.get("buyer");
+                                                    let seller: Option<String> = row.get("seller");
+                                                    if user_id == buyer { seller }
+                                                    else if seller.as_deref() == Some(user_id.as_str()) { Some(buyer) }
+                                                    else { None }
+                                                });
+                                                if typing_cache.len() < 64 {
+                                                    typing_cache.insert(thread_id.to_string(), r.clone());
+                                                }
+                                                r
+                                            }
+                                        };
+                                        if let Some(to) = recipient {
+                                            publish(&to, &json!({"type":"typing","thread_id":thread_id}).to_string());
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -576,18 +684,36 @@ async fn get_templates(State(state): State<AppState>, auth: AuthUser) -> Result<
 #[derive(Deserialize)]
 struct TemplatesBody { templates: Value }
 async fn put_templates(State(state): State<AppState>, auth: AuthUser, Json(b): Json<TemplatesBody>) -> Result<Json<ApiResponse<Value>>> {
+    check_rate("chat_templates", &auth.user_id, 10)?;
+    let serialized = b.templates.to_string();
+    if serialized.len() > 8192 {
+        return Err(ApiError::BadRequest("templates are too large (max 8 KB)".into()));
+    }
+    let mut strings = Vec::new();
+    collect_strings(&b.templates, &mut strings);
+    if strings.len() > 40 {
+        return Err(ApiError::BadRequest("too many template fields (max 40)".into()));
+    }
+    for t in &strings {
+        check_canned_text(t, 500, "template")?;
+    }
+    // Split-across-fields leakage must not pass either.
+    check_canned_text(&strings.join(" "), 8192, "template")?;
     let store_id = store_of_seller(&state, &auth.user_id).await?;
     sqlx::query("INSERT INTO chat_seller_settings (store_id, templates_json) VALUES (?, ?) \
                  ON CONFLICT(store_id) DO UPDATE SET templates_json = excluded.templates_json, updated_at = datetime('now')")
-        .bind(&store_id).bind(b.templates.to_string()).execute(&state.pool).await?;
+        .bind(&store_id).bind(serialized).execute(&state.pool).await?;
     Ok(Json(ApiResponse::new(json!({ "ok": true }))))
 }
 #[derive(Deserialize)]
 struct AvailabilityBody { availability: String, offline_reply_en: Option<String>, offline_reply_bn: Option<String> }
 async fn put_availability(State(state): State<AppState>, auth: AuthUser, Json(b): Json<AvailabilityBody>) -> Result<Json<ApiResponse<Value>>> {
+    check_rate("chat_availability", &auth.user_id, 10)?;
     if !["open", "away", "vacation"].contains(&b.availability.as_str()) {
         return Err(ApiError::BadRequest("availability must be open|away|vacation".into()));
     }
+    if let Some(t) = &b.offline_reply_en { check_canned_text(t, 300, "offline reply")?; }
+    if let Some(t) = &b.offline_reply_bn { check_canned_text(t, 300, "offline reply")?; }
     let store_id = store_of_seller(&state, &auth.user_id).await?;
     sqlx::query("INSERT INTO chat_seller_settings (store_id, availability, offline_reply_en, offline_reply_bn) VALUES (?, ?, ?, ?) \
                  ON CONFLICT(store_id) DO UPDATE SET availability = excluded.availability, \
@@ -595,6 +721,24 @@ async fn put_availability(State(state): State<AppState>, auth: AuthUser, Json(b)
         .bind(&store_id).bind(&b.availability).bind(&b.offline_reply_en).bind(&b.offline_reply_bn)
         .execute(&state.pool).await?;
     Ok(Json(ApiResponse::new(json!({ "ok": true }))))
+}
+
+/// After a strike is overturned, recompute the restriction from the
+/// remaining active strikes (agent-08 F6: a successful appeal left
+/// the 7-day restriction in place). Admin-imposed suspension and
+/// admin-action restrictions are never touched here.
+async fn recompute_restriction(state: &AppState, user_id: &str) {
+    let row = sqlx::query("SELECT COALESCE(MAX(c),0) AS m FROM (\
+        SELECT COUNT(*) AS c FROM chat_strikes WHERE user_id = ? \
+        AND status = 'active' AND expires_at > datetime('now') GROUP BY category)")
+        .bind(user_id).fetch_optional(&state.pool).await.ok().flatten();
+    let max_active: i64 = row.map(|r| r.get("m")).unwrap_or(0);
+    if max_active < 2 {
+        let _ = sqlx::query("UPDATE chat_restrictions SET restricted_until = NULL, \
+            updated_at = datetime('now') WHERE user_id = ? AND suspended = 0 \
+            AND reason LIKE 'chat strikes:%'")
+            .bind(user_id).execute(&state.pool).await;
+    }
 }
 
 // ---------- admin ----------
@@ -637,12 +781,16 @@ async fn admin_decide(State(state): State<AppState>, auth: AuthUser, Path(id): P
     if !["uphold", "overturn"].contains(&b.decision.as_str()) {
         return Err(ApiError::BadRequest("decision must be uphold|overturn".into()));
     }
+    let ev = sqlx::query("SELECT user_id FROM chat_moderation_events WHERE id = ?")
+        .bind(&id).fetch_optional(&state.pool).await?
+        .ok_or_else(|| ApiError::NotFound("moderation event not found".into()))?;
     sqlx::query("UPDATE chat_moderation_events SET decision = ?, reviewer_id = ?, \
                  overturned_at = CASE WHEN ? = 'overturn' THEN datetime('now') ELSE overturned_at END WHERE id = ?")
         .bind(&b.decision).bind(&auth.user_id).bind(&b.decision).bind(&id).execute(&state.pool).await?;
     if b.decision == "overturn" {
         sqlx::query("UPDATE chat_strikes SET status = 'overturned' WHERE source_event_id = ?")
             .bind(&id).execute(&state.pool).await?;
+        recompute_restriction(&state, &ev.get::<String, _>("user_id")).await;
     }
     audit(&state, &auth.user_id, "chat_event_decide", &id).await;
     Ok(Json(ApiResponse::new(json!({ "ok": true }))))
@@ -652,7 +800,7 @@ async fn admin_appeal_decide(State(state): State<AppState>, auth: AuthUser, Path
     require_role(&auth, &["admin"])?;
     let status = match b.decision.as_str() { "overturn" => "overturned", "uphold" => "upheld",
         _ => return Err(ApiError::BadRequest("decision must be uphold|overturn".into())) };
-    let row = sqlx::query("SELECT event_id FROM chat_appeals WHERE id = ?").bind(&id)
+    let row = sqlx::query("SELECT event_id, user_id FROM chat_appeals WHERE id = ?").bind(&id)
         .fetch_optional(&state.pool).await?
         .ok_or_else(|| ApiError::NotFound("appeal not found".into()))?;
     sqlx::query("UPDATE chat_appeals SET status = ? WHERE id = ?").bind(status).bind(&id).execute(&state.pool).await?;
@@ -662,6 +810,7 @@ async fn admin_appeal_decide(State(state): State<AppState>, auth: AuthUser, Path
             .bind(&auth.user_id).bind(&event_id).execute(&state.pool).await?;
         sqlx::query("UPDATE chat_strikes SET status = 'overturned' WHERE source_event_id = ?")
             .bind(&event_id).execute(&state.pool).await?;
+        recompute_restriction(&state, &row.get::<String, _>("user_id")).await;
     }
     audit(&state, &auth.user_id, "chat_appeal_decide", &id).await;
     Ok(Json(ApiResponse::new(json!({ "ok": true }))))
