@@ -3066,9 +3066,11 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
   width: 100%; height: 100%; border-radius: 50%;
   object-fit: cover; display: block;
 }
-.market-account-wrap.authed .market-account > svg,
-.market-account-wrap.authed .market-account > [data-account-label],
-.market-account-wrap.authed .market-account > [data-account-text] {
+/* Only hide icon+label when the avatar is actually visible —
+   never leave an invisible trigger (Mahin 2026-12-22). */
+.market-account-wrap.authed .market-account:has(> .account-avatar:not([hidden])) > svg,
+.market-account-wrap.authed .market-account:has(> .account-avatar:not([hidden])) > [data-account-label],
+.market-account-wrap.authed .market-account:has(> .account-avatar:not([hidden])) > [data-account-text] {
   display: none !important;
 }
 /* Phone home header hides account spans; the pic must survive. */

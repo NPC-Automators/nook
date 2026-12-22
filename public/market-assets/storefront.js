@@ -372,6 +372,19 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      account_type/role fallbacks, painted from cache at first render
      so there is no flash of the wrong label. */
   const isSeller = (() => { try { return cachedIsSeller(); } catch { return false; } })();
+  /* Profile-icon fix (Mahin 2026-12-22): header repaints on every
+     commerce render, but bindStorefrontHeader is idempotent, so
+     paintAccountProfile never re-ran on the fresh markup — avatar
+     stayed hidden while .authed CSS hid icon+label = invisible
+     trigger. Paint the avatar in the markup itself. */
+  const cachedMe = loggedIn ? (() => { try { return read("seller-api-cache", {})?.me; } catch { return undefined; } })() : undefined;
+  const avatarName = typeof cachedMe?.name === "string" ? cachedMe.name.trim() : "";
+  const avatarPic = typeof cachedMe?.avatar_url === "string" ? cachedMe.avatar_url.trim() : "";
+  const avatarHTML = loggedIn
+    ? (/^(https?:\/\/|\/)/.test(avatarPic)
+        ? `<img src="${esc(avatarPic)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode('${esc(avatarName ? avatarName[0].toUpperCase() : "✓")}'))">`
+        : esc(avatarName ? avatarName[0].toUpperCase() : "✓"))
+    : "";
   /* F100-L7 W1: compare count for the account-menu entry — read from
      storage (the source of truth, same key syncCompared() derives
      from); shown only when > 0 so an empty set reads as plain
@@ -510,7 +523,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       </div>
       ${homeHeader ? `<div class="rd-lang" role="group" aria-label="Language"><button type="button" data-language="en" aria-pressed="${storeLanguage() === "en"}">EN</button><span>|</span><button type="button" data-language="bn" aria-pressed="${storeLanguage() === "bn"}">BN</button><span aria-hidden="true">◎</span></div>` : ""}
       <div class="market-account-wrap${loggedIn ? " authed" : ""}">
-        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false" aria-label="${label("Account")}">${userSvg}<span class="account-avatar" data-account-avatar hidden aria-hidden="true"></span>${homeHeader ? `<span data-account-label>${label("Account")}<small>${loggedIn ? label("Welcome back") : t("Hello, Sign in", "হ্যালো, সাইন ইন")}</small></span>` : `<span data-account-text><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
+        <button type="button" class="market-header-action market-account" data-header="account" aria-haspopup="true" aria-expanded="false" aria-label="${label("Account")}">${userSvg}<span class="account-avatar" data-account-avatar${loggedIn ? "" : " hidden"} aria-hidden="true">${avatarHTML}</span>${homeHeader ? `<span data-account-label>${label("Account")}<small>${loggedIn ? label("Welcome back") : t("Hello, Sign in", "হ্যালো, সাইন ইন")}</small></span>` : `<span data-account-text><small data-account-small>${loggedIn ? label("Welcome back") : label("Welcome")}</small><strong data-account-strong>${loggedIn ? label("My Account") : label("Sign in / Register")}</strong></span>`}</button>
         <div class="account-menu" hidden>
           <div class="account-auth">
             <button type="button" class="account-signin" data-account="sign-in">${label("Sign in")}</button>
