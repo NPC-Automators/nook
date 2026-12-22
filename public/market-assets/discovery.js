@@ -1112,7 +1112,7 @@ export function pageLinks(state, pages) {
      while the visible links stayed Latin ("1 … 16", "Next ›"). */
   return [
     state.page > 1
-      ? `<a href="${esc(urlState({ ...state, page: state.page - 1 }))}" data-result-page="${state.page - 1}">${label("‹ Previous")}</a>`
+      ? `<a href="${esc(urlState({ ...state, page: state.page - 1 }))}" data-result-page="${state.page - 1}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg> ${label("Previous")}</a>`
       : "",
     ...Array.from(
       { length: pages },
@@ -1120,7 +1120,7 @@ export function pageLinks(state, pages) {
         `<a href="${esc(urlState({ ...state, page: i + 1 }))}" data-result-page="${i + 1}" aria-current="${state.page === i + 1 ? "page" : "false"}">${t(String(i + 1), bnDigits(i + 1))}</a>`,
     ),
     state.page < pages
-      ? `<a href="${esc(urlState({ ...state, page: state.page + 1 }))}" data-result-page="${state.page + 1}">${label("Next ›")}</a>`
+      ? `<a href="${esc(urlState({ ...state, page: state.page + 1 }))}" data-result-page="${state.page + 1}">${label("Next")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>`
       : "",
   ].join("");
 }

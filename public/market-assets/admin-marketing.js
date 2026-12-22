@@ -534,8 +534,8 @@
               <td class="adm-num">${esc((a.ctr_percent ?? (a.impressions ? a.clicks * 100 / a.impressions : 0)).toFixed(2))}%</td>
               <td>${A().badge(key)} <span class="adm-muted">${esc(label)}</span></td>
               <td><div class="adm-actions">
-                <button type="button" class="adm-btn adm-btn-ghost" data-up="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up">↑</button>
-                <button type="button" class="adm-btn adm-btn-ghost" data-down="${i}" ${i === ads.length - 1 ? "disabled" : ""} aria-label="Move down">↓</button>
+                <button type="button" class="adm-btn adm-btn-ghost" data-up="${i}" ${i === 0 ? "disabled" : ""} aria-label="Move up"><svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V5M6 11l6-6 6 6"/></svg></button>
+                <button type="button" class="adm-btn adm-btn-ghost" data-down="${i}" ${i === ads.length - 1 ? "disabled" : ""} aria-label="Move down"><svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15M6 13l6 6 6-6"/></svg></button>
                 <button type="button" class="adm-btn adm-btn-ghost" data-edit="${esc(a.id)}">${esc(L("Edit", "সম্পাদনা"))}</button>
                 <button type="button" class="adm-btn ${a.status === "active" ? "adm-btn-danger" : "adm-btn-primary"}" data-toggle="${esc(a.id)}">${esc(a.status === "active" ? L("Pause", "বিরত") : L("Activate", "সক্রিয়"))}</button>
                 <button type="button" class="adm-btn adm-btn-danger" data-delete="${esc(a.id)}">${esc(L("Delete", "মুছুন"))}</button>

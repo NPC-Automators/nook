@@ -45,12 +45,36 @@ let socialAuthError = false;
    failure (401/403 or network error) drops it — never keep an
    unverified token as the stored session. */
 let fragmentTokenVerify = null;
+
+/* Login-CSRF / session-fixation guard (batch C): a fragment token
+   is accepted ONLY when this browser started an OAuth flow in
+   the last 10 minutes (marker set on the social-button/anchor
+   click, consumed on return). An attacker's own valid token in
+   a planted link has no marker and is dropped without touching
+   any existing session. */
+const OAUTH_FLOW_KEY = "nook-oauth-flow-started";
+function markOAuthFlow() {
+  try { sessionStorage.setItem(OAUTH_FLOW_KEY, String(Date.now())); } catch {}
+}
+function consumeOAuthFlow() {
+  try {
+    const started = Number(sessionStorage.getItem(OAUTH_FLOW_KEY) || 0);
+    sessionStorage.removeItem(OAUTH_FLOW_KEY);
+    return started > 0 && Date.now() - started < 10 * 60 * 1000;
+  } catch { return false; }
+}
+document.addEventListener("click", (event) => {
+  const anchor = event.target?.closest?.('a[href*="/api/v1/auth/"]');
+  if (anchor) markOAuthFlow();
+}, true);
+
 (function handleSocialReturn() {
   const hash = window.location.hash || "";
   const tokenMatch = hash.match(/[#&]auth_token=([^&]+)/);
   const errorMatch = hash.match(/[#&]auth_error=([^&]+)/);
   if (!tokenMatch && !errorMatch) return;
   try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+  if (!consumeOAuthFlow()) { socialAuthError = true; return; }
   if (!tokenMatch) { socialAuthError = true; return; }
   let token = "";
   try { token = decodeURIComponent(tokenMatch[1]); } catch {}
@@ -92,7 +116,7 @@ const ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.6V14"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/>',
   headset: '<path d="M4 13a8 8 0 0 1 16 0"/><rect x="2.5" y="13" width="4" height="7" rx="2"/><rect x="17.5" y="13" width="4" height="7" rx="2"/><path d="M20 20a3 3 0 0 1-3 2h-3"/>',
-  arrow: '<path d="M4 12h15m-6-7 7 7-7 7"/>',
+  arrow: '<path d="M4 12h15M13 6l6 6-6 6"/>',
   alert: '<path d="M12 3 2.5 20h19Z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.4" r=".6" fill="currentColor"/>',
   out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.3 2.9-5 6.5-5s6.5 1.7 6.5 5"/><path d="M16 5.2a3.5 3.5 0 0 1 0 6.1M18.5 15.4c1.8.7 3 2.2 3 4.6"/>',
@@ -402,7 +426,7 @@ function signedOutHTML() {
             <p class="af-form-error" id="afa-si-error" role="alert" hidden></p>
             <button class="af-btn afa-submit" type="submit">${icon("out")}${t("Sign In", "সাইন ইন")}</button>
             ${social}
-            <p class="afa-switch">${t("Don't have an account?", "অ্যাকাউন্ট নেই?")} <button type="button" data-afa-goto="create">${t("Join Now", "এখনই যোগ দিন")} →</button></p>
+            <p class="afa-switch">${t("Don't have an account?", "অ্যাকাউন্ট নেই?")} <button type="button" data-afa-goto="create">${t("Join Now", "এখনই যোগ দিন")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></p>
           </form>
         </div>
         <div class="afa-panel" role="tabpanel" id="afa-panel-create" aria-labelledby="afa-tab-create" hidden>
@@ -427,7 +451,7 @@ function signedOutHTML() {
             <p class="af-form-error" id="afa-cr-error" role="alert" hidden></p>
             <button class="af-btn afa-submit" type="submit">${t("Create Account", "অ্যাকাউন্ট তৈরি")}</button>
             ${social}
-            <p class="afa-switch">${t("Already have an account?", "ইতিমধ্যে অ্যাকাউন্ট আছে?")} <button type="button" data-afa-goto="signin">${t("Sign In", "সাইন ইন")} →</button></p>
+            <p class="afa-switch">${t("Already have an account?", "ইতিমধ্যে অ্যাকাউন্ট আছে?")} <button type="button" data-afa-goto="signin">${t("Sign In", "সাইন ইন")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></p>
           </form>
         </div>
       </section>
@@ -690,7 +714,7 @@ async function renderRoute() {
 
   const content = document.getElementById("af-content");
   content.innerHTML = `
-    <nav class="af-crumb" aria-label="Breadcrumb"><a href="https://nook.npcautomators.com/">${t("Home", "হোম")}</a><span aria-hidden="true">›</span><span aria-current="page">${t("Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড")}</span></nav>
+    <nav class="af-crumb" aria-label="Breadcrumb"><a href="https://nook.npcautomators.com/">${t("Home", "হোম")}</a><span aria-hidden="true"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span><span aria-current="page">${t("Affiliate Dashboard", "অ্যাফিলিয়েট ড্যাশবোর্ড")}</span></nav>
     <div class="af-head">
       <div><h2 id="af-page-title">${esc(section.title())}</h2><p id="af-page-desc">${esc(section.desc())}</p></div>
       <div class="af-head-actions" id="af-head-actions"></div>
@@ -863,7 +887,7 @@ async function renderDashboard(container, c) {
         <div class="af-kpi-sub">${esc(k.sub)}</div></div>${k.spark}</div>`).join("")}
     </div>
     ${isEmpty ? `<div class="af-banner">${icon("link")}<p>${t("No tracked activity yet. Browse products and generate your first affiliate link to start.", "এখনো কোনো ট্র্যাক করা কার্যকলাপ নেই। পণ্য দেখে আপনার প্রথম অ্যাফিলিয়েট লিংক তৈরি করে শুরু করুন।")}
-      <button class="af-view-all" data-nav="products">${t("Browse products", "পণ্য দেখুন")} →</button></p></div>` : ""}
+      <button class="af-view-all" data-nav="products">${t("Browse products", "পণ্য দেখুন")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></p></div>` : ""}
     ${extraKpis.length ? `<div class="af-kpis" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
       ${extraKpis.map((k) => `<div class="af-card af-kpi">
         <span class="af-kpi-ico">${icon(k.icon)}</span>
@@ -890,7 +914,7 @@ async function renderDashboard(container, c) {
     <div class="af-dash-low">
       <section class="af-card">
         <div class="af-card-head"><h3>${icon("box")}${t("Top Performing Products", "সেরা পারফর্মিং পণ্য")}</h3>
-          <button class="af-view-all" data-nav="products">${t("View All", "সব দেখুন")} →</button></div>
+          <button class="af-view-all" data-nav="products">${t("View All", "সব দেখুন")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></div>
         ${top.length ? top.map((p, i) => `<div class="af-rank-row">
             <span class="af-rank-n">${storeLanguage() === "bn" ? bnDigits(i + 1) : i + 1}</span>
             ${p.image ? `<img class="af-thumb" src="${esc(p.image)}" alt="" loading="lazy" onerror="this.style.display='none'">` : `<span class="af-thumb af-thumb-fallback">${icon("box")}</span>`}
@@ -902,7 +926,7 @@ async function renderDashboard(container, c) {
       </section>
       <section class="af-card">
         <div class="af-card-head"><h3>${icon("wallet")}${t("Your Earnings", "আপনার আয়")}</h3>
-          <button class="af-view-all" data-nav="earnings">${t("View Details", "বিস্তারিত দেখুন")} →</button></div>
+          <button class="af-view-all" data-nav="earnings">${t("View Details", "বিস্তারিত দেখুন")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></div>
         <div class="af-earn-total">${money(earn.total_taka ?? d?.earnings_taka)}</div>
         <div class="af-muted" style="font-size:13px">${t("Total Commission", "মোট কমিশন")}</div>
         <div class="af-earn-rows">
@@ -913,7 +937,7 @@ async function renderDashboard(container, c) {
       </section>
       <section class="af-card">
         <div class="af-card-head"><h3>${icon("clock")}${t("Recent Activity", "সাম্প্রতিক কার্যকলাপ")}</h3>
-          <button class="af-view-all" data-nav="account" data-sub="notifications">${t("View All", "সব দেখুন")} →</button></div>
+          <button class="af-view-all" data-nav="account" data-sub="notifications">${t("View All", "সব দেখুন")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button></div>
         ${activity.length ? activity.map((a) => `<div class="af-act-row"><span class="af-act-dot"></span>
             <div class="af-act-main">${esc(a.text || a.kind || "")}</div>
             <span class="af-act-time">${esc(relTime(a.created_at))}</span></div>`).join("")

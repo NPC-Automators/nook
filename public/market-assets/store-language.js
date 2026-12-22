@@ -2172,6 +2172,8 @@ const labels = {
   "Content isn’t available yet, so nothing is listed here and nothing can be created yet.": "কনটেন্ট এখনো উপলব্ধ নয়, তাই এখানে কিছু তালিকাভুক্ত হয় না এবং এখনো কিছু তৈরি করা যায় না।",
   "Continue to Seller Center": "বিক্রেতা কেন্দ্রে যান",
   "Continue →": "এগিয়ে যান →",
+  "Continue": "এগিয়ে যান",
+  "Back": "পেছনে",
   "Conversion rate": "রূপান্তরের হার",
   "Counterfeit goods, misleading photos, late shipping, and cancelling paid orders. Repeated violations can pause a store.": "নকল পণ্য, বিভ্রান্তিকর ছবি, দেরিতে শিপিং এবং পরিশোধ করা অর্ডার বাতিল। বারবার লঙ্ঘন করলে দোকান স্থগিত হতে পারে।",
   "Country cannot be changed after registration. It is saved with your store on registration.": "রেজিস্ট্রেশনের পর দেশ পরিবর্তন করা যাবে না। এটি রেজিস্ট্রেশনের সময় আপনার দোকানের সঙ্গে সংরক্ষিত হয়।",

@@ -404,11 +404,11 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   const utilityBarHTML = homeHeader ? `
     <div class="utility-bar">
       <div class="utility-left">
-        <button type="button" class="utility-item" data-header="delivery">${pinSvg}<span class="u-full">${esc(label(deliveryCity()))}, ${label("Bangladesh")}</span><span class="u-short">${esc(label(deliveryCity()))}</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
+        <button type="button" class="utility-item" data-header="delivery">${pinSvg}<span class="u-full">${esc(label(deliveryCity()))}, ${label("Bangladesh")}</span><span class="u-short">${esc(label(deliveryCity()))}</span><span class="utility-caret" aria-hidden="true"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></span></button>
         <span class="utility-div" aria-hidden="true"></span>
-        <button type="button" class="utility-item" data-header="language" aria-label="${t("Change language", "ভাষা বদলান")}">${globeSvg}<span class="u-full">${storeLanguage() === "bn" ? "বাংলা" : "English"}</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
+        <button type="button" class="utility-item" data-header="language" aria-label="${t("Change language", "ভাষা বদলান")}">${globeSvg}<span class="u-full">${storeLanguage() === "bn" ? "বাংলা" : "English"}</span><span class="utility-caret" aria-hidden="true"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></span></button>
         <span class="utility-div" aria-hidden="true"></span>
-        <button type="button" class="utility-item" data-header="language"><span>৳ BDT</span><span class="utility-caret" aria-hidden="true">⌄</span></button>
+        <button type="button" class="utility-item" data-header="language"><span>৳ BDT</span><span class="utility-caret" aria-hidden="true"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></span></button>
       </div>
       <div class="utility-right">
         <a href="${url("orders")}"><span class="u-full">${label("Track Order")}</span><span class="u-short">${t("Track", "ট্র্যাক")}</span></a>
@@ -429,7 +429,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
   const navTab = (id) => ` class="nav-tab${navActive === id ? " is-active" : ""}" data-nav-tab="${id}"${navActive === id ? ' aria-current="page"' : ""}`;
   const homeNavHTML = `
     <nav class="market-nav home-nav" aria-label="${label("Marketplace sections")}">
-      <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span><span class="nav-caret">⌄</span></button>
+      <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span><span class="nav-caret"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></span></button>
       <a class="nav-super nav-tab${navActive === "deals" ? " is-active" : ""}" data-nav-tab="deals"${navActive === "deals" ? ' aria-current="page"' : ""} href="${marketRoot("/?department=deals#catalogue")}">🔥 ${label("SuperDeals")}</a>
       <a${navTab("choice")} href="${marketRoot("/?choice=1#catalogue")}">${label("Nook Choice")} <span aria-hidden="true">✔</span></a>
       <a${navTab("fashion")} href="${marketRoot(homeUrl("fashion"))}">${label("Fashion")}</a>
@@ -557,7 +557,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
       <a class="nav-superdeals" href="${marketRoot("/?department=deals&disableNav=YES#catalogue")}" target="_blank" rel="noopener">${label("SuperDeals")}</a>
       <a href="${url("wholesale")}">${label("Nook Business")}</a>
       ${["automotive", "appliances", "women", "men", "toys", "beauty"].map((id) => `<a href="${marketRoot(homeUrl(id))}">${esc(departmentLabel(aeMenuLabel(id), departments.findIndex(([key]) => key === id)))}</a>`).join("")}
-      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret">⌄</span></button>
+      <button type="button" class="nav-more" data-header="more" aria-haspopup="true" aria-expanded="false">${label("More")} <span class="nav-caret"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></span></button>
       <a href="${url("seller")}" class="market-sell" data-seller-nav>${isSeller ? t("Seller", "সেলার") : label("Sell on Nook")}</a>
       <div class="nav-more-menu" hidden>${moreLinks.map(([text, id]) => `<a href="${marketRoot(homeUrl(id))}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`}`;
@@ -1750,7 +1750,7 @@ function buildMegaMenu(menu) {
       <ul class="mega-list">
         ${aeMenuRows.map(([id, aeName]) => `<li><button type="button" class="mega-row" data-dept="${id}" data-ae="${esc(aeName)}" aria-expanded="false">${icon(deptIcon(id))}<span class="mega-label">${esc(departmentLabel(aeName, departments.findIndex(([key]) => key === id)))}</span><span class="mega-chevron"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></span></button></li>`).join("")}
       </ul>
-      <a class="mega-all" href="${url("categories")}"><strong>${label("Browse all departments")}</strong>${icon("arrow-right")}</a>
+      <a class="mega-all" href="${url("categories")}"><strong>${label("Browse all departments")}</strong><svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
       <div class="mega-brands" style="display:none"><h4>${t("Shop by brand", "ব্র্যান্ড অনুযায়ী কিনুন")}</h4><div class="mega-brand-list"></div></div>
     </div>
     <div class="mega-flyout"></div>`;
@@ -2057,7 +2057,7 @@ function storeTabsHTML(tab, items) {
   return `<nav class="store-tabs" aria-label="${label("Store sections")}" style="display:flex;gap:2px;align-items:flex-end;border-bottom:1px solid #EAEAEA;margin-bottom:14px;">
     ${btn("home", label("Store Home"))}
     <span data-store-products-wrap style="position:relative;">
-      <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#19191F" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#19191F;cursor:pointer;">${label("Products")} <span data-store-products-caret>⌄</span></button>
+      <button type="button" data-store-tab="products" aria-haspopup="true" aria-expanded="false" style="border:0;border-bottom:2px solid ${tab === "all-items" ? "#19191F" : "transparent"};background:none;min-height:44px;padding:11px 12px;font:inherit;font-size:14px;font-weight:${tab === "all-items" ? 800 : 650};color:#19191F;cursor:pointer;">${label("Products")} <span data-store-products-caret><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></span></button>
       <span data-store-products-drop hidden style="position:absolute;left:0;top:100%;width:220px;max-height:min(70vh,560px);overflow-y:auto;background:#fff;border:1px solid #EAEAEA;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.14);z-index:50;padding:4px 0;">${productsDropdownHTML(items)}</span>
     </span>
     ${btn("blackfriday", label("Sale"), "color:#F45116;")}
@@ -2614,12 +2614,12 @@ function wireStoreHover(container) {
   if (!wrap || !drop) return;
   const open = () => {
     drop.hidden = false;
-    if (caret) caret.textContent = "^";
+    if (caret) caret.style.transform = "rotate(180deg)";
     trigger?.setAttribute("aria-expanded", "true");
   };
   const close = () => {
     drop.hidden = true;
-    if (caret) caret.textContent = "⌄";
+    if (caret) caret.style.transform = "";
     trigger?.setAttribute("aria-expanded", "false");
   };
   wrap.addEventListener("mouseenter", open);
@@ -3229,7 +3229,7 @@ function renderFlyout(menu, id) {
   flyout.innerHTML = `
     <div class="mega-flyout-head">
       <h3>${esc(departmentLabel(name, index))}</h3>
-      <a href="${marketRoot(homeUrl(id))}">${t("Shop all", "সব দেখুন")}${icon("arrow-right")}</a>
+      <a href="${marketRoot(homeUrl(id))}">${t("Shop all", "সব দেখুন")}<svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
     </div>
     <h4 class="mega-flyout-group">${t("Recommended", "প্রস্তাবিত")}</h4>
     <div class="mega-recommended">
@@ -3343,7 +3343,7 @@ function toggleMegaMenu(menu, keyboard = false) {
 
 function syncMoreCaret(trigger, open) {
   const caret = trigger.querySelector(".nav-caret");
-  if (caret) caret.textContent = open ? "^" : "⌄";
+  if (caret) caret.style.transform = open ? "rotate(180deg)" : "";
 }
 
 function openMoreMenu(container, trigger) {

@@ -56,9 +56,37 @@ const ADMIN_OTP_PENDING_KEY = "nook-admin-otp-pending";
    (401/403 or network error) drops it — never keep an unverified
    token as the stored session. */
 let fragmentTokenVerify = null;
+
+/* Login-CSRF / session-fixation guard (batch C): a fragment token
+   is accepted ONLY when this browser started an OAuth flow in
+   the last 10 minutes (marker set on the social-button/anchor
+   click, consumed on return). An attacker's own valid token in
+   a planted link has no marker and is dropped without touching
+   any existing session. */
+const OAUTH_FLOW_KEY = "nook-oauth-flow-started";
+function markOAuthFlow() {
+  try { sessionStorage.setItem(OAUTH_FLOW_KEY, String(Date.now())); } catch {}
+}
+function consumeOAuthFlow() {
+  try {
+    const started = Number(sessionStorage.getItem(OAUTH_FLOW_KEY) || 0);
+    sessionStorage.removeItem(OAUTH_FLOW_KEY);
+    return started > 0 && Date.now() - started < 10 * 60 * 1000;
+  } catch { return false; }
+}
+document.addEventListener("click", (event) => {
+  const anchor = event.target?.closest?.('a[href*="/api/v1/auth/"]');
+  if (anchor) markOAuthFlow();
+}, true);
+
 (function handleAdminSocialReturn() {
   const hash = window.location.hash || "";
   const otp = hash.match(/[#&]admin_otp_pending=([^&]+)/);
+  if ((otp || /[#&]auth_token=/.test(hash)) && !consumeOAuthFlow()) {
+    // Planted fragment: drop it, keep any existing session.
+    try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
+    return;
+  }
   if (otp) {
     // OTP challenge: this is NOT a session token. Keep it only in
     // sessionStorage for the verify call and drop any older full
@@ -358,9 +386,9 @@ function pagination({ page = 1, perPage = 20, total = 0, onPage } = {}) {
   }
   return `<nav class="adm-pagination" aria-label="${L("Pagination", "পেজিনেশন")}">
     <span class="adm-pg-info">${L(`Page ${fmtNum(page)} of ${fmtNum(pages)} · ${fmtNum(total)} result(s)`, `পৃষ্ঠা ${fmtNum(page)} / ${fmtNum(pages)} · ${fmtNum(total)}টি ফলাফল`)}</span>
-    <button type="button" data-cb="${id}" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""} aria-label="${L("Previous page", "আগের পৃষ্ঠা")}">‹</button>
+    <button type="button" data-cb="${id}" data-page="${page - 1}" ${page <= 1 ? "disabled" : ""} aria-label="${L("Previous page", "আগের পৃষ্ঠা")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
     ${btns}
-    <button type="button" data-cb="${id}" data-page="${page + 1}" ${page >= pages ? "disabled" : ""} aria-label="${L("Next page", "পরের পৃষ্ঠা")}">›</button>
+    <button type="button" data-cb="${id}" data-page="${page + 1}" ${page >= pages ? "disabled" : ""} aria-label="${L("Next page", "পরের পৃষ্ঠা")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
   </nav>`;
 }
 function pageHeader({ title, subtitle, actionsHtml } = {}) {
