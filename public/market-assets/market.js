@@ -2162,7 +2162,7 @@ async function render() {
         String(button.dataset.category === category),
       ),
     );
-  const shownRows = homeVisible ? matches.slice(0, 10) : matches;
+  const shownRows = homeVisible ? matches.slice(0, 35) : matches;
   get("product-grid").innerHTML = matches.length
     ? shownRows.map(cleanCardHTML).join("")
     : catalogEmpty
