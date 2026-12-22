@@ -2725,6 +2725,29 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
 .market-nav.home-nav .all-categories-btn { width: auto; padding: 0 14px; }
 .market-nav.home-nav :is(a, button) { padding: 12px 8px; font-size: 13px; }
 
+/* Active-tab bar (Mahin order 2026-12-22, mock approved): the current
+   tab reads bold orange with a 3px orange bar under it; the bar is a
+   single element storefront.js slides between tabs on click; hover
+   on another tab previews a lighter bar. Bar colour is the site
+   orange token --red (#F45116); active text uses --red-text
+   (#C2410C) so 13px text keeps AA contrast on white. */
+.market-nav.home-nav .nav-tab { position: relative; }
+.market-nav.home-nav .nav-tab.is-active { color: var(--red-text); font-weight: 800; }
+.market-nav.home-nav .nav-tab:not(.is-active):hover { box-shadow: inset 0 -3px 0 rgba(244, 81, 22, .35); }
+.market-nav.home-nav .nav-tab-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--red);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform .28s ease, width .28s ease, opacity .2s ease;
+}
+@media (prefers-reduced-motion: reduce) { .market-nav.home-nav .nav-tab-bar { transition: none; } }
+
 /* Tablet band (651–1024px): the reference still shows a single-row
    header at 1024px, so the two-row tablet treatment does not apply
    to the home header — same 6-track single row, explicit placement

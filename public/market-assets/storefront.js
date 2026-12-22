@@ -416,17 +416,29 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
         <a href="${url("seller")}" class="utility-seller" data-seller-cta>${icon("storefront")}<span class="u-full" data-seller-cta-full>${isSeller ? t("Seller", "সেলার") : label("Become a Seller")}</span><span class="u-short" data-seller-cta-short>${isSeller ? t("Seller", "সেলার") : t("Sell", "বিক্রি")}</span></a>
       </div>
     </div>` : "";
+  /* Active-tab bar (Mahin order 2026-12-22, mock approved): the tab
+     matching the current route gets bold orange text + a sliding
+     3px orange bar under it; hover shows a lighter preview bar
+     (storefront.css). Active derives from the URL — choice=1 is
+     Nook Choice, department=<id> the rest; plain home = no tab. */
+  const navDept = params.get("department") || "";
+  const navActive = params.get("choice") === "1" ? "choice"
+    : ["deals", "fashion", "electronics", "home-living", "beauty-health", "grocery", "sports"].includes(navDept) ? navDept
+    : navDept === "beauty" ? "beauty-health"
+    : navDept === "home" ? "home-living" : "";
+  const navTab = (id) => ` class="nav-tab${navActive === id ? " is-active" : ""}" data-nav-tab="${id}"${navActive === id ? ' aria-current="page"' : ""}`;
   const homeNavHTML = `
     <nav class="market-nav home-nav" aria-label="${label("Marketplace sections")}">
       <button type="button" class="all-categories-btn" data-header="categories" aria-haspopup="true" aria-expanded="${megaOpen}" aria-controls="mega-menu">${icon("list")}<span>${label("All Categories")}</span><span class="nav-caret">⌄</span></button>
-      <a class="nav-super" href="${marketRoot("/?department=deals#catalogue")}">🔥 ${label("SuperDeals")}</a>
-      <a href="${marketRoot("/?choice=1#catalogue")}">${label("Nook Choice")} <span aria-hidden="true">✔</span></a>
-      <a href="${marketRoot(homeUrl("fashion"))}">${label("Fashion")}</a>
-      <a href="${marketRoot(homeUrl("electronics"))}">${label("Electronics")}</a>
-      <a href="${marketRoot(homeUrl("home-living"))}">${label("Home & Living")}</a>
-      <a href="${marketRoot(homeUrl("beauty-health"))}">${label("Beauty")}</a>
-      <a href="${marketRoot(homeUrl("grocery"))}">${label("Groceries")}</a>
-      <a href="${marketRoot(homeUrl("sports"))}">${label("Sports & Fitness")}</a>
+      <a class="nav-super nav-tab${navActive === "deals" ? " is-active" : ""}" data-nav-tab="deals"${navActive === "deals" ? ' aria-current="page"' : ""} href="${marketRoot("/?department=deals#catalogue")}">🔥 ${label("SuperDeals")}</a>
+      <a${navTab("choice")} href="${marketRoot("/?choice=1#catalogue")}">${label("Nook Choice")} <span aria-hidden="true">✔</span></a>
+      <a${navTab("fashion")} href="${marketRoot(homeUrl("fashion"))}">${label("Fashion")}</a>
+      <a${navTab("electronics")} href="${marketRoot(homeUrl("electronics"))}">${label("Electronics")}</a>
+      <a${navTab("home-living")} href="${marketRoot(homeUrl("home-living"))}">${label("Home & Living")}</a>
+      <a${navTab("beauty-health")} href="${marketRoot(homeUrl("beauty-health"))}">${label("Beauty")}</a>
+      <a${navTab("grocery")} href="${marketRoot(homeUrl("grocery"))}">${label("Groceries")}</a>
+      <a${navTab("sports")} href="${marketRoot(homeUrl("sports"))}">${label("Sports & Fitness")}</a>
+      <span class="nav-tab-bar" aria-hidden="true"></span>
       <span class="nav-spacer"></span>
       <div class="nav-more-menu" hidden>${homeMoreLinks.map(([text, id]) => `<a href="${marketRoot(homeUrl(id))}">${esc(departmentLabel(text, departments.findIndex(([key]) => key === id)))}</a>`).join("")}</div>
     </nav>`;
@@ -553,6 +565,61 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
      search input on every header (re)paint — see searchPlaceholderFor. */
   applySearchPlaceholder(container.querySelector("#search"));
   renderBottomNav(count);
+  syncNavTabBar(container);
+}
+
+/* Position the sliding active-tab bar under the active home-nav tab.
+   Runs on every header paint; the bar starts transition-free so a
+   repaint never animates it in from the left edge, then transitions
+   enable so a click slides it to the next tab before navigation.
+   Re-syncs after fonts load (tab widths change) and on resize. */
+let navTabBarResizeBound = false;
+function syncNavTabBar(container) {
+  const nav = container.querySelector(".home-nav");
+  const bar = nav?.querySelector(".nav-tab-bar");
+  if (!nav || !bar) return;
+  const place = (animate) => {
+    const active = nav.querySelector(".nav-tab.is-active");
+    if (!active || !active.offsetWidth) { bar.style.opacity = "0"; return; }
+    if (!animate) bar.style.transition = "none";
+    bar.style.width = `${active.offsetWidth}px`;
+    bar.style.transform = `translateX(${active.offsetLeft}px)`;
+    bar.style.opacity = "1";
+    if (!animate) requestAnimationFrame(() => { bar.style.transition = ""; });
+  };
+  place(false);
+  /* Phones: the nav scrolls sideways and the active tab can sit
+     off-screen (Fashion at 390px) — bring it into view so the bar
+     is actually seen. Manual scrollLeft, never scrollIntoView
+     (that would also move the page vertically). */
+  const activeTab = nav.querySelector(".nav-tab.is-active");
+  if (activeTab && nav.scrollWidth > nav.clientWidth) {
+    nav.scrollLeft = Math.max(0, activeTab.offsetLeft - 16);
+  }
+  requestAnimationFrame(() => place(false));
+  document.fonts?.ready.then(() => place(false)).catch(() => {});
+  nav.addEventListener("click", (event) => {
+    const tab = event.target.closest(".nav-tab");
+    if (!tab || tab.classList.contains("is-active")) return;
+    nav.querySelectorAll(".nav-tab.is-active").forEach((el) => { el.classList.remove("is-active"); el.removeAttribute("aria-current"); });
+    tab.classList.add("is-active");
+    tab.setAttribute("aria-current", "page");
+    place(true);
+  });
+  if (!navTabBarResizeBound) {
+    navTabBarResizeBound = true;
+    addEventListener("resize", () => {
+      document.querySelectorAll(".home-nav").forEach((n) => {
+        const b = n.querySelector(".nav-tab-bar");
+        const a = n.querySelector(".nav-tab.is-active");
+        if (!b || !a || !a.offsetWidth) return;
+        b.style.transition = "none";
+        b.style.width = `${a.offsetWidth}px`;
+        b.style.transform = `translateX(${a.offsetLeft}px)`;
+        requestAnimationFrame(() => { b.style.transition = ""; });
+      });
+    });
+  }
 }
 
 /* PK-H (Top-20 #1): mobile bottom navigation — Home / Categories /
