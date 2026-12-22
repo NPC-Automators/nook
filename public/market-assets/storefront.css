@@ -1095,6 +1095,21 @@ html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main
   transform: rotate(45deg);
 }
 .account-menu[hidden] { display: none; }
+/* Hover bridge (2026-12-22): the menu sits 10px below the trigger;
+   without a bridge the pointer crosses dead space, mouse-leave fires
+   and the menu vanishes before an item can be clicked. Invisible
+   strip over the gap while the menu is open (desktop only — on
+   mobile the menu is fixed full-width and tap pins it). */
+@media (min-width: 651px) {
+  .market-account-wrap:has(> .account-menu:not([hidden]))::after {
+    content: "";
+    position: absolute;
+    top: 100%;
+    right: 0;
+    width: 290px;
+    height: 12px;
+  }
+}
 .account-menu a {
   display: flex;
   align-items: center;

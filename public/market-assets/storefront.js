@@ -1103,7 +1103,23 @@ export function bindStorefrontHeader(container, onDelivery) {
       return;
     }
     if (kind === "account") {
-      if (hoverOpened === "account" && event.detail !== 0) return;
+      /* Click pins the menu (2026-12-22 fix): a tap/click right after
+         a hover-open used to be eaten forever, so the menu stayed
+         hover-only and vanished on mouse-leave before the user could
+         reach an item. Within 350ms of the hover-open, the click
+         pins it open (click-opened: stays until outside click /
+         Escape / item click); a later click toggles it shut. */
+      const accountMenu = container.querySelector(".account-menu");
+      if (
+        accountMenu && !accountMenu.hidden &&
+        accountMenu.dataset.openedBy === "hover" &&
+        event.detail !== 0 && Date.now() - hoverOpenedAt < 350
+      ) {
+        accountMenu.dataset.openedBy = "click";
+        hoverOpened = "";
+        return;
+      }
+      hoverOpened = "";
       closeMoreMenu(container);
       toggleAccountMenu(container, trigger);
       return;
@@ -1148,6 +1164,11 @@ export function bindStorefrontHeader(container, onDelivery) {
      body-level panel (mega-menu / More menu). */
   let hoverTimer = 0;
   const later = (fn) => { clearTimeout(hoverTimer); hoverTimer = setTimeout(fn, 150); };
+  /* Account menu close delay (2026-12-22): mouse-leave used to close
+     instantly, and the 10px gap between trigger and menu meant the
+     menu died before the pointer reached it. 300ms + the CSS bridge
+     over the gap; click-pinned menus never close on mouse-leave. */
+  let accountCloseTimer = 0;
   /* Loop 8 (J2): account / More / mega hover used to hang direct
      listeners on the wrap nodes captured here — the same dead pattern
      Loop 7 (I2) fixed for app/language: this bind runs once at module
@@ -1180,8 +1201,13 @@ export function bindStorefrontHeader(container, onDelivery) {
        hover opens the menus on every paint. */
     if (event.target.closest(".market-account-wrap")) {
       clearTimeout(hoverTimer);
-      hoverOpened = "account";
-      openAccountMenu(container);
+      clearTimeout(accountCloseTimer);
+      const accountMenu = container.querySelector(".account-menu");
+      if (!accountMenu || accountMenu.hidden) {
+        hoverOpened = "account";
+        hoverOpenedAt = Date.now();
+        openAccountMenu(container, "hover");
+      }
     } else if (event.target.closest(".nav-more, .nav-more-menu")) {
       clearTimeout(hoverTimer);
       hoverOpened = "more";
@@ -1210,8 +1236,16 @@ export function bindStorefrontHeader(container, onDelivery) {
   container.addEventListener("mouseout", (event) => {
     const accountWrap = event.target.closest(".market-account-wrap");
     if (accountWrap && !accountWrap.contains(event.relatedTarget)) {
-      if (hoverOpened === "account") hoverOpened = "";
-      closeAccountMenu(container);
+      const accountMenu = container.querySelector(".account-menu");
+      /* Click-pinned menu: mouse-leave never closes it. */
+      if (accountMenu && accountMenu.dataset.openedBy !== "click") {
+        clearTimeout(accountCloseTimer);
+        accountCloseTimer = setTimeout(() => {
+          if (accountWrap.matches(":hover")) return;
+          if (hoverOpened === "account") hoverOpened = "";
+          closeAccountMenu(container);
+        }, 300);
+      }
     }
     /* More's trigger and menu are siblings, not a shared wrap: leaving
        the trigger for the menu must not close it (the 150 ms timer
@@ -3383,17 +3417,22 @@ function toggleMoreMenu(container, trigger) {
   else closeMoreMenu(container);
 }
 
-function openAccountMenu(container) {
+function openAccountMenu(container, by) {
   const menu = container.querySelector(".account-menu");
-  if (!menu || !menu.hidden) return;
-  menu.hidden = false;
+  if (!menu) return;
+  if (menu.hidden) {
+    menu.hidden = false;
+    menu.dataset.openedBy = by || "hover";
+  } else if (by === "click") {
+    menu.dataset.openedBy = "click";
+  }
   container.querySelector(".market-account")?.setAttribute("aria-expanded", "true");
 }
 
 function toggleAccountMenu(container, trigger) {
   const menu = container.querySelector(".account-menu");
   if (!menu) return;
-  if (menu.hidden) openAccountMenu(container);
+  if (menu.hidden) openAccountMenu(container, "click");
   else closeAccountMenu(container);
 }
 
@@ -3469,7 +3508,7 @@ function setLanguagePanel(container, open, anchor, by) {
 
 function closeAccountMenu(container) {
   const menu = container.querySelector(".account-menu");
-  if (menu) menu.hidden = true;
+  if (menu) { menu.hidden = true; delete menu.dataset.openedBy; }
   container
     .querySelector(".market-account")
     ?.setAttribute("aria-expanded", "false");
