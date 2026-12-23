@@ -1,6 +1,13 @@
 /* Admin chat moderation queue (2026-12-22). Loaded on admin.html;
-   renders a floating panel button. Uses the main token (admin OTP
-   session is the same nook-token after OTP verify). */
+   renders a floating panel button ONLY after the server confirms
+   this session is an admin (2026-12-23 gate fix: signed-out and
+   non-admin visitors get no button, no panel code path, and no
+   moderation API call). Hiding is not the security boundary — every
+   /api/v1/admin/chat/* endpoint enforces admin role + admin-OTP
+   scope server-side (401/403 otherwise); this gate just stops the
+   admin surface rendering for people who cannot use it. Uses the
+   main token (admin OTP session is the same nook-token after OTP
+   verify). */
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 async function api(path, opts = {}) {
   const token = localStorage.getItem("nook-token");
@@ -8,11 +15,26 @@ async function api(path, opts = {}) {
   const j = await res.json().catch(() => null);
   return { status: res.status, data: j?.data, error: j?.error };
 }
+async function verifiedAdmin() {
+  const token = localStorage.getItem("nook-token");
+  if (!token) return false; // signed out: render nothing, call nothing
+  try {
+    const res = await fetch("/api/v1/auth/me", { headers: { Authorization: `Bearer ${token}` } });
+    if (res.status !== 200) return false;
+    const j = await res.json().catch(() => null);
+    const u = j?.data || {};
+    return u.role === "admin" || (Array.isArray(u.roles) && u.roles.includes("admin"));
+  } catch { return false; }
+}
+verifiedAdmin().then((ok) => { if (ok) mountButton(); });
+
+function mountButton() {
 const btn = document.createElement("button");
 btn.textContent = "Chat moderation";
 btn.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:9000;background:#F45116;color:#fff;border:0;border-radius:999px;padding:12px 18px;font-weight:700;cursor:pointer";
 btn.onclick = async () => {
   const { status, data, error } = await api("/api/v1/admin/chat/queue");
+  if (status === 401 || status === 403) { btn.remove(); return; } // session no longer admin: surface goes away
   const panel = document.createElement("div");
   panel.style.cssText = "position:fixed;inset:24px;z-index:9001;background:#fff;border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.25);padding:20px;overflow:auto;font-family:inherit";
   if (status !== 200) {
@@ -45,3 +67,4 @@ btn.onclick = async () => {
   document.body.appendChild(panel);
 };
 document.body.appendChild(btn);
+}
