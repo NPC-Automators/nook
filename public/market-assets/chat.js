@@ -63,7 +63,17 @@ function bodyEl() { return ensurePanel().querySelector(".nk-body"); }
 function setTitle(t) { ensurePanel().querySelector(".nk-chat-head b").textContent = t; }
 
 async function openInbox() {
-  if (!getToken()) { location.hash = "#login"; alert(L("Please sign in to chat.", "চ্যাট করতে সাইন ইন করুন।")); return; }
+  if (!getToken()) {
+    setTitle(L("Messages", "মেসেজ"));
+    const el0 = bodyEl();
+    el0.innerHTML = `<div class="nk-empty"><p>${L("Please sign in to chat with sellers.", "বিক্রেতাদের সাথে চ্যাট করতে সাইন ইন করুন।")}</p><button type="button" class="nk-signin-btn" style="background:#F45116;color:#fff;border:0;border-radius:999px;padding:10px 20px;font-weight:700;cursor:pointer">${L("Sign in", "সাইন ইন")}</button></div>`;
+    el0.querySelector(".nk-signin-btn").onclick = () => {
+      closePanel();
+      const btn = document.querySelector('[data-account="sign-in"]');
+      if (btn) btn.click(); else location.href = "/login.html";
+    };
+    return;
+  }
   setTitle(L("Messages", "মেসেজ"));
   const el = bodyEl();
   el.innerHTML = `<div class="nk-empty">${L("Loading…", "লোড হচ্ছে…")}</div>`;

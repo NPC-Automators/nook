@@ -20,6 +20,13 @@ const MARKETPLACE_ORIGIN =
     ? "https://nook.npcautomators.com"
     : "";
 const marketRoot = (path = "/") => MARKETPLACE_ORIGIN + path;
+/* Round-2 board fix: Seller Log In must land on the seller portal
+   from any host (main host relied on a server redirect; a stale
+   shell could bounce to a main-domain 404). Local/dev keeps relative. */
+const sellerPortalUrl = () =>
+  typeof location !== "undefined" && location.hostname.endsWith(".npcautomators.com") && !location.hostname.startsWith("seller")
+    ? "https://seller-nook.npcautomators.com/commerce.html?view=seller"
+    : "/commerce.html?view=seller";
 
 /* Filled/empty stars by rounded rating (same helper as suite.js). */
 const stars = (rating) =>
@@ -545,7 +552,7 @@ export function storefrontHeader(container, { count = 0, home = false, departmen
             <a href="${url("account", { tab: "settings" })}"><span>${label("Settings")}</span></a>
             <a href="${url("wholesale")}"><span>${label("Nook Business")}</span></a>
             <a href="${url("seller", { tab: "ds-centre" })}"><span>${label("DS Center")}</span></a>
-            <a href="${url("seller")}"><span data-seller-link>${label(isSeller ? "Seller Center" : "Seller Log In")}</span></a>
+            <a href="${sellerPortalUrl()}" data-seller-login><span data-seller-link>${label(isSeller ? "Seller Center" : "Seller Log In")}</span></a>
           </div>
           <hr class="account-div">
           <div class="account-group">
@@ -1051,6 +1058,10 @@ export function bindStorefrontHeader(container, onDelivery) {
      delegated click listener in this same function. */
   let pickedLanguage = storeLanguage();
   container.addEventListener("click", (event) => {
+    const sellerLogin = event.target.closest("[data-seller-login]");
+    if (sellerLogin && !isLoggedIn() && new URLSearchParams(location.search).get("view") === "seller") {
+      event.preventDefault(); closeAccountMenu(container); showLogin(); return;
+    }
     const accountBtn = event.target.closest("[data-account]");
     if (accountBtn) {
       const action = accountBtn.dataset.account;

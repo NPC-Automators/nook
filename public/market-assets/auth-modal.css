@@ -559,3 +559,16 @@ dialog.auth-premium .auth-switch-btn svg { width: 16px; height: 16px; }
      shows the state; the ring stays visible, just static). */
   .auth-spinner { animation: none; }
 }
+
+/* Round-2 board fix (948px): compact tablet rules started at 860px,
+   so 861–1024px kept desktop padding and justify-content:center +
+   overflow clipped the register title top unreachable. */
+@media (max-width: 1024px) {
+  .auth-brand { padding: 28px; }
+  .auth-brand-heading { font-size: 34px; margin-top: 28px; }
+  .auth-form-col { padding: 28px 32px; gap: 8px; justify-content: flex-start; }
+  .auth-form-title { font-size: 27px; }
+  dialog.auth-premium .suite-form { gap: 8px; }
+  dialog.auth-premium .suite-form input:not([type="hidden"]) { height: 52px; min-height: 52px; }
+  dialog.auth-premium .suite-form .auth-submit { height: 54px; min-height: 54px; }
+}

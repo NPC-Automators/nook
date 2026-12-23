@@ -3094,3 +3094,15 @@ body:has(#sale-hero:not([hidden])) #department-tiles[hidden]:empty { display: bl
     display: inline-flex;
   }
 }
+
+/* Round-2 board fix (948px header): single-row tablet home header
+   squeezed search input to ~48px. Drop the in-search delivery pill
+   and department select in the tablet band, trim action labels. */
+@media (min-width: 651px) and (max-width: 1024px) {
+  body.rd-home .home-header-main .search-deliver,
+  .home-header-main #search-department { display: none !important; }
+  .home-header-main .market-orders-rd small,
+  .home-header-main .market-wishlist > span:not(.glyph) { display: none; }
+  .home-header-main .market-search { min-width: 0; }
+  .home-header-main #search { min-width: 0; flex: 1 1 auto; }
+}
