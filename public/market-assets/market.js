@@ -1964,9 +1964,21 @@ async function render() {
     if (earlyLines?.[0]) earlyLines[0].textContent = pageTitleText();
     if (earlyLines?.[1]) earlyLines[1].textContent = "";
   }
+  /* Home grid: 10 rows (Mahin, 2026-12-23). Columns follow
+     home-redesign.css breakpoints — 7 desktop / 5 tablet / 2 phone —
+     so the fetch asks for exactly columns x 10 and every width
+     lands on 10 full rows. Browse/search keeps the standard page. */
+  const isHomeView = !(state.query || state.category !== "all" || state.order !== "featured" ||
+    state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
+    state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk) &&
+    new URLSearchParams(location.search).get("view") !== "coupons";
+  const homeColumns = window.innerWidth <= 760 ? 2 : window.innerWidth <= 1100 ? 5 : 7;
+  const homeCount = homeColumns * 10;
   let fetched;
   try {
-    fetched = await findResultsRemote(state, storeFor, { choiceOnly, dealDept });
+    fetched = await findResultsRemote(state, storeFor, {
+      choiceOnly, dealDept, pageSize: isHomeView ? homeCount : 0,
+    });
   } catch {
     /* Fetch failed: never leave the skeletons up as if still loading. */
     if (seq !== renderSeq) return;
@@ -2162,7 +2174,7 @@ async function render() {
         String(button.dataset.category === category),
       ),
     );
-  const shownRows = homeVisible ? matches.slice(0, 35) : matches;
+  const shownRows = homeVisible ? matches.slice(0, homeCount) : matches;
   get("product-grid").innerHTML = matches.length
     ? shownRows.map(cleanCardHTML).join("")
     : catalogEmpty

@@ -1175,8 +1175,11 @@ const apiSortFor = (order) =>
 export async function findResultsRemote(
   state,
   sellerOf,
-  { choiceOnly = false, freeShipping = false, dealDept = "all" } = {},
+  { choiceOnly = false, freeShipping = false, dealDept = "all", pageSize = 0 } = {},
 ) {
+  /* Home grid asks for 10 rows (columns x 10, set by market.js);
+     every other view keeps the standard page size. */
+  const perPage = pageSize > 0 ? pageSize : size;
   const choice = choiceOnly || state.choice;
   const freeShip = freeShipping || state.freeship;
   /* FE-1 (fixed by backend B1, Loop 1): a sub filter used to need the
@@ -1252,7 +1255,7 @@ export async function findResultsRemote(
     ...(state.stock ? { in_stock: "true" } : {}),
     sort: apiSortFor(state.order),
     page: state.page,
-    per_page: size,
+    per_page: perPage,
   };
   for (const [code, values] of Object.entries(state.attrs ?? {}))
     for (const v of values) query[`attr_${code}`] = v;
