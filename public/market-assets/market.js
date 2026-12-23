@@ -1584,10 +1584,69 @@ function startFeed(pages) {
    The button stays until the last page lands (loadMoreFeed re-shows
    it after a manual page when more pages remain). */
 get("more-load").addEventListener("click", () => {
+  if (homeSeeMore.active) { void loadHomeSeeMore(); return; }
   feedCapped = false;
   hideMoreLoad();
   loadMoreFeed(true);
 });
+/* Home "See more" (Mahin, 2026-12-23): below the product grid,
+   above the footer. Each click appends the next 10 rows (batch =
+   current-width columns x 10, same math as the first home fetch);
+   the button stays under the new rows until the catalogue is
+   exhausted, then hides. Search/browse keeps its feed above. */
+const homeSeeMore = { active: false, total: 0, loading: false };
+function homeBatchCount() {
+  const cols = window.innerWidth <= 760 ? 2 : window.innerWidth <= 1100 ? 5 : 7;
+  return cols * 10;
+}
+function syncHomeSeeMore() {
+  const btn = get("more-load");
+  const shown = get("product-grid").querySelectorAll(".product-card").length;
+  const hasMore = homeSeeMore.active && shown < homeSeeMore.total;
+  btn.hidden = !hasMore;
+  btn.disabled = homeSeeMore.loading;
+  btn.setAttribute("aria-busy", String(homeSeeMore.loading));
+  btn.textContent = homeSeeMore.loading ? local("Loading more…") : local("See more");
+}
+async function loadHomeSeeMore() {
+  if (!homeSeeMore.active || homeSeeMore.loading) return;
+  const grid = get("product-grid");
+  const shownCards = grid.querySelectorAll(".product-card");
+  if (shownCards.length >= homeSeeMore.total) { syncHomeSeeMore(); return; }
+  homeSeeMore.loading = true;
+  syncHomeSeeMore();
+  try {
+    const batch = homeBatchCount();
+    const shownIds = new Set([...grid.querySelectorAll(".product-card [data-product]")].map((el) => el.dataset.product));
+    const collected = [];
+    /* Page/per_page only (no offset API): start at the page holding
+       the first unseen row and dedupe by id, so a resize between
+       clicks (batch size changed) neither duplicates nor skips. */
+    let page = Math.floor(shownCards.length / batch) + 1;
+    for (let guard = 0; guard < 10 && collected.length < batch; guard += 1) {
+      const res = await findResultsRemote({ ...state, page }, storeFor, { choiceOnly, dealDept, pageSize: batch });
+      if (res?.ok === false || !res.rows.length) break;
+      homeSeeMore.total = res.total;
+      for (const row of res.rows) {
+        if (collected.length >= batch) break;
+        if (!shownIds.has(row.id)) { shownIds.add(row.id); collected.push(row); }
+      }
+      if (res.start + res.rows.length >= res.total) break;
+      page += 1;
+    }
+    if (collected.length) {
+      grid.insertAdjacentHTML("beforeend", collected.map(cleanCardHTML).join(""));
+      markSaved();
+      const shown = grid.querySelectorAll(".product-card").length;
+      get("result-count").textContent = t(`1–${shown} of ${homeSeeMore.total} results`, `${displayNumber(homeSeeMore.total)}টি ফলাফলের মধ্যে ১–${displayNumber(shown)}`);
+    }
+  } catch {
+    /* Keep the button for a retry; nothing was appended. */
+  } finally {
+    homeSeeMore.loading = false;
+    syncHomeSeeMore();
+  }
+}
 let renderSeq = 0;
 function showCatalogError(grid, restoreRetryFocus = false) {
   grid.innerHTML = `<div class="empty" role="alert"><p>${t("Couldn't load products. Check your connection and try again.", "পণ্য লোড করা যায়নি। আপনার সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।")}</p><button type="button" class="text-button" data-retry-products>${t("Try again", "আবার চেষ্টা করুন")}</button></div>`;
@@ -1923,6 +1982,8 @@ async function render() {
      duplicates ("1–6 of 3 results"). Reset the feed FIRST, before
      any await, so no stale observer can fire mid-render. */
   stopFeed();
+  homeSeeMore.active = false;
+  homeSeeMore.loading = false;
   feedPage = 1;
   feedPages = 1;
   const restoreRetryFocus = document.activeElement?.matches("[data-retry-products]") ?? false;
@@ -2182,7 +2243,12 @@ async function render() {
       : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
   get("product-grid").removeAttribute("aria-busy");
   markSaved();
-  if (homeVisible || isCouponsView || !matches.length) stopFeed();
+  if (homeVisible && matches.length) {
+    stopFeed();
+    homeSeeMore.active = true;
+    homeSeeMore.total = total;
+    syncHomeSeeMore();
+  } else if (isCouponsView || !matches.length) stopFeed();
   else startFeed(pages);
   /* Council Loop 5 (SFE1, E1-P2-1): reserve the next feed page NOW,
      at first paint — the footer is still below the fold here, so the
