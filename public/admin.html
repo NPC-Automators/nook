@@ -7,16 +7,6 @@
     <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/favicon.ico" />
     <title>Admin Dashboard — Nook</title>
-    <!-- Same token/font source as commerce.html + affiliate.html:
-         market.css owns the palette (--red #F45116, --ink, --muted,
-         --line …) and the Plus Jakarta Sans @font-face. admin.css
-         only adds the admin shell + shared admin components.
-         Module views (admin-catalog.js, admin-orders.js,
-         admin-affiliate.js, admin-finance.js, admin-marketing.js,
-         admin-support.js) are dynamic-imported by admin.js AFTER the
-         window.NookAdmin registry exists, so a missing module file
-         degrades to an honest "module unavailable" state instead of
-         breaking the shell. -->
     <link rel="stylesheet" href="/market-assets/market.css" />
     <link rel="stylesheet" href="/market-assets/admin.css" />
     <script type="module" src="/market-assets/admin.js"></script>

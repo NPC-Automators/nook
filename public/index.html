@@ -3,17 +3,6 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <!-- Council Loop 28 FE-1 (E5 P2-1) + Loop 29 FE-1 (E5-29-1): home
-         head now matches the legal/commerce block — description/
-         canonical/hreflang/og/twitter, og:site_name + og:locale/
-         alternate, Organization/WebSite JSON-LD, and the head script
-         below absolutizes every URL allowlist-aware, honours
-         ?lang=en|bn (persist + strip, so each hreflang alternate
-         really renders in its language) and swaps BN meta pre-paint,
-         mirroring privacy.html. Description/JSON-LD are static so
-         non-JS crawlers/scrapers see them. Canonical "/" also covers
-         /?q=… search views (they canonicalise to home, like the
-         suite search view). -->
     <meta
       name="description"
       content="Browse Nook Market's catalogue and daily deals."
@@ -26,15 +15,6 @@
     <meta property="og:locale:alternate" content="bn_BD" />
     <meta property="og:url" content="/" />
     <meta property="og:image" content="/favicon.ico" />
-    <!-- Loop 41 FE-1 r2 (FE-4 handoff): og:image:alt + static
-         twitter:title/description (= og values, home). Server
-         rewrites og:image -> og-image.png + card type but injects
-         none of these three (curl-verified), so no duplicates.
-         Dept views are this same file with server-rewritten og;
-         the head script mirrors og -> twitter pre-paint so the
-         rendered dept/BN values track og (non-JS dept scrapers
-         still see the home twitter values — server mirror is the
-         FE-4 server handoff). -->
     <meta property="og:image:alt" content="Nook Market logo" />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Nook Market — Daily deals and everyday finds" />
@@ -44,11 +24,6 @@
     <link rel="alternate" hreflang="en" href="/?lang=en" />
     <link rel="alternate" hreflang="bn" href="/?lang=bn" />
     <link rel="alternate" hreflang="x-default" href="/" />
-    <!-- Loop 29 FE-1: Organization/WebSite structured data, same graph
-         as the legal/commerce pages (truthful fields only; logo is the
-         existing brand favicon). Static URLs name the canonical public
-         origin; the head script rewrites them to the allowlisted
-         serving origin (loopback in dev). -->
     <script type="application/ld+json">
     {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
     </script>
@@ -140,10 +115,6 @@
       type="font/woff2"
       crossorigin
     />
-    <!-- Loop 24 FE-1: Bricolage is the logo/heading face; preloading it
-         beside Jakarta avoids the fallback→Bricolage swap repainting
-         the header (the logo track width is also reserved in
-         storefront.css, so geometry holds even if this lands late). -->
     <link
       rel="preload"
       href="/market-assets/bricolage-grotesque.woff2"
@@ -156,10 +127,6 @@
     <link rel="stylesheet" href="/market-assets/storefront.css" />
     <link rel="stylesheet" href="/market-assets/auth-modal.css" />
     <link rel="stylesheet" href="/market-assets/home-redesign.css" />
-    <!-- Loop 41 FE-1 r2 (FE-4 handoff): favicon unified on
-         /favicon.ico (file exists now; was inline data-SVG from
-         the D1 console port) + apple-touch-icon, matching
-         commerce/legal/404//w/. Dept views serve this same head. -->
     <link rel="icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -193,16 +160,11 @@
     <header id="suite-header"></header>
     <div class="workspace" id="workspace">
       <main id="main" tabindex="-1">
-        <!-- Homepage rebuild (2026-12-06): hero + welcome rail, Today's
-             Deals (one 6-card row), Shop by Category (4 peach cards),
-             More to love (5-col grid, 3-group filters). The old black
-             hero, SuperBuyer banner, floating rail, left tab and
-             free-shipping strips are gone — the reference has none. -->
         <div class="rd-hero" id="hero-row">
           <section class="rd-hero-main rd-slider" id="rd-slider" aria-label="Where Bangladesh Trades" aria-roledescription="carousel">
            <div class="rd-track" id="rd-track">
             <div class="rd-slide is-active">
-              <img class="rd-hero-img" src="/market-assets/home-redesign/hero.webp" alt="" fetchpriority="high">
+              <img class="rd-hero-img" src="/market-assets/home-redesign/hero.webp" alt="Products from Bangladeshi sellers on Nook" fetchpriority="high">
               <div class="rd-hero-copy">
                 <span class="rd-chip">🇧🇩 <span data-i18n="Bangladesh's Trusted Marketplace">Bangladesh's Trusted Marketplace</span></span>
                 <h1 id="page-title"><span data-i18n="Where Bangladesh">Where Bangladesh</span><br><span data-i18n="Trades">Trades</span><span class="rd-dot">.</span></h1>
@@ -216,7 +178,7 @@
               </div>
             </div>
             <div class="rd-slide">
-              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-npc.webp" alt="" loading="lazy">
+              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-npc.webp" alt="NPC Automators AI automation services" loading="lazy">
               <div class="rd-hero-copy">
                 <span class="rd-chip">🤖 <span data-i18n="NPC Automators">NPC Automators</span></span>
                 <h2 class="rd-slide-title"><span data-i18n="AI Automation for">AI Automation for</span><br><span data-i18n="Your Business">Your Business</span><span class="rd-dot">.</span></h2>
@@ -225,7 +187,7 @@
               </div>
             </div>
             <div class="rd-slide">
-              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-deals.webp" alt="" loading="lazy">
+              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-deals.webp" alt="SuperDeals offers on Nook" loading="lazy">
               <div class="rd-hero-copy">
                 <span class="rd-chip">🔥 <span>SuperDeals</span></span>
                 <h2 class="rd-slide-title"><span data-i18n="Up to 50% Off">Up to 50% Off</span><br><span data-i18n="Every Day">Every Day</span><span class="rd-dot">.</span></h2>
@@ -234,7 +196,7 @@
               </div>
             </div>
             <div class="rd-slide">
-              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-fashion.webp" alt="" loading="lazy">
+              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-fashion.webp" alt="Fashion clothing on Nook" loading="lazy">
               <div class="rd-hero-copy">
                 <span class="rd-chip">👗 <span data-i18n="Fashion">Fashion</span></span>
                 <h2 class="rd-slide-title"><span data-i18n="New Season">New Season</span><br><span data-i18n="New Styles">New Styles</span><span class="rd-dot">.</span></h2>
@@ -243,7 +205,7 @@
               </div>
             </div>
             <div class="rd-slide">
-              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-electronics.webp" alt="" loading="lazy">
+              <img class="rd-hero-img rd-hero-img-wide" src="/market-assets/home-redesign/hero-ad-electronics.webp" alt="Electronics and gadgets on Nook" loading="lazy">
               <div class="rd-hero-copy">
                 <span class="rd-chip">🎧 <span data-i18n="Electronics">Electronics</span></span>
                 <h2 class="rd-slide-title"><span data-i18n="Gadgets You">Gadgets You</span><br><span data-i18n="Will Love">Will Love</span><span class="rd-dot">.</span></h2>
@@ -252,7 +214,7 @@
               </div>
             </div>
             <div class="rd-slide">
-              <img class="rd-hero-img" src="/market-assets/home-redesign/hero-ad-sell.webp" alt="" loading="lazy">
+              <img class="rd-hero-img" src="/market-assets/home-redesign/hero-ad-sell.webp" alt="Opening a shop on Nook" loading="lazy">
               <div class="rd-hero-copy">
                 <span class="rd-chip">🏪 <span data-i18n="Sell on Nook">Sell on Nook</span></span>
                 <h2 class="rd-slide-title"><span data-i18n="Open Your Shop">Open Your Shop</span><br><span data-i18n="Sell Across BD">Sell Across BD</span><span class="rd-dot">.</span></h2>
@@ -321,39 +283,14 @@
             aria-label="Product filters" data-i18n-aria="Product filters"
           ></div>
           <nav class="campaign-browse" id="purchase-modes" aria-label="Purchase modes" data-i18n-aria="Purchase modes" hidden></nav>
-          <!-- Loop 28 FE-1 (E1 P3-1): honest notice for invalid
-               sort/min/max/deals params, which keep their results
-               (unlike brand/rating/sub/department, whose notice
-               rides the 0-result empty state). market.js fills +
-               unhides it at module scope, pre-paint, so it never
-               shoves the grid down late. -->
           <p class="invalid-param-notice" id="invalid-param-notice" role="status" hidden></p>
-          <!-- Loop 28 FE-1 round 3 (R FAIL 3): phone copy of the
-               active-filter chips. The facet-form copy is inside
-               the collapsed #facet-shell <details> at <=760px, so
-               it never rendered on phones. market.js fills this
-               pre-paint + per render; market.css shows it only at
-               <=760px (and hides the in-facet copy there). -->
           <div id="filter-chips-row" hidden></div>
           <div class="catalogue-body">
             <details class="facet-shell" id="facet-shell" open>
               <summary>Search filters</summary>
-              <!-- Loop 35 FE-1: novalidate — native step/min validation
-                   on the price inputs blocked the submit for a typed
-                   fractional (10.5) or negative bound before
-                   applyFilters could round/clamp it with its notice +
-                   chip (discovery.js); the form's own handler is the
-                   validator now. -->
               <form id="search-facets" novalidate></form>
             </details>
             <div class="catalogue-results">
-              <!-- Loop 34 FE-1: over-range page notice (page=999 past
-                   the last page) is only proven after the fetch, so
-                   it rides inside the results column — inserting it
-                   above .catalogue-body shoved the facet rail down
-                   late (BN CLS 0.05–0.08); here only the grid below
-                   it moves, in the same paint that replaces the
-                   skeletons. market.js fills + unhides it. -->
               <p class="invalid-param-notice" id="page-notice" role="status" hidden></p>
               <div class="product-grid" id="product-grid"></div>
               <p class="more-loading" id="more-loading" hidden>Loading more…</p>
@@ -517,7 +454,7 @@ function buildAdSlide(ad,bn,first){
  var d=document.createElement("div");d.className="rd-slide"+(first?" is-active":"");
  d.dataset.adId=ad.id;
  if(ad.image_url){var img=document.createElement("img");
-  img.className="rd-hero-img rd-hero-img-wide";img.src=ad.image_url;img.alt="";
+  img.className="rd-hero-img rd-hero-img-wide";img.src=ad.image_url;img.alt=(bn&&ad.title_bn)||ad.title||ad.advertiser||"";
   img.loading=first?"eager":"lazy";d.appendChild(img);}
  var copy=document.createElement("div");copy.className="rd-hero-copy";
  var chipText=(bn&&ad.chip_bn)||ad.chip||ad.advertiser;

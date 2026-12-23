@@ -8,13 +8,9 @@
     <meta name="robots" content="noindex, follow" />
     <link rel="icon" href="/favicon.ico" />
     <title>Affiliate Dashboard — Nook</title>
-    <!-- Same token/font source as commerce.html (market.css owns the
-         palette + Jakarta @font-face); affiliate.css only adds the
-         dashboard shell + shared affiliate components on top. -->
     <link rel="stylesheet" href="/market-assets/market.css" />
     <link rel="stylesheet" href="/market-assets/affiliate.css" />
     <link rel="stylesheet" href="/market-assets/affiliate-auth.css" />
-    <!-- QR library + section CSS lazy-load with My Links (speed fix 2026-12-15). -->
     <script type="module" src="/market-assets/affiliate.js"></script>
     <script src="/market-assets/affiliate-plus.js" defer></script>
     <link rel="stylesheet" href="/market-assets/affiliate-studio.css" />
@@ -30,15 +26,6 @@
         }
       } catch (e) { /* storage unavailable: light, as before */ }
     </script>
-    <!-- Council Loop 42 FE-4 (E5 P3): the signed-out/apply gate that
-         affiliate.js renders into #af-root starts at <h2> with no <h1>
-         (heads=2); the signed-in shell does render its own <h1>.
-         This static sr-only h1 gives the gated page its top heading
-         (EN/BN by stored language, same wording as the shell h1);
-         the script below removes it the moment the shell's own h1
-         lands and restores it if a gate re-renders, so the page
-         never carries two h1s. Proper fix belongs in affiliate.js
-         gateHTML() (FE-2 file) — remove this shim then. -->
     <a class="skip" href="#af-root">Skip to content</a>
     <h1 class="sr-only" id="af-static-h1">Affiliate Dashboard</h1>
     <div id="af-root" tabindex="-1">

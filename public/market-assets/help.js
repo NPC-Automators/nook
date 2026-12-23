@@ -337,15 +337,15 @@ const ARTICLES = {
     "Why haven't I received the refund after the refund process was completed?",
     "Refunds",
     "refund not received delay refund completed where is refund",
-    `<p>Refunds typically take <strong>3–20 working days</strong> to reach the original payment method after the refund is approved — the time depends on the bank or wallet, not on Nook. Check the refund in the <a href="${articleUrl("refund")}">Refund Progress</a> picker first: if it shows no refund in progress for the order, no refund was started. Note that no real money moves on Nook.</p>`,
-    `<p>রিফান্ড অনুমোদনের পর আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত <strong>৩–২০ কর্মদিবস</strong> লাগে — সময়টি ব্যাংক বা ওয়ালেটের উপর নির্ভর করে, Nook-এর উপর নয়। প্রথমে <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে অর্ডারের রিফান্ড দেখুন: সেখানে কোনো রিফান্ড চলমান না দেখালে কোনো রিফান্ড শুরুই হয়নি। মনে রাখবেন, Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
+    `<p>Refunds typically take <strong>3–10 working days</strong> to reach the original payment method after the refund is approved — the time depends on the bank or wallet, not on Nook. Check the refund in the <a href="${articleUrl("refund")}">Refund Progress</a> picker first: if it shows no refund in progress for the order, no refund was started. Note that no real money moves on Nook.</p>`,
+    `<p>রিফান্ড অনুমোদনের পর আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত <strong>৩–১০ কর্মদিবস</strong> লাগে — সময়টি ব্যাংক বা ওয়ালেটের উপর নির্ভর করে, Nook-এর উপর নয়। প্রথমে <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে অর্ডারের রিফান্ড দেখুন: সেখানে কোনো রিফান্ড চলমান না দেখালে কোনো রিফান্ড শুরুই হয়নি। মনে রাখবেন, Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
   "refund-installment": A(
     "Refund Policy for Installment Payments",
     "Refunds",
     "installment payments refund emi refund policy",
-    `<p>Nook has no installment payments, so there is no installment-refund policy. Orders are paid in one go at checkout (no real money moves), and refunds follow the normal rule: 3–20 working days to the original payment method once approved.</p>`,
-    `<p>Nook-এ কিস্তিতে পেমেন্ট নেই, তাই কিস্তির রিফান্ডের নীতিও নেই। চেকআউটে অর্ডারের পুরো টাকা একবারে দেওয়া হয় (কোনো আসল টাকা লেনদেন হয় না), এবং রিফান্ড স্বাভাবিক নিয়মে হয়: অনুমোদনের পর আসল পেমেন্ট মাধ্যমে ৩–২০ কর্মদিবস।</p>`,
+    `<p>Nook has no installment payments, so there is no installment-refund policy. Orders are paid in one go at checkout (no real money moves), and refunds follow the normal rule: 3–10 working days to the original payment method once approved.</p>`,
+    `<p>Nook-এ কিস্তিতে পেমেন্ট নেই, তাই কিস্তির রিফান্ডের নীতিও নেই। চেকআউটে অর্ডারের পুরো টাকা একবারে দেওয়া হয় (কোনো আসল টাকা লেনদেন হয় না), এবং রিফান্ড স্বাভাবিক নিয়মে হয়: অনুমোদনের পর আসল পেমেন্ট মাধ্যমে ৩–১০ কর্মদিবস।</p>`,
   ),
   "refund-korea-bank": A(
     "Not applicable to Nook: Bank code & swift code reference for Korea bank transfer only",
@@ -358,22 +358,22 @@ const ARTICLES = {
     "What is ARN?",
     "Refunds",
     "arn acquirer reference number refund reference bank",
-    `<p>ARN stands for Acquirer Reference Number — a reference your bank can use to trace a card refund. Nook issues no ARN: no real money moves on Nook, so no real card refund — and no ARN — is ever created. If a refund shows as approved in the <a href="${articleUrl("refund")}">Refund Progress</a> picker, allow 3–20 working days for it to reach the original payment method.</p>`,
-    `<p>ARN মানে Acquirer Reference Number — আপনার ব্যাংক কার্ডের রিফান্ড খুঁজতে যে রেফারেন্স ব্যবহার করতে পারে। Nook কোনো ARN দেয় না: Nook-এ কোনো আসল টাকা লেনদেন হয় না, তাই কোনো আসল কার্ড রিফান্ড — এবং কোনো ARN — কখনো তৈরি হয় না। <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে রিফান্ড অনুমোদিত দেখালে আসল পেমেন্ট মাধ্যমে পৌঁছাতে ৩–২০ কর্মদিবস সময় দিন।</p>`,
+    `<p>ARN stands for Acquirer Reference Number — a reference your bank can use to trace a card refund. Nook issues no ARN: no real money moves on Nook, so no real card refund — and no ARN — is ever created. If a refund shows as approved in the <a href="${articleUrl("refund")}">Refund Progress</a> picker, allow 3–10 working days for it to reach the original payment method.</p>`,
+    `<p>ARN মানে Acquirer Reference Number — আপনার ব্যাংক কার্ডের রিফান্ড খুঁজতে যে রেফারেন্স ব্যবহার করতে পারে। Nook কোনো ARN দেয় না: Nook-এ কোনো আসল টাকা লেনদেন হয় না, তাই কোনো আসল কার্ড রিফান্ড — এবং কোনো ARN — কখনো তৈরি হয় না। <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে রিফান্ড অনুমোদিত দেখালে আসল পেমেন্ট মাধ্যমে পৌঁছাতে ৩–১০ কর্মদিবস সময় দিন।</p>`,
   ),
   "refund-issues": A(
     "Refund issues",
     "Refunds",
     "refund issues refund problem refund wrong amount",
-    `<p>Most refund problems are one of these:</p><ul><li><strong>No refund started:</strong> a refund only starts when a dispute is resolved in your favour or the seller agrees to it. Check the <a href="${articleUrl("refund")}">Refund Progress</a> picker for the order.</li><li><strong>Still waiting:</strong> refunds take 3–20 working days after approval.</li><li><strong>Wrong amount:</strong> the refund amount is shown on the dispute once it is resolved — check it in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a>.</li></ul><p>No real money moves on Nook.</p>`,
-    `<p>বেশিরভাগ রিফান্ড সমস্যা এর মধ্যে একটি:</p><ul><li><strong>রিফান্ড শুরু হয়নি:</strong> বিরোধ আপনার পক্ষে মিটলে বা বিক্রেতা রাজি হলেই রিফান্ড শুরু হয়। অর্ডারের <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকার দেখুন।</li><li><strong>এখনো অপেক্ষায়:</strong> অনুমোদনের পর রিফান্ড পৌঁছাতে ৩–২০ কর্মদিবস লাগে।</li><li><strong>ভুল অঙ্ক:</strong> বিরোধ মিটে গেলে রিফান্ডের অঙ্ক বিরোধে দেখা যায় — <a href="/commerce.html?view=orders&tab=disputes">অর্ডার ও ফেরত → বিরোধ</a>-এ দেখুন।</li></ul><p>Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
+    `<p>Most refund problems are one of these:</p><ul><li><strong>No refund started:</strong> a refund only starts when a dispute is resolved in your favour or the seller agrees to it. Check the <a href="${articleUrl("refund")}">Refund Progress</a> picker for the order.</li><li><strong>Still waiting:</strong> refunds take 3–10 working days after approval.</li><li><strong>Wrong amount:</strong> the refund amount is shown on the dispute once it is resolved — check it in <a href="/commerce.html?view=orders&tab=disputes">Orders &amp; returns → Disputes</a>.</li></ul><p>No real money moves on Nook.</p>`,
+    `<p>বেশিরভাগ রিফান্ড সমস্যা এর মধ্যে একটি:</p><ul><li><strong>রিফান্ড শুরু হয়নি:</strong> বিরোধ আপনার পক্ষে মিটলে বা বিক্রেতা রাজি হলেই রিফান্ড শুরু হয়। অর্ডারের <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকার দেখুন।</li><li><strong>এখনো অপেক্ষায়:</strong> অনুমোদনের পর রিফান্ড পৌঁছাতে ৩–১০ কর্মদিবস লাগে।</li><li><strong>ভুল অঙ্ক:</strong> বিরোধ মিটে গেলে রিফান্ডের অঙ্ক বিরোধে দেখা যায় — <a href="/commerce.html?view=orders&tab=disputes">অর্ডার ও ফেরত → বিরোধ</a>-এ দেখুন।</li></ul><p>Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
   "refund-when": A(
     "When will I get my refund?",
     "Refunds",
     "when will i get my refund refund time how long refund",
-    `<p>Once a refund is approved, it typically takes <strong>3–20 working days</strong> to reach the original payment method, depending on the bank or wallet. Check whether a refund is in progress for your order with the <a href="${articleUrl("refund")}">Refund Progress</a> picker. No real money moves on Nook.</p>`,
-    `<p>রিফান্ড অনুমোদন হলে আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত ৩–২০ কর্মদিবস লাগে, ব্যাংক বা ওয়ালেট অনুযায়ী। আপনার অর্ডারে রিফান্ড চলছে কি না তা <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে দেখুন। Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
+    `<p>Once a refund is approved, it typically takes <strong>3–10 working days</strong> to reach the original payment method, depending on the bank or wallet. Check whether a refund is in progress for your order with the <a href="${articleUrl("refund")}">Refund Progress</a> picker. No real money moves on Nook.</p>`,
+    `<p>রিফান্ড অনুমোদন হলে আসল পেমেন্ট মাধ্যমে পৌঁছাতে সাধারণত ৩–১০ কর্মদিবস লাগে, ব্যাংক বা ওয়ালেট অনুযায়ী। আপনার অর্ডারে রিফান্ড চলছে কি না তা <a href="${articleUrl("refund")}">রিফান্ডের অগ্রগতি</a> পিকারে দেখুন। Nook-এ কোনো আসল টাকা লেনদেন হয় না।</p>`,
   ),
   "coupon-not-received": A(
     "Coupon not received",
@@ -760,7 +760,7 @@ async function renderPickedOrder(kind, orderId, host) {
                 `<p><strong>${esc(d.status)}</strong> — ${esc(d.reason ?? "")}${d.refund_amount ? t(` · Refund amount ${money(d.refund_amount)}`, ` · ফেরতের অঙ্ক ${money(d.refund_amount)}`) : t(" · No refund amount set yet", " · এখনো কোনো ফেরতের অঙ্ক নির্ধারণ হয়নি")}${d.resolution ? ` — ${esc(d.resolution)}` : ""}</p>`,
             )
             .join("") +
-          `<p class="muted">${local("Refunds typically take 3–20 working days to reach the original payment method once approved.")}</p>`
+          `<p class="muted">${local("Refunds typically take 3–10 working days to reach the original payment method once approved.")}</p>`
         : `<h3>${local("Refund for this order")}</h3><p>${local("No refund in progress for this order. A refund only starts when a dispute on the order is resolved in your favour or the seller agrees to it.")}</p>
            <p><a class="solid" href="/commerce.html?view=order&id=${esc(o.id)}">${local("Open the order")}</a></p>`);
   } else if (kind === "cancel") {
@@ -1154,7 +1154,7 @@ async function evaAnswer(topic) {
     const withRefund = disputes.filter((d) => d.refund_amount);
     if (withRefund.length) {
       const d = withRefund[0];
-      return `A refund of ${money(d.refund_amount)} is recorded for order ${d.order_id} (status: ${d.status}). Refunds typically take 3–20 working days to reach the original payment method once approved.`;
+      return `A refund of ${money(d.refund_amount)} is recorded for order ${d.order_id} (status: ${d.status}). Refunds typically take 3–10 working days to reach the original payment method once approved.`;
     }
     if (disputes.length) return "You have an open dispute, but no refund amount has been set for it yet. The refund is decided when the dispute is resolved.";
     const orders = (await loadOrders()) ?? [];

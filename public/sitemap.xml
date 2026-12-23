@@ -1,23 +1,4 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Loop 27 FE-4: entries carry no file-level lastmod; server.mjs
-     injects this file's mtime as lastmod on every entry at serve
-     time (Loop 27 E5 P3, server-owned), so touching this file
-     re-dates all 95. Template: server.mjs rewrites the file's local origin in every loc
-     to the requesting host's own origin before serving.
-     L22-Y1 (P3): bare view=product (no id) and the auth-gated
-     cart/checkout/orders/account views are deliberately NOT listed —
-     the bare product URL lands on "Product not found" and the gated
-     views are useless to crawlers.
-     Loop 43 FE-4 (E5 P2): bare store view removed for the same reason
-     (renders "Supplier not found" + noindex). Real stores are added
-     by server.mjs buildSitemap only when stocked and not demo-store
-     (store slug form); at Loop 43 the only stocked store is
-     demo-store (725 products, noindex) and the other 16 stores have
-     0 products, so no store loc is listed here either.
-     Loop 30 FE-4 (E5-30-2): the 25 /w/wholesale-*.html shells are
-     public, indexable (canonical + hreflang, no robots noindex) and
-     linked from the mega-menu/wholesale nav, but were absent here;
-     added at department priority. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>http://localhost:3000/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
   <url><loc>http://localhost:3000/commerce.html</loc><changefreq>daily</changefreq><priority>0.9</priority></url>

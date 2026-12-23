@@ -4,11 +4,6 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#F45116" />
-    <!-- Council Loop 26 FE-4 (E5 P3-1): share/index meta for the commerce
-         shell. Static tags are the generic fallback (same truthful wording
-         as the footer); the head script below refines description/og/
-         canonical per ?view= on load and on SPA title changes, using the
-         actual relative path (home carries no canonical/domain either). -->
     <meta name="description" content="Nook Market is a marketplace for Bangladesh — browse categories, help, returns and seller pages. Prices are shown in taka (BDT)." />
     <meta property="og:title" content="Nook Market" />
     <meta property="og:description" content="Nook Market is a marketplace for Bangladesh — browse categories, help, returns and seller pages. Prices are shown in taka (BDT)." />
@@ -16,25 +11,9 @@
     <meta property="og:site_name" content="Nook Market" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:locale:alternate" content="bn_BD" />
-    <!-- Council Loop 29 FE-4 (E5-29-2): static head is fail-closed and
-         absolute for non-JS scrapers/crawlers (FB/Telegram OG fetchers
-         run no JS, so the JS-only absolutize/noindex below never reached
-         them). One shell serves public + gated views, so the static
-         default is robots=noindex with absolute canonical/og on the
-         public origin; the head script's syncMeta lifts noindex and
-         rewrites canonical/og/hreflang per view before first paint for
-         every JS client (rendering crawlers included). True per-view
-         static meta would need a server.mjs head rewrite. -->
     <meta name="robots" content="noindex, follow" />
     <meta property="og:url" content="https://nook.npcautomators.com/commerce.html" />
     <link rel="canonical" href="https://nook.npcautomators.com/commerce.html" />
-    <!-- Council Loop 27 FE-4 (E5 P3-3): og:image is the existing brand
-         favicon (only brand image asset; no product photo passed off
-         as a share image), twitter:card=summary matches it. hreflang
-         alternates are real ?lang= URLs (head script honours and
-         persists lang=en|bn, then strips it so the language picker
-         toggle still works); syncMeta rewrites them per view and
-         drops them on not-found states. Static values = bare shell. -->
     <meta property="og:image" content="https://nook.npcautomators.com/favicon.ico" />
     <meta property="og:image:alt" content="Nook Market logo" />
     <meta name="twitter:card" content="summary" />
@@ -44,11 +23,6 @@
     <link rel="alternate" hreflang="en" href="https://nook.npcautomators.com/commerce.html?lang=en" />
     <link rel="alternate" hreflang="bn" href="https://nook.npcautomators.com/commerce.html?lang=bn" />
     <link rel="alternate" hreflang="x-default" href="https://nook.npcautomators.com/commerce.html" />
-    <!-- Council Loop 28 FE-4 (E5 P3-4): Organization/WebSite structured
-         data (truthful fields only; logo is the existing brand favicon).
-         Static URLs name the canonical public origin; the head script
-         rewrites them to the allowlisted serving origin (loopback in
-         dev), same rule as canonical/og:url/hreflang below. -->
     <script type="application/ld+json">
     {"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://nook.npcautomators.com/#organization","name":"Nook Market","url":"https://nook.npcautomators.com/","logo":"https://nook.npcautomators.com/favicon.ico"},{"@type":"WebSite","@id":"https://nook.npcautomators.com/#website","name":"Nook Market","url":"https://nook.npcautomators.com/","publisher":{"@id":"https://nook.npcautomators.com/#organization"},"inLanguage":["en","bn"],"potentialAction":{"@type":"SearchAction","target":{"@type":"EntryPoint","urlTemplate":"https://nook.npcautomators.com/commerce.html?view=search&q={search_term_string}"},"query-input":"required name=search_term_string"}}]}
     </script>
@@ -56,24 +30,6 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
     <title>Nook Market</title>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <!-- Council L9 (FE-4, E7-P2-1): reserve the JS header's space in the
-         static shell. #suite-header is empty until suite.js boots, so the
-         L8 static skeleton painted at y=0 and jumped down by the full
-         header height when the header inserted — CLS 0.1269 on most
-         commerce views @390 under slow paint (0.1908 PDP/help, 0.0753
-         cart; 36/36 sweep runs >0.1). The :empty reservation below is
-         the measured settled header height (EN+BN identical), so main
-         starts at its final y and the rule self-removes the moment
-         storefrontHeader() fills the header — settled layout unchanged.
-         Heights: 113.5px desktop (60 main row + 53.5 nav), 165px at
-         651–1024px (two-row header), 161px at ≤650px, 159px at ≤360px.
-         The simplified header (view=cart or disableNav=YES — mirrors
-         storefrontHeader's simpleHeader condition, no nav row) is
-         60/110/106/104px at the same widths; the inline script below
-         tags <html> pre-paint so the right reserve applies from the
-         first frame. It also sets lang from the stored language
-         pre-paint (storefrontHeader sets the same value at boot), so
-         BN CSS applies to the skeleton instead of flipping at boot. -->
     <style>
       /* Council L10 (FE-4, P3-6): static boot skeleton inside the reserve.
          The reserve used to paint as blank white until suite.js booted
@@ -375,9 +331,6 @@
       type="font/woff2"
       crossorigin
     />
-    <!-- Council Loop 39 FE-4 (E8 P3-5): Bricolage (headings, suite.css
-         @font-face) was discovered only via suite.css, starting
-         1.1-1.9s in on every commerce view. Preload like Jakarta. -->
     <link
       rel="preload"
       href="/market-assets/bricolage-grotesque.woff2"
@@ -392,23 +345,6 @@
     <link rel="stylesheet" href="/market-assets/auth-modal.css" />
     <link rel="stylesheet" href="/market-assets/seller-landing.css" />
     <script type="module" src="/market-assets/suite.js"></script>
-    <!-- Council Loop 29 FE-4 round 2 (E8 P2 payload): help.js
-         (153,089 B) + contact.js (26,602 B) were static module tags
-         paid by EVERY commerce view (cart/PDP/seller included),
-         defeating suite.js's own lazy contact import. Inject them
-         only on the views that use them: contact.js on view=contact
-         (same URL suite.js dynamic-imports, so one module instance,
-         one fetch); help.js on view=help plus the views help.js
-         also serves — the Eva widget (account/orders/order/
-         confirmation) and the affiliate BN channel localizer
-         (affiliate). Cross-view navigation is a full load, so the
-         initial view decides; same-view SPA tabs never leave these
-         views. Both files stay in the SW shell precache, so offline
-         help/contact still work. The base is derived from suite.js's
-         own (server-versioned, /market-assets/nook-v<N>/) src: an
-         unversioned URL would be a second module instance — contact
-         would bind its submit handler twice and help would split
-         api/store-language/suite-data state from suite.js. -->
     <script>
       (function () {
         var view = new URLSearchParams(location.search).get("view") || "";
@@ -434,33 +370,7 @@
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled — please enable it and reload.</p></noscript>
     <a class="skip" href="#suite-main" data-i18n="Skip to content">Skip to content</a>
     <header id="suite-header"><div class="hdr-boot" aria-hidden="true"><span class="hb-logo"></span><span class="hb-search"></span><span class="hb-acts"><span></span><span></span><span></span></span><span class="hb-nav"></span></div></header>
-    <!-- Council L8 (FE-4, E5-P3-2): static skeleton inside main. The only
-         skeleton used to be JS-rendered by suite.js paint() seq 1, so any
-         stall fetching/parsing the 603 KB suite.js module left main
-         completely blank — measured 2.3–4.0 s blank under 3-loader stress
-         and 4.0–7.5 s under 6-loader stress (skeleton first seen 3.7–6.8 s),
-         and 16.2 s once under full council load. This markup is byte-equal
-         to pageSkeleton()'s generic branch (same .skeleton classes, painted
-         by the render-blocking storefront.css already in <head>), so the
-         page shows loading bars from first paint. suite.js paint() seq 1
-         overwrites main.innerHTML with its own skeleton / real content, so
-         the static block never survives boot and never double-renders.
-         Views without a JS skeleton (ipr, help) keep it until their real
-         render lands. Council L9 (FE-4): the aria-label is localized
-         pre-paint by the head inline script (BN users got English
-         "Loading" for the whole boot — and forever on ipr, which has
-         no JS skeleton to replace it). -->
     <main id="suite-main" class="suite-main" tabindex="-1"><div class="skeleton-page" role="status" aria-label="Loading"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div></main>
-        <!-- Council Loop 42 FE-4 (E5 P3 heading order): static chrome
-         contract — header/main carry no static heading, so no h2
-         precedes the view h1 suite.js renders into main; footer
-         headings stay h2 (correct level after the view h1, incl.
-         views with no main h2) and there is no static h4, so no
-         h2->h4 skip originates here. The rendered outline's
-         h2-before-h1 (header "Search by image" panel) and trailing
-         h4 ("Shop by brand" mega-menu) are JS-rendered in
-         storefront.js — FE-2 handoff, do not demote this footer
-         to h3/h4 to chase them (reopens the Loop 28 h1->h3 skip). -->
     <footer class="site-footer nk-footer" id="site-footer">
       <div class="nk-foot-wrap">
         <div class="nk-foot-top">
