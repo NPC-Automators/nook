@@ -4228,7 +4228,7 @@ const storeAvatarHTML = (store, cls = "") =>
 const avatarGroupHTML = (people, total) => {
   const list = (people ?? []).filter((x) => x && (x.name || x.avatar_url));
   if (!list.length) return "";
-  const shown = list.slice(0, 5);
+  const shown = list.slice(0, 4);
   const extra = Math.max(0, (total ?? list.length) - shown.length);
   return `<span class="nk-avatar-group" aria-hidden="true">${shown.map((x) => x.avatar_url
     ? `<span class="nk-ga"><img src="${esc(x.avatar_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`

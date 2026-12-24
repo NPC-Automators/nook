@@ -1228,3 +1228,48 @@ body{font-variant-numeric:tabular-nums}
   .nk-avatar-ring::after{animation:none;opacity:.5;transform:none}
   .nk-avatar-loading::before{animation:none}
 }
+
+/* ===== Components EXACT as-is (Mahin correction 2026-12-25, SW v233)
+   Design fully shadcnblocks/BazaarUI; only colour = Nook orange-white,
+   resize only to fit. Proportions measured from original screenshots. */
+/* Avatar 6/5/22: badge/dot sized as % of avatar, original corners */
+.nk-av-badge{border:2px solid #fff}
+.nk-av-verified{right:-3%;bottom:-3%;width:35%;height:35%;min-width:14px;min-height:14px;background:#F45116}
+.nk-av-verified svg{width:62%;height:62%}
+.nk-avatar-lg .nk-av-verified{width:35%;height:35%}
+.nk-av-presence{right:-4%;bottom:-4%;width:25%;height:25%;min-width:10px;min-height:10px}
+.nk-av-presence.online{background:#22C55E}
+.nk-av-presence.offline{background:#A3A3A3}
+.nk-av-count{top:-14%;right:-20%;min-width:45%;height:45%;min-height:16px;padding:0 4px;background:#EF4444;font-size:11px;font-weight:600}
+/* Avatar 24: pulsing ring + green dot, original thickness/pulse */
+.nk-avatar-ring::after{inset:-4px;border:2px solid rgb(244 81 22/.6);animation:nk-av-ring 1.6s ease-out infinite}
+@keyframes nk-av-ring{0%{transform:scale(.94);opacity:.95}70%{transform:scale(1.22);opacity:0}100%{transform:scale(1.22);opacity:0}}
+/* Avatar 18: plain grey circle, small grey spinner centre (original) */
+.nk-avatar-loading{background:#E5E5E5}
+.nk-avatar-loading::after{background:#E5E5E5}
+.nk-avatar-loading::before{inset:31%;border:2px solid #D4D4D4;border-top-color:#737373}
+/* Avatar Group Max: tight overlap, light grey +N (original) */
+.nk-avatar-group .nk-ga{width:32px;height:32px;margin-left:-10px;background:#F5F5F5;color:#525252;font-size:12px;font-weight:500}
+.nk-avatar-group .nk-ga-more{background:#F5F5F5;color:#737373;font-size:12px;font-weight:500}
+/* Alert exact shadcn: rounded-lg(8) px-4 py-3, title 14/500, desc 14 */
+:root{--nk-alert-radius:8px}
+body .ord-banner strong,body .pdpx-protection-copy h2{font-weight:500;letter-spacing:-.01em}
+body .ord-banner p,body .pdpx-protection-copy p{font-size:14px}
+body .toast{border-radius:8px}
+body .empty,body .empty-cart,body .empty-orders,body .empty-suite,body .rd-empty-card{border-radius:8px}
+/* Alert Dialog exact shadcn: max-w-lg p-6 rounded-lg, buttons h-10 px-4 rounded-md */
+body #suite-dialog.dialog-compact{border-radius:8px}
+body #suite-dialog.dialog-compact .panel-head{padding:24px 24px 0}
+body #suite-dialog.dialog-compact .panel-body{padding:8px 24px 24px}
+body #modal-content .pdp-shortcuts:has(>[data-do="modal-close"])>button{min-height:40px;height:40px;padding:0 16px;border-radius:6px;font-size:14px;font-weight:500}
+body #modal-content>p{color:#5B5B66}
+/* Annotation Highlight 2 exact: OLD price first, SAME size as new,
+   grey, thick strike through middle; new price beside it.
+   Colour only ours: new = Nook orange (original black). */
+body.is-pdp .pdp-price{align-items:baseline;gap:10px}
+body.is-pdp .pdp-price s{order:1;font-size:36px;font-weight:700;color:#737373;letter-spacing:-.02em}
+body.is-pdp .pdp-price .money.sale{order:2;font-size:36px;font-weight:700;letter-spacing:-.02em}
+body.is-pdp .pdp-price .suite-badge{order:3}
+body.is-pdp .pdp-price s::after{left:-1px;right:-1px;top:52%;height:3px;background:#737373;opacity:1;border-radius:0}
+body s.old-price,body .mini-copy s,body .rich-price s,body .qv-price-box s,body .qv-home-price s{color:#737373;text-decoration-color:#737373;text-decoration-thickness:2px}
+@media(max-width:480px){body.is-pdp .pdp-price s,body.is-pdp .pdp-price .money.sale{font-size:30px}}

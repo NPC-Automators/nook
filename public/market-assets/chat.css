@@ -53,3 +53,12 @@
 @keyframes nk-av-ring{0%{transform:scale(.92);opacity:.9}70%{transform:scale(1.18);opacity:0}100%{opacity:0}}
 .nk-chat-head .nk-chat-av{width:36px;height:36px;font-size:14px}
 @media(prefers-reduced-motion:reduce){.nk-avatar-ring::after{animation:none;opacity:.5;transform:none}}
+/* Components EXACT as-is (SW v233): avatar proportions = original */
+.nk-av-count{top:-14%;right:-20%;min-width:45%;height:45%;min-height:16px;background:#EF4444;font-weight:600}
+.nk-av-presence{right:-4%;bottom:-4%;width:25%;height:25%;min-width:10px;min-height:10px}
+.nk-av-presence.online{background:#22C55E}.nk-av-presence.offline{background:#A3A3A3}
+.nk-av-verified{right:-3%;bottom:-3%;width:35%;height:35%;min-width:14px;min-height:14px}
+.nk-av-verified svg{width:62%;height:62%}
+.nk-avatar-ring::after{inset:-4px;border:2px solid rgb(244 81 22/.6);animation:nk-av-ring 1.6s ease-out infinite}
+@keyframes nk-av-ring{0%{transform:scale(.94);opacity:.95}70%{transform:scale(1.22);opacity:0}100%{transform:scale(1.22);opacity:0}}
+.nk-safety,.nk-msg.sys,.nk-msg.blocked{border-radius:8px}
