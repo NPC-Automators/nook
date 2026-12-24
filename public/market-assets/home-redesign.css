@@ -759,3 +759,94 @@ body.rd-home .nk-foot-cols nav a,body.rd-home .nk-foot-cols nav span{font-size:1
 }
 /* Disabled primary must win over the rd-home orange .solid rule */
 body.rd-home .suite-main .solid:disabled,body.rd-home .suite-main button.solid:disabled{background:#E9E9EE;border-color:#E9E9EE;color:#8A8A93;opacity:1;cursor:not-allowed}
+
+/* ===== BazaarUI bz-market-footer, Nook colours (Mahin 2026-12-25) =====
+   Component structure/spacing/tokens adopted into the existing footer
+   markup (shadow DOM would break data-i18n, newsletter form and
+   footer-lang hooks). Tokens mapped to Nook orange/white only;
+   no Bazaar teal/amber. Applies to every page with .nk-footer
+   (index.html + commerce.html share this markup + stylesheet). */
+body.rd-home .nk-footer{
+  --bz-primary:#F45116; --bz-accent:#F45116;
+  --bz-text:#19191F; --bz-text-muted:#5B5B66;
+  --bz-surface:#fff; --bz-surface-muted:#FBF6F1; --bz-border:#EDE3DA;
+  --bz-font:"Plus Jakarta Sans",system-ui,sans-serif;
+  background:var(--bz-surface-muted);border-top:1px solid var(--bz-border);
+  color:var(--bz-text);font-family:var(--bz-font)}
+body.rd-home .nk-foot-wrap{max-width:1280px;margin:0 auto;padding:36px 16px 20px}
+/* Brand intro (component .intro/.brand/.blurb) */
+body.rd-home .nk-foot-top{grid-template-columns:minmax(180px,1.4fr) minmax(0,2.6fr);gap:28px}
+body.rd-home .nk-foot-logo{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1;color:var(--bz-text)}
+body.rd-home .nk-foot-logo .nk-logo-mark{width:34px;height:34px;font-size:24px;border-radius:9px;background:var(--bz-primary);color:#fff}
+body.rd-home .nk-foot-logo i{color:var(--bz-accent)}
+body.rd-home .nk-foot-tagline{margin:10px 0 0;font-size:13.5px;line-height:1.55;color:var(--bz-text-muted);max-width:30ch}
+body.rd-home .nk-foot-social{margin:16px 0 14px;gap:8px}
+body.rd-home .nk-foot-social span{width:32px;height:32px;border:1px solid var(--bz-border);background:var(--bz-surface);font-size:13px;color:var(--bz-text-muted)}
+body.rd-home .nk-foot-locale{font-size:13px;color:var(--bz-text-muted)}
+body.rd-home .nk-foot-locale button{color:var(--bz-text-muted);border-radius:4px}
+body.rd-home .nk-foot-locale button:hover{color:var(--bz-primary);text-decoration:underline}
+body.rd-home .nk-footer a:focus-visible,body.rd-home .nk-footer button:focus-visible{outline:2px solid var(--bz-primary);outline-offset:2px}
+/* Newsletter = component extra slot, flat card on muted surface */
+body.rd-home .nk-news-card{background:var(--bz-surface);border:1px solid var(--bz-border);border-radius:12px;padding:22px 24px;gap:24px}
+body.rd-home .nk-news-icon{width:48px;height:48px;background:var(--bz-primary)}
+body.rd-home .nk-news-icon svg{width:24px;height:24px}
+body.rd-home .nk-news-copy h2{font-size:22px;letter-spacing:-.02em;margin-bottom:6px}
+body.rd-home .nk-news-copy p{font-size:13.5px;line-height:1.55;color:var(--bz-text-muted)}
+body.rd-home .nk-news-form{border-color:var(--bz-border);border-radius:8px}
+body.rd-home .nk-news-form button{background:var(--bz-primary);border-radius:6px;font-size:14px;padding:12px 20px}
+body.rd-home .nk-news-form button:hover{background:#D9430D}
+body.rd-home .nk-news-note{font-size:12.5px;color:var(--bz-text-muted)}
+/* Trust strip = extra row, component border rhythm */
+body.rd-home .nk-trust-row{margin:24px 0;padding:18px 0;border-top:1px solid var(--bz-border);border-bottom:1px solid var(--bz-border)}
+body.rd-home .nk-trust-row>div{gap:12px;padding:0 20px}
+body.rd-home .nk-trust-row>div+div{border-left:1px solid var(--bz-border)}
+body.rd-home .nk-trust-row span{color:var(--bz-primary)}
+body.rd-home .nk-trust-row svg{width:28px;height:28px}
+body.rd-home .nk-trust-row strong{font-size:14px}
+body.rd-home .nk-trust-row small{font-size:12.5px;color:var(--bz-text-muted)}
+/* Link columns (component grid/h3/ul/a) */
+body.rd-home .nk-foot-cols{grid-template-columns:repeat(4,minmax(130px,1fr)) minmax(200px,1.4fr);gap:28px}
+body.rd-home .nk-foot-cols h3{margin:2px 0 12px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--bz-text)}
+body.rd-home .nk-foot-cols nav a,body.rd-home .nk-foot-cols nav span{font-size:14px;color:var(--bz-text-muted);margin:0 0 8px;min-height:0;line-height:1.45;border-radius:4px;transition:color .15s ease}
+body.rd-home .nk-foot-cols nav a:hover{color:var(--bz-primary);text-decoration:underline}
+body.rd-home .nk-help-card{background:var(--bz-surface);border:1px solid var(--bz-border);border-radius:12px;padding:18px}
+body.rd-home .nk-help-card p{font-size:13.5px;color:var(--bz-text-muted);margin-bottom:14px}
+body.rd-home .nk-help-card a{border:1px solid var(--bz-border);font-size:13.5px;padding:9px 16px}
+body.rd-home .nk-help-card a:hover{border-color:var(--bz-primary);color:var(--bz-primary)}
+body.rd-home .nk-footer .footer-seo{padding:24px 0 0}
+body.rd-home .nk-footer .footer-seo h3{font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+body.rd-home .nk-footer .footer-seo p{font-size:12.5px;line-height:1.55;color:var(--bz-text-muted)}
+/* Bottom bar (component .bottom) */
+body.rd-home .nk-legal-bar{max-width:1280px;margin:28px auto 0;padding:16px 16px 20px;background:transparent;border-top:1px solid var(--bz-border);color:var(--bz-text-muted);font-size:12.5px;gap:8px 20px;justify-content:space-between}
+body.rd-home .nk-copy{font-size:12.5px;color:var(--bz-text-muted)}
+body.rd-home .nk-copy strong{color:var(--bz-text)}
+body.rd-home .nk-footer nav.nk-legal-links{gap:20px}
+body.rd-home .nk-footer .nk-legal-links a{color:var(--bz-text-muted);font-size:12.5px}
+body.rd-home .nk-footer .nk-legal-links a:hover{color:var(--bz-primary);text-decoration:underline}
+body.rd-home .nk-we-accept{font-size:11px;letter-spacing:.06em;color:var(--bz-text-muted)}
+body.rd-home .nk-pay-badges .pay{border:1px solid var(--bz-border);height:28px;min-width:46px}
+body.rd-home .nk-pay-wrap small{color:var(--bz-text-muted)}
+body.rd-home .nk-legal-bar .shortcuts-hint,body.rd-home .nk-legal-bar>button{color:var(--bz-text-muted)}
+@media(max-width:1100px){
+  body.rd-home .nk-foot-top{grid-template-columns:1fr}
+  body.rd-home .nk-foot-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.rd-home .nk-help-card{grid-column:span 2}
+}
+@media(max-width:760px){
+  body.rd-home .nk-foot-wrap{padding:28px 16px 18px}
+  body.rd-home .nk-foot-cols{grid-template-columns:1fr 1fr;gap:24px 20px}
+  body.rd-home .nk-trust-row>div{padding:0 14px}
+  body.rd-home .nk-legal-bar{padding:16px}
+}
+@media(max-width:420px){
+  body.rd-home .nk-foot-cols{gap:20px}
+  body.rd-home .nk-news-card{padding:18px 16px}
+}
+@media(prefers-reduced-motion:reduce){body.rd-home .nk-foot-cols nav a{transition:none}}
+@media(max-width:760px){
+  body.rd-home .nk-foot-brand{display:block}
+  body.rd-home .nk-foot-tagline{margin-top:10px}
+  body.rd-home .nk-news-form{flex-wrap:wrap;padding:10px 12px}
+  body.rd-home .nk-news-form input{flex:1 1 calc(100% - 34px)}
+  body.rd-home .nk-news-form button{flex:1 1 100%;padding:13px}
+}
