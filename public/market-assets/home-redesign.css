@@ -1153,13 +1153,21 @@ body.is-pdp .pdp-price s{
 body.is-pdp .pdp-price s::after{
   content:"";position:absolute;left:-2px;right:-2px;top:54%;height:2px;
   border-radius:2px;background:#C81E1E;opacity:.75;
-  transform:scaleX(0);transform-origin:left center;
-  animation:nk-price-strike .45s ease-out .15s forwards}
-body.is-pdp .pdp-price .money.sale{
-  animation:nk-price-rise .5s ease-out .35s both}
+  transform:scaleX(1);transform-origin:left center}
+/* Animation gated on .nk-price-anim, added by suite.js only on the
+   first render of a product (SW v231): PDP repaints on background
+   data load used to restart the CSS animation, price vanished and
+   re-appeared. Repaints render settled: strike drawn, price visible. */
+body.is-pdp .pdp-price.nk-price-anim s::after{
+  transform:scaleX(0);
+  animation:nk-price-strike .4s ease-out forwards}
+body.is-pdp .pdp-price.nk-price-anim .money.sale{
+  animation:nk-price-rise .45s ease-out .12s both}
 @keyframes nk-price-strike{to{transform:scaleX(1)}}
 @keyframes nk-price-rise{
-  from{opacity:0;transform:translateY(8px)}
+  /* Never opacity 0: a background-load repaint can replace the node
+     mid-animation, and a hidden price reads as disappear/appear. */
+  from{opacity:.35;transform:translateY(6px)}
   to{opacity:1;transform:translateY(0)}}
 /* Static same language everywhere else prices show a discount */
 body s.old-price, body .mini-copy s, body .rich-price s,

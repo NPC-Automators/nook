@@ -2660,6 +2660,13 @@ let chosenVariant = null,
    different product resets to Overview (currentProductTabFor). */
 let currentProductTab = "overview",
   currentProductTabFor = null;
+/* Annotation price animation plays exactly once per product: paint()
+   re-renders the whole PDP when background data lands, and a bare CSS
+   animation restarted on the fresh node — price disappeared and
+   re-appeared (Mahin spotted it, CDP counted 2 strike+rise pairs).
+   Only the first render of a product gets .nk-price-anim; repaints
+   and variant updates show the price instantly, never hidden. */
+const priceAnimatedFor = new Set();
 /* F2-08: "Write a review" is gated on a delivered/completed order for
    this product (the server 403s a review without one). The check runs
    when the reviews tab opens; until it passes, the button stays
@@ -3914,6 +3921,11 @@ function productPage() {
   /* Council L1 F5: a new product starts on Overview; repaints of the
      same product keep the shopper's picked tab. */
   if (currentProductTabFor !== item.id) { currentProductTab = "overview"; currentProductTabFor = item.id; }
+  /* First render of the product animates (short delays in CSS so it
+     starts at once); background-load repaints render settled/static
+     via priceAnimatedFor — price never disappears or replays. */
+  const animatePrice = Boolean(item.discount) && !priceAnimatedFor.has(item.id);
+  if (animatePrice) priceAnimatedFor.add(item.id);
   return (
     crumb([categoryName(item), home(item.category)], item.name) +
     pdpOfflineBanner() +
@@ -3932,7 +3944,7 @@ function productPage() {
       <h1>${esc(item.name)}</h1>
       <div class="review-link">${pdpRating > 0 ? `<span class="stars" aria-label="${t(`${pdpRating.toFixed(1)} out of 5 stars`, `${bnDigits(pdpRating.toFixed(1))} এর মধ্যে ৫ তারকা`)}">${stars(pdpRating)}</span><strong>${t(pdpRating.toFixed(1), bnDigits(pdpRating.toFixed(1)))}</strong><a href="#product-tabs" data-do="product-tab" data-value="reviews">${reviewsLabel(reviewCount)}</a>` : `<span class="muted">${local("Not rated")}</span><a href="#product-tabs" data-do="product-tab" data-value="reviews">${local("Customer reviews")}</a>`}<span class="muted">· ${soldLabel(salesFor(item))}</span></div>
       <div class="pdp-price-box">
-        <div class="pdp-price"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s id="pdp-original-price"${showStruck(item, pdpPrice(item)) ? "" : " hidden"}>${cash(item.original)}</s> <span class="suite-badge red" id="pdp-discount-badge"${vPct > 0 ? "" : " hidden"}>${esc(pctOffLabel(vPct))}</span>` : ""}</div>
+        <div class="pdp-price${animatePrice ? " nk-price-anim" : ""}"><span class="money${item.discount ? " sale" : ""}" id="pdp-price-value">${cash(pdpPrice(item))}</span> ${item.discount ? `<s id="pdp-original-price"${showStruck(item, pdpPrice(item)) ? "" : " hidden"}>${cash(item.original)}</s> <span class="suite-badge red" id="pdp-discount-badge"${vPct > 0 ? "" : " hidden"}>${esc(pctOffLabel(vPct))}</span>` : ""}</div>
         ${vSave > 0 ? `<p class="save-line big" id="pdp-save-line">${pdpSaveLineText(item)}</p>` : ""}
         ${item.choice ? `<p class="choice-deal-line">${local("Limited deal on Choice items")}</p>` : ""}
         ${item.choice ? `<span class="choice-badge">${local("Choice")}</span>` : ""}
