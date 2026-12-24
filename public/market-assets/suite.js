@@ -4316,7 +4316,7 @@ function peopleSearched(entry) {
    bundle price when one applies.) */
 function buyContent() {
   if (isDemoProduct(item))
-    return `<p class="muted"><span class="suite-badge red">${demoNotForSaleLabel()}</span></p><p class="muted">${t("This is a demo listing — it cannot be bought or added to your cart.", "এটি একটি ডেমো লিস্টিং — এটি কেনা যাবে না এবং কার্টেও যোগ করা যাবে না।")}</p>${button("Buy now", "buy-now", "", "solid block", "disabled aria-disabled=\"true\"")}${button("Add to cart", "add-detail", "", "quiet block", "disabled aria-disabled=\"true\"")}`;
+    return `<p class="muted"><span class="suite-badge red">${demoNotForSaleLabel()}</span></p><p class="muted demo-buy-note">${t("This is a demo listing — it cannot be bought or added to your cart.", "এটি একটি ডেমো লিস্টিং — এটি কেনা যাবে না এবং কার্টেও যোগ করা যাবে না।")}</p>${button("Buy now", "buy-now", "", "solid block", "disabled aria-disabled=\"true\"")}${button("Add to cart", "add-detail", "", "quiet block", "disabled aria-disabled=\"true\"")}`;
   if (buyMode === "bulk")
     return `<p class="purchase-price">${money(bulkUnitPrice(item, amount))} <small>${t("/ unit", "/ পণ্য")}</small></p><p class="muted">${local("Minimum order: 20 units")}</p><p class="muted">${local("Volume discounts are by quote — the price shown is the listed per-unit price (or a real bundle price when one applies); checkout charges the listed price unless a bundle price applies.")}</p>${quantity()}<p class="muted" id="buy-estimate">${t("Estimated subtotal: ", "আনুমানিক উপমোট: ")}${cash(bulkUnitPrice(item, amount) * amount)}</p>${button("Request a quote", "quote", item.id, "solid block")}${button("Request a sample", "sample", item.id, "quiet block")}`;
   if (!available(item))

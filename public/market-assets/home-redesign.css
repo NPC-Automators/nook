@@ -1019,3 +1019,121 @@ body.rd-home .nk-legal-bar>button{flex:0 0 auto}
   body.rd-home .nk-hot,body.rd-home .nk-edited{padding:1px 5px;font-size:8.5px}
   body.rd-home .nk-foot-cols b{display:none}
 }
+
+/* ============================================================
+   shadcn Alert system, all over Nook (2026-12-25, SW v228).
+   Pattern: rounded-lg border, px-4 py-3, title 14px/500,
+   description 14px muted, compact, no heavy shadow.
+   Colour judgement: Nook orange-white for default/info;
+   semantic soft tints only for success/error/warning so
+   order-placed vs payment-failed is instant. No saturated
+   full-colour banners, no pure monochrome default.
+   Marketing heroes (.suite-banner, .policy-banner, sale
+   banners) are NOT alerts and stay untouched.
+   ============================================================ */
+:root{
+  --nk-alert-radius:10px;
+  --nk-alert-info-bg:#FFF7F2; --nk-alert-info-border:#F5D9C8; --nk-alert-info-icon:#F45116;
+  --nk-alert-success-bg:#EAF6EF; --nk-alert-success-border:#BFE3CF; --nk-alert-success-icon:#018942;
+  --nk-alert-error-bg:#FDF0EF; --nk-alert-error-border:#F3CFCB; --nk-alert-error-icon:#C81E1E;
+  --nk-alert-warning-bg:#FFF8E6; --nk-alert-warning-border:#F0DFB2; --nk-alert-warning-icon:#B7791F;
+}
+/* Boxed alerts: default / info (Nook orange tint) */
+body .demo-note, body .seller-demo-note, body .ord-banner,
+body .invalid-param-notice, body .cart-stock-notice,
+body .nook-offline-notice, body .pdpx-protection,
+body .seller-content .kyc-banner, body .seller-welcome{
+  border:1px solid var(--nk-alert-info-border);
+  background:var(--nk-alert-info-bg);
+  border-radius:var(--nk-alert-radius);
+  padding:12px 16px;
+  color:#19191F;
+  font-size:14px; line-height:1.55;
+  box-shadow:none;
+}
+body .demo-note, body .seller-demo-note{font-size:13px;color:#44444C}
+body .ord-banner strong, body .pdpx-protection-copy h2{
+  font-size:14px;font-weight:600;letter-spacing:-.01em;color:#19191F}
+body .ord-banner p, body .pdpx-protection-copy p{
+  font-size:13.5px;color:#5B5B66;line-height:1.55}
+body .ord-banner-icon{color:var(--nk-alert-info-icon)}
+/* Warning: seller alerts + offline banners */
+body .seller-alert{
+  border:1px solid var(--nk-alert-warning-border);
+  background:var(--nk-alert-warning-bg);
+  color:#6B4E12;border-radius:var(--nk-alert-radius);
+  padding:10px 14px;font-size:13px;font-weight:600}
+body .checkout-offline-banner, body .pdp-offline-banner{
+  border:1px solid var(--nk-alert-warning-border);
+  background:var(--nk-alert-warning-bg);
+  color:#19191F;border-radius:var(--nk-alert-radius);
+  padding:12px 16px;font-size:14px;font-weight:600;
+  box-shadow:0 8px 24px rgb(25 25 31/.14)}
+/* Error / destructive boxed */
+body .auth-error, body dialog.auth-premium .auth-error,
+body .pu-reject-banner, body .seller-ops-error{
+  border:1px solid var(--nk-alert-error-border);
+  background:var(--nk-alert-error-bg);
+  color:#7A1A1A;border-radius:var(--nk-alert-radius);
+  padding:12px 16px;font-size:14px;line-height:1.55;font-weight:500;
+  box-shadow:none}
+/* Toasts: white card, tinted border, dark text (was solid ink) */
+body .toast{
+  background:#fff;color:#19191F;
+  border:1px solid var(--nk-alert-info-border);
+  border-radius:var(--nk-alert-radius);
+  padding:12px 16px;font-size:13.5px;font-weight:600;line-height:1.45;
+  box-shadow:0 10px 28px rgb(25 25 31/.16);
+  max-width:min(92vw,440px)}
+/* Field / inline errors: stay inline text, one consistent voice */
+body .field-error, body .bulk-error, body .pkf-error,
+body .help-error, body .contact-field-error{
+  color:#C81E1E;font-size:12.5px;font-weight:600;line-height:1.45}
+/* Empty states: neutral dashed, muted, compact title */
+body .empty, body .empty-cart, body .empty-orders,
+body .empty-suite, body .rd-empty-card{
+  border:1px dashed #E3DAD2;background:#FFFCF9;
+  border-radius:12px;color:#5B5B66}
+body .empty-suite h2, body .empty-orders h2{
+  font-size:16px;font-weight:600;letter-spacing:-.01em;color:#19191F}
+/* Dismiss / action focus inside alerts */
+body :is(.demo-note,.ord-banner,.checkout-offline-banner,.seller-alert,.auth-error) :is(button,a):focus-visible{
+  outline:2px solid #F45116;outline-offset:2px;border-radius:6px}
+body .demo-buy-note{border:1px solid var(--nk-alert-info-border);background:var(--nk-alert-info-bg);border-radius:var(--nk-alert-radius);padding:10px 14px;color:#44444C;font-size:13px;line-height:1.55}
+
+/* shadcn Alert Dialog pattern (2026-12-25, SW v228): centered
+   compact confirm, title 18/600, description 14 muted, footer
+   right Cancel outline + Action orange, destructive red. */
+body #suite-dialog.dialog-compact{
+  inset:0;margin:auto;width:min(92vw,512px);height:fit-content;
+  max-height:calc(100dvh - 32px);border:1px solid #EDE3DA;
+  border-radius:12px;background:#fff;padding:0;
+  box-shadow:0 20px 50px rgb(25 25 31/.22)}
+body #suite-dialog.dialog-compact::backdrop{background:rgb(25 25 31/.45)}
+body #suite-dialog .panel-head h2{font-size:18px;font-weight:600;letter-spacing:-.01em}
+body #modal-content>p{font-size:14px;line-height:1.6;color:#44444C}
+body #modal-content>p.muted{color:#5B5B66;font-size:13.5px}
+/* Confirm footer: DOM is Action then Cancel; visual Cancel+Action right */
+body #modal-content .pdp-shortcuts:has(>button.solid):has(>[data-do="modal-close"]),
+body #modal-content .seller-confirm-actions{
+  display:flex;flex-direction:row-reverse;justify-content:flex-start;
+  gap:8px;margin-top:20px;flex-wrap:wrap}
+body #modal-content .pdp-shortcuts:has(>[data-do="modal-close"])>button{
+  min-height:40px;padding:9px 16px;border-radius:8px;font-size:14px;font-weight:600}
+body #modal-content .pdp-shortcuts>button.quiet[data-do="modal-close"]{
+  background:#fff;border:1px solid #E3DAD2;color:#19191F}
+body #modal-content .pdp-shortcuts>button.quiet[data-do="modal-close"]:hover{background:#FFF7F2}
+body #modal-content .pdp-shortcuts>button.solid{
+  background:#F45116;border:1px solid #F45116;color:#fff}
+/* Destructive confirms red, not orange */
+body #modal-content .pdp-shortcuts>button.solid[data-do*="delete"],
+body #modal-content .pdp-shortcuts>button.solid[data-do*="cancel-order"],
+body #modal-content .pdp-shortcuts>button.solid[data-do*="remove"],
+body #modal-content .pdp-shortcuts>button.solid[data-do*="clear"],
+body #modal-content .seller-confirm-actions>button.solid{
+  background:#C81E1E;border-color:#C81E1E;color:#fff}
+body #modal-content .pdp-shortcuts>button:focus-visible{
+  outline:2px solid #F45116;outline-offset:2px}
+@media(max-width:480px){
+  body #modal-content .pdp-shortcuts:has(>[data-do="modal-close"])>button{flex:1 1 auto}
+}

@@ -32,3 +32,8 @@
 .nk-ctx .n{font-size:13px;font-weight:600;color:#19191F}
 .nk-ctx .pr{color:#F45116;font-weight:800;font-size:13px}
 .nk-product-chat-btn{background:#fff;color:#F45116;border:2px solid #F45116;border-radius:12px;padding:12px 18px;font-weight:800;cursor:pointer;font-family:inherit}
+/* shadcn Alert system (2026-12-25, SW v228): chat notices */
+.nk-safety{background:#FFF7F2;color:#6B4E12;border-bottom:1px solid #F5D9C8;font-size:12.5px;padding:10px 14px;line-height:1.5}
+.nk-msg.sys{background:#FFF7F2;color:#6B4E12;border:1px solid #F5D9C8;border-radius:10px;padding:8px 12px}
+.nk-msg.blocked{background:#FDF0EF;color:#7A1A1A;border:1px solid #F3CFCB;border-radius:10px}
+.nk-empty{color:#5B5B66;font-size:13.5px}
