@@ -1306,3 +1306,53 @@ form[data-form="checkout"]>button.solid:disabled{
 @media(prefers-reduced-motion:reduce){
   button[data-do="buy-now"],
   form[data-form="checkout"]>button.solid{animation:none}}
+/* Button Group Actions 1 (shadcnblocks) AS-IS: white outline buttons
+   joined with shared borders, radius only on outer corners, icon +
+   label; compact icon-only variant on mobile. Colour only ours:
+   hover/active Nook orange. Resize only to fit. */
+.nk-btn-group{display:inline-flex;align-items:stretch;flex-wrap:wrap;row-gap:6px;font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
+body .nk-btn-group>:is(button,a).quiet,
+body .nk-btn-group>:is(button,a){
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:36px;min-height:36px;padding:0 12px;margin-left:-1px;
+  background:#fff;border:1px solid #e5e5e5;border-radius:0;
+  color:#171717;font-size:14px;font-weight:500;line-height:1;
+  text-decoration:none;cursor:pointer;box-shadow:none;white-space:nowrap}
+body .nk-btn-group>:first-child{margin-left:0;border-radius:6px 0 0 6px}
+body .nk-btn-group>:last-child{border-radius:0 6px 6px 0}
+body .nk-btn-group>:only-child{border-radius:6px}
+body .nk-btn-group>:is(button,a):hover:not(:disabled){background:#FFF7F2;color:#D63E0B;position:relative;z-index:1}
+body .nk-btn-group>:is(button,a):focus-visible{outline:2px solid #F45116;outline-offset:-2px;position:relative;z-index:2}
+body .nk-btn-group>:is(button,a)[aria-pressed="true"],
+body .nk-btn-group>:is(button,a).is-active{background:#F45116;border-color:#F45116;color:#fff;position:relative;z-index:1}
+body .nk-btn-group>:is(button,a):disabled{opacity:.55;cursor:not-allowed}
+.nk-btn-group .nk-bg-ico{width:16px;height:16px;flex:none}
+.nk-btn-group .glyph{width:16px;height:16px;flex:none}
+body .seller-ops-row-actions.nk-btn-group>:is(button,a){width:auto;min-height:36px;height:36px}
+body .seller-ops-row-actions.nk-btn-group .seller-ops-danger-btn{color:#b42318}
+body .seller-ops-row-actions.nk-btn-group .seller-ops-danger-btn:hover:not(:disabled){background:#FEF3F2;color:#b42318}
+.review-actions.nk-btn-group{margin-top:8px}
+@media(max-width:560px){
+  .nk-btn-group.nk-bg-icons .nk-bg-label{display:none}
+  body .nk-btn-group.nk-bg-icons>:is(button,a){width:36px;padding:0}
+  body .seller-ops-row-actions.nk-btn-group>:is(button,a){padding:0 8px;font-size:13px}
+}
+/* specificity: beat .pdpx-actions .quiet border:0 */
+body.is-pdp .pdp-shortcuts .nk-btn-group>:is(button,a).quiet,
+body .store-card .nk-btn-group>:is(button,a).quiet,
+body .review-actions.nk-btn-group>:is(button,a).quiet{
+  border:1px solid #e5e5e5;background:#fff;padding:0 12px;min-height:36px;height:36px;font-size:14px;font-weight:500;color:#171717}
+body.is-pdp .pdp-shortcuts .nk-btn-group>:first-child,
+body .store-card .nk-btn-group>:first-child,
+body .review-actions.nk-btn-group>:first-child{border-radius:6px 0 0 6px}
+body.is-pdp .pdp-shortcuts .nk-btn-group>:last-child,
+body .store-card .nk-btn-group>:last-child,
+body .review-actions.nk-btn-group>:last-child{border-radius:0 6px 6px 0}
+body.is-pdp .pdp-shortcuts .nk-btn-group>:is(button,a)[aria-pressed="true"],
+body .store-card .nk-btn-group>:is(button,a).is-active,
+body .review-actions.nk-btn-group>:is(button,a)[aria-pressed="true"]{background:#F45116;border-color:#F45116;color:#fff}
+@media(max-width:560px){
+  body.is-pdp .pdp-shortcuts .nk-btn-group.nk-bg-icons>:is(button,a).quiet,
+  body .store-card .nk-btn-group.nk-bg-icons>:is(button,a).quiet,
+  body .review-actions.nk-btn-group.nk-bg-icons>:is(button,a).quiet{width:36px;padding:0}
+}

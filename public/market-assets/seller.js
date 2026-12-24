@@ -1304,7 +1304,7 @@ const shortFileName = (name) => {
 function kycDocRow(doc) {
   /* Wave 3 (D5 §5): shortFileName only — never a thumbnail, full UUID,
      storage path or plain file link. View stays the authed blob flow. */
-  return `<tr><td>${esc(storeLabel(KYC_KIND_LABEL[doc.kind] ?? doc.kind))}</td><td>${esc(shortFileName(doc.file_name))}</td><td class="seller-ops-num">${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td class="seller-ops-action"><span class="seller-ops-row-actions"><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">${storeLabel("View")}</button><button class="quiet" type="button" data-do="seller-kyc-replace" data-value="${esc(doc.kind)}">${storeLabel("Replace")}</button></span></td></tr>`;
+  return `<tr><td>${esc(storeLabel(KYC_KIND_LABEL[doc.kind] ?? doc.kind))}</td><td>${esc(shortFileName(doc.file_name))}</td><td class="seller-ops-num">${fmtBytes(doc.size_bytes ?? 0)}</td><td>${doc.created_at ? fmtDate(doc.created_at) : "—"}</td><td class="seller-ops-action"><span class="seller-ops-row-actions nk-btn-group"><button class="quiet" type="button" data-do="seller-kyc-view" data-value="${esc(doc.id)}">${storeLabel("View")}</button><button class="quiet" type="button" data-do="seller-kyc-replace" data-value="${esc(doc.kind)}">${storeLabel("Replace")}</button></span></td></tr>`;
 }
 /* Council L5 (SFE3, E4 P3-4): an approved seller had no per-document
    re-upload entry — the docs table offered View only, and the only
@@ -2970,7 +2970,7 @@ function productsPage(params) {
       `<span class="seller-ops-mob-only muted">${t("Stock", "স্টক")}: </span><span class="${p.stock === 0 ? "seller-ops-stock-out" : p.stock <= 5 && p.published ? "seller-ops-stock-low" : ""}">${displayNumber(p.stock)}</span>`,
       `<span class="suite-badge ${qualityTone(qs.label)}" title="${esc(storeLabel(qs.hint))}">${storeLabel(qs.label)} ${displayNumber(qs.score)}</span>`,
       badge(st, productTone(st)) + (p.status === "rejected" && p.rejectReason ? `<div class="muted pu-reject-reason">${t("Reason:", "কারণ:")} ${esc(p.rejectReason)}</div>` : ""),
-      `<span class="seller-ops-row-actions">${btn("Edit", "seller-product-edit", p.id)}${p.published ? `<a class="quiet" href="${url("product", { id: p.id })}">${storeLabel("View")}</a>` : ""}${p.status === "rejected" ? btn("Resubmit", "seller-resubmit", p.id) : ""}${btn("Clone", "seller-duplicate", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span>`];
+      `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-product-edit", p.id)}${p.published ? `<a class="quiet" href="${url("product", { id: p.id })}">${storeLabel("View")}</a>` : ""}${p.status === "rejected" ? btn("Resubmit", "seller-resubmit", p.id) : ""}${btn("Clone", "seller-duplicate", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span>`];
   }), 0, "products-table", ["seller-ops-check", "seller-ops-product-col", "seller-ops-cat-col", "seller-ops-num", "seller-ops-num", "seller-ops-quality-col", "", "seller-ops-action"]) : sellerOpsEmpty(filtered ? esc(t("No products match these filters.", "এই ফিল্টারে কোনো পণ্য মেলেনি।")) : esc(storeLabel("No products yet.")), filtered ? `<p><a class="quiet" href="${route("products")}">${storeLabel("Clear")}</a></p>` : `<p><button class="solid" type="button" data-do="seller-product-edit" data-value="">${storeLabel("Add your first product")}</button></p>`)}</form>${rowsMatch ? pager : ""}</section>`;
 }
 
@@ -3016,7 +3016,7 @@ function inventoryPage(params) {
       `<span class="seller-ops-mob-only muted">${storeLabel("Available")}: </span><strong class="${st === "Out of stock" ? "seller-ops-stock-out" : st === "Low stock" ? "seller-ops-stock-low" : ""}">${displayNumber(r.stock)}</strong>`,
       `<span class="seller-ops-mob-only muted">${storeLabel("Low-stock at")}: </span>${displayNumber(r.low_stock_threshold)}`,
       badge(st, productTone(st)),
-      `<span class="seller-ops-row-actions">${btn("Adjust", "seller-stock", r.product_id)}${btn("History", "seller-stock-history", r.product_id)}</span>`] };
+      `<span class="seller-ops-row-actions nk-btn-group">${btn("Adjust", "seller-stock", r.product_id)}${btn("History", "seller-stock-history", r.product_id)}</span>`] };
   }), 0, "inventory-table", ["seller-ops-product-col", "seller-ops-sku-col", "seller-ops-num", "seller-ops-num", "", "seller-ops-action"]) : sellerOpsEmpty(esc(storeLabel("No inventory yet.")), `<p><a class="quiet" href="${route("products")}">${storeLabel("Products")}</a></p>`) }${rowsMatch ? pager : ""}</section>`;
 }
 
@@ -3247,19 +3247,19 @@ function promotionsPage(params) {
       displayNumber(c.used ?? 0),
       esc(c.expiresAt ? fmtDate(c.expiresAt) : storeLabel("No expiry")),
       badge(stateOf(c), w3Tone(stateOf(c))),
-      `<span class="seller-ops-row-actions">${btn("Edit", "seller-coupon-edit", c.id)}${btn("Share", "seller-coupon-share", c.f0)}${btn(c.active ? "Pause" : "Activate", "seller-coupon-toggle", c.id)}${btn("Delete", "seller-coupon-delete", c.id, "quiet seller-ops-danger-btn")}</span>`,
+      `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-coupon-edit", c.id)}${btn("Share", "seller-coupon-share", c.f0)}${btn(c.active ? "Pause" : "Activate", "seller-coupon-toggle", c.id)}${btn("Delete", "seller-coupon-delete", c.id, "quiet seller-ops-danger-btn")}</span>`,
     ]), 0, "seller-w3-coupons-table", ["", "seller-ops-num", "", "seller-ops-num", "seller-ops-num", "seller-ops-num", "", "", "seller-ops-action"]) : cq || cstatus ? sellerOpsEmpty(esc(t("No coupons match this search.", "এই খোঁজে কোনো কুপন মেলেনি।"))) : sellerOpsEmpty(esc(blank("coupons").replace(/<[^>]+>/g, "")), `<p><button class="solid" type="button" data-do="seller-coupon-new" data-value="">${storeLabel("Create coupon")}</button></p>`)}</div>
     <p class="muted seller-ops-cap-note">${storeLabel("Codes are honoured at checkout when they apply to the buyer’s cart. “Used” counts redemptions of that code. Deleting a coupon removes it for good when it was never used; a coupon that was already used is deactivated instead, and its code stays reserved.")}</p></section>`;
   }
   if (sub === "sale") {
     return head + w3Head(storeLabel("Store sale"), "", `<button class="solid" type="button" data-do="seller-sale-new" data-value="">${storeLabel("Create store sale")}</button>`)
     + w3LocalNote(storeLabel("Store sales are saved in this browser only for now — no sale banner appears on the live storefront yet."))
-    + (promos.sales.length ? table(["Sale", "Off", "Applies to", "Dates", "Status", "Action"], promos.sales.map((s) => [esc(s.name), displayNumber(s.off) + "%", esc(storeLabel(s.scope)), esc(fmtDate(s.start) + " → " + fmtDate(s.end)), badge(s.active ? "Active" : "Ended", w3Tone(s.active ? "Active" : "Ended")), `<span class="seller-ops-row-actions">${btn(s.active ? "End sale" : "Delete", "seller-sale-toggle", s.id, s.active ? "quiet" : "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "seller-ops-num", "", "", "", "seller-ops-action"]) : sellerOpsEmpty(esc(t("No store sales yet.", "এখনো কোনো দোকান সেল নেই।")))) + `</section>`;
+    + (promos.sales.length ? table(["Sale", "Off", "Applies to", "Dates", "Status", "Action"], promos.sales.map((s) => [esc(s.name), displayNumber(s.off) + "%", esc(storeLabel(s.scope)), esc(fmtDate(s.start) + " → " + fmtDate(s.end)), badge(s.active ? "Active" : "Ended", w3Tone(s.active ? "Active" : "Ended")), `<span class="seller-ops-row-actions nk-btn-group">${btn(s.active ? "End sale" : "Delete", "seller-sale-toggle", s.id, s.active ? "quiet" : "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "seller-ops-num", "", "", "", "seller-ops-action"]) : sellerOpsEmpty(esc(t("No store sales yet.", "এখনো কোনো দোকান সেল নেই।")))) + `</section>`;
   }
   if (sub === "bundles") {
     return head + w3Head(storeLabel("Bundle deals"), "", `<button class="solid" type="button" data-do="seller-bundle-new" data-value="">${storeLabel("Create bundle deal")}</button>`)
     + w3LocalNote(storeLabel("Bundle deals are saved in this browser only for now — no “Bundle deal” tag appears on product pages or in the cart yet."))
-    + (promos.bundles.length ? table(["Deal", "Buy", "Off", "Products", "Action"], promos.bundles.map((b) => [esc(b.name), displayNumber(b.qty), displayNumber(b.off) + "%", displayNumber((b.products ?? []).length) + " " + storeLabel("products"), `<span class="seller-ops-row-actions">${btn("Edit", "seller-bundle-edit", b.id)}${btn("Delete", "seller-bundle-delete", b.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "seller-ops-num", "seller-ops-num", "seller-ops-num", "seller-ops-action"]) : sellerOpsEmpty(esc(t("No bundle deals yet.", "এখনো কোনো বান্ডিল ডিল নেই।")))) + `</section>`;
+    + (promos.bundles.length ? table(["Deal", "Buy", "Off", "Products", "Action"], promos.bundles.map((b) => [esc(b.name), displayNumber(b.qty), displayNumber(b.off) + "%", displayNumber((b.products ?? []).length) + " " + storeLabel("products"), `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-bundle-edit", b.id)}${btn("Delete", "seller-bundle-delete", b.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "seller-ops-num", "seller-ops-num", "seller-ops-num", "seller-ops-action"]) : sellerOpsEmpty(esc(t("No bundle deals yet.", "এখনো কোনো বান্ডিল ডিল নেই।")))) + `</section>`;
   }
   if (sub === "campaigns") {
     /* Loop 3 (W4): no backend serves campaign dates and Nook has
@@ -3269,7 +3269,7 @@ function promotionsPage(params) {
     + w3LocalNote(storeLabel("Join a Nook sale event and nominate up to 5 products with a campaign price. Nominations are saved in this browser only — no SuperDeals badge appears on the site from them yet. No minimum-discount rule is enforced yet (other marketplaces typically require 20–30% off for flash deals). Nook has not published dates for these events yet — dates will appear here when Nook announces a sale event."))
     + events.map((e) => {
       const joined = promos.campaigns.find((c) => c.event === e.name);
-      return `<article class="seller-campaign seller-w3-event"><div><strong>${esc(e.name)}</strong><small class="muted">${t("Dates not announced yet", "তারিখ এখনো ঘোষণা করা হয়নি")}</small></div><div class="seller-ops-row-actions">${joined ? badge(joinedProductsLabel(joined.products.length), "progress") + btn("Manage nominations", "seller-campaign-manage", e.name) : btn("Join event", "seller-campaign-join", e.name)}</div></article>`;
+      return `<article class="seller-campaign seller-w3-event"><div><strong>${esc(e.name)}</strong><small class="muted">${t("Dates not announced yet", "তারিখ এখনো ঘোষণা করা হয়নি")}</small></div><div class="seller-ops-row-actions nk-btn-group">${joined ? badge(joinedProductsLabel(joined.products.length), "progress") + btn("Manage nominations", "seller-campaign-manage", e.name) : btn("Join event", "seller-campaign-join", e.name)}</div></article>`;
     }).join("") + `</section>`;
   }
   if (sub === "follow") {
@@ -3342,7 +3342,7 @@ function storeCategoriesPage() {
   const cats = extras.storeCategories ?? [];
   return `<section class="surface pad seller-ops-card">${w3Head(storeLabel("Store categories"), resultCount(cats.length), `<button class="solid" type="button" data-do="seller-storecat-new" data-value="">${storeLabel("New category")}</button>`)}
   ${w3LocalNote(storeLabel("Seller-defined groupings, separate from marketplace departments. Saved in this browser only — they appear as the store’s Products dropdown on the live storefront when this browser has them saved (labelled browser-only there)."))}
-  ${cats.length ? table(["Category", "Products", "Action"], cats.map((c) => [esc(c.name), displayNumber((c.products ?? []).length) + " " + storeLabel("products"), `<span class="seller-ops-row-actions">${btn("Edit", "seller-storecat-edit", c.id)}${btn("Delete", "seller-storecat-delete", c.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "seller-ops-num", "seller-ops-action"]) : sellerOpsEmpty(esc(t("No store categories yet.", "এখনো কোনো দোকান বিভাগ নেই।")), `<p><button class="solid" type="button" data-do="seller-storecat-new" data-value="">${storeLabel("New category")}</button></p>`)}</section>`;
+  ${cats.length ? table(["Category", "Products", "Action"], cats.map((c) => [esc(c.name), displayNumber((c.products ?? []).length) + " " + storeLabel("products"), `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-storecat-edit", c.id)}${btn("Delete", "seller-storecat-delete", c.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "seller-ops-num", "seller-ops-action"]) : sellerOpsEmpty(esc(t("No store categories yet.", "এখনো কোনো দোকান বিভাগ নেই।")), `<p><button class="solid" type="button" data-do="seller-storecat-new" data-value="">${storeLabel("New category")}</button></p>`)}</section>`;
 }
 
 /* ---------- analytics (§12) ---------- */
@@ -3439,7 +3439,7 @@ function customersPage(params) {
     `<span class="seller-ops-cell-main" title="${esc(c.name)}">${esc(c.name)}</span>`, esc(localCity(c.city)), displayNumber(c.orders), cash(c.spent), c.lastOrder ? fmtDate(c.lastOrder) : "—",
     badge(c.segment, w3Tone(c.segment)),
     `<span class="seller-w3-notes" title="${esc(notes[c.name] || "")}">${esc(notes[c.name] || "—")}</span>`,
-    `<span class="seller-ops-row-actions">${btn("Edit notes", "seller-customer-notes", c.name)}<a class="quiet" href="${route("orders", { q: c.name })}">${storeLabel("View orders")} ↗</a></span>`]),
+    `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit notes", "seller-customer-notes", c.name)}<a class="quiet" href="${route("orders", { q: c.name })}">${storeLabel("View orders")} ↗</a></span>`]),
     0, "seller-w3-customers-table", ["", "", "seller-ops-num", "seller-ops-num", "", "", "seller-w3-notes-col", "seller-ops-action"])
     : seg && all.length ? sellerOpsEmpty(esc(t(`No ${seg} customers yet.`, `এখনো কোনো ${storeLabel(seg)} ক্রেতা নেই।`)))
     : sellerOpsEmpty(esc(storeLabel("No customers yet — buyers will appear here after their first order.")))}</div>
@@ -3527,7 +3527,7 @@ function financesPage() {
   ${!cacheReady("withdrawals") ? sellerSkelRows("Loading withdrawal history…", 3) : withdrawals.length ? table(["Reference", "Amount", "Method", "Status", "Date", "Action"], shownW.map((w) => [
     esc(w.reference), cash(w.amount), esc(storeLabel(w.method)), badge(WITHDRAWAL_STATUS_LABEL[w.status] ?? w.status, w3Tone(w.status)),
     esc(fmtDate(w.created_at)),
-    w.status === "pending" ? `<span class="seller-ops-row-actions">${btn("Cancel", "seller-withdrawal-cancel", w.reference)}</span>` : "—",
+    w.status === "pending" ? `<span class="seller-ops-row-actions nk-btn-group">${btn("Cancel", "seller-withdrawal-cancel", w.reference)}</span>` : "—",
   ]), 0, "seller-w3-table", ["", "seller-ops-num", "", "", "", "seller-ops-action"]) + w3ShowMore("withdrawals", shownW.length, withdrawals.length) + (withdrawalsTotal > withdrawals.length ? `<p class="muted seller-ops-cap-note">${t(`Showing the latest ${displayNumber(withdrawals.length)} of ${displayNumber(withdrawalsTotal)} payout requests.`, `সর্বশেষ ${displayNumber(withdrawals.length)}টি দেখানো হচ্ছে (মোট ${displayNumber(withdrawalsTotal)}টি পেআউটের অনুরোধ)।`)}</p>` : "")
   : sellerOpsEmpty(esc(t("No payout requests yet. Requests you make will appear here as Pending.", "এখনো কোনো পেআউটের অনুরোধ নেই। আপনার অনুরোধগুলো এখানে অপেক্ষমাণ হিসেবে দেখা যাবে।")))}</section>`;
   const perOrder = fin?.per_order ?? [];
@@ -3571,7 +3571,7 @@ function shippingPage() {
     zoneCell(tpl.outsideRate, tpl.outsideWindow),
     tpl.freeOver ? cash(tpl.freeOver) : storeLabel("Never"),
     tpl.isDefault ? badge("Default", "progress") : "—",
-    `<span class="seller-ops-row-actions">${btn("Edit", "seller-template-edit", tpl.id)}${btn("Delete", "seller-template-delete", tpl.id, "quiet seller-ops-danger-btn")}</span>`]),
+    `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-template-edit", tpl.id)}${btn("Delete", "seller-template-delete", tpl.id, "quiet seller-ops-danger-btn")}</span>`]),
     0, "shipping-table", ["", "seller-ops-num", "seller-ops-num", "seller-ops-num seller-ops-hide-sm", "seller-ops-hide-sm", "seller-ops-action"]) : sellerOpsEmpty(esc(storeLabel("No shipping templates yet.")), `<p><button class="solid" type="button" data-do="seller-template-new" data-value="">${storeLabel("Add template")}</button></p>`)}</section>
   <section class="surface pad seller-ops-card"><h2>${storeLabel("Courier partners")}</h2><p class="muted">${storeLabel("No live courier connection exists — a courier is chosen per order and the tracking number is recorded on the order (Orders → Manage).")}</p>
   <div class="seller-ops-chips">${COURIERS.map((c) => `<span class="seller-ops-chip is-static">${esc(c)}</span>`).join("")}</div>
@@ -3748,7 +3748,7 @@ function marketingPage() {
     esc((c.start ? fmtDate(c.start) : "—") + " → " + (c.end ? fmtDate(c.end) : "—")),
     badge(c.status ?? "Draft", w3Tone(c.status ?? "Draft")),
     `<span class="muted">${t("Not tracked", "ট্র্যাক করা হয় না")}</span>`,
-    `<span class="seller-ops-row-actions">${btn("Edit", "seller-campaign-edit", c.id)}${btn((c.status === "Active" ? "Pause" : "Activate"), "seller-campaign-toggle", c.id)}</span>`,
+    `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-campaign-edit", c.id)}${btn((c.status === "Active" ? "Pause" : "Activate"), "seller-campaign-toggle", c.id)}</span>`,
   ]), 0, "seller-w3-table", ["", "", "", "seller-ops-num", "", "", "", "seller-ops-action"])
   : sellerOpsEmpty(esc(t("No campaigns yet. Creating one adds an “Ad” label to this store's listings in this browser only — nothing is charged.", "এখনো কোনো ক্যাম্পেইন নেই। তৈরি করলে শুধু এই ব্রাউজারেই এই দোকানের লিস্টিংয়ে “Ad” লেবেল যোগ হবে — কিছুই কাটা হবে না।")), `<p><button class="solid" type="button" data-do="seller-campaign-new" data-value="">${storeLabel("Create campaign")}</button></p>`)}</section>`;
 }
@@ -3776,7 +3776,7 @@ function affiliatePage() {
   <h3 class="seller-ops-sec-title">${storeLabel("Become a Nook Choice seller")}</h3>
   ${choice ? `${w3LocalNote(t("Saved in this browser — not submitted. No application endpoint exists yet; Nook will announce how to apply.", "এই ব্রাউজারেই সংরক্ষিত — জমা দেওয়া হয়নি। এখনো কোনো আবেদনের ব্যবস্থা নেই; Nook জানাবে কীভাবে আবেদন করতে হবে।"))}
   <p>${badge("Saved in this browser — not submitted", "neutral")}<br><small class="muted">${t("Monthly sales", "মাসিক বিক্রি")} ${cash(choice.sales)} · ${storeLabel("Return")} ${t("rate", "হার")} ${esc(displayNumber(choice.returnRate))}%${choice.at ? ` · ${fmtDate(choice.at)}` : ""}</small></p>
-  <form class="suite-form seller-w3-form-grid" data-form="seller-choice-apply"><label>${storeLabel("Monthly sales (BDT)")}<input name="sales" type="number" min="0" max="100000000" required value="${esc(choice.sales)}"></label><label>${storeLabel("Return rate (%)")}<input name="returnRate" type="number" min="0" max="100" required value="${esc(choice.returnRate)}"></label><div class="seller-ops-row-actions"><button class="solid">${t("Save in this browser", "এই ব্রাউজারে সংরক্ষণ করুন")}</button><button class="quiet seller-ops-danger-btn" type="button" data-do="seller-choice-clear" data-value="">${t("Clear saved figures", "সংরক্ষিত তথ্য মুছুন")}</button></div></form>`
+  <form class="suite-form seller-w3-form-grid" data-form="seller-choice-apply"><label>${storeLabel("Monthly sales (BDT)")}<input name="sales" type="number" min="0" max="100000000" required value="${esc(choice.sales)}"></label><label>${storeLabel("Return rate (%)")}<input name="returnRate" type="number" min="0" max="100" required value="${esc(choice.returnRate)}"></label><div class="seller-ops-row-actions nk-btn-group"><button class="solid">${t("Save in this browser", "এই ব্রাউজারে সংরক্ষণ করুন")}</button><button class="quiet seller-ops-danger-btn" type="button" data-do="seller-choice-clear" data-value="">${t("Clear saved figures", "সংরক্ষিত তথ্য মুছুন")}</button></div></form>`
     : `${w3LocalNote(t("No application endpoint exists yet — save your figures in this browser and Nook will announce how to apply.", "এখনো কোনো আবেদনের ব্যবস্থা নেই — আপনার তথ্য এই ব্রাউজারে সংরক্ষণ করুন, Nook জানাবে কীভাবে আবেদন করতে হবে।"))}
   <form class="suite-form seller-w3-form-grid" data-form="seller-choice-apply"><label>${storeLabel("Monthly sales (BDT)")}<input name="sales" type="number" min="0" max="100000000" required></label><label>${storeLabel("Return rate (%)")}<input name="returnRate" type="number" min="0" max="100" required></label><button class="solid">${t("Save in this browser", "এই ব্রাউজারে সংরক্ষণ করুন")}</button></form>`}</section>`;
 }
@@ -3832,7 +3832,7 @@ function staffPage() {
   return `<section class="surface pad seller-ops-card">${w3Head(storeLabel("Users & permissions"), "", `<button class="solid" type="button" disabled title="${storeLabel("Team invitations aren't available yet")}">${storeLabel("Add team role")}</button>`)}
   <p class="seller-w3-note"><span>${storeLabel("Team invitations aren't available yet — there is no way to invite anyone to this store, so no invitation is sent and no teammate can be added yet. Any roles listed below were saved in this browser only.")}</span></p>
   ${roles.length ? `<h3 class="seller-ops-sec-title">${t("Roles saved in this browser", "এই ব্রাউজারে সংরক্ষিত ভূমিকা")}</h3>${w3LocalNote(t("These are not real team members, no invitations were sent, and the permissions shown are not enforced.", "এরা আসল টিম সদস্য নয়, কোনো আমন্ত্রণ পাঠানো হয়নি, এবং দেখানো অনুমতিগুলো প্রয়োগ করা হয় না।"))}
-  ${table(["Name", "Role", "Permissions", "Action"], roles.map((r) => [esc(r.f0), esc(r.f1), esc((r.perms ?? []).map((x) => modalLabel(x)).join(", ") || "—"), `<span class="seller-ops-row-actions">${btn("Edit permissions", "seller-staff-edit", r.id)}</span>`]), 0, "seller-w3-table", ["", "", "seller-ops-wrap", "seller-ops-action"])}`
+  ${table(["Name", "Role", "Permissions", "Action"], roles.map((r) => [esc(r.f0), esc(r.f1), esc((r.perms ?? []).map((x) => modalLabel(x)).join(", ") || "—"), `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit permissions", "seller-staff-edit", r.id)}</span>`]), 0, "seller-w3-table", ["", "", "seller-ops-wrap", "seller-ops-action"])}`
   : sellerOpsEmpty(esc(t("No team roles saved in this browser.", "এই ব্রাউজারে কোনো টিম ভূমিকা সংরক্ষিত নেই।")))}</section>`;
 }
 function domainsPage() {
@@ -3845,7 +3845,7 @@ function domainsPage() {
   <p class="seller-w3-note"><span>${storeLabel("Custom domains aren't available yet — there is no domain connection on Nook, so a domain saved here stays in this browser only; no DNS is changed and nothing goes live. Your store keeps its Nook address for now.")}</span></p>
   <p>${t("Your store address:", "আপনার দোকানের ঠিকানা:")} <strong>${esc(store.slug ?? store.id ?? "—")}</strong></p>
   ${domains.length ? `<h3 class="seller-ops-sec-title">${t("Domains saved in this browser (not connected)", "এই ব্রাউজারে সংরক্ষিত ডোমেইন (যুক্ত নয়)")}</h3>
-  ${table(["Domain", "Status", "Action"], domains.map((d) => [esc(d.f0), badge("Not connected", "neutral"), `<span class="seller-ops-row-actions">${btn("Remove", "seller-domain-delete", d.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "", "seller-ops-action"])}`
+  ${table(["Domain", "Status", "Action"], domains.map((d) => [esc(d.f0), badge("Not connected", "neutral"), `<span class="seller-ops-row-actions nk-btn-group">${btn("Remove", "seller-domain-delete", d.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "", "seller-ops-action"])}`
   : sellerOpsEmpty(esc(t("No domains saved in this browser.", "এই ব্রাউজারে কোনো ডোমেইন সংরক্ষিত নেই।")))}</section>`;
 }
 function paymentsPage() {
@@ -3861,7 +3861,7 @@ function paymentsPage() {
   <p><a class="quiet" href="${route("finances")}">${storeLabel("Finances & payouts")} <svg class="nk-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a></p></section>
   <section class="surface pad seller-ops-card">${w3Head(t("Payment configurations", "পেমেন্ট কনফিগারেশন"), "", `<button class="quiet" type="button" data-do="seller-payment-new" data-value="">${storeLabel("Add payment method")}</button>`)}
   ${w3LocalNote(t("These notes don't change how buyers pay or how Nook pays you.", "এই নোটগুলো ক্রেতারা কীভাবে পেমেন্ট করেন বা Nook কীভাবে আপনাকে পেমেন্ট করে তা বদলায় না।"))}
-  ${methods.length ? table(["Payment method", "Provider", "Action"], methods.map((m) => [esc(m.f0), esc(m.f1 ?? "—"), `<span class="seller-ops-row-actions">${btn("Edit", "seller-payment-edit", m.id)}${btn("Delete", "seller-payment-delete", m.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "", "seller-ops-action"])
+  ${methods.length ? table(["Payment method", "Provider", "Action"], methods.map((m) => [esc(m.f0), esc(m.f1 ?? "—"), `<span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-payment-edit", m.id)}${btn("Delete", "seller-payment-delete", m.id, "quiet seller-ops-danger-btn")}</span>`]), 0, "seller-w3-table", ["", "", "seller-ops-action"])
   : sellerOpsEmpty(esc(t("No payment configurations saved in this browser.", "এই ব্রাউজারে কোনো পেমেন্ট কনফিগারেশন সংরক্ষিত নেই।")))}</section>`;
 }
 
@@ -4229,7 +4229,7 @@ function productTableHTML(rows) {
     <td class="seller-ops-num">${cash(p.price)}</td>
     <td class="seller-ops-num">${displayNumber(p.stock ?? 0)}</td>
     <td class="seller-ops-num">${displayNumber(p.sold ?? 0)}</td>
-    <td><span class="seller-ops-row-actions">${btn("Edit", "seller-product-edit", p.id)}${p.status === "rejected" ? btn("Resubmit", "seller-resubmit", p.id) : ""}${btn("Clone", "seller-duplicate", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span></td>
+    <td><span class="seller-ops-row-actions nk-btn-group">${btn("Edit", "seller-product-edit", p.id)}${p.status === "rejected" ? btn("Resubmit", "seller-resubmit", p.id) : ""}${btn("Clone", "seller-duplicate", p.id)}${btn("Delete", "seller-delete", p.id, "quiet seller-ops-danger-btn")}</span></td>
   </tr>`).join("");
   return `<div class="table-wrap seller-product-table-wrap"><table class="commerce-table seller-product-table">
     <thead><tr><th>${storeLabel("Product")}</th><th>${storeLabel("Status")}</th><th class="seller-ops-num">${storeLabel("Price")}</th><th class="seller-ops-num">${storeLabel("Stock")}</th><th class="seller-ops-num">${storeLabel("Sold")}</th><th>${storeLabel("Actions")}</th></tr></thead>
