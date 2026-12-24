@@ -1285,3 +1285,24 @@ body s.old-price,body .mini-copy s,body .rich-price s,body .qv-price-box s,body 
 .nk-banner-close:hover{opacity:1;background:rgb(255 255 255/.16)}
 .nk-banner-close svg{width:16px;height:16px}
 @media(max-width:480px){.nk-banner{padding:8px 36px}.nk-banner-text{font-size:12px}.nk-banner-link{margin-left:4px}}
+/* Border Button Moving 1 (shadcnblocks) AS-IS: white button, dark
+   text, full rainbow conic gradient border rotating continuously.
+   Rainbow IS the design — not recoloured. Order buttons only:
+   PDP Buy now + checkout Place order. Resize only to fit. */
+@property --nk-spin{syntax:"<angle>";initial-value:0deg;inherits:false}
+button[data-do="buy-now"],
+form[data-form="checkout"]>button.solid{
+  background:linear-gradient(#fff,#fff) padding-box,
+    conic-gradient(from var(--nk-spin),#ff0000,#ff8000,#ffff00,#00c853,#00b0ff,#304ffe,#aa00ff,#ff0000) border-box;
+  border:2px solid transparent;border-radius:6px;color:#171717;
+  font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif;font-weight:600;text-align:center;justify-content:center;
+  animation:nk-border-spin 3s linear infinite}
+@keyframes nk-border-spin{to{--nk-spin:360deg}}
+button[data-do="buy-now"]:hover:not(:disabled),
+form[data-form="checkout"]>button.solid:hover:not(:disabled){box-shadow:0 2px 14px rgb(0 0 0/.14)}
+button[data-do="buy-now"]:disabled,
+form[data-form="checkout"]>button.solid:disabled{
+  animation:none;background:#f0f0f0;color:#8a8a8a;border:2px solid #e2e2e2;border-radius:6px;box-shadow:none;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){
+  button[data-do="buy-now"],
+  form[data-form="checkout"]>button.solid{animation:none}}
