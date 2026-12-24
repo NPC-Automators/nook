@@ -1137,3 +1137,37 @@ body #modal-content .pdp-shortcuts>button:focus-visible{
 @media(max-width:480px){
   body #modal-content .pdp-shortcuts:has(>[data-do="modal-close"])>button{flex:1 1 auto}
 }
+
+/* Annotation Highlight 2 price pattern (shadcnblocks, 2026-12-25,
+   SW v229). Judgement: animated ONLY on PDP main price (one price
+   in focus); cards/rails/search/cart/checkout static same language
+   (hundreds of animating cards = distraction + perf; money totals
+   need clarity). Old price 20px = 56% of 36px new price. Strike
+   line muted red 2px (reads as "cancelled", orange reads as brand
+   underline); new price Nook orange to match cards. Once on mount,
+   ~850ms total, transform/opacity only = no layout shift. */
+body.is-pdp .pdp-price .money.sale{color:#F45116}
+body.is-pdp .pdp-price s{
+  position:relative;text-decoration:none;color:#8A8A94;
+  font-size:20px;font-weight:600;letter-spacing:-.01em}
+body.is-pdp .pdp-price s::after{
+  content:"";position:absolute;left:-2px;right:-2px;top:54%;height:2px;
+  border-radius:2px;background:#C81E1E;opacity:.75;
+  transform:scaleX(0);transform-origin:left center;
+  animation:nk-price-strike .45s ease-out .15s forwards}
+body.is-pdp .pdp-price .money.sale{
+  animation:nk-price-rise .5s ease-out .35s both}
+@keyframes nk-price-strike{to{transform:scaleX(1)}}
+@keyframes nk-price-rise{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:translateY(0)}}
+/* Static same language everywhere else prices show a discount */
+body s.old-price, body .mini-copy s, body .rich-price s,
+body .qv-price-box s, body .qv-home-price s{
+  color:#8A8A94;text-decoration:line-through;
+  text-decoration-color:rgb(200 30 30/.65);
+  text-decoration-thickness:1.5px}
+@media(prefers-reduced-motion:reduce){
+  body.is-pdp .pdp-price .money.sale{animation:none}
+  body.is-pdp .pdp-price s::after{animation:none;transform:scaleX(1)}
+}
