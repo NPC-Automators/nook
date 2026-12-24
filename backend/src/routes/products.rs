@@ -4624,7 +4624,8 @@ async fn store_row_or_404(pool: &sqlx::SqlitePool, id: &str) -> Result<sqlx::sql
          COALESCE(since, CAST(strftime('%Y', created_at) AS INTEGER)) AS since, country, \
          address AS city, \
          (SELECT GROUP_CONCAT(c.name, ', ') FROM json_each(stores.categories) je \
-          JOIN categories c ON c.id = je.value) AS specialties \
+          JOIN categories c ON c.id = je.value) AS specialties, \
+         EXISTS(SELECT 1 FROM seller_kyc k WHERE k.store_id = stores.id AND k.status = 'approved') AS verified \
          FROM stores WHERE status = 'active' \
          AND (id = ? COLLATE NOCASE OR slug = ? COLLATE NOCASE) \
          ORDER BY (id = ? OR slug = ?) DESC LIMIT 1",
@@ -4736,7 +4737,8 @@ async fn list_stores(
          s.tier, COALESCE(s.since, CAST(strftime('%Y', s.created_at) AS INTEGER)) AS since, \
          s.country, s.address AS city, \
          (SELECT GROUP_CONCAT(c.name, ', ') FROM json_each(s.categories) je \
-          JOIN categories c ON c.id = je.value) AS specialties \
+          JOIN categories c ON c.id = je.value) AS specialties, \
+         EXISTS(SELECT 1 FROM seller_kyc k WHERE k.store_id = s.id AND k.status = 'approved') AS verified \
          FROM stores s LEFT JOIN products p ON p.store_id = s.id \
          AND p.deleted = 0 AND p.status = 'active' \
          WHERE s.status = 'active'",
@@ -4811,6 +4813,7 @@ async fn get_store(
         country: row.try_get("country")?,
         city: row.try_get("city")?,
         specialties: row.try_get("specialties")?,
+        verified: row.try_get("verified")?,
         feedback,
         products,
     };

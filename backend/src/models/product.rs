@@ -465,6 +465,9 @@ pub struct StoreSummary {
     /// `stores.categories`), comma-separated; NULL when unenrolled.
     /// Council Loop 1, S-BE-4. Never invented.
     pub specialties: Option<String>,
+    /// True only when seller KYC is approved (2026-12-25 avatar
+    /// verification badge). Never invented: demo/pending = false.
+    pub verified: bool,
 }
 
 /// Store detail: store fields + its products (paginated, same shape as
@@ -489,6 +492,8 @@ pub struct StoreDetail {
     /// Enrolled department names, comma-separated; NULL when
     /// unenrolled. Council Loop 1, S-BE-4. Never invented.
     pub specialties: Option<String>,
+    /// True only when seller KYC is approved (avatar badge).
+    pub verified: bool,
     /// Store-level review aggregation over real per-product reviews
     /// (slice B4, PK-G2). See [`StoreFeedbackSummary`].
     pub feedback: StoreFeedbackSummary,

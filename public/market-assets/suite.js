@@ -4219,6 +4219,21 @@ function pdpTabEntries() {
     ["wholesale", local("Wholesale pricing")],
   ];
 }
+
+/* shadcn Avatar helpers (SW v232). Verified only from real KYC
+   signal (store.verified from API); group only from real people. */
+const nkVerifiedBadge = () => `<span class="nk-av-badge nk-av-verified" title="${t("Verified seller", "যাচাইকৃত বিক্রেতা")}" aria-label="${t("Verified seller", "যাচাইকৃত বিক্রেতা")}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg></span>`;
+const storeAvatarHTML = (store, cls = "") =>
+  `<span class="nk-avatar nk-avatar-lg"><span class="seller-avatar ${cls}">${esc(store.initial ?? String(store.name ?? "?").slice(0, 1))}</span>${store.verified === true || store.kyc_status === "approved" ? nkVerifiedBadge() : ""}</span>`;
+const avatarGroupHTML = (people, total) => {
+  const list = (people ?? []).filter((x) => x && (x.name || x.avatar_url));
+  if (!list.length) return "";
+  const shown = list.slice(0, 5);
+  const extra = Math.max(0, (total ?? list.length) - shown.length);
+  return `<span class="nk-avatar-group" aria-hidden="true">${shown.map((x) => x.avatar_url
+    ? `<span class="nk-ga"><img src="${esc(x.avatar_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`
+    : `<span class="nk-ga">${esc(String(x.name).trim().slice(0, 1).toUpperCase())}</span>`).join("")}${extra ? `<span class="nk-ga nk-ga-more">+${extra}</span>` : ""}</span>`;
+};
 function storeCard(entry) {
   const store = storeFor(entry);
   const isF = followedStores.has(store.id);
@@ -4265,7 +4280,7 @@ function storeCard(entry) {
       : rating === null
         ? local("This store has no ratings yet.")
         : t(`Store rating: ${rating.toFixed(1)} / 5.`, `দোকানের রেটিং: ${bnDigits(rating.toFixed(1))} / ৫।`);
-  return `<section class="surface store-card" aria-label="${local("Store information")}"><div class="store-card-main"><span class="seller-avatar">${store.initial}</span><div><h2>${esc(store.name === "Store" ? local("Store") : store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line">${ratingLine}</p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${ratingNote} ${local("Following a store saves it in your account.")}</p></section>`;
+  return `<section class="surface store-card" aria-label="${local("Store information")}"><div class="store-card-main">${storeAvatarHTML(store)}<div><h2>${esc(store.name === "Store" ? local("Store") : store.name)}</h2>${storeMeta ? `<p class="muted">${storeMeta}</p>` : ""}<p class="store-rating-line">${ratingLine}</p></div></div><div class="pdp-shortcuts">${button(isF ? "Following ✓" : "Follow store", "follow-store", store.id, isF ? "quiet" : "solid")}${actionLink("Visit store", url("store", { id: store.id }))}</div><p class="muted">${ratingNote} ${local("Following a store saves it in your account.")}</p></section>`;
 }
 
 function guidesSection(entry) {
@@ -4627,7 +4642,8 @@ function reviewList() {
      nothing here. A filter that matches nothing on a reviewed PDP
      keeps the "no match" line. */
   if (!entries.length) return allReviews().length ? `<p class="muted">${t("No reviews match these filters.", "এই ফিল্টারে কোনো রিভিউ মেলেনি।")}</p>` : "";
-  return entries
+  const reviewersGroup = avatarGroupHTML(allReviews().map((x) => ({ name: x.name, avatar_url: x.avatar_url })), reviewCountHonest());
+  return (reviewersGroup ? `<div class="store-followers-row">${reviewersGroup}<small class="muted">${t(`${reviewCountHonest()} reviews`, `${bnDigits(reviewCountHonest())}টি রিভিউ`)}</small></div>` : "") + entries
     .map((entry) => {
       const text = String(entry.copy ?? "");
       const truncated = text.length > 220 && !expandedReviews.has(entry.id);
@@ -5512,7 +5528,7 @@ function wholesalePage(global = false) {
     (searchResults ? `<section class="suite-block"><div class="small-heading"><h2 class="wholesale-q-title">${t(`Results for “${esc(q.length > 48 ? q.slice(0, 48) + "…" : q)}”`, `“${esc(q.length > 48 ? q.slice(0, 48) + "…" : q)}” এর ফলাফল`)}</h2><span class="muted">${t(`${searchResults.length} found`, `${bnDigits(searchResults.length)}টি পাওয়া গেছে`)} · ${descOn ? t("Keyword search — names and descriptions", "কীওয়ার্ড খোঁজ — নাম ও বিবরণ") : t("Keyword search — names only", "কীওয়ার্ড খোঁজ — শুধু নাম")}</span></div>${searchResults.length ? tiles(searchResults, true) : `<p class="muted">${t("No products match — try different words.", "কোনো পণ্য মেলেনি — অন্য শব্দ চেষ্টা করুন।")}</p>`}</section>` : "") +
     `<div class="orders-tabs biz-tabs"><a href="${url("wholesale")}" class="${tab === "sourcing" ? "active" : ""}" ${tab === "sourcing" ? 'aria-current="page"' : ""}>${local("Sourcing")}</a><a href="${url("wholesale", { tab: "radar" })}" class="${tab === "radar" ? "active" : ""}" ${tab === "radar" ? 'aria-current="page"' : ""}>${local("Shop Radar")}</a></div>` +
     (tab === "radar"
-      ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Top stores")}</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}"><span class="seller-avatar">${esc(s.initial)}</span><small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="${local("Show more top stores")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${soldLabel(featured.sold)} · ${itemsLabel(featuredCount)}</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
+      ? `<section class="surface pad suite-block"><div class="small-heading"><h2>${local("Top stores")}</h2></div><div class="radar-logos">${radarLogos.map((s) => `<a class="radar-logo" href="${url("store", { id: s.id })}" title="${esc(s.name)}">${storeAvatarHTML(s)}<small>${esc(s.name)}</small></a>`).join("")}${radarExpanded ? "" : `<button type="button" class="quiet radar-more" data-do="biz-radar-more" aria-label="${local("Show more top stores")}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>`}</div>${featured ? `<article class="radar-featured"><div class="small-heading"><h2>${link(featured.store.name, url("store", { id: featured.store.id }))}</h2><span class="muted">${soldLabel(featured.sold)} · ${itemsLabel(featuredCount)}</span></div><div class="suite-grid">${featuredItems.map((x) => richCard(x)).join("")}</div></article>` : ""}</section>`
       : `<section class="suite-block"><div class="small-heading"><h2>${local("Business benefits")}</h2></div><p class="muted">${t("Bulk pricing, quotes, samples and Buyer Protection — for verified business buyers.", "বাল্ক মূল্য, দরপত্র, নমুনা ও ক্রেতা সুরক্ষা — যাচাইকৃত ব্যবসায়িক ক্রেতাদের জন্য।")}</p><div class="pdp-shortcuts">${button("Verify identity to access benefits", "biz-verify", "")}</div><p class="muted"><small>${t("Identity verification isn't open in Nook yet — business registration, bulk pricing tiers and tax exemption need backend support first.", "নুকে পরিচয় যাচাই এখনো চালু হয়নি — ব্যবসায়িক নিবন্ধন, বাল্ক মূল্যের স্তর ও কর ছাড়ের জন্য প্রথমে ব্যাকএন্ড সহায়তা দরকার।")}</small></p></section>
       <section class="suite-block"><div class="small-heading"><h2>${local("Order it again")}</h2><span class="muted">${orderAgainLabel}</span></div>${orderAgainList.length ? tiles(orderAgainList, true) : `<p class="muted">${t("Nothing to reorder yet — your past orders and viewed products will appear here.", "এখনো আবার অর্ডার করার কিছু নেই — আপনার আগের অর্ডার ও দেখা পণ্য এখানে আসবে।")}</p>`}</section>
       <section class="suite-block"><div class="small-heading"><h2>${local("Top seller picks")}</h2><span class="muted">${local("Top stores by items sold")}</span></div><div class="supplier-grid">${storeSoldAll.slice(0, 3).map(({ store, sold }) => { const top = products.filter((x) => storeFor(x).id === store.id).sort((a, b) => salesFor(b) - salesFor(a))[0]; return `<article class="surface pad"><h2>${link(store.name, url("store", { id: store.id }))}</h2><p class="muted">${soldLabel(sold)}</p>${top ? `<p>${link(top.name, url("product", { id: top.id }))} — ${soldLabel(salesFor(top))}</p>` : ""}</article>`; }).join("")}</div></section>
@@ -5759,7 +5775,7 @@ function suppliersPage() {
     (catalogPending
       ? `<div class="supplier-grid" aria-busy="true">${skeletonGridHTML(3)}</div>`
       : entries.length
-      ? `<div class="supplier-grid">${entries.map((store) => `<article class="surface supplier-card"><span class="seller-avatar">${store.initial}</span><h2>${esc(store.name === "Store" ? local("Store") : store.name)}</h2>${supplierMetaLine(store)}<dl class="facts"><div><dt>${esc(local("In business since"))}</dt><dd>${storeFact(store.since)}</dd></div><div><dt>${esc(local("Products"))}</dt><dd>${displayNumber(store.product_count ?? 0)}</dd></div></dl>${actionLink("View storefront", url("store", { id: store.id }))} <button type="button" class="quiet" data-do="compare-supplier" data-value="${store.id}" aria-pressed="${selectedSuppliers.has(store.id)}">${selectedSuppliers.has(store.id) ? local("Remove from compare") : local("Add to compare")}</button></article>`).join("")}</div>`
+      ? `<div class="supplier-grid">${entries.map((store) => `<article class="surface supplier-card">${storeAvatarHTML(store)}<h2>${esc(store.name === "Store" ? local("Store") : store.name)}</h2>${supplierMetaLine(store)}<dl class="facts"><div><dt>${esc(local("In business since"))}</dt><dd>${storeFact(store.since)}</dd></div><div><dt>${esc(local("Products"))}</dt><dd>${displayNumber(store.product_count ?? 0)}</dd></div></dl>${actionLink("View storefront", url("store", { id: store.id }))} <button type="button" class="quiet" data-do="compare-supplier" data-value="${store.id}" aria-pressed="${selectedSuppliers.has(store.id)}">${selectedSuppliers.has(store.id) ? local("Remove from compare") : local("Add to compare")}</button></article>`).join("")}</div>`
       : catalogFailed
         ? `<p class="muted">${esc(local("Couldn't load the product catalogue — check your connection and reload the page."))}</p>`
         : empty("No suppliers found", "Try a different keyword or location.", actionLink("View all suppliers", url("suppliers"))))
@@ -6767,7 +6783,7 @@ function ordSidebar() {
     ["gear", "Settings", url("account", { tab: "settings" }), false],
   ];
   return `<aside class="ord-side">
-    <div class="ord-profile">${profile.avatar_url ? `<img class="ord-avatar" src="${esc(profile.avatar_url)}" alt="" width="72" height="72" referrerpolicy="no-referrer">` : `<span class="ord-avatar ord-avatar-initial" aria-hidden="true">${esc(initial)}</span>`}<strong>${esc(name)}</strong>${profile.email ? `<small>${esc(profile.email)}</small>` : ""}</div>
+    <div class="ord-profile">${profile.avatar_url ? `<span class="nk-avatar nk-avatar-loading" data-nk-av-load><img class="ord-avatar" src="${esc(profile.avatar_url)}" alt="" width="72" height="72" referrerpolicy="no-referrer" onload="this.parentElement.classList.remove('nk-avatar-loading')" onerror="this.parentElement.classList.remove('nk-avatar-loading');this.replaceWith(Object.assign(document.createElement('span'),{className:'ord-avatar ord-avatar-initial',textContent:'${esc(initial)}'}))"></span>` : `<span class="ord-avatar ord-avatar-initial" aria-hidden="true">${esc(initial)}</span>`}<strong>${esc(name)}</strong>${profile.email ? `<small>${esc(profile.email)}</small>` : ""}</div>
     <nav class="ord-side-nav" aria-label="${t("Account", "অ্যাকাউন্ট")}">${links.map(([icon, label, href, active]) => `<a href="${href}" class="${active ? "active" : ""}"${active ? ' aria-current="page"' : ""}>${ordIcon(icon)}<span>${local(label)}</span></a>`).join("")}</nav>
   </aside>`;
 }
@@ -7410,7 +7426,7 @@ function accountPage() {
       const serverList = serverFollowedStores ?? null;
       if (serverList !== null) {
         if (!serverList.length) return empty("No stores followed", "Follow a store from any product page or storefront.", actionLink("Browse products", "/"));
-        return `<div class="supplier-grid">${serverList.map((store) => `<article class="surface supplier-card"><span class="seller-avatar">${esc(displayStoreName(store.name)?.slice(0, 1) ?? store.initial ?? "?")}</span><h2>${esc(displayStoreName(store.name))}</h2><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`).join("")}</div>`;
+        return `<div class="supplier-grid">${serverList.map((store) => `<article class="surface supplier-card">${storeAvatarHTML(store)}<h2>${esc(displayStoreName(store.name))}</h2><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`).join("")}</div>`;
       }
       /* Council L3: the server list failed to load — retry/error,
          never "No stores followed". The local cache is empty in a
@@ -7427,7 +7443,7 @@ function accountPage() {
           const store = stores.find((s) => s.id === id)
             ?? read("seller-registered-stores", []).find((s) => s.id === id || s.slug === id);
           if (!store) return "";
-          return `<article class="surface supplier-card"><span class="seller-avatar">${esc(displayStoreName(store.name)?.slice(0, 1) ?? store.initial ?? "?")}</span><h2>${esc(displayStoreName(store.name))}</h2><p>${[store.focus ? local(store.focus) : "", store.city ? local(cityOnly(store.city)) : ""].filter(Boolean).join(" · ")}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
+          return `<article class="surface supplier-card">${storeAvatarHTML(store)}<h2>${esc(displayStoreName(store.name))}</h2><p>${[store.focus ? local(store.focus) : "", store.city ? local(cityOnly(store.city)) : ""].filter(Boolean).join(" · ")}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
         }).join("")}</div>`;
     })();
   else

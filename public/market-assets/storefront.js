@@ -1329,7 +1329,10 @@ export function bindStorefrontHeader(container, onDelivery) {
         img.alt = "";
         img.referrerPolicy = "no-referrer";
         /* Broken/blocked provider pic: fall back to the initial. */
+        avatarEl.classList.add("nk-avatar-loading");
+        img.addEventListener("load", () => avatarEl.classList.remove("nk-avatar-loading"), { once: true });
         img.addEventListener("error", () => {
+          avatarEl.classList.remove("nk-avatar-loading");
           avatarEl.textContent = name ? name[0].toUpperCase() : "✓";
         }, { once: true });
         avatarEl.replaceChildren(img);

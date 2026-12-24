@@ -48,7 +48,7 @@ function ensurePanel() {
   panel = document.createElement("div");
   panel.className = "nk-chat-panel";
   panel.setAttribute("role", "dialog");
-  panel.innerHTML = `<div class="nk-chat-head"><b></b><button aria-label="Close">×</button></div>
+  panel.innerHTML = `<div class="nk-chat-head"><span class="nk-avatar nk-chat-av" data-nk-head-av hidden></span><b></b><button aria-label="Close">×</button></div>
     <div class="nk-safety">${L("Never pay in advance outside Nook.", "Nook-এর বাইরে কখনো অগ্রিম টাকা পাঠাবেন না।")}</div>
     <div class="nk-body" style="flex:1;display:flex;flex-direction:column;min-height:0"></div>`;
   panel.querySelector("button").onclick = closePanel;
@@ -60,7 +60,10 @@ function closePanel() {
   clearInterval(pollTimer); ws?.close(); ws = null;
 }
 function bodyEl() { return ensurePanel().querySelector(".nk-body"); }
-function setTitle(t) { ensurePanel().querySelector(".nk-chat-head b").textContent = t; }
+function setTitle(t) { ensurePanel().querySelector(".nk-chat-head b").textContent = t;
+  const av = ensurePanel().querySelector("[data-nk-head-av]");
+  if (av && t && t !== L("Messages", "মেসেজ")) { av.hidden = false; av.textContent = String(t).trim().slice(0, 1).toUpperCase(); }
+  else if (av) av.hidden = true; }
 
 async function openInbox() {
   if (!getToken()) {
@@ -83,12 +86,15 @@ async function openInbox() {
     el.innerHTML = `<div class="nk-empty">${L("No conversations yet. Chat with a seller from any product page.", "এখনো কোনো কথোপকথন নেই। যেকোনো প্রোডাক্ট পেজ থেকে বিক্রেতার সাথে চ্যাট করুন।")}</div>`;
     return;
   }
-  el.innerHTML = `<div class="nk-chat-list">${threads.map((t) => `
+  el.innerHTML = `<div class="nk-chat-list">${threads.map((t) => {
+    const name = isSellerPortal ? (t.buyer_name || "Buyer") : t.store_name;
+    const presence = t.presence === "online" || t.presence === "offline" ? t.presence : null;
+    return `
     <button class="nk-thread" data-id="${t.id}">
-      <span style="flex:1;min-width:0"><span class="t">${esc(isSellerPortal ? (t.buyer_name || "Buyer") : t.store_name)}</span>
+      <span class="nk-avatar nk-chat-av">${esc(String(name || "?").trim().slice(0, 1).toUpperCase())}${t.unread ? `<span class="nk-av-badge nk-av-count">${t.unread > 99 ? "99+" : t.unread}</span>` : ""}${presence ? `<span class="nk-av-badge nk-av-presence ${presence}" aria-label="${presence}"></span>` : ""}${t.store_verified === true ? `<span class="nk-av-badge nk-av-verified"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg></span>` : ""}</span>
+      <span style="flex:1;min-width:0"><span class="t">${esc(name)}</span>
       <span class="p" style="display:block">${esc(t.last_message_preview || "")}</span></span>
-      ${t.unread ? `<span class="u">${t.unread}</span>` : ""}
-    </button>`).join("")}</div>`;
+    </button>`; }).join("")}</div>`;
   el.querySelectorAll(".nk-thread").forEach((b) => b.onclick = () => openThread(b.dataset.id));
 }
 
@@ -202,13 +208,14 @@ async function connectWs() {
     ws?.close();
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     ws = new WebSocket(`${proto}//${location.host}/api/v1/chat/ws?ticket=${data.ticket}`);
+    ws.onopen = () => panel?.querySelector("[data-nk-head-av]")?.classList.add("nk-avatar-ring");
     ws.onmessage = (e) => {
       try {
         const v = JSON.parse(e.data);
         if (v.type === "message.created" && v.thread_id === currentThread) refreshMessages(false);
       } catch {}
     };
-    ws.onclose = () => { ws = null; }; // polling fallback continues
+    ws.onclose = () => { ws = null; panel?.querySelector("[data-nk-head-av]")?.classList.remove("nk-avatar-ring"); }; // polling fallback continues
   } catch { /* polling fallback */ }
 }
 

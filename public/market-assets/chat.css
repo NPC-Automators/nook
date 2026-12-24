@@ -37,3 +37,19 @@
 .nk-msg.sys{background:#FFF7F2;color:#6B4E12;border:1px solid #F5D9C8;border-radius:10px;padding:8px 12px}
 .nk-msg.blocked{background:#FDF0EF;color:#7A1A1A;border:1px solid #F3CFCB;border-radius:10px}
 .nk-empty{color:#5B5B66;font-size:13.5px}
+
+/* shadcn Avatar in chat (SW v232): thread avatar + unread count
+   badge (22), presence dot only if backend sends presence (5),
+   ring while live WS connected (24). */
+.nk-avatar{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:50%}
+.nk-chat-av{width:40px;height:40px;background:#FFF0E8;color:#C93A08;font-weight:700;font-size:15px}
+.nk-av-badge{position:absolute;display:grid;place-items:center;border-radius:50%;border:2px solid #fff;line-height:1;pointer-events:none;z-index:2}
+.nk-av-count{top:-4px;right:-6px;min-width:18px;height:18px;padding:0 5px;background:#F45116;color:#fff;font-size:11px;font-weight:700;border-radius:999px}
+.nk-av-presence{right:0;bottom:0;width:12px;height:12px}
+.nk-av-presence.online{background:#22A55B}.nk-av-presence.offline{background:#B9B9C2}
+.nk-av-verified{right:-2px;bottom:-2px;width:16px;height:16px;background:#F45116;color:#fff}
+.nk-av-verified svg{width:10px;height:10px}
+.nk-avatar-ring::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:2px solid rgb(244 81 22/.55);animation:nk-av-ring 1.8s ease-out infinite;pointer-events:none}
+@keyframes nk-av-ring{0%{transform:scale(.92);opacity:.9}70%{transform:scale(1.18);opacity:0}100%{opacity:0}}
+.nk-chat-head .nk-chat-av{width:36px;height:36px;font-size:14px}
+@media(prefers-reduced-motion:reduce){.nk-avatar-ring::after{animation:none;opacity:.5;transform:none}}

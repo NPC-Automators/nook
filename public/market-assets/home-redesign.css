@@ -1188,3 +1188,43 @@ body .qv-price-box s, body .qv-home-price s{
    counts and timers never jitter. */
 :where(h1,h2,h3){letter-spacing:-.02em}
 body{font-variant-numeric:tabular-nums}
+
+/* shadcn Avatar system (Mahin 2026-12-25, SW v232): variants
+   24 ring / 22 multiple badges / 18 loading / 5 offline /
+   6 verification + Avatar Group Max. Nook orange-white.
+   Real data only: verified = KYC approved, presence dot only
+   when backend sends presence, count = real unread. */
+.nk-avatar{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:50%}
+.nk-avatar>.seller-avatar,.nk-avatar>.ord-avatar{margin:0}
+.nk-av-badge{position:absolute;display:grid;place-items:center;border-radius:50%;
+  border:2px solid #fff;line-height:1;pointer-events:none;z-index:2}
+.nk-av-verified{right:-2px;bottom:-2px;width:18px;height:18px;background:#F45116;color:#fff}
+.nk-av-verified svg{width:11px;height:11px}
+.nk-avatar-lg .nk-av-verified{width:20px;height:20px}
+.nk-av-presence{right:0;bottom:0;width:12px;height:12px}
+.nk-av-presence.online{background:#22A55B}
+.nk-av-presence.offline{background:#B9B9C2}
+.nk-av-count{top:-4px;right:-6px;min-width:18px;height:18px;padding:0 5px;
+  background:#F45116;color:#fff;font-size:11px;font-weight:700;border-radius:999px}
+.nk-avatar-ring::after{content:"";position:absolute;inset:-3px;border-radius:50%;
+  border:2px solid rgb(244 81 22/.55);animation:nk-av-ring 1.8s ease-out infinite;pointer-events:none}
+@keyframes nk-av-ring{0%{transform:scale(.92);opacity:.9}70%{transform:scale(1.18);opacity:0}100%{opacity:0}}
+.nk-avatar-loading{position:relative;overflow:hidden}
+.nk-avatar-loading::after{content:"";position:absolute;inset:0;border-radius:50%;
+  background:rgb(255 247 242/.72);z-index:1}
+.nk-avatar-loading::before{content:"";position:absolute;inset:22%;border-radius:50%;z-index:2;
+  border:2px solid rgb(244 81 22/.25);border-top-color:#F45116;animation:nk-av-spin .8s linear infinite}
+@keyframes nk-av-spin{to{transform:rotate(360deg)}}
+.account-avatar.nk-avatar-loading{position:relative}
+.nk-avatar-group{display:inline-flex;align-items:center}
+.nk-avatar-group .nk-ga{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+  background:#FFF0E8;color:#C93A08;font-size:12px;font-weight:700;
+  border:2px solid #fff;margin-left:-8px;overflow:hidden;flex:none}
+.nk-avatar-group .nk-ga:first-child{margin-left:0}
+.nk-avatar-group .nk-ga img{width:100%;height:100%;object-fit:cover;display:block}
+.nk-avatar-group .nk-ga-more{background:#F1EDE9;color:#5B5B66;font-size:11px}
+.store-followers-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+@media(prefers-reduced-motion:reduce){
+  .nk-avatar-ring::after{animation:none;opacity:.5;transform:none}
+  .nk-avatar-loading::before{animation:none}
+}
