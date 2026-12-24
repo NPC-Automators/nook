@@ -1409,3 +1409,28 @@ body.is-pdp .nk-cart-add:disabled,body .rd-add-cart.nk-cart-add:disabled{
   background:#E5E5E5!important;border-color:#E5E5E5!important;color:#737373!important}
 body.rd-home .clean-card .save{width:36px!important;height:36px!important}
 body.rd-home .clean-card .save{min-width:36px!important;min-height:36px!important;padding:0!important}
+
+/* Pagination Advanced 5 (shadcnblocks, Mahin 2026-12-25) — design
+   as-is: ghost h-10 buttons, Previous/Next chevron+label, w-10
+   numbers, active outlined, ellipsis, disabled muted. Colour Nook
+   orange on active/hover only. */
+body .result-pages{display:flex;justify-content:center;margin:28px 0 8px}
+body .result-pages[hidden]{display:none}
+body .nk-pagination{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:center}
+body .nk-pg-btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:40px;min-width:40px;padding:0 8px;border-radius:6px;border:1px solid transparent;
+  background:transparent;color:#171717;font-size:14px;font-weight:500;line-height:1;
+  text-decoration:none;cursor:pointer;box-shadow:none}
+body .nk-pg-nav{padding:0 16px 0 10px}
+body .nk-pg-nav:last-child{padding:0 10px 0 16px}
+body a.nk-pg-btn:hover{background:#FFF1E8;color:#F45116}
+body .nk-pg-btn.is-active{border-color:#F45116;color:#F45116;background:#fff}
+body .nk-pg-btn.is-disabled{opacity:.5;cursor:not-allowed;pointer-events:none}
+body .nk-pg-chev{width:16px;height:16px;flex:none}
+body .nk-pg-ellipsis{display:inline-flex;align-items:center;justify-content:center;
+  height:40px;width:40px;color:#171717;font-size:14px}
+@media(max-width:560px){
+  body .nk-pg-label{display:none}
+  body .nk-pg-nav{padding:0 8px}
+  body .nk-pg-nav:last-child{padding:0 8px}
+}

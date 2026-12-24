@@ -702,7 +702,7 @@ get("product-grid").setAttribute("aria-busy", "true");
    and they are genuinely empty; while loading they stay visible as
    skeletons. */
 const bootIsBrowse = Boolean(state.query || state.category !== "all" || state.order !== "featured" ||
-  state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
+  state.min !== "" || state.max !== "" || state.brand || state.seller ||
   state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
 const bootIsCouponsView = new URLSearchParams(location.search).get("view") === "coupons";
 if (!bootIsBrowse && !bootIsCouponsView) {
@@ -801,8 +801,6 @@ function translateHomeStatic() {
   const setText = (sel, value) => { const el = document.querySelector(sel); if (el) el.textContent = value; };
   const email = get("newsletter-email");
   if (email) email.placeholder = local("Your email address");
-  setText("#more-load", local("Load more"));
-  setText("#more-loading", local("Loading more…"));
 }
 translateHomeStatic();
 /* Council Loop 1 (S-FE-6, F15): BN static chrome flashed English for
@@ -1430,222 +1428,12 @@ function markSaved() {
    red -% badge, stars + sold, coupon line, extra line, Ad when the
    seller-marketing rule marks it promoted. Hover lifts the card and
    reveals black "See preview" + white "Similar items". */
-/* "More to love" endless feed (homepage only — search/browse keeps
-   numbered pagination). A sentinel below the grid loads the next
-   page and appends it; no pagination controls show in feed mode.
-   On the empty DB the grid shows its proper empty state and the
-   sentinel never fires. */
-/* Loop 7 I3 — "More to love" DOM cap: auto-append stops after
-   FEED_AUTO_CAP_PAGES pages (6 x 18 = 108 cards) instead of loading
-   all 728 products into the DOM; a "Load more" button then appends
-   one page per click. The result counter stays honest ("1–N of
-   total") because loadMoreFeed updates it on every page. */
-const FEED_AUTO_CAP_PAGES = 6;
-let feedPage = 1;
-let feedPages = 1;
-let feedLoading = false;
-let feedObserver = null;
-let feedCapped = false;
-function hideMoreLoad() { get("more-load").hidden = true; }
-function showMoreLoad() { get("more-load").hidden = false; }
+/* Pagination Advanced 5 (Mahin, 2026-12-25): numbered pagination
+   replaces the endless feed + See more append. Page changes replace
+   the grid (render() + ?page=N); nothing appends on scroll. */
 function stopFeed() {
-  if (feedObserver) feedObserver.disconnect();
-  get("more-sentinel").hidden = true;
-  get("more-loading").hidden = true;
-  hideMoreLoad();
-}
-/* Council Loop 5 (SFE1, E1-P2-1): scroll-phase CLS 0.29–0.47 @1280.
-   The infinite-scroll append grows the grid by a whole page, shoving
-   the in-viewport pagination + footer down by that height in one
-   frame. Reserve the next page's height on the grid BEFORE the cards
-   land, so the footer never moves. The reserve is exactly one page
-   ahead — never a multi-page void — and is topped up by the same
-   amount on every append. Cards are near-uniform (fixed aspect-ratio
-   photo, 2-line title clamp, 90px notes reserve), so the appended
-   page fills its reserve; any ≤1-row overshoot on the last partial
-   page stays as a small gap rather than a shift (the reserve is
-   deliberately never removed at feed end). Two lessons from the
-   first attempt (measured CLS 1.27): (1) the grid's default
-   align-content:stretch grew every ROW to fill the reserve — fixed by
-   align-content:start on .product-grid in market.css; (2) reserving
-   in the scroll observer moved the footer while it was already in
-   view (0.46) — so the first page is reserved at render time
-   (footer still below the fold), and this function only tops up. The
-   reserve is always recomputed from the live content height (last
-   card's bottom), never stacked on the previous min-height, so an
-   over-estimate can't accumulate across pages. */
-function reserveNextFeedPage() {
-  const grid = get("product-grid");
-  const cards = grid.querySelectorAll(".product-card");
-  if (!cards.length) return;
-  const cs = getComputedStyle(grid);
-  const cols = Math.max(1, cs.gridTemplateColumns.split(" ").filter(Boolean).length);
-  const gap = parseFloat(cs.rowGap) || 0;
-  const cardH = Math.max(...[...cards].map((c) => c.getBoundingClientRect().height));
-  if (!cardH) return;
-  const rows = Math.ceil(18 / cols); /* 18 = discovery.js page size */
-  /* Council Loop 17 (FE-1, item 5): rows*gap, not (rows-1)*gap — the
-     appended page also pays the JOINING row-gap between the loaded
-     content and its first row. The old math under-reserved by
-     exactly one gap (8px): on deals @390 EN (uniform 331px cards)
-     the grid outgrew its 6086px reserve to 6094px on the page-2
-     append and shoved .site-footer down 8px mid-scroll (CLS
-     0.00159 deterministic; BN's taller max-card over-reserve hid
-     it). The footer itself never changed height. */
-  const pageH = Math.ceil(rows * cardH + rows * gap);
-  const contentH = cards[cards.length - 1].getBoundingClientRect().bottom - grid.getBoundingClientRect().top;
-  const oldReserve = parseFloat(grid.style.minHeight) || 0;
-  const newReserve = Math.ceil(contentH + pageH);
-  /* Capture footer visibility BEFORE the reserve grows (afterwards
-     it reads as off-screen — the exact case needing compensation). */
-  const footerRect = get("site-footer")?.getBoundingClientRect();
-  const footerVisible = Boolean(footerRect && footerRect.top < window.innerHeight && footerRect.bottom > 0);
-  grid.style.minHeight = `${newReserve}px`;
-  /* Council Loop 11 (FE-1, scroll-append CLS): the top-up above moves
-     everything below the grid down by the delta. Normally the
-     sentinel triggers it while the footer is still below the fold,
-     but a fast scroll / jump to the bottom (or a delayed fetch) can
-     park the footer in the viewport first — then the top-up itself
-     is the shift (deals full-scroll residual 0.11). If the footer is
-     visible, compensate the scroll by the same delta in the same
-     frame: the footer's viewport position never changes, the reserve
-     void grows above it, and the append fills it. Only for top-ups
-     (oldReserve > 0, delta ≈ one page), never the first reserve. */
-  const delta = newReserve - oldReserve;
-  if (oldReserve > 0 && delta > 0 && window.scrollY > 0 && footerVisible) {
-    window.scrollBy(0, delta);
-  }
-}
-async function loadMoreFeed(manual = false) {
-  if (feedLoading || feedPage >= feedPages) return;
-  if (feedCapped && !manual) return;
-  reserveNextFeedPage();
-  feedLoading = true;
-  get("more-loading").hidden = false;
-  try {
-    const wantPage = feedPage + 1;
-    const res = await findResultsRemote({ ...state, page: wantPage }, storeFor, { choiceOnly, dealDept });
-    feedPage += 1;
-    if (res.rows.length && wantPage > 1 && res.start === 0) {
-      /* SFE1 (Council Loop 2, brand-Apply duplication): findResultsRemote's
-         over-range clamp silently re-fetches page 1 when the requested
-         page is past the last page — a page-2+ request must never come
-         back with start 0. Those rows ARE page 1 again, not the next
-         page; appending them duplicates the grid ("1–6 of 3 results").
-         Drop them and stop the feed instead. */
-      stopFeed();
-      return;
-    }
-    if (res.rows.length) {
-      get("product-grid").insertAdjacentHTML("beforeend", res.rows.map(cleanCardHTML).join(""));
-      markSaved();
-      /* Loop 6 (H3): the feed appends cards without re-running render(),
-         so the "1–18 of N results" line went stale the moment page 2
-         landed. Keep it honest about how many cards are actually shown. */
-      const shown = get("product-grid").querySelectorAll(".product-card").length;
-      get("result-count").textContent = res.total === 1
-        ? t("1 result", "১টি ফলাফল")
-        : t(`1–${shown} of ${res.total} results`, `${displayNumber(res.total)}টি ফলাফলের মধ্যে ১–${displayNumber(shown)}`);
-    }
-    if (feedPage >= feedPages || !res.rows.length) stopFeed();
-    else if (!manual && feedPage >= FEED_AUTO_CAP_PAGES) {
-      /* Auto-append cap reached with more pages left: stop the
-         sentinel and hand control to the Load more button. */
-      feedCapped = true;
-      stopFeed();
-      showMoreLoad();
-    } else if (manual) showMoreLoad();
-  } catch {
-    stopFeed();
-  } finally {
-    feedLoading = false;
-    get("more-loading").hidden = true;
-  }
-}
-function startFeed(pages) {
-  feedPage = 1;
-  feedPages = pages;
-  feedCapped = false;
-  hideMoreLoad();
-  if (pages <= 1) {
-    stopFeed();
-    return;
-  }
-  get("more-sentinel").hidden = false;
-  if (!feedObserver) {
-    feedObserver = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) loadMoreFeed();
-    }, { rootMargin: "400px" });
-  }
-  feedObserver.disconnect();
-  feedObserver.observe(get("more-sentinel"));
-}
-/* Loop 7 I3: after the auto-append cap, one manual page per click.
-   The button stays until the last page lands (loadMoreFeed re-shows
-   it after a manual page when more pages remain). */
-get("more-load").addEventListener("click", () => {
-  if (homeSeeMore.active) { void loadHomeSeeMore(); return; }
-  feedCapped = false;
-  hideMoreLoad();
-  loadMoreFeed(true);
-});
-/* Home "See more" (Mahin, 2026-12-23): below the product grid,
-   above the footer. Each click appends the next 10 rows (batch =
-   current-width columns x 10, same math as the first home fetch);
-   the button stays under the new rows until the catalogue is
-   exhausted, then hides. Search/browse keeps its feed above. */
-const homeSeeMore = { active: false, total: 0, loading: false };
-function homeBatchCount() {
-  const cols = window.innerWidth <= 760 ? 2 : window.innerWidth <= 1100 ? 5 : 7;
-  return cols * 10;
-}
-function syncHomeSeeMore() {
-  const btn = get("more-load");
-  const shown = get("product-grid").querySelectorAll(".product-card").length;
-  const hasMore = homeSeeMore.active && shown < homeSeeMore.total;
-  btn.hidden = !hasMore;
-  btn.disabled = homeSeeMore.loading;
-  btn.setAttribute("aria-busy", String(homeSeeMore.loading));
-  btn.textContent = homeSeeMore.loading ? local("Loading more…") : local("See more");
-}
-async function loadHomeSeeMore() {
-  if (!homeSeeMore.active || homeSeeMore.loading) return;
-  const grid = get("product-grid");
-  const shownCards = grid.querySelectorAll(".product-card");
-  if (shownCards.length >= homeSeeMore.total) { syncHomeSeeMore(); return; }
-  homeSeeMore.loading = true;
-  syncHomeSeeMore();
-  try {
-    const batch = homeBatchCount();
-    const shownIds = new Set([...grid.querySelectorAll(".product-card [data-product]")].map((el) => el.dataset.product));
-    const collected = [];
-    /* Page/per_page only (no offset API): start at the page holding
-       the first unseen row and dedupe by id, so a resize between
-       clicks (batch size changed) neither duplicates nor skips. */
-    let page = Math.floor(shownCards.length / batch) + 1;
-    for (let guard = 0; guard < 10 && collected.length < batch; guard += 1) {
-      const res = await findResultsRemote({ ...state, page }, storeFor, { choiceOnly, dealDept, pageSize: batch });
-      if (res?.ok === false || !res.rows.length) break;
-      homeSeeMore.total = res.total;
-      for (const row of res.rows) {
-        if (collected.length >= batch) break;
-        if (!shownIds.has(row.id)) { shownIds.add(row.id); collected.push(row); }
-      }
-      if (res.start + res.rows.length >= res.total) break;
-      page += 1;
-    }
-    if (collected.length) {
-      grid.insertAdjacentHTML("beforeend", collected.map(cleanCardHTML).join(""));
-      markSaved();
-      const shown = grid.querySelectorAll(".product-card").length;
-      get("result-count").textContent = t(`1–${shown} of ${homeSeeMore.total} results`, `${displayNumber(homeSeeMore.total)}টি ফলাফলের মধ্যে ১–${displayNumber(shown)}`);
-    }
-  } catch {
-    /* Keep the button for a retry; nothing was appended. */
-  } finally {
-    homeSeeMore.loading = false;
-    syncHomeSeeMore();
-  }
+  const loading = get("more-loading");
+  if (loading) loading.hidden = true;
 }
 let renderSeq = 0;
 function showCatalogError(grid, restoreRetryFocus = false) {
@@ -1982,10 +1770,6 @@ async function render() {
      duplicates ("1–6 of 3 results"). Reset the feed FIRST, before
      any await, so no stale observer can fire mid-render. */
   stopFeed();
-  homeSeeMore.active = false;
-  homeSeeMore.loading = false;
-  feedPage = 1;
-  feedPages = 1;
   const restoreRetryFocus = document.activeElement?.matches("[data-retry-products]") ?? false;
   /* PK-H (#17): skeletons replace the previous results while the new
      fetch runs (filter change, sort, paging) — never stale cards
@@ -2018,7 +1802,7 @@ async function render() {
      text (no-op). Browse test mirrors render()'s isBrowse below;
      on the home view the hero keeps its 2-line copy untouched. */
   if (state.query || state.category !== "all" || state.order !== "featured" ||
-    state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
+    state.min !== "" || state.max !== "" || state.brand || state.seller ||
     state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk) {
     const earlyHeadline = document.querySelector(".sale-hero-headline");
     const earlyLines = earlyHeadline?.querySelectorAll("span");
@@ -2030,7 +1814,7 @@ async function render() {
      so the fetch asks for exactly columns x 10 and every width
      lands on 10 full rows. Browse/search keeps the standard page. */
   const isHomeView = !(state.query || state.category !== "all" || state.order !== "featured" ||
-    state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
+    state.min !== "" || state.max !== "" || state.brand || state.seller ||
     state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk) &&
     new URLSearchParams(location.search).get("view") !== "coupons";
   const homeColumns = window.innerWidth <= 760 ? 2 : window.innerWidth <= 1100 ? 5 : 7;
@@ -2077,7 +1861,7 @@ async function render() {
   get("search").value = query;
   get("sort").value = state.order;
   const isBrowse = Boolean(query || category !== "all" || state.order !== "featured" ||
-    state.page > 1 || state.min !== "" || state.max !== "" || state.brand || state.seller ||
+    state.min !== "" || state.max !== "" || state.brand || state.seller ||
     state.rating || state.deal || state.freeship || state.choice || state.stock || state.bulk);
   const isDealsView = category === "deals";
   /* PK-F-B: Coupon Center (?view=coupons) — its own page over the
@@ -2218,15 +2002,10 @@ async function render() {
       : total
         ? t(`${start + 1}–${start + matches.length} of ${total} results`, `${displayNumber(total)}টি ফলাফলের মধ্যে ${displayNumber(start + 1)}–${displayNumber(start + matches.length)}`)
         : t("0 results", "কোনো ফলাফল নেই");
-  get("result-pages").innerHTML = pageLinks(state, pages);
-  /* Council Loop 5 (SFE1, E1-P3-6): three pagination mechanisms on
-     one list — infinite scroll + Load more + numbered Next nav. One
-     coherent pattern: the feed appends as you scroll, and Load more
-     takes over after the auto-append cap. The numbered nav is the odd
-     one out (its links reload the page as a fresh view while the feed
-     appends below), so it stays hidden; the markup is still rendered
-     for any future use. */
-  get("result-pages").hidden = true;
+  /* Pagination Advanced 5 (Mahin, 2026-12-25): numbered pagination
+     replaces See more / feed append on home + browse listings. */
+  get("result-pages").innerHTML = matches.length ? pageLinks(state, pages) : "";
+  get("result-pages").hidden = !(matches.length && pages > 1);
   document
     .querySelectorAll(".filter[data-category]")
     .forEach((button) =>
@@ -2243,19 +2022,12 @@ async function render() {
       : `<p class="empty">${local("No products match. Try another search or choose a different category.")} <button type="button" class="text-button" data-clear-filters>${local("Clear filters")}</button></p>`;
   get("product-grid").removeAttribute("aria-busy");
   markSaved();
-  if (homeVisible && matches.length) {
-    stopFeed();
-    homeSeeMore.active = true;
-    homeSeeMore.total = total;
-    syncHomeSeeMore();
-  } else if (isCouponsView || !matches.length) stopFeed();
-  else startFeed(pages);
+  stopFeed();
   /* Council Loop 5 (SFE1, E1-P2-1): reserve the next feed page NOW,
      at first paint — the footer is still below the fold here, so the
      reserve costs no shift, and the first append then fills
      already-reserved space. Browse views only (the home feed was not
      flagged, and its 10-card grid reserves differently). */
-  if (!homeVisible && !isCouponsView && matches.length && pages > 1) reserveNextFeedPage();
   /* Phase 2 (hydration-dependent, after the grid has painted): the
      deals row, category tiles and deals view need the hydrated
      catalogue. They swap skeleton → real cards at the same height, so
@@ -2818,7 +2590,9 @@ document.addEventListener("click", async (event) => {
   if (pageLink && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
     event.preventDefault();
     state.page = Number(pageLink.dataset.resultPage);
-    await commitResults(true);
+    await commitResults();
+    const gridEl = get("product-grid");
+    window.scrollTo({ top: Math.max(0, gridEl.getBoundingClientRect().top + window.scrollY - 150), behavior: "instant" });
   }
   if (event.target.closest("[data-search-clear]") || event.target.closest("[data-clear-filters]")) {
     /* A clear clears — the old version kept category/sub/brand/etc., so

@@ -1107,22 +1107,35 @@ export function findResults(products, state, sellerOf) {
 }
 export function pageLinks(state, pages) {
   if (pages <= 1) return "";
-  /* Council L5 (S-FE-2, E6-P2-1): page numbers and Prev/Next go
-     through the BN helpers — the nav aria-label was already Bangla
-     while the visible links stayed Latin ("1 … 16", "Next ›"). */
-  return [
-    state.page > 1
-      ? `<a href="${esc(urlState({ ...state, page: state.page - 1 }))}" data-result-page="${state.page - 1}"><svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg> ${label("Previous")}</a>`
-      : "",
-    ...Array.from(
-      { length: pages },
-      (_, i) =>
-        `<a href="${esc(urlState({ ...state, page: i + 1 }))}" data-result-page="${i + 1}" aria-current="${state.page === i + 1 ? "page" : "false"}">${t(String(i + 1), bnDigits(i + 1))}</a>`,
-    ),
-    state.page < pages
-      ? `<a href="${esc(urlState({ ...state, page: state.page + 1 }))}" data-result-page="${state.page + 1}">${label("Next")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a>`
-      : "",
-  ].join("");
+  /* Pagination Advanced 5 (shadcnblocks, Mahin 2026-12-25): ghost
+     Previous/Next with chevron+label, number buttons, active page
+     outlined, ellipsis for long ranges, disabled ends. Design as-is,
+     colour Nook orange (home-redesign.css .nk-pagination). */
+  const cur = Math.min(Math.max(1, state.page), pages);
+  const nums = [];
+  if (pages <= 7) {
+    for (let i = 1; i <= pages; i += 1) nums.push(i);
+  } else {
+    const keep = [...new Set([1, cur - 1, cur, cur + 1, pages])]
+      .filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+    let prev = 0;
+    for (const n of keep) {
+      if (prev && n - prev > 1) nums.push("…");
+      nums.push(n); prev = n;
+    }
+  }
+  const chevL = '<svg class="nk-pg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>';
+  const chevR = '<svg class="nk-pg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>';
+  const prevBtn = cur > 1
+    ? `<a class="nk-pg-btn nk-pg-nav" href="${esc(urlState({ ...state, page: cur - 1 }))}" data-result-page="${cur - 1}" aria-label="${label("Previous")}">${chevL}<span class="nk-pg-label">${label("Previous")}</span></a>`
+    : `<span class="nk-pg-btn nk-pg-nav is-disabled" aria-disabled="true">${chevL}<span class="nk-pg-label">${label("Previous")}</span></span>`;
+  const nextBtn = cur < pages
+    ? `<a class="nk-pg-btn nk-pg-nav" href="${esc(urlState({ ...state, page: cur + 1 }))}" data-result-page="${cur + 1}" aria-label="${label("Next")}"><span class="nk-pg-label">${label("Next")}</span>${chevR}</a>`
+    : `<span class="nk-pg-btn nk-pg-nav is-disabled" aria-disabled="true"><span class="nk-pg-label">${label("Next")}</span>${chevR}</span>`;
+  const numBtns = nums.map((n) => n === "…"
+    ? '<span class="nk-pg-ellipsis" aria-hidden="true">…</span>'
+    : `<a class="nk-pg-btn nk-pg-num${n === cur ? " is-active" : ""}" href="${esc(urlState({ ...state, page: n }))}" data-result-page="${n}" aria-current="${n === cur ? "page" : "false"}">${t(String(n), bnDigits(n))}</a>`).join("");
+  return `<span class="nk-pagination">${prevBtn}${numBtns}${nextBtn}</span>`;
 }
 /* Result count per (department, subcategory) using the same matching as
    findResults. Renderers (department page sub-chips, mega-menu flyout,
