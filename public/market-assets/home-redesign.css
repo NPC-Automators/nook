@@ -641,3 +641,121 @@ body.rd-home #deals-row>*{flex:0 0 calc((100% - 6*28px)/7);scroll-snap-align:sta
  .rd-slider .rd-slide{padding-left:58px;padding-right:18px}
  .rd-slider .rd-slide .rd-hero-copy{max-width:calc(100% - 40px)}
 }
+
+/* ===== Global design-balance fixes (Mahin 2026-12-25) =====
+   Broken-design fixes ONLY, shared selectors so every buyer page
+   (home/search/category/store/product) benefits. No redesign,
+   no colour/section/content change. This file loads last on
+   index.html + commerce.html, so these win over market/suite/
+   storefront without !important. */
+
+/* 1. Header: one alignment rhythm for search + actions */
+body.rd-home .market-header-main{gap:16px}
+body.rd-home .market-search{height:48px}
+body.rd-home .search-deliver{padding:0 12px;font-size:11.5px;line-height:1.25;min-height:38px;align-self:center}
+body.rd-home .search-deliver strong{font-size:13px}
+body.rd-home .rd-lang{gap:6px}
+body.rd-home .rd-lang button{min-height:36px;padding:7px 11px}
+body.rd-home .market-header-action{min-height:44px}
+body.rd-home .market-account,body.rd-home .market-orders-rd{line-height:1.25}
+body.rd-home .market-account small,body.rd-home .market-orders-rd small{font-size:11.5px}
+
+/* 2+5. PDP columns balanced; media/buy-box stick beside tall info
+   instead of leaving a void under them (desktop only). */
+@media(min-width:1025px){
+  body.is-pdp .pdp{grid-template-columns:minmax(300px,1.05fr) minmax(320px,1.15fr) minmax(300px,.9fr)}
+  body.is-pdp .pdp-media,body.is-pdp .buy-box{position:sticky;top:128px}
+}
+body.is-pdp .pdp-photo{aspect-ratio:1.08;padding:12px}
+body.is-pdp .pdp-photo img{inset:12px;width:calc(100% - 24px);height:calc(100% - 24px)}
+body.is-pdp .zoom-label{font-size:12px;padding:7px 11px}
+body.is-pdp .pdp-thumbs{align-content:start}
+body.is-pdp .pdp-info .muted{line-height:1.6}
+body.is-pdp .variant{font-size:13px;padding:7px 14px 7px 7px}
+.pdpx-variant-thumb{width:48px;height:48px}
+
+/* 3. Price hierarchy readable at a glance, everywhere prices show */
+.pdp-price{align-items:baseline;gap:10px}
+.pdp-price s,.mini-copy s{font-size:14px}
+body.is-pdp .save-line{font-size:14px;margin-top:8px}
+body.is-pdp .tax-line,body.is-pdp .coins-earn-line{font-size:12.5px;line-height:1.5;margin-top:3px}
+body.is-pdp .review-link{margin-bottom:4px}
+
+/* 4. Buy box: one button system; disabled reads disabled, not pale */
+body.is-pdp .choice-toggle button{min-height:44px;font-size:13px}
+body.is-pdp .buy-box [data-do="buy-now"],body.is-pdp .buy-box [data-do="add-detail"]{min-height:48px;border-radius:10px}
+.nk-product-chat-btn{width:100%;min-height:48px;border-radius:10px;border-width:1.5px;padding:12px 18px}
+.suite-main .solid:disabled,.suite-form .solid:disabled,.solid:disabled{background:#E9E9EE;border-color:#E9E9EE;color:#8A8A93;opacity:1;cursor:not-allowed}
+body.is-pdp .buy-service{padding-top:12px;margin-top:14px;gap:5px 10px}
+body.is-pdp .buy-service .quiet{min-height:32px;padding:4px 10px}
+
+/* 7. Buyer Protection banner: readable copy, aligned action */
+.pdpx-protection{padding:16px 20px;gap:16px}
+.pdpx-shield{width:44px;height:44px}
+.pdpx-protection-copy h2{font-size:15px;margin-bottom:3px}
+.pdpx-protection-copy p{font-size:13px;line-height:1.55;max-width:980px}
+.pdpx-learn{display:inline-flex;align-items:center;gap:5px;padding:10px 2px}
+
+/* 8. Store + Frequently-bought: fill the card, bigger thumbs */
+body.is-pdp .store-card{display:flex;flex-direction:column}
+body.is-pdp .store-card>p.muted{margin-top:auto;padding-top:12px;line-height:1.55}
+body.is-pdp .fbt-block{min-height:0}
+body.is-pdp .fbt-items{gap:16px}
+body.is-pdp .fbt-item{width:150px;font-size:12.5px}
+body.is-pdp .fbt-item .fbt-thumb{height:124px;padding:8px}
+body.is-pdp .fbt-item img{height:104px}
+.pdpx-fbt-side{gap:12px}
+
+/* 9. Tabs / About / Guides: breathing room, matched columns */
+body.is-pdp .section-tabs{gap:2px;padding:8px 12px 0}
+body.is-pdp .section-tabs button,body.is-pdp .section-tabs a{padding:12px 14px;font-size:13px}
+body.is-pdp .tab-content{padding:20px 22px}
+.pdpx-overview{gap:36px;align-items:stretch}
+body.is-pdp .facts{font-size:13px}
+body.is-pdp .facts>div{grid-template-columns:minmax(110px,.55fr) 1fr;gap:14px;padding:9px 4px}
+.pdpx-docs h2{font-size:17px}
+.pdpx-doc-row{padding:14px 16px;margin-top:12px}
+
+/* 10. Product cards everywhere: 1-line category, readable title/price,
+   image fills its tile instead of floating in grey */
+.mini-image{aspect-ratio:1.15;margin:0;padding:6px;background:#FBF6F1;border-radius:0}
+.mini-copy{padding:10px 10px 12px;gap:2px}
+.mini-copy small{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini-copy h3{font-size:13.5px;line-height:1.35;min-height:2.7em;margin:2px 0 6px}
+.mini-copy .money{font-size:16px}
+body.rd-home .product-title{font-size:13px;line-height:1.35}
+body.rd-home .product-category{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 11. One card width system: rail cards = grid cards (7-up desktop,
+   Mahin's 2026-12-19 card shrink kept), no sudden size jump */
+.pdp-rail{gap:16px}
+.pdp-rail .mini-card{flex:0 0 calc((100% - 96px)/7)}
+.similar-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:16px}
+@media(max-width:1010px){.pdp-rail .mini-card{flex-basis:calc((100% - 64px)/5)}.similar-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media(max-width:760px){.pdp-rail .mini-card{flex-basis:calc((100% - 16px)/2.4)}.similar-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 12. Footer: one spacing scale, icon/text lines aligned */
+.nk-foot-wrap{padding:36px clamp(18px,4vw,64px) 30px}
+.nk-foot-top{gap:clamp(28px,4vw,56px)}
+.nk-news-card{padding:26px 30px;gap:28px}
+.nk-news-icon{width:60px;height:60px}
+.nk-news-icon svg{width:28px;height:28px}
+.nk-news-copy{gap:16px;align-items:center}
+.nk-news-copy h2{font-size:clamp(24px,2.2vw,32px);margin-bottom:8px}
+.nk-news-copy p{font-size:15px}
+.nk-trust-row{margin:32px 0;padding:22px 0}
+.nk-trust-row>div{gap:14px;padding:0 22px}
+.nk-trust-row svg{width:34px;height:34px}
+.nk-trust-row strong{font-size:16px}
+.nk-trust-row small{font-size:13.5px}
+.nk-foot-cols{gap:28px}
+body.rd-home .nk-foot-cols h3{font-size:17px;margin-bottom:14px}
+body.rd-home .nk-foot-cols nav a,body.rd-home .nk-foot-cols nav span{font-size:15px;margin-bottom:10px}
+.nk-help-card{padding:20px}
+@media(max-width:760px){
+  .nk-foot-wrap{padding:28px 18px 24px}
+  .nk-news-card{padding:20px 18px}
+  .nk-trust-row{margin:26px 0;padding:20px 0}
+}
+/* Disabled primary must win over the rd-home orange .solid rule */
+body.rd-home .suite-main .solid:disabled,body.rd-home .suite-main button.solid:disabled{background:#E9E9EE;border-color:#E9E9EE;color:#8A8A93;opacity:1;cursor:not-allowed}
