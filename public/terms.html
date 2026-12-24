@@ -9,7 +9,7 @@
     <link rel="icon" href="/favicon.ico" />
     <link
       rel="preload"
-      href="/market-assets/jakarta.woff2"
+      href="/market-assets/geist-400.woff2"
       as="font"
       type="font/woff2"
       crossorigin
@@ -44,11 +44,11 @@
          inside the block period; on a slow first load this view
          stays in the system fallback and the cached font applies
          from the next page on. Zero font-swap CLS either way. */
-      @font-face { font-family: Jakarta; src: url("/market-assets/jakarta.woff2") format("woff2"); font-weight: 200 800; font-display: optional; }
+      /* Geist Sans (shadcn component font, Mahin 2026-12-25, SW v230).    Self-hosted latin woff2 via Fontsource, SIL OFL 1.1    (OFL-Geist.txt). No Bengali/৳ glyphs in Geist, so stacks put    "Noto Sans Bengali" second for per-character fallback. */ @font-face { font-family: Geist; src: url("/market-assets/geist-400.woff2") format("woff2"); font-weight: 400; font-display: swap; } @font-face { font-family: Geist; src: url("/market-assets/geist-500.woff2") format("woff2"); font-weight: 500; font-display: swap; } @font-face { font-family: Geist; src: url("/market-assets/geist-600.woff2") format("woff2"); font-weight: 600; font-display: swap; } @font-face { font-family: Geist; src: url("/market-assets/geist-700.woff2") format("woff2"); font-weight: 700; font-display: swap; } @font-face { font-family: Geist; src: url("/market-assets/geist-800.woff2") format("woff2"); font-weight: 800; font-display: swap; }
       :root { --red: #F45116; --ink: #191919; --muted: #5c5c5c; --line: #e8e8e8; --soft: #FFF1E9; }
       * { box-sizing: border-box; }
       html.bn-pending body { visibility: hidden; }
-      body { margin: 0; font-family: Jakarta, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
+      body { margin: 0; font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif; color: var(--ink); line-height: 1.65; background: #fff; }
       .skip { position: absolute; left: -9999px; top: 0; background: var(--red); color: #fff; padding: 8px 14px; z-index: 10; }
       .skip:focus { left: 8px; top: 8px; }
       header { border-bottom: 1px solid var(--line); padding: 4px 20px; }

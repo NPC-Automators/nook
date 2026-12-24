@@ -5,7 +5,7 @@
      --red-dark, --ax-green-soft, --surface, --error* and --scrim all
      resolve from there. */
   --gutter: clamp(12px, 2vw, 28px);
-  font-family: Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
 }
 /* Council L20 FIX-FE2 (E2 P3 cart-load CLS 0.021@1280 / 0.035@390):
    commerce.html's static shell tags <html> hdr-simple for view=cart
@@ -1844,15 +1844,10 @@ button.solid[data-do="confirm-receipt"]:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-@font-face {
-  font-family: Bricolage;
-  src: url("/market-assets/bricolage-grotesque.woff2") format("woff2");
-  font-weight: 200 800;
-  font-display: swap;
-}
+/* Bricolage removed 2026-12-25: Geist everywhere (market.css). */
 .suite-main h1,
 .section-head :is(h1, h2) {
-  font-family: Bricolage, Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   letter-spacing: -0.043em;
 }
 .compare-table th img {
@@ -4107,7 +4102,7 @@ html:has(.seller-layout) { scroll-padding-top: 76px; }
    mobile flex row; the extra .seller-layout weight wins both. */
 .seller-layout .seller-brand-wrap { display: block; }
 .seller-wordmark {
-  font: 800 26px/1 Bricolage, "Plus Jakarta Sans", sans-serif;
+  font: 800 26px/1 Geist,"Noto Sans Bengali",sans-serif;
   letter-spacing: -0.08em;
   color: var(--on-dark);
   display: inline-flex;

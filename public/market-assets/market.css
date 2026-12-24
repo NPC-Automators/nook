@@ -1,9 +1,12 @@
-@font-face {
-  font-family: Jakarta;
-  src: url("/market-assets/jakarta.woff2") format("woff2");
-  font-weight: 200 800;
-  font-display: swap;
-}
+/* Geist Sans (shadcn component font, Mahin 2026-12-25, SW v230).
+   Self-hosted latin woff2 via Fontsource, SIL OFL 1.1
+   (OFL-Geist.txt). No Bengali/৳ glyphs in Geist, so stacks put
+   "Noto Sans Bengali" second for per-character fallback. */
+@font-face { font-family: Geist; src: url("/market-assets/geist-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Geist; src: url("/market-assets/geist-500.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: Geist; src: url("/market-assets/geist-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: Geist; src: url("/market-assets/geist-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: Geist; src: url("/market-assets/geist-800.woff2") format("woff2"); font-weight: 800; font-display: swap; }
 /* User order 2026-12-10: NO visible scrollbars anywhere (all portals).
    Scrolling still works (wheel/touch/keyboard/drag) — only the bar UI
    is hidden. !important beats the older per-component thin-bar rules. */
@@ -52,7 +55,7 @@
   --error-border: #f6d5d2;
   --scrim: rgba(10, 15, 20, 0.48);
   --radius: 12px;
-  font-family: Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   color: var(--ink);
   background: var(--page);
   color-scheme: light;
@@ -70,6 +73,8 @@ body {
   margin: 0;
   font-size: 14px;
   line-height: 1.5;
+  /* Geist tabular numbers: prices/counts never jitter (v230) */
+  font-variant-numeric: tabular-nums;
 }
 button,
 input,
@@ -1042,7 +1047,7 @@ dialog::backdrop {
   font-size: 12px;
   white-space: nowrap;
 }
-.coupon-chip code { font: 800 12px Jakarta, monospace; color: var(--red-text); }
+.coupon-chip code { font: 800 12px ui-monospace,"SF Mono",Menlo,monospace; color: var(--red-text); }
 .coupon-chip button {
   border: 0;
   border-radius: 999px;
@@ -1394,7 +1399,7 @@ dialog.choice-dialog::backdrop { background: var(--scrim); }
 .hero-coupon > div { display: grid; gap: 1px; min-width: 0; }
 .hero-coupon strong { color: #FF641F; font-size: 15px; }
 .hero-coupon small { color: var(--on-dark); font-size: 11px; }
-.hero-coupon code { font: 800 13px/1.4 Jakarta, monospace; letter-spacing: 0.04em; color: #fff; }
+.hero-coupon code { font: 800 13px/1.4 ui-monospace,"SF Mono",Menlo,monospace; letter-spacing: 0.04em; color: #fff; }
 .coupon-copy {
   flex: none;
   border: 0;
@@ -1860,7 +1865,7 @@ body.reduced-footer .trending-searches { display: none; }
 .coupon-tile-main { display: grid; gap: 2px; min-width: 0; }
 .coupon-tile-main strong { color: var(--red-text); font-size: 16px; }
 .coupon-tile-main small { color: var(--muted); font-size: 11px; }
-.coupon-tile-main code { font: 800 12px Jakarta, monospace; color: var(--ink); }
+.coupon-tile-main code { font: 800 12px ui-monospace,"SF Mono",Menlo,monospace; color: var(--ink); }
 .coupon-type-badge { display: inline-block; width: fit-content; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .coupon-type--platform { background: #FFF1E9; color: var(--red-text); }
 .coupon-type--store { background: #FFF1E9; color: var(--red-text); }

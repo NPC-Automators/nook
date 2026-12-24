@@ -1,6 +1,6 @@
 /* Commerce home redesign replica (approved 2026-12-18) */
 :root{--rd-orange:#F45116;--rd-ink:#19191F;--rd-peach:#FFF1E7;--rd-peach2:#FFE7D6;--rd-line:#F0E2D8}
-body.rd-home{background:#FFFBF7;color:var(--rd-ink);font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+body.rd-home{background:#FFFBF7;color:var(--rd-ink);font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
 body.rd-home .workspace{max-width:none;padding:0 24px}
 body.rd-home .utility-bar{display:none!important}
 body.rd-home .market-header{background:#fff;border-bottom:1px solid #F3E7DD}
@@ -120,7 +120,7 @@ body.rd-home .footer-bottom{display:flex;justify-content:space-between;font-size
  body.rd-home .market-account small,body.rd-home .market-orders-rd{display:none}
 }
 
-body.rd-home h1,body.rd-home h2,body.rd-home .rd-tile h3{font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+body.rd-home h1,body.rd-home h2,body.rd-home .rd-tile h3{font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
 .rd-tile-copy{display:block;max-width:46%}
 
 body.rd-home:not(.search-view) .filter-chips,body.rd-home:not(.search-view) #filter-chips-row,body.rd-home:not(.search-view) .catalogue .chips{display:none!important}
@@ -164,7 +164,7 @@ body.rd-home .site-footer nav span a{display:inline;margin:0}
    commerce.html body carries .rd-home so header/nav/footer match the
    approved proposal everywhere; rules below restyle suite views. */
 body.rd-home .suite-main{max-width:none;padding:18px 24px 42px;background:#FFFBF7}
-body.rd-home .suite-main h1,body.rd-home .suite-main h2{font-family:"Plus Jakarta Sans",system-ui,sans-serif;color:var(--rd-ink)}
+body.rd-home .suite-main h1,body.rd-home .suite-main h2{font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif;color:var(--rd-ink)}
 body.rd-home .surface{background:#fff;border:1px solid var(--rd-line);border-radius:14px;box-shadow:0 1px 3px rgba(122,46,14,.04)}
 body.rd-home .crumb{font-size:12.5px;color:#777}
 body.rd-home .crumb a{color:#777;text-decoration:none}
@@ -239,7 +239,7 @@ body.rd-home:not(.search-view) #product-grid .product-info .product-bottom{margi
 
 /* ==== All Categories redesign (spec v1.0, full-width) ==== */
 body.rd-home .catdir-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin:6px 0 4px}
-body.rd-home .catdir-intro h1{font-size:32px;font-weight:800;letter-spacing:-.5px;line-height:40px;color:var(--rd-ink);margin:0;font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+body.rd-home .catdir-intro h1{font-size:32px;font-weight:800;letter-spacing:-.5px;line-height:40px;color:var(--rd-ink);margin:0;font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
 body.rd-home .catdir-intro p{margin:4px 0 0;font-size:15px;color:#62626A}
 body.rd-home .catdir-search{display:flex;align-items:center;gap:10px;width:360px;max-width:100%;height:46px;background:#fff;border:1px solid #D8D1CA;border-radius:12px;padding:0 14px}
 body.rd-home .catdir-search:focus-within{border-color:var(--rd-orange);outline:2px solid rgba(244,81,22,.25);outline-offset:1px}
@@ -255,7 +255,7 @@ body.rd-home .catdir-wholesale{margin-left:auto;display:flex;align-items:center;
 body.rd-home .catdir-wholesale input{width:17px;height:17px;accent-color:var(--rd-orange)}
 body.rd-home .catdir-count{font-size:13px;color:#737373;margin:14px 0 0}
 body.rd-home .catdir-section{margin-top:36px}
-body.rd-home .catdir-heading{font-size:22px;font-weight:700;line-height:30px;letter-spacing:-.2px;color:var(--rd-ink);margin:0 0 16px;font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+body.rd-home .catdir-heading{font-size:22px;font-weight:700;line-height:30px;letter-spacing:-.2px;color:var(--rd-ink);margin:0 0 16px;font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
 body.rd-home .catdir-heading span{font-size:13px;font-weight:400;color:#737373}
 body.rd-home .catdir-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 body.rd-home .catdir-card{display:flex;align-items:center;gap:16px;min-height:120px;padding:16px;background:#fff;border:1px solid #EEE7DF;border-radius:14px;text-decoration:none;color:inherit;transition:border-color 180ms ease,box-shadow 180ms ease}
@@ -295,7 +295,7 @@ body.rd-home .catdir-reset{background:var(--rd-orange);color:#fff;border:0;borde
 .rd-track{display:flex;height:100%;transition:transform .6s cubic-bezier(.22,.61,.36,1);will-change:transform}
 .rd-slide{position:relative;flex:0 0 100%;width:100%;height:100%;padding:18px 28px;box-sizing:border-box;overflow:hidden}
 .rd-slide .rd-hero-img-wide{width:62%}
-.rd-slide-title{font-size:37px;line-height:1.08;letter-spacing:-1px;margin:10px 0 6px;font-weight:800;font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+.rd-slide-title{font-size:37px;line-height:1.08;letter-spacing:-1px;margin:10px 0 6px;font-weight:800;font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
 .rd-slide-title .rd-dot{color:var(--rd-orange)}
 .rd-slider .rd-dots{z-index:3;right:auto;left:50%;transform:translateX(-50%);bottom:12px}
 .rd-slider .rd-dots button{width:7px;height:7px;border:0;padding:0;border-radius:99px;background:#E8C4AC;cursor:pointer;transition:width .3s,background .3s}
@@ -361,7 +361,7 @@ a:hover .nk-arrow-up{transform:translate(1.5px,-1.5px)}
 @media(prefers-reduced-motion:reduce){.nk-arrow,.nk-chev,.rd-arrow,.rd-btn{transition:none}a:hover .nk-arrow,button:hover .nk-arrow,.rd-tile:hover .rd-arrow{transform:none}}
 
 /* ==== Footer redesign 2026-12-20 (Mahin reference, BD-adapted) ==== */
-body.rd-home .nk-footer{background:#fff;border-top:4px solid #F45116;margin-top:26px;padding:0;color:#19191F;font-family:"Plus Jakarta Sans",system-ui,sans-serif}
+body.rd-home .nk-footer{background:#fff;border-top:4px solid #F45116;margin-top:26px;padding:0;color:#19191F;font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
 .nk-foot-wrap{max-width:1440px;margin:0 auto;padding:42px clamp(18px,4vw,64px) 34px;box-sizing:border-box}
 .nk-foot-top{display:grid;grid-template-columns:minmax(240px,.9fr) minmax(0,2.2fr);gap:clamp(28px,5vw,84px);align-items:start}
 .nk-foot-logo{display:inline-flex;align-items:center;gap:10px;text-decoration:none;color:#19191F;font-size:46px;font-weight:800;letter-spacing:-.04em;line-height:1}
@@ -770,7 +770,7 @@ body.rd-home .nk-footer{
   --bz-primary:#F45116; --bz-accent:#F45116;
   --bz-text:#19191F; --bz-text-muted:#5B5B66;
   --bz-surface:#fff; --bz-surface-muted:#FBF6F1; --bz-border:#EDE3DA;
-  --bz-font:"Plus Jakarta Sans",system-ui,sans-serif;
+  --bz-font:Geist,"Noto Sans Bengali",system-ui,sans-serif;
   background:var(--bz-surface-muted);border-top:1px solid var(--bz-border);
   color:var(--bz-text);font-family:var(--bz-font)}
 body.rd-home .nk-foot-wrap{max-width:1280px;margin:0 auto;padding:36px 16px 20px}
@@ -1171,3 +1171,12 @@ body .qv-price-box s, body .qv-home-price s{
   body.is-pdp .pdp-price .money.sale{animation:none}
   body.is-pdp .pdp-price s::after{animation:none;transform:scaleX(1)}
 }
+
+/* Geist font system (shadcn component font, Mahin 2026-12-25,
+   SW v230). @font-face + stacks live in market.css (loads on
+   buyer/seller/admin/affiliate shells). Here: shadcn heading
+   voice (semibold, tracking-tight) at zero specificity so
+   component rules still win, and tabular numbers so prices,
+   counts and timers never jitter. */
+:where(h1,h2,h3){letter-spacing:-.02em}
+body{font-variant-numeric:tabular-nums}

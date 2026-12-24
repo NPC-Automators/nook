@@ -56,7 +56,7 @@ dialog.auth-premium :focus-visible {
   display: grid;
   grid-template-columns: 1fr 1fr;
   min-height: min(730px, calc(100dvh - 48px));
-  font-family: Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   animation: auth-modal-in 220ms ease;
 }
 @keyframes auth-modal-in {
@@ -120,7 +120,7 @@ dialog.auth-premium :focus-visible {
 .auth-brand > .auth-brand-blob { position: absolute; z-index: 0; }
 
 .auth-brand-logo {
-  font-family: Bricolage, Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   font-size: 34px;
   font-weight: 800;
   letter-spacing: -0.03em;
@@ -130,7 +130,7 @@ dialog.auth-premium :focus-visible {
 .auth-brand-logo .auth-dot { color: var(--brand-bright, #FF641F); }
 
 .auth-brand-heading {
-  font-family: Bricolage, Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   font-size: 60px;
   font-weight: 800;
   line-height: 1.02;
@@ -224,7 +224,7 @@ dialog.auth-premium :focus-visible {
 .auth-close svg { width: 18px; height: 18px; }
 
 .auth-form-title {
-  font-family: Bricolage, Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   font-size: 33px;
   font-weight: 750;
   line-height: 1.1;
@@ -281,7 +281,7 @@ dialog.auth-premium .suite-form input:not([type="hidden"]) {
   border-radius: 14px;
   background: #fff;
   padding: 0 48px 0 46px;
-  font-family: Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   font-size: 15px;
   font-weight: 400;
   color: var(--ink, #19191F);
@@ -337,7 +337,7 @@ dialog.auth-premium .suite-form .auth-submit {
   border-radius: 999px;
   background: var(--red, #F45116);
   color: #fff;
-  font-family: Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   font-size: 16px;
   font-weight: 700;
   display: inline-flex;
@@ -455,7 +455,7 @@ dialog.auth-premium .auth-switch-btn {
   border: 0;
   background: transparent;
   color: var(--red, #F45116);
-  font-family: Jakarta, system-ui, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   font-size: 15px;
   font-weight: 700;
   cursor: pointer;

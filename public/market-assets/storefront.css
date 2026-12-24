@@ -61,7 +61,7 @@
   align-items: center;
 }
 .market-logo {
-  font: 800 36px/1 Bricolage, Jakarta, sans-serif;
+  font: 800 36px/1 Geist,"Noto Sans Bengali",sans-serif;
   letter-spacing: -.08em;
   padding-inline: 4px 10px;
   /* Loop 24 F1 P3: the logo link was 36px tall @1280 / 29px @390 —
@@ -301,7 +301,7 @@ dialog.market-drawer[open] {
   background: #19191F;
   color: white;
 }
-.market-drawer-title h2 { font: 750 23px/1.2 Bricolage, Jakarta, sans-serif; }
+.market-drawer-title h2 { font: 750 23px/1.2 Geist,"Noto Sans Bengali",sans-serif; }
 .market-drawer-title button {
   background: none;
   color: inherit;
@@ -419,7 +419,7 @@ dialog.market-drawer[open] {
   border-bottom: 1px solid var(--line);
 }
 .mega-flyout-head h3 {
-  font: 750 20px/1.2 Bricolage, Jakarta, sans-serif;
+  font: 750 20px/1.2 Geist,"Noto Sans Bengali",sans-serif;
   letter-spacing: -.02em;
   margin: 0;
 }
@@ -610,7 +610,7 @@ dialog.market-drawer[open] {
 .deal-card:hover { background: #fff; border-color: #19191F; }
 .deal-card .deal-copy { display: grid; gap: 6px; margin: 0; }
 .deal-card .deal-copy strong {
-  font: 800 clamp(22px, 2.35vw, 38px)/1.03 Bricolage, Jakarta, sans-serif;
+  font: 800 clamp(22px, 2.35vw, 38px)/1.03 Geist,"Noto Sans Bengali",sans-serif;
   letter-spacing: -.04em;
   text-shadow: none;
   color: #19191F;
@@ -698,7 +698,7 @@ dialog.market-drawer[open] {
   background: white;
 }
 .department-tile h2 {
-  font: 780 clamp(17px, 1.6vw, 25px)/1.12 Bricolage, Jakarta, sans-serif;
+  font: 780 clamp(17px, 1.6vw, 25px)/1.12 Geist,"Noto Sans Bengali",sans-serif;
   letter-spacing: -.035em;
 }
 .department-tile h2 a { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -952,9 +952,9 @@ body.search-view .product-bottom .money.sale, .store-grid .product-bottom .money
   }
 }
 .market-language { justify-content: center; }
-html[lang="bn"] body { font-family: "Noto Sans Bengali", Jakarta, sans-serif; }
+html[lang="bn"] body { font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif; }
 html[lang="bn"] :is(.deal-card .deal-copy strong,.department-tile h2,.suite-main h1,.section-head h2) {
-  font-family: "Noto Sans Bengali", Jakarta, sans-serif;
+  font-family: Geist,"Noto Sans Bengali",system-ui,sans-serif;
   letter-spacing: normal;
   line-height: 1.22;
 }
