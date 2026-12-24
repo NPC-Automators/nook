@@ -711,6 +711,25 @@ function guardAddCart(key, control, run) {
     }
   })();
 }
+
+/* Cart Add 1 (shadcnblocks): bag icon + label swaps to check +
+   Added on success, resets after 2s. */
+const NK_BAG_ICO = `<svg class="nk-ca-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h15l-1.5 9h-12z"/><path d="M6 7L5 3H2"/><circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/></svg>`;
+const NK_CHECK_ICO = `<svg class="nk-ca-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>`;
+function nkCartAdded(control) {
+  if (!control?.isConnected || control.disabled) return;
+  if (control.dataset.nkAdded) return;
+  control.dataset.nkAdded = "1";
+  const original = control.innerHTML;
+  control.classList.add("is-added");
+  control.innerHTML = `${NK_CHECK_ICO}<span>${esc(local("Added"))}</span>`;
+  setTimeout(() => {
+    if (!control.isConnected) return;
+    control.classList.remove("is-added");
+    control.innerHTML = original;
+    delete control.dataset.nkAdded;
+  }, 2000);
+}
 /* FX1 (W12-17): one in-flight submit per form type — a rapid
    double-click / double Enter on ANY document-submit form (coupon,
    coins exchange, dispute, review, checkout, seller forms) is ignored
@@ -2806,13 +2825,26 @@ function pdpVariantGroups(options) {
   }
   return groups;
 }
+
+/* Cart Stock 2 (shadcnblocks): dot + stock line under the variant
+   picker, follows the chosen variant's real stock. */
+function nkStockLineHTML(entry) {
+  const stock = pdpStock(entry);
+  const name = chosenVariant?.name ?? chosen ?? "";
+  if (stock == null) return "";
+  if (stock <= 0)
+    return `<p class="nk-stock-line is-out" id="nk-stock-line"><span class="nk-stock-dot" aria-hidden="true"></span>${t("Out of stock", "স্টকে নেই")}</p>`;
+  if (stock <= 5)
+    return `<p class="nk-stock-line is-low" id="nk-stock-line"><span class="nk-stock-dot" aria-hidden="true"></span>${name ? t(`Only ${stock} left in ${esc(local(name))}`, `${esc(local(name))}-এ মাত্র ${bnDigits(stock)}টি বাকি`) : t(`Only ${stock} left`, `মাত্র ${bnDigits(stock)}টি বাকি`)}</p>`;
+  return `<p class="nk-stock-line" id="nk-stock-line"><span class="nk-stock-dot" aria-hidden="true"></span>${name ? t(`In stock in ${esc(local(name))}`, `${esc(local(name))} স্টকে আছে`) : local("In stock")}</p>`;
+}
 function pdpVariantSelectorHTML(entry, options) {
   const groups = pdpVariantGroups(options);
   if (!groups.length) {
     const dimension = pdpVariantDimension(options);
     return `<p class="choice-heading">${local(dimension)} <strong id="selected-variant">${esc(local(chosen))}</strong>${dimension === "Size" ? ` <button type="button" class="quiet size-guide-link" data-do="size-guide" style="margin-left:8px">${local("Size guide")}</button>` : ""}</p>
-      <div class="variant-row" aria-label="${local("Product variants")}">${options.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${opt.image || image(entry) ? `<span class="pdpx-variant-thumb"><img src="${esc(opt.image || image(entry))}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(opt.name))}${variantDeltaLabel(opt)}${opt.stock === 0 ? " — " + local("sold out") : ""}</span></button>`).join("")}</div>
-      ${options.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">${local("View More")}</button>` : ""}`;
+      <div class="variant-row" aria-label="${local("Product variants")}">${options.map((opt, i) => `<button class="variant${opt.stock === 0 ? " variant-out" : ""}" type="button" data-do="variant" data-value="${esc(opt.id ?? opt.name)}" aria-pressed="${opt.name === chosen}"${opt.stock === 0 ? " disabled" : ""}${i >= 8 ? ' hidden data-extra-variant="1"' : ""}>${opt.image || image(entry) ? `<span class="pdpx-variant-thumb"><img src="${esc(opt.image || image(entry))}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(opt.name))}${variantDeltaLabel(opt)}</span></button>`).join("")}</div>
+      ${options.length > 8 ? `<button type="button" class="quiet" data-do="variants-more">${local("View More")}</button>` : ""}${nkStockLineHTML(entry)}`;
   }
   const selected = chosenVariant?.options ?? {};
   return groups.map((g) => `<p class="choice-heading">${esc(local(g.name))} <strong>${esc(local(selected[g.name] ?? ""))}</strong></p>
@@ -2825,9 +2857,9 @@ function pdpVariantSelectorHTML(entry, options) {
       const compatible = options.filter((o) => o.options[g.name] === value);
       const available = compatible.some((o) => o.stock !== 0);
       const thumb = compatible.find((o) => o.image)?.image;
-      return `<button class="variant${available ? "" : " variant-out"}" type="button" data-do="variant-group" data-value="${esc(g.name)}|${esc(value)}" aria-pressed="${selected[g.name] === value}"${available ? "" : " disabled"}>${thumb ? `<span class="pdpx-variant-thumb"><img src="${esc(thumb)}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(value))}${available ? "" : " — " + local("sold out")}</span></button>`;
+      return `<button class="variant${available ? "" : " variant-out"}" type="button" data-do="variant-group" data-value="${esc(g.name)}|${esc(value)}" aria-pressed="${selected[g.name] === value}"${available ? "" : " disabled"}>${thumb ? `<span class="pdpx-variant-thumb"><img src="${esc(thumb)}" alt="" width="44" height="44" loading="lazy" decoding="async"></span>` : ""}<span>${esc(local(value))}</span></button>`;
     }).join("")}</div>`).join("") +
-    `<p class="muted pu-variant-meta" id="selected-variant">${esc(local(chosen))}${chosenVariant?.sku ? ` · SKU ${esc(chosenVariant.sku)}` : ""}${chosenVariant?.stock != null ? ` · ${t(`${chosenVariant.stock} in stock`, `স্টকে ${bnDigits(chosenVariant.stock)}টি`)}` : ""}</p>`;
+    `<p class="muted pu-variant-meta" id="selected-variant">${esc(local(chosen))}${chosenVariant?.sku ? ` · SKU ${esc(chosenVariant.sku)}` : ""}${chosenVariant?.stock != null ? ` · ${t(`${chosenVariant.stock} in stock`, `স্টকে ${bnDigits(chosenVariant.stock)}টি`)}` : ""}</p>` + nkStockLineHTML(entry);
 }
 const pdpPrice = (entry) =>
   (entry?.price ?? 0) + (chosenVariant?.priceDelta ?? 0);
@@ -2956,7 +2988,7 @@ const nkLabel = (label) => {
 const link = (label, path, style = "") =>
   `<a class="${style}" href="${path}">${nkLabel(label)}</a>`;
 const button = (label, action, value = "", style = "quiet", attrs = "") =>
-  `<button type="button" class="${style}" data-do="${action}" data-value="${esc(value)}"${attrs ? " " + attrs : ""}>${nkLabel(label)}</button>`;
+  `<button type="button" class="${style}" data-do="${action}" data-value="${esc(value)}"${attrs ? " " + attrs : ""}>${action === "add-detail" ? NK_BAG_ICO : ""}${nkLabel(label)}</button>`;
 const actionLink = (label, path) => link(label, path, "solid");
 /* Inline sentence link — the quiet pill broke sentences into big
    buttons (D3 confirmation / order detail protection lines). */
@@ -3388,7 +3420,7 @@ function errorState(title, note, cta = "", h1 = false, alert = false) {
 function card(entry, wholesale = false, wishlist = false, sample = false, heart = false) {
   /* D2-15: samples are single-unit requests — no MOQ 20 line (the
      20-unit minimum is the real bulk rule, so wholesale keeps it). */
-  return `<article class="mini-card">${heart ? `<button type="button" class="pdpx-card-heart" data-do="save" data-value="${esc(entry.id)}" aria-pressed="${saved.has(entry.id)}" aria-label="${esc(local(saved.has(entry.id) ? "Saved to wishlist" : "Save to wishlist"))}">${ico("heart")}</button>` : ""}<a href="${url("product", { id: entry.id, ...(wholesale && !sample ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, entry.name, 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${isDemoProduct(entry) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}${superDealBadge(entry)}${wholesale && !sample ? `${money(bulkUnitPrice(entry, 50))}<small>${t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি")}</small>` : `<span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span> ${showStruck(entry, entry.price) ? `<s>${cash(entry.original)}</s>` : ""}${sample ? `<small>${t("Sample available", "নমুনা পাওয়া যাবে")}</small>` : ""}`}</div></a>${wishlist ? `<div class="pdp-shortcuts wishlist-actions">${isDemoProduct(entry) ? `<button type="button" class="quiet" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="quiet" data-do="add-quick" data-value="${esc(entry.id)}">${local("Add to cart")}</button>`}<button type="button" class="quiet" data-do="unsave" data-value="${esc(entry.id)}">${local("Remove")}</button></div>` : ""}</article>`;
+  return `<article class="mini-card">${heart ? `<button type="button" class="pdpx-card-heart" data-do="save" data-value="${esc(entry.id)}" aria-pressed="${saved.has(entry.id)}" aria-label="${esc(local(saved.has(entry.id) ? "Saved to wishlist" : "Save to wishlist"))}">${ico("heart")}</button>` : ""}<a href="${url("product", { id: entry.id, ...(wholesale && !sample ? { mode: "bulk" } : {}) })}"><div class="mini-image">${productImage(entry, entry.name, 'loading="lazy"')}</div><div class="mini-copy"><small>${esc(categoryName(entry))}</small><h3>${esc(entry.name)}</h3>${isDemoProduct(entry) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}${superDealBadge(entry)}${wholesale && !sample ? `${money(bulkUnitPrice(entry, 50))}<small>${t(" / unit · MOQ 20", " / পণ্য · ন্যূনতম ২০টি")}</small>` : `<span class="money${showStruck(entry, entry.price) ? " sale" : ""}">${cash(entry.price)}</span> ${showStruck(entry, entry.price) ? `<s>${cash(entry.original)}</s>` : ""}${sample ? `<small>${t("Sample available", "নমুনা পাওয়া যাবে")}</small>` : ""}`}</div></a>${wishlist ? `<div class="pdp-shortcuts wishlist-actions">${isDemoProduct(entry) ? `<button type="button" class="quiet" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="quiet nk-cart-add" data-do="add-quick" data-value="${esc(entry.id)}">${NK_BAG_ICO}<span>${local("Add to cart")}</span></button>`}<button type="button" class="quiet" data-do="unsave" data-value="${esc(entry.id)}">${local("Remove")}</button></div>` : ""}</article>`;
 }
 function tiles(entries, wholesale = false, wishlist = false, sample = false, heart = false) {
   return `<div class="suite-grid">${entries.map((entry) => card(entry, wholesale, wishlist, sample, heart)).join("")}</div>`;
@@ -4030,7 +4062,7 @@ function pdpMobileGallery(entry, galleryImages) {
 function pdpBuybar(entry) {
   return `<div class="pdp-buybar" id="pdp-buybar" aria-label="${local("Buy this product")}">
     <span class="pdp-buybar-price" id="pdp-buybar-price">${cash(pdpUnitPrice(entry, amount))}</span>
-    ${isDemoProduct(entry) ? button(demoNotForSaleLabel(), "add-detail", "", "quiet", "disabled aria-disabled=\"true\"") + button("Buy now", "buy-now", "", "solid", "disabled aria-disabled=\"true\"") : button("Add to cart", "add-detail", "", "quiet") + button("Buy now", "buy-now", "", "solid")}
+    ${isDemoProduct(entry) ? button(demoNotForSaleLabel(), "add-detail", "", "quiet", "disabled aria-disabled=\"true\"") + button("Buy now", "buy-now", "", "solid", "disabled aria-disabled=\"true\"") : button("Add to cart", "add-detail", "", "quiet nk-cart-add") + button("Buy now", "buy-now", "", "solid")}
   </div>`;
 }
 /* Keep the buy-bar price identical to the buy box's unit price. */
@@ -4350,7 +4382,7 @@ function peopleSearched(entry) {
    bundle price when one applies.) */
 function buyContent() {
   if (isDemoProduct(item))
-    return `<p class="muted"><span class="suite-badge red">${demoNotForSaleLabel()}</span></p><p class="muted demo-buy-note">${t("This is a demo listing — it cannot be bought or added to your cart.", "এটি একটি ডেমো লিস্টিং — এটি কেনা যাবে না এবং কার্টেও যোগ করা যাবে না।")}</p>${button("Buy now", "buy-now", "", "solid block", "disabled aria-disabled=\"true\"")}${button("Add to cart", "add-detail", "", "quiet block", "disabled aria-disabled=\"true\"")}`;
+    return `<p class="muted"><span class="suite-badge red">${demoNotForSaleLabel()}</span></p><p class="muted demo-buy-note">${t("This is a demo listing — it cannot be bought or added to your cart.", "এটি একটি ডেমো লিস্টিং — এটি কেনা যাবে না এবং কার্টেও যোগ করা যাবে না।")}</p>${button("Buy now", "buy-now", "", "solid block", "disabled aria-disabled=\"true\"")}${button("Add to cart", "add-detail", "", "quiet block nk-cart-add", "disabled aria-disabled=\"true\"")}`;
   if (buyMode === "bulk")
     return `<p class="purchase-price">${money(bulkUnitPrice(item, amount))} <small>${t("/ unit", "/ পণ্য")}</small></p><p class="muted">${local("Minimum order: 20 units")}</p><p class="muted">${local("Volume discounts are by quote — the price shown is the listed per-unit price (or a real bundle price when one applies); checkout charges the listed price unless a bundle price applies.")}</p>${quantity()}<p class="muted" id="buy-estimate">${t("Estimated subtotal: ", "আনুমানিক উপমোট: ")}${cash(bulkUnitPrice(item, amount) * amount)}</p>${button("Request a quote", "quote", item.id, "solid block")}${button("Request a sample", "sample", item.id, "quiet block")}`;
   if (!available(item))
@@ -4366,7 +4398,7 @@ function buyContent() {
      threshold. */
   /* D3: price lives in the info price box; the buy box shows the
      subtotal only (same figure was printed 3x in one viewport). */
-  return `<p class="in-stock"><span class="pdpx-stock-dot" aria-hidden="true"></span>${local("In stock")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">${t(`Only ${stock} left — order soon`, `মাত্র ${bnDigits(stock)}টি বাকি — শীঘ্রই অর্ডার করুন`)}</p>` : ""}${item.maxPerShopper ? `<p class="muted">${t(`Max ${item.maxPerShopper} pc/shopper at this price`, `এই দামে প্রতি ক্রেতার সর্বোচ্চ ${bnDigits(item.maxPerShopper)}টি`)}</p>` : ""}${chosenVariant && chosenVariant.stock != null ? `<p class="muted">${availableForLabel(stock, chosenVariant.name)}</p>` : ""}${activeBundle(item) ? `<p class="bundle-tag">Bundle: buy ${activeBundle(item).qty} for ${cash(activeBundle(item).unit)} each${amount >= activeBundle(item).qty ? " — bundle price applied" : ` — add ${activeBundle(item).qty - amount} more to unlock`}</p>` : ""}${shipOptionsHTML(item)}${quantity()}<p class="pdpx-subtotal" id="buy-subtotal"><span>${t("Subtotal", "উপমোট")}</span><strong>${cash(unit * amount)}</strong></p>${button("Buy now", "buy-now", "", "solid block")}${button("Add to cart", "add-detail", "", "quiet block")}`;
+  return `<p class="in-stock"><span class="pdpx-stock-dot" aria-hidden="true"></span>${local("In stock")}</p>${stock > 0 && stock <= 5 ? `<p class="low-stock">${t(`Only ${stock} left — order soon`, `মাত্র ${bnDigits(stock)}টি বাকি — শীঘ্রই অর্ডার করুন`)}</p>` : ""}${item.maxPerShopper ? `<p class="muted">${t(`Max ${item.maxPerShopper} pc/shopper at this price`, `এই দামে প্রতি ক্রেতার সর্বোচ্চ ${bnDigits(item.maxPerShopper)}টি`)}</p>` : ""}${chosenVariant && chosenVariant.stock != null ? `<p class="muted">${availableForLabel(stock, chosenVariant.name)}</p>` : ""}${activeBundle(item) ? `<p class="bundle-tag">Bundle: buy ${activeBundle(item).qty} for ${cash(activeBundle(item).unit)} each${amount >= activeBundle(item).qty ? " — bundle price applied" : ` — add ${activeBundle(item).qty - amount} more to unlock`}</p>` : ""}${shipOptionsHTML(item)}${quantity()}<p class="pdpx-subtotal" id="buy-subtotal"><span>${t("Subtotal", "উপমোট")}</span><strong>${cash(unit * amount)}</strong></p>${button("Buy now", "buy-now", "", "solid block")}${button("Add to cart", "add-detail", "", "quiet block nk-cart-add")}`;
 }
 /* L37 FE-2 (F2-2): type=number can only display Latin digits, so BN
    PDP qty read "1" amid Bangla. BN renders a text input carrying
@@ -7468,7 +7500,7 @@ function accountPage() {
   );
 }
 function wishlistTiles(items) {
-  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3>${isDemoProduct(w) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}<span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a><div class="pdp-shortcuts wishlist-actions">${isDemoProduct(w) ? `<button type="button" class="quiet" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="quiet" data-do="add-quick" data-value="${esc(w.product_id)}">${local("Add to cart")}</button>`}<button type="button" class="quiet" data-do="unsave" data-value="${esc(w.product_id)}">${local("Remove")}</button></div></article>`).join("")}</div>`;
+  return `<div class="suite-grid">${items.map((w) => `<article class="mini-card"><a href="${url("product", { id: w.product_id })}"><div class="mini-image">${w.image_path ? `<img src="${esc(w.image_path)}" alt="${esc(w.name)}" width="600" height="600" loading="lazy" decoding="async">` : `${noImageTile()}`}</div><div class="mini-copy"><small>${esc(categoryName({ category: w.category }))}</small><h3>${esc(w.name)}</h3>${isDemoProduct(w) ? `<span class="suite-badge red">${demoNotForSaleLabel()}</span>` : ""}<span class="money${showStruck(w, w.price) ? " sale" : ""}">${cash(w.price)}</span> ${showStruck(w, w.price) ? `<s>${cash(w.original)}</s>` : ""}</div></a><div class="pdp-shortcuts wishlist-actions">${isDemoProduct(w) ? `<button type="button" class="quiet" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="quiet nk-cart-add" data-do="add-quick" data-value="${esc(w.product_id)}">${NK_BAG_ICO}<span>${local("Add to cart")}</span></button>`}<button type="button" class="quiet" data-do="unsave" data-value="${esc(w.product_id)}">${local("Remove")}</button></div></article>`).join("")}</div>`;
 }
 /* Batch C — opt-in shared wishlist (?view=wishlist&share=<token>).
    No sign-in needed: anyone with the owner's minted link sees the
@@ -8284,7 +8316,7 @@ function quickViewHTML() {
       <div class="service-commitment"><strong>${local("Service commitment")}</strong><p>${local("Shipping")} ${std && std.fee ? cash(std.fee) + " (" + local("estimated") + ")" : local("Free")}</p><p>${t(`Delivery ${deliveryRange(deliveryCity()).label}`, `${bnDateLabel(deliveryRange(deliveryCity()).label)} এর মধ্যে পাবেন`)}</p><p>${link(local("Return & refund policy") + " →", url("protection"))}</p><p>${local("Security & Privacy — Safe payments · Secure personal details")}</p></div>
       <label class="quantity-label">${t("Quantity", "পরিমাণ")} <span class="qty-stepper"><button type="button" class="qty-btn" data-do="qv-qty" data-value="-1" aria-label="${local("Decrease quantity")}">−</button><input type="number" inputmode="numeric" id="qv-qty-input" min="1" max="${Math.max(1, stock)}" value="${qv.qty}"><button type="button" class="qty-btn" data-do="qv-qty" data-value="1" aria-label="${local("Increase quantity")}">+</button></span></label>
       <p class="muted">${t(`${stock} available`, `${bnDigits(stock)}টি উপলব্ধ`)}</p>
-      ${isDemoProduct(entry) ? `<button type="button" class="solid block qv-add" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="solid block qv-add" data-do="qv-add">${local("Add to cart")}</button>`}
+      ${isDemoProduct(entry) ? `<button type="button" class="solid block qv-add" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : `<button type="button" class="solid block qv-add nk-cart-add" data-do="qv-add">${NK_BAG_ICO}<span>${local("Add to cart")}</span></button>`}
       <div class="qv-foot"><a class="quiet" href="${url("product", { id: entry.id })}">${local("View details")}</a><button type="button" class="quiet qv-heart" data-do="qv-save" data-value="${esc(entry.id)}">${saved.has(entry.id) ? "♥ " + local("Saved") : "♡ " + local("Save")}</button></div>
     </div>
   </div></div>`;
@@ -8763,6 +8795,7 @@ document.addEventListener("click", (event) => {
       try {
         const resp = await mergeAwareAddToCart(c.store, qvEntry.id, qvQty, qvVariant?.id ?? undefined);
         syncLocalCart(resp);
+        nkCartAdded(control);
         if (dialog.open) dialog.close();
         notify("Added to your cart");
       } catch (e) { notify(apiErrorMessage(e)); }
@@ -9040,6 +9073,7 @@ document.addEventListener("click", (event) => {
       try {
         const resp = await mergeAwareAddToCart(c.store, entry.id, 1);
         syncLocalCart(resp);
+        nkCartAdded(control);
         notify("Added to your cart");
       } catch (e) { notify(apiErrorMessage(e)); }
     });
@@ -9082,6 +9116,8 @@ document.addEventListener("click", (event) => {
       document
         .querySelectorAll(".variant-row .variant")
         .forEach((x) => x.setAttribute("aria-pressed", String(x === control)));
+      const stockLine = $("nk-stock-line");
+      if (stockLine) stockLine.outerHTML = nkStockLineHTML(item);
     }
     /* Variant image swap: main photo + first mobile slide. */
     if (opt.image) {
@@ -9271,6 +9307,7 @@ document.addEventListener("click", (event) => {
        box and the sticky bar share one in-flight add. */
     guardAddCart(item.id + "|" + (chosenVariant?.id ?? ""), control, async () => {
       if (!(await addCart())) return;
+      if (action === "add-detail") nkCartAdded(control);
       if (action === "buy-now") {
         /* PK-E: true Buy Now bypass — select only the Buy-Now line,
            hold the rest aside, then check out. No buy-now endpoint

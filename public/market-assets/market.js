@@ -1130,7 +1130,7 @@ function cleanCardHTML(item) {
         <div class="product-bottom"><span class="money${item.discount ? " sale" : ""}">${price(headline)}</span>${state.bulk ? `<span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount && item.original > item.price ? `<s class="old-price">${price(item.original)}</s>` : ""}${!state.bulk && available(item) && !isDemoProduct(item) ? `<button class="icon-button card-cart" type="button" data-add="${item.id}" aria-label="${t(`Add ${esc(item.name)} to cart`, `${esc(item.name)} কার্টে যোগ করুন`)}">${visual("shopping-cart-simple")}</button>` : ""}</div>
         ${(() => { const r = ratingFor(item); const sold = salesFor(item); return (r || sold) ? `<p class="rd-meta"><span>${r ? `<span class="rd-stars">★★★★★</span> ${r}` : ""}</span><span>${sold ? `${displayNumber(sold)} ${local("sold")}` : ""}</span></p>` : ""; })()}${item.freeShipping || item.freeship ? `<p class="rd-free">▣ ${local("Free Shipping")}</p>` : ""}
         <p class="coins-note"${(!state.bulk && !available(item)) || item.choice ? "" : ` aria-hidden="true"`}>${!state.bulk && !available(item) ? `<button class="result-action result-action--inline" type="button" data-product="${item.id}">${local("Check availability")}</button>` : item.choice ? local("Pay with coins at checkout") : ""}</p>
-        ${!state.bulk && isDemoProduct(item) ? `<button class="rd-add-cart" type="button" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : !state.bulk && available(item) ? `<button class="rd-add-cart" type="button" data-add="${item.id}">${visual("shopping-cart-simple")} ${t("Add to Cart", "কার্টে যোগ করুন")}</button>` : ""}
+        ${!state.bulk && isDemoProduct(item) ? `<button class="rd-add-cart nk-cart-add" type="button" disabled aria-disabled="true">${demoNotForSaleLabel()}</button>` : !state.bulk && available(item) ? `<button class="rd-add-cart nk-cart-add" type="button" data-add="${item.id}">${visual("shopping-cart-simple")} ${t("Add to Cart", "কার্টে যোগ করুন")}</button>` : ""}
         ${state.bulk ? `<button class="result-action result-bulk" type="button" data-product="${item.id}">${local("See wholesale pricing")}</button>` : ""}
       </div>
     </article>`;
@@ -2687,6 +2687,12 @@ document.addEventListener("click", async (event) => {
           keepFocus(`[data-${d.add ? "add" : "minus"}="${key}"]`);
         }
         const now = cartQtyOf(key, variantId);
+        if (d.add && now > previous && control.isConnected && control.classList.contains("nk-cart-add")) {
+          const original = control.innerHTML;
+          control.classList.add("is-added");
+          control.innerHTML = `<svg class="nk-ca-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg><span>${t("Added", "যোগ হয়েছে")}</span>`;
+          setTimeout(() => { if (control.isConnected) { control.classList.remove("is-added"); control.innerHTML = original; } }, 2000);
+        }
         announce(
           d.add
             ? now > previous

@@ -655,6 +655,7 @@ const labels = {
   "Next offer": "পরের অফার",
   "Close": "বন্ধ করুন",
   "Add to cart": "কার্টে যোগ করুন",
+  "Added": "যোগ হয়েছে",
   "Quick view": "দ্রুত দেখুন",
   "See wholesale pricing": "পাইকারি মূল্য দেখুন",
   "Check availability": "স্টক দেখুন",
