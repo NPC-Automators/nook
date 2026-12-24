@@ -1273,3 +1273,15 @@ body.is-pdp .pdp-price .suite-badge{order:3}
 body.is-pdp .pdp-price s::after{left:-1px;right:-1px;top:52%;height:3px;background:#737373;opacity:1;border-radius:0}
 body s.old-price,body .mini-copy s,body .rich-price s,body .qv-price-box s,body .qv-home-price s{color:#737373;text-decoration-color:#737373;text-decoration-thickness:2px}
 @media(max-width:480px){body.is-pdp .pdp-price s,body.is-pdp .pdp-price .money.sale{font-size:30px}}
+/* Banner Regular (shadcnblocks) exact design: full-width strip,
+   centred small text, link with arrow, close X right.
+   Colour only ours: Nook orange strip, white text. */
+.nk-banner{position:relative;display:flex;align-items:center;justify-content:center;min-height:38px;padding:8px 44px;background:#F45116;color:#fff;font-family:Geist,"Noto Sans Bengali",system-ui,sans-serif}
+.nk-banner[hidden]{display:none}
+.nk-banner-text{margin:0;text-align:center;font-size:13.5px;font-weight:500;line-height:1.35;letter-spacing:-.01em}
+.nk-banner-link{display:inline-flex;align-items:center;gap:4px;margin-left:8px;color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.nk-banner-link svg{width:14px;height:14px;flex:none}
+.nk-banner-close{position:absolute;right:10px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:#fff;cursor:pointer;opacity:.85}
+.nk-banner-close:hover{opacity:1;background:rgb(255 255 255/.16)}
+.nk-banner-close svg{width:16px;height:16px}
+@media(max-width:480px){.nk-banner{padding:8px 36px}.nk-banner-text{font-size:12px}.nk-banner-link{margin-left:4px}}

@@ -369,6 +369,11 @@
   <body class="rd-home">
     <noscript><p style="padding:16px;text-align:center">Nook Market needs JavaScript enabled — please enable it and reload.</p></noscript>
     <a class="skip" href="#suite-main" data-i18n="Skip to content">Skip to content</a>
+    <div class="nk-banner" id="nk-banner" role="region" aria-label="Announcement">
+      <p class="nk-banner-text"><span data-i18n="Cash on Delivery available">Cash on Delivery available</span> <span aria-hidden="true">·</span> <span data-i18n="3-day easy return">3-day easy return</span> <a class="nk-banner-link" href="/commerce.html?view=returns-policy"><span data-i18n="Learn more">Learn more</span> <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></p>
+      <button type="button" class="nk-banner-close" id="nk-banner-close" aria-label="Dismiss" data-i18n-aria="Dismiss"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+    <script>try{if(localStorage.getItem("nk-banner-dismissed-v1")==="1")document.getElementById("nk-banner").hidden=true;}catch(e){}document.getElementById("nk-banner-close").addEventListener("click",function(){document.getElementById("nk-banner").hidden=true;try{localStorage.setItem("nk-banner-dismissed-v1","1");}catch(e){}});</script>
     <header id="suite-header"><div class="hdr-boot" aria-hidden="true"><span class="hb-logo"></span><span class="hb-search"></span><span class="hb-acts"><span></span><span></span><span></span></span><span class="hb-nav"></span></div></header>
     <main id="suite-main" class="suite-main" tabindex="-1"><div class="skeleton-page" role="status" aria-label="Loading"><span class="skeleton skeleton-line title"></span><span class="skeleton skeleton-line"></span><span class="skeleton skeleton-line short"></span><span class="skeleton skeleton-line"></span></div></main>
     <footer class="site-footer nk-footer" id="site-footer">

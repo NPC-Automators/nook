@@ -253,6 +253,8 @@ const labels = {
   "Start Selling": "বিক্রি শুরু করুন",
   "Ends in": "শেষ হতে বাকি",
   "Cash on Delivery": "ক্যাশ অন ডেলিভারি",
+  "Cash on Delivery available": "ক্যাশ অন ডেলিভারি সুবিধা আছে",
+  "3-day easy return": "৩ দিনের সহজ রিটার্ন",
   "Hrs": "ঘণ্টা",
   "Min": "মিনিট",
   "Sec": "সেকেন্ড",
