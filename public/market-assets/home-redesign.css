@@ -79,7 +79,7 @@ body.rd-home .old-price{color:#999;font-size:12px;margin-left:5px}
 body.rd-home .rd-meta{font-size:11.5px;color:#666;display:flex;justify-content:space-between;margin-top:3px}
 body.rd-home .rd-stars{color:#F59E0B;letter-spacing:1px}
 body.rd-home .rd-free{color:#1E9E57;font-size:11px;font-weight:700;margin-top:4px}
-body.rd-home .save,body.rd-home .card-hover,body.rd-home .card-cart,body.rd-home .coins-note{display:none!important}
+body.rd-home .card-hover,body.rd-home .card-cart,body.rd-home .coins-note{display:none!important}
  .rd-empty-card{min-height:0;height:214px;border:1.5px dashed #EFD8C6;border-radius:12px;background:#FFF9F3;display:grid;place-items:center;color:#B98A68;font-size:12.5px;font-weight:600;text-align:center;padding:14px;box-sizing:border-box}
 /* categories */
 body.rd-home #category-cards{display:grid;grid-template-columns:repeat(10,1fr);gap:10px}
@@ -1356,3 +1356,56 @@ body .review-actions.nk-btn-group>:is(button,a)[aria-pressed="true"]{background:
   body .store-card .nk-btn-group.nk-bg-icons>:is(button,a).quiet,
   body .review-actions.nk-btn-group.nk-bg-icons>:is(button,a).quiet{width:36px;padding:0}
 }
+
+/* Cart components 2026-12-25 — shadcnblocks Cart Add 1 / Wishlist 1 /
+   Stock 2, design as-is, colour Nook orange-white, resize to fit. */
+/* Cart Add 1: solid button, bag icon + label; added = check + Added */
+body .nk-cart-add{display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  background:#F45116;border:1px solid #F45116;color:#fff;border-radius:8px;
+  font-size:14px;font-weight:500;line-height:1;cursor:pointer;box-shadow:none}
+body .nk-cart-add:hover:not(:disabled){background:#D63E0B;border-color:#D63E0B;color:#fff}
+body .nk-cart-add .nk-ca-ico{width:16px;height:16px;flex:none}
+body .nk-cart-add.is-added{background:#171717;border-color:#171717;color:#fff}
+body .nk-cart-add:disabled{background:#E5E5E5;border-color:#E5E5E5;color:#737373;cursor:not-allowed}
+body .nk-cart-add.block{width:100%;min-height:44px}
+body .rd-add-cart.nk-cart-add{min-height:40px;width:100%}
+/* Cart Wishlist 1: white circle top-right of photo, heart fills on save */
+body .clean-card .save,body .pdpx-card-heart{
+  position:absolute;top:12px;right:12px;z-index:3;width:36px;height:36px;
+  border-radius:50%;border:0;background:#fff;color:#171717;
+  display:grid;place-items:center;cursor:pointer;
+  box-shadow:0 1px 3px rgba(0,0,0,.12)}
+body .clean-card .save .glyph,body .pdpx-card-heart .glyph{width:18px;height:18px}
+body .clean-card .save[aria-pressed="true"],body .pdpx-card-heart[aria-pressed="true"]{
+  background:#fff;color:#F45116}
+body .clean-card .save[aria-pressed="true"] .glyph,
+body .pdpx-card-heart[aria-pressed="true"] .glyph{
+  transform-origin:50% 100%;animation:nk-heart-fill .35s ease-out}
+@keyframes nk-heart-fill{from{transform:scaleY(.2);opacity:.4}to{transform:scaleY(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  body .clean-card .save[aria-pressed="true"] .glyph,
+  body .pdpx-card-heart[aria-pressed="true"] .glyph{animation:none}}
+/* Cart Stock 2: size pills + stock line under picker */
+body.is-pdp .choice-heading{font-size:14px;font-weight:600;color:#171717}
+body.is-pdp .variant-row{display:flex;flex-wrap:wrap;gap:8px}
+body.is-pdp .variant{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-width:48px;min-height:40px;padding:0 16px;border-radius:999px;
+  border:1px solid #E5E5E5;background:#fff;color:#171717;
+  font-size:14px;font-weight:500;cursor:pointer;box-shadow:none}
+body.is-pdp .variant:hover:not(:disabled){border-color:#D4D4D4;background:#FAFAFA}
+body.is-pdp .variant[aria-pressed="true"]{background:#F45116;border-color:#F45116;color:#fff}
+body.is-pdp .variant.variant-out,body.is-pdp .variant:disabled{
+  background:#F5F5F5;border-color:#F5F5F5;color:#A3A3A3;
+  text-decoration:line-through;cursor:not-allowed;opacity:1}
+body.is-pdp .pdpx-variant-thumb{display:none}
+.nk-stock-line{display:flex;align-items:center;gap:8px;margin:10px 0 0;
+  font-size:14px;color:#171717}
+.nk-stock-line .nk-stock-dot{width:8px;height:8px;border-radius:50%;flex:none;background:#22C55E}
+.nk-stock-line.is-low .nk-stock-dot{background:#F59E0B}
+.nk-stock-line.is-out .nk-stock-dot{background:#A3A3A3}
+
+body.rd-home .clean-card .save{display:grid!important}
+body.is-pdp .nk-cart-add:disabled,body .rd-add-cart.nk-cart-add:disabled{
+  background:#E5E5E5!important;border-color:#E5E5E5!important;color:#737373!important}
+body.rd-home .clean-card .save{width:36px!important;height:36px!important}
+body.rd-home .clean-card .save{min-width:36px!important;min-height:36px!important;padding:0!important}
