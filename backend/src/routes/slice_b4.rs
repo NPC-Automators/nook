@@ -221,7 +221,8 @@ async fn list_followed_stores(
          s.tier, COALESCE(s.since, CAST(strftime('%Y', s.created_at) AS INTEGER)) AS since, \
          s.country, s.address AS city, \
          (SELECT GROUP_CONCAT(c.name, ', ') FROM json_each(s.categories) je \
-          JOIN categories c ON c.id = je.value) AS specialties \
+          JOIN categories c ON c.id = je.value) AS specialties, \
+         EXISTS(SELECT 1 FROM seller_kyc k WHERE k.store_id = s.id AND k.status = 'approved') AS verified \
          FROM store_follows f JOIN stores s ON s.id = f.store_id \
          LEFT JOIN products p ON p.store_id = s.id AND p.deleted = 0 AND p.status = 'active' \
          WHERE f.user_id = ? AND s.status = 'active' \

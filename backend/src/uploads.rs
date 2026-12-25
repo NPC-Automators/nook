@@ -300,6 +300,7 @@ fn remove_kyc_store_dir_in(store_id: &str, kyc_dir: &std::path::Path) {
 ///   IEND. (CRC bytes of kept chunks are copied verbatim.)
 /// - WebP: drop EXIF/XMP chunks, clear their VP8X feature bits,
 ///   rebuild the RIFF size; truncate past the RIFF payload.
+///
 /// A malformed container is returned unchanged (the magic-byte +
 /// dimension gates already ran; this must never corrupt a file
 /// it does not understand).
