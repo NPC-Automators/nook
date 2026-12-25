@@ -3126,9 +3126,21 @@ function orderDetailHTML(order) {
     : order.status === "cancelled"
       ? `<p class="muted">${esc(storeLabel("This order was cancelled."))}</p>`
       : "";
-  const timeline = order.status === "cancelled"
-    ? `<p class="seller-ops-cancelled-note">${badge(st, "danger")}</p>`
-    : `<ol class="timeline seller-ops-timeline">${steps.map((s, i) => `<li class="${i < idx ? "is-done" : i === idx ? "is-current" : ""}">${i <= idx ? `<strong>${storeLabel(s)}</strong>` : storeLabel(s)}</li>`).join("")}</ol>`;
+  /* Timeline Progress 1 (shadcnblocks, Mahin 2026-12-25), same
+     design as buyer order detail; real history dates only. */
+  const tlKeys = ["placed", "confirmed", "shipped", "delivered"];
+  const tlAt = {}, tlNote = {};
+  for (const h of order.history ?? []) { if (!tlAt[h.status]) { tlAt[h.status] = h.at; tlNote[h.status] = h.note ?? ""; } }
+  if (tlAt.completed && !tlAt.delivered) tlAt.delivered = tlAt.completed;
+  if (!tlAt.placed && order.createdAt) tlAt.placed = order.createdAt;
+  const tlCancelled = order.status === "cancelled";
+  const tlReached = tlCancelled ? Math.max(0, ...tlKeys.map((k, i) => (tlAt[k] ? i : -1))) : Math.max(0, idx);
+  const tlAllDone = order.status === "delivered" || order.status === "completed";
+  const tlDesc = [t("Order placed.", "অর্ডার দেওয়া হয়েছে।"), t("Order confirmed.", "অর্ডার নিশ্চিত করা হয়েছে।"), t("Order shipped.", "অর্ডার পাঠানো হয়েছে।"), t("Order delivered.", "অর্ডার ডেলিভারি হয়েছে।")];
+  const timeline = `<div class="nk-timeline${tlCancelled ? " is-cancelled" : ""}" role="tablist" aria-label="${storeLabel("Status timeline")}"><div class="nk-tl-steps"><span class="nk-tl-fill" style="width:${(tlReached / 3) * 75}%"></span>${steps.map((label, i) => {
+    const state = tlAllDone || i < tlReached ? "is-done" : i === tlReached ? (tlCancelled ? "is-done" : "is-current") : "is-todo";
+    return `<button type="button" class="nk-tl-step ${state}" data-tl-step="${i}" role="tab" aria-selected="${i === tlReached}"><span class="nk-tl-dot">${state === "is-done" ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>' : ""}</span><span class="nk-tl-label">${storeLabel(label)}</span></button>`;
+  }).join("")}</div>${tlKeys.map((k, i) => `<div class="nk-tl-panel" data-tl-panel="${i}"${i === tlReached && !tlCancelled ? "" : " hidden"}><p class="nk-tl-date">${tlAt[k] ? esc(fmtDateSafe(tlAt[k])) : "—"}</p><p class="nk-tl-text">${esc(i > tlReached && !tlCancelled ? t("Not yet.", "এখনো হয়নি।") : (tlNote[k] || tlDesc[i]))}</p></div>`).join("")}${tlCancelled ? `<div class="nk-tl-panel is-cancelled" data-tl-panel="cancelled"><p class="nk-tl-date">${tlAt.cancelled ? esc(fmtDateSafe(tlAt.cancelled)) : "—"}</p><p class="nk-tl-text">${esc(tlNote.cancelled || t("This order was cancelled.", "এই অর্ডারটি বাতিল করা হয়েছে।"))}</p></div>` : ""}</div>`;
   return `<div class="seller-ops-drawer-head">${badge(st, orderTone(order.status))}<span class="muted">${fmtDateSafe(order.createdAt)}</span></div>
   <h3 class="seller-ops-drawer-sec">${t("Buyer & address", "ক্রেতা ও ঠিকানা")}</h3>
   <dl class="facts"><div><dt>${storeLabel("Buyer")}</dt><dd>${esc(order.buyer ?? "Buyer")} · ${esc(order.phone ?? "—")}</dd></div><div><dt>${storeLabel("Address")}</dt><dd>${esc(order.address ?? order.city)}</dd></div><div><dt>${storeLabel("Payment")}</dt><dd>${esc(sellerPaymentMethodLabel(order.payment))}</dd></div></dl>
