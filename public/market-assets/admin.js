@@ -1250,6 +1250,151 @@ function wireSuspension(body, kind, item, refresh) {
   }));
 }
 
+
+/* Admin warning / message mail composer (Mahin 2026-12-25).
+   Same component on buyer detail (Admin powers tab) and seller/store
+   detail. POST /admin/{users|stores}/:id/message — email + in-app
+   notification, optional strike. Delivery result is shown honestly. */
+const MSG_TEMPLATES = {
+  users: [
+    ["cod", () => [L("COD parcel refusal", "COD পার্সেল প্রত্যাখ্যান"),
+      L("Our records show a Cash on Delivery parcel was refused at delivery. Refused parcels cost the seller and courier real money, and repeated refusals can restrict COD on your account. If there was a problem with the product, please use the return option instead of refusing the parcel.", "আমাদের রেকর্ডে দেখা যাচ্ছে একটি ক্যাশ অন ডেলিভারি পার্সেল ডেলিভারির সময় প্রত্যাখ্যান করা হয়েছে। প্রত্যাখ্যাত পার্সেলে বিক্রেতা ও কুরিয়ারের ক্ষতি হয়, বারবার হলে আপনার অ্যাকাউন্টে COD সীমিত হতে পারে। পণ্যে সমস্যা থাকলে পার্সেল প্রত্যাখ্যান না করে রিটার্ন অপশন ব্যবহার করুন।")]],
+    ["fake", () => [L("Fake / unconfirmed orders", "ভুয়া / অনিশ্চিত অর্ডার"),
+      L("We noticed orders from your account that could not be confirmed or were not received. Please place an order only when you are sure, and keep your phone reachable for confirmation. Repeated fake orders can lead to account restriction.", "আপনার অ্যাকাউন্ট থেকে এমন অর্ডার দেখা গেছে যা নিশ্চিত করা যায়নি বা গ্রহণ করা হয়নি। নিশ্চিত হলেই অর্ডার করুন এবং নিশ্চিতকরণের জন্য ফোন সচল রাখুন। বারবার ভুয়া অর্ডারে অ্যাকাউন্ট সীমিত হতে পারে।")]],
+    ["policy", () => [L("Policy violation", "নীতিমালা লঙ্ঘন"),
+      L("Your recent activity on Nook violated our marketplace policy. Please follow the buyer policy so your account stays in good standing. Further violations can lead to restriction or suspension.", "Nook-এ আপনার সাম্প্রতিক কার্যকলাপ আমাদের মার্কেটপ্লেস নীতিমালা লঙ্ঘন করেছে। অ্যাকাউন্ট ভালো অবস্থায় রাখতে ক্রেতা নীতিমালা মেনে চলুন। আবার লঙ্ঘন হলে সীমাবদ্ধতা বা স্থগিতাদেশ আসতে পারে।")]],
+  ],
+  stores: [
+    ["late", () => [L("Late shipment", "দেরিতে পাঠানো"),
+      L("Recent orders from your store were shipped late. Buyers expect dispatch within the promised time; repeated late shipment hurts your store rating and can lead to restriction. Please dispatch confirmed orders on time.", "আপনার স্টোরের সাম্প্রতিক অর্ডার দেরিতে পাঠানো হয়েছে। ক্রেতারা প্রতিশ্রুত সময়ে ডিসপ্যাচ আশা করেন; বারবার দেরি হলে স্টোর রেটিং ক্ষতিগ্রস্ত হবে এবং সীমাবদ্ধতা আসতে পারে। নিশ্চিত অর্ডার সময়মতো পাঠান।")]],
+    ["policy", () => [L("Policy violation", "নীতিমালা লঙ্ঘন"),
+      L("Your store's recent activity violated Nook seller policy. Please review the seller policy and correct this. Further violations can lead to product removal, restriction or suspension.", "আপনার স্টোরের সাম্প্রতিক কার্যকলাপ Nook বিক্রেতা নীতিমালা লঙ্ঘন করেছে। বিক্রেতা নীতিমালা দেখে সংশোধন করুন। আবার লঙ্ঘন হলে পণ্য সরানো, সীমাবদ্ধতা বা স্থগিতাদেশ আসতে পারে।")]],
+    ["fake", () => [L("Order / stock accuracy", "অর্ডার / স্টক নির্ভুলতা"),
+      L("We noticed cancelled orders or stock mismatches from your store. Please keep stock accurate and confirm only orders you can fulfil. Repeated cancellations can restrict your store.", "আপনার স্টোর থেকে বাতিল অর্ডার বা স্টক অমিল দেখা গেছে। স্টক নির্ভুল রাখুন এবং পূরণ করতে পারবেন এমন অর্ডারই নিশ্চিত করুন। বারবার বাতিলে স্টোর সীমিত হতে পারে।")]],
+  ],
+};
+function adminMessagePanel(kind, item) {
+  const who = kind === "stores"
+    ? (pick(item, ["owner_name", "name", "store_name"], "") || L("seller", "বিক্রেতা"))
+    : (item.name || item.email || L("buyer", "ক্রেতা"));
+  const email = kind === "stores" ? pick(item, ["owner_email", "email"], "") : (item.email || "");
+  return `<div class="adm-msg-composer" style="display:grid;gap:12px;border-top:1px solid var(--line);padding-top:14px">
+    <h3 class="adm-panel-title">${L("Send mail / message as admin", "অ্যাডমিন হিসেবে মেইল / বার্তা পাঠান")}</h3>
+    <p class="adm-muted adm-small" style="margin:0">${L("To", "প্রাপক")}: <strong>${esc(who)}</strong>${email ? ` · ${esc(email)}` : ""}</p>
+    <div class="adm-actions-row" role="radiogroup" aria-label="${L("Mode", "ধরন")}">
+      <label class="adm-check"><input type="radio" name="adm-msg-mode" value="warning" checked> ${L("Warning", "সতর্কবার্তা")}</label>
+      <label class="adm-check"><input type="radio" name="adm-msg-mode" value="message"> ${L("Message", "বার্তা")}</label>
+    </div>
+    <div class="adm-field">
+      <label class="adm-label" for="adm-msg-template">${L("Template", "টেমপ্লেট")}</label>
+      <select class="adm-select" id="adm-msg-template">
+        <option value="">${L("General — write your own", "সাধারণ — নিজে লিখুন")}</option>
+        ${(MSG_TEMPLATES[kind] || []).map(([k, make]) => `<option value="${k}">${esc(make()[0])}</option>`).join("")}
+      </select>
+    </div>
+    <div class="adm-field">
+      <label class="adm-label" for="adm-msg-subject">${L("Subject", "বিষয়")} <span class="adm-req">*</span></label>
+      <input class="adm-input" id="adm-msg-subject" maxlength="160" placeholder="${L("Email subject", "ইমেইলের বিষয়")}">
+    </div>
+    <div class="adm-field">
+      <label class="adm-label" for="adm-msg-body">${L("Message", "বার্তা")} <span class="adm-req">*</span></label>
+      <textarea class="adm-textarea" id="adm-msg-body" maxlength="4000" style="min-height:130px"
+        placeholder="${L("Write the warning/message exactly as the user will read it…", "সতর্কবার্তা/বার্তাটি ঠিক যেভাবে ব্যবহারকারী পড়বেন সেভাবে লিখুন…")}"></textarea>
+      <p class="adm-field-error" id="adm-msg-error" hidden></p>
+    </div>
+    <div class="adm-actions-row">
+      <label class="adm-check"><input type="checkbox" id="adm-msg-email" checked> ${L("Email", "ইমেইল")}</label>
+      <label class="adm-check"><input type="checkbox" id="adm-msg-inapp" checked> ${L("In-app notification", "অ্যাপে নোটিফিকেশন")}</label>
+      <label class="adm-check"><input type="checkbox" id="adm-msg-strike" checked> ${L("Record strike", "স্ট্রাইক রেকর্ড করুন")}</label>
+    </div>
+    <div class="adm-msg-preview" aria-live="polite">
+      <p class="adm-muted adm-small" style="margin:0 0 6px">${L("Preview", "পূর্বরূপ")}</p>
+      <div style="border:1px solid var(--line);border-radius:10px;padding:14px;background:#fff">
+        <strong id="adm-msg-preview-subject">${L("(subject)", "(বিষয়)")}</strong>
+        <p id="adm-msg-preview-body" class="adm-muted" style="white-space:pre-wrap;margin:8px 0 0">${L("(message)", "(বার্তা)")}</p>
+      </div>
+    </div>
+    <div class="adm-actions-row">
+      <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" id="adm-msg-send">${L("Send", "পাঠান")}</button>
+    </div>
+    <p class="adm-muted adm-small" style="margin:0">${L("Sent warnings/messages appear in Strikes and Audit history with delivery status.", "পাঠানো সতর্কবার্তা/বার্তা ডেলিভারি অবস্থাসহ স্ট্রাইক ও অডিট ইতিহাসে থাকবে।")}</p>
+  </div>`;
+}
+function wireAdminMessage(body, kind, item, refresh) {
+  const root = body.querySelector(".adm-msg-composer");
+  if (!root || !item.id) return;
+  const $ = (sel) => root.querySelector(sel);
+  const preview = () => {
+    const mode = root.querySelector('input[name="adm-msg-mode"]:checked').value;
+    const subj = $("#adm-msg-subject").value.trim();
+    $("#adm-msg-preview-subject").textContent =
+      (mode === "warning" ? "[Nook Warning] " : "[Nook] ") + (subj || L("(subject)", "(বিষয়)"));
+    $("#adm-msg-preview-body").textContent = $("#adm-msg-body").value.trim() || L("(message)", "(বার্তা)");
+  };
+  root.querySelectorAll('input[name="adm-msg-mode"]').forEach((r) => r.addEventListener("change", () => {
+    $("#adm-msg-strike").checked = r.value === "warning" && r.checked;
+    preview();
+  }));
+  $("#adm-msg-template").addEventListener("change", (e) => {
+    const found = (MSG_TEMPLATES[kind] || []).find(([k]) => k === e.target.value);
+    if (found) {
+      const [subj, text] = found[1]();
+      $("#adm-msg-subject").value = subj;
+      $("#adm-msg-body").value = text;
+    }
+    preview();
+  });
+  ["#adm-msg-subject", "#adm-msg-body"].forEach((sel) =>
+    $(sel).addEventListener("input", preview));
+  preview();
+  $("#adm-msg-send").addEventListener("click", async () => {
+    const mode = root.querySelector('input[name="adm-msg-mode"]:checked').value;
+    const subject = $("#adm-msg-subject").value.trim();
+    const text = $("#adm-msg-body").value.trim();
+    const channels = [
+      ...($("#adm-msg-email").checked ? ["email"] : []),
+      ...($("#adm-msg-inapp").checked ? ["in_app"] : []),
+    ];
+    const errEl = $("#adm-msg-error");
+    const fail = (msg, focusSel) => {
+      errEl.textContent = msg; errEl.hidden = false;
+      if (focusSel) $(focusSel).focus();
+    };
+    errEl.hidden = true;
+    if (subject.length < 3) return fail(L("Subject is required (min 3 characters).", "বিষয় আবশ্যক (কমপক্ষে ৩ অক্ষর)।"), "#adm-msg-subject");
+    if (text.length < 3) return fail(L("Message is required.", "বার্তা আবশ্যক।"), "#adm-msg-body");
+    if (!channels.length) return fail(L("Choose Email and/or In-app notification.", "ইমেইল এবং/অথবা অ্যাপে নোটিফিকেশন বেছে নিন।"));
+    const ok = await confirmDialog({
+      title: mode === "warning"
+        ? L("Send this warning?", "এই সতর্কবার্তা পাঠাবেন?")
+        : L("Send this message?", "এই বার্তা পাঠাবেন?"),
+      body: `${subject}\n\n${text}`,
+      confirmLabel: L("Send", "পাঠান"),
+      danger: mode === "warning",
+    });
+    if (!ok) return;
+    const btn = $("#adm-msg-send");
+    btn.disabled = true;
+    try {
+      const res = await api(`/api/v1/admin/${kind}/${encodeURIComponent(item.id)}/message`, {
+        method: "POST",
+        body: { mode, subject, body: text, channels, record_strike: $("#adm-msg-strike").checked },
+      });
+      const parts = [];
+      if (res.email_requested) parts.push(res.email_sent
+        ? L("Email sent", "ইমেইল পাঠানো হয়েছে")
+        : L(`Email FAILED (${res.email_error || "unknown"})`, `ইমেইল ব্যর্থ (${res.email_error || "unknown"})`));
+      if (res.notification_created) parts.push(L("In-app notification created", "অ্যাপে নোটিফিকেশন তৈরি হয়েছে"));
+      if (res.strike_recorded) parts.push(L("Strike recorded", "স্ট্রাইক রেকর্ড হয়েছে"));
+      toast(parts.join(" · ") || L("Nothing delivered.", "কিছুই পৌঁছায়নি।"),
+        res.delivered && (!res.email_requested || res.email_sent) ? "success" : "error");
+      if (refresh) refresh();
+    } catch (err) {
+      fail(err?.message || L("The server refused this action.", "সার্ভার এই কাজটি প্রত্যাখ্যান করেছে।"));
+    } finally { btn.disabled = false; }
+  });
+}
+
 const userStatusOptions = [
   ["active", "Active", "সক্রিয়"], ["suspended", "Suspended", "স্থগিত"],
 ];
@@ -1515,7 +1660,7 @@ async function buyerDetailPage(container, params) {
       disputes: buyerDisputesHtml(u),
       strikes: buyerStrikesHtml(u),
       audit: buyerAuditHtml(u),
-      powers: buyerPowerPanel(u) + suspensionPanel("users", u),
+      powers: buyerPowerPanel(u) + adminMessagePanel("users", u) + suspensionPanel("users", u),
     };
     container.innerHTML = `<div class="adm-page adm-buyer-page">
       <nav class="adm-breadcrumb" aria-label="${L("Breadcrumb", "ব্রেডক্রাম্ব")}">
@@ -1541,6 +1686,7 @@ async function buyerDetailPage(container, params) {
       paint();
     };
     wireBuyerPower(container, u, refresh);
+    wireAdminMessage(container, "users", u, refresh);
     wireSuspension(container, "users", u, refresh);
     const tabBtns = [...container.querySelectorAll("[data-buyer-tab]")];
     const select = (btn, focus) => {
@@ -1734,7 +1880,8 @@ registry.set("users/sellers", listView({
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/users/kyc">${L("Review KYC", "KYC রিভিউ")}</a>
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/orders/seller-wise?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Seller orders", "বিক্রেতার অর্ডার")}</a>
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/products/all?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Products", "পণ্য")}</a>
-    </div>${suspensionPanel("stores", { ...s, ...d })}`);
+    </div>${adminMessagePanel("stores", { ...s, ...d })}${suspensionPanel("stores", { ...s, ...d })}`);
+    wireAdminMessage(body, "stores", { ...s }, refresh);
     wireSuspension(body, "stores", s, refresh);
   },
 }));

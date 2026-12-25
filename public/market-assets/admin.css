@@ -497,3 +497,11 @@ table.adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min
 .adm-buyer-tabpanel:focus-visible{outline:2px solid #F45116;outline-offset:2px;border-radius:8px}
 .adm-buyer-tabpanel .adm-table-wrap{overflow-x:auto;max-width:100%}
 @media (max-width:640px){.adm-buyer-head{flex-wrap:wrap}.adm-buyer-tabs .adm-tab{padding:10px 10px}}
+
+/* Admin warning/message composer (2026-12-25): never overflow 390px. */
+.adm-msg-composer { grid-template-columns: minmax(0, 1fr); }
+.adm-msg-composer, .adm-msg-composer > * { min-width: 0; }
+.adm-msg-composer .adm-input, .adm-msg-composer .adm-select,
+.adm-msg-composer .adm-textarea { max-width: 100%; box-sizing: border-box; }
+.adm-msg-composer .adm-field { grid-template-columns: minmax(0, 1fr); }
+.adm-msg-composer .adm-actions-row { min-width: 0; }

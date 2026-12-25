@@ -177,7 +177,19 @@ fn resend_payload_text(
 /// The recipient must come from a stored record, never raw input.
 pub async fn send_email(recipient: &str, subject: &str, text: &str) -> Result<(), &'static str> {
     let config = admin_otp_config().ok_or("mail_not_configured")?;
-    send_email_with(&config, recipient, subject, text).await
+    send_email_with(&config, recipient, subject, text, None).await
+}
+
+/// HTML + plain-text alternative (admin warning/message mail).
+/// Same sender/config and honest error categories as `send_email`.
+pub async fn send_email_html(
+    recipient: &str,
+    subject: &str,
+    text: &str,
+    html: &str,
+) -> Result<(), &'static str> {
+    let config = admin_otp_config().ok_or("mail_not_configured")?;
+    send_email_with(&config, recipient, subject, text, Some(html)).await
 }
 
 async fn send_email_with(
@@ -185,17 +197,17 @@ async fn send_email_with(
     recipient: &str,
     subject: &str,
     text: &str,
+    html: Option<&str>,
 ) -> Result<(), &'static str> {
     if config.uses_resend_https() {
+        let mut payload = resend_payload_text(&config.smtp_from, recipient, subject, text);
+        if let Some(html) = html {
+            payload["html"] = serde_json::Value::String(html.to_string());
+        }
         let resp = https_client()?
             .post("https://api.resend.com/emails")
             .bearer_auth(&config.smtp_pass)
-            .json(&resend_payload_text(
-                &config.smtp_from,
-                recipient,
-                subject,
-                text,
-            ))
+            .json(&payload)
             .send()
             .await
             .map_err(|_| "mail_send_failed")?;
@@ -205,14 +217,31 @@ async fn send_email_with(
             Err("mail_send_failed")
         };
     }
+    use lettre::message::{header::ContentType, MultiPart, SinglePart};
     use lettre::transport::smtp::authentication::Credentials;
     use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-    let email = Message::builder()
+    let builder = Message::builder()
         .from(config.smtp_from.parse().map_err(|_| "mail_config")?)
         .to(recipient.parse().map_err(|_| "mail_config")?)
-        .subject(subject)
-        .body(text.to_string())
-        .map_err(|_| "mail_config")?;
+        .subject(subject);
+    let email = match html {
+        Some(html) => builder
+            .multipart(
+                MultiPart::alternative()
+                    .singlepart(
+                        SinglePart::builder()
+                            .header(ContentType::TEXT_PLAIN)
+                            .body(text.to_string()),
+                    )
+                    .singlepart(
+                        SinglePart::builder()
+                            .header(ContentType::TEXT_HTML)
+                            .body(html.to_string()),
+                    ),
+            )
+            .map_err(|_| "mail_config")?,
+        None => builder.body(text.to_string()).map_err(|_| "mail_config")?,
+    };
     let builder = if config.smtp_port == 465 {
         AsyncSmtpTransport::<Tokio1Executor>::relay(&config.smtp_host)
     } else {

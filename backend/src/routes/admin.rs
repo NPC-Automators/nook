@@ -183,6 +183,8 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/admin/users/:id/strikes", get(list_user_strikes))
         .route("/api/v1/admin/users/:id/power", patch(patch_user_power))
+        .route("/api/v1/admin/users/:id/message", post(post_user_message))
+        .route("/api/v1/admin/stores/:id/message", post(post_store_message))
         .route("/api/v1/admin/stores", get(list_stores))
         .route("/api/v1/admin/stores/:id", get(get_store))
         .route(
@@ -1186,6 +1188,280 @@ async fn patch_user_power(
     tx.commit().await?;
     let user = fetch_user(&state.pool, &id).await?;
     Ok(Json(ApiResponse::new(user)))
+}
+
+// ---------------------------------------------------------------------------
+// Admin warning / message mail (Mahin 2026-12-25: "admin hisebe ami
+// mail krbo"). Before this, "Send warning" only recorded a strike —
+// the buyer/seller received nothing. Now admin composes subject+body,
+// chooses Email and/or in-app notification, and (warning mode,
+// default on) records a strike. Delivery is reported honestly:
+// email failure never reads as success, and a strike is recorded
+// only when at least one channel actually delivered.
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct AdminMessageBody {
+    /// "warning" | "message"
+    mode: String,
+    subject: String,
+    body: String,
+    #[serde(default)]
+    channels: Vec<String>,
+    /// None = default (warning: true, message: false).
+    #[serde(default)]
+    record_strike: Option<bool>,
+}
+
+fn esc_html(v: &str) -> String {
+    v.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+fn admin_mail_html(mode: &str, name: &str, subject: &str, body: &str) -> String {
+    let badge = if mode == "warning" {
+        "<span style=\"display:inline-block;background:#FDECEC;color:#B42318;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600\">Warning</span>"
+    } else {
+        "<span style=\"display:inline-block;background:#FFF1E8;color:#C2410C;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600\">Message from Nook</span>"
+    };
+    let paras: String = body
+        .split("\n\n")
+        .map(|p| {
+            format!(
+                "<p style=\"margin:0 0 14px;line-height:1.6;color:#19191F\">{}</p>",
+                esc_html(p.trim()).replace('\n', "<br>")
+            )
+        })
+        .collect();
+    format!(
+        "<!doctype html><html><body style=\"margin:0;background:#FBF6F1;font-family:Arial,Helvetica,sans-serif\">\
+         <div style=\"max-width:560px;margin:0 auto;padding:28px 18px\">\
+         <div style=\"font-size:24px;font-weight:800;color:#19191F\">nook<span style=\"color:#F45116\">.</span></div>\
+         <div style=\"background:#fff;border:1px solid #EDE3DA;border-radius:12px;padding:24px;margin-top:16px\">\
+         {badge}\
+         <h1 style=\"font-size:19px;margin:14px 0 6px;color:#19191F\">{}</h1>\
+         <p style=\"margin:0 0 16px;color:#5B5B66;font-size:14px\">Hello {},</p>\
+         {paras}\
+         <hr style=\"border:none;border-top:1px solid #EDE3DA;margin:20px 0\">\
+         <p style=\"margin:0;font-size:12.5px;line-height:1.6;color:#5B5B66\">You received this because you have a Nook account. \
+         If you think this is a mistake, reply through Nook Support from your account.</p>\
+         </div></div></body></html>",
+        esc_html(subject),
+        esc_html(name)
+    )
+}
+
+async fn send_admin_message(
+    state: &AppState,
+    auth: &AuthUser,
+    ip: &Option<ConnectInfo<SocketAddr>>,
+    target_type: &str, // "user" | "store"
+    target_id: &str,
+    recipient_user_id: &str,
+    body: &AdminMessageBody,
+) -> Result<Value> {
+    let mode = body.mode.trim().to_ascii_lowercase();
+    if !matches!(mode.as_str(), "warning" | "message") {
+        return Err(ApiError::BadRequest(
+            "mode must be warning or message".into(),
+        ));
+    }
+    let subject = body.subject.trim().to_string();
+    if subject.chars().count() < 3 || subject.chars().count() > 160 {
+        return Err(ApiError::BadRequest(
+            "subject must be 3-160 characters".into(),
+        ));
+    }
+    let text = body.body.trim().to_string();
+    if text.chars().count() < 3 || text.chars().count() > 4000 {
+        return Err(ApiError::BadRequest(
+            "body must be 3-4000 characters".into(),
+        ));
+    }
+    let want_email = body.channels.iter().any(|c| c == "email");
+    let want_in_app = body.channels.iter().any(|c| c == "in_app");
+    if !want_email && !want_in_app {
+        return Err(ApiError::BadRequest(
+            "choose at least one channel: email and/or in_app".into(),
+        ));
+    }
+    let want_strike = body.record_strike.unwrap_or(mode == "warning");
+
+    // Rate limit: 20 admin mails/messages per admin per hour,
+    // counted from the audit log (attempts included).
+    let sent_last_hour: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM admin_audit_log \
+         WHERE actor_user_id = ? \
+           AND action IN ('user.warning_mail','user.message_mail',\
+                          'store.warning_mail','store.message_mail') \
+           AND created_at >= datetime('now','-1 hour')",
+    )
+    .bind(&auth.user_id)
+    .fetch_one(&state.pool)
+    .await?;
+    if sent_last_hour >= 20 {
+        return Err(ApiError::TooManyRequests(
+            "admin mail limit reached (20/hour); try again later".into(),
+            3600,
+        ));
+    }
+
+    let row = sqlx::query("SELECT name, email, role FROM users WHERE id = ?")
+        .bind(recipient_user_id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("recipient not found".into()))?;
+    let name: String = row.try_get("name")?;
+    let email: String = row.try_get("email")?;
+    let role: String = row.try_get("role")?;
+    if role == "admin" {
+        return Err(ApiError::Forbidden(
+            "admin accounts cannot be warned/messaged here".into(),
+        ));
+    }
+
+    let mail_subject = if mode == "warning" {
+        format!("[Nook Warning] {subject}")
+    } else {
+        format!("[Nook] {subject}")
+    };
+
+    // Email first (outside any transaction — network call).
+    let (email_sent, email_error): (bool, Option<&'static str>) = if want_email {
+        let plain = format!(
+            "Hello {name},\n\n{text}\n\n— Nook Admin\n\n\
+             You received this because you have a Nook account. \
+             If you think this is a mistake, contact Nook Support from your account.\n"
+        );
+        let html = admin_mail_html(&mode, &name, &subject, &text);
+        match crate::admin_otp::send_email_html(&email, &mail_subject, &plain, &html).await {
+            Ok(()) => (true, None),
+            Err(e) => (false, Some(e)),
+        }
+    } else {
+        (false, None)
+    };
+
+    // In-app notification + strike + audit in one transaction.
+    let mut notification_created = false;
+    let mut strike_recorded = false;
+    {
+        let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if want_in_app {
+            sqlx::query(
+                "INSERT INTO notifications \
+                 (id, user_id, kind, title, body, order_id, target_url, template_key, params) \
+                 VALUES (?, ?, 'system', ?, ?, NULL, NULL, NULL, '{}')",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(recipient_user_id)
+            .bind(&mail_subject)
+            .bind(&text)
+            .execute(&mut *tx)
+            .await?;
+            notification_created = true;
+        }
+        if want_strike && (email_sent || notification_created) {
+            record_strike(
+                &mut tx,
+                if target_type == "user" {
+                    Some(recipient_user_id)
+                } else {
+                    None
+                },
+                if target_type == "store" {
+                    Some(target_id)
+                } else {
+                    None
+                },
+                "warning",
+                &format!("{subject} — {text}"),
+                &auth.user_id,
+            )
+            .await?;
+            strike_recorded = true;
+        }
+        let channels = format!(
+            "email:{} in_app:{} strike:{}",
+            if want_email {
+                if email_sent {
+                    "sent"
+                } else {
+                    "failed"
+                }
+            } else {
+                "off"
+            },
+            if notification_created {
+                "created"
+            } else {
+                "off"
+            },
+            if strike_recorded { "recorded" } else { "none" },
+        );
+        audit(
+            &mut tx,
+            &auth.user_id,
+            &format!("{target_type}.{}_mail", mode),
+            target_type,
+            target_id,
+            None,
+            Some(&channels),
+            ip_of(ip).as_deref(),
+            Some(&format!(
+                "{subject} — {}{}",
+                text,
+                email_error
+                    .map(|e| format!(" [email_error: {e}]"))
+                    .unwrap_or_default()
+            )),
+        )
+        .await?;
+        tx.commit().await?;
+    }
+
+    Ok(json!({
+        "mode": mode,
+        "recipient_user_id": recipient_user_id,
+        "email_requested": want_email,
+        "email_sent": email_sent,
+        "email_error": email_error,
+        "notification_created": notification_created,
+        "strike_recorded": strike_recorded,
+        "delivered": email_sent || notification_created,
+    }))
+}
+
+async fn post_user_message(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<AdminMessageBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let out = send_admin_message(&state, &auth, &ip, "user", &id, &id, &body).await?;
+    Ok(Json(ApiResponse::new(out)))
+}
+
+async fn post_store_message(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<AdminMessageBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let owner: Option<String> = sqlx::query_scalar("SELECT owner_user_id FROM stores WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("store not found".into()))?;
+    let owner = owner.ok_or_else(|| ApiError::NotFound("store has no owner".into()))?;
+    let out = send_admin_message(&state, &auth, &ip, "store", &id, &owner, &body).await?;
+    Ok(Json(ApiResponse::new(out)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -7901,6 +8177,110 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[tokio::test]
+    async fn admin_warning_mail_notification_strike_audit() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+
+        // Non-admin refused.
+        assert!(post_user_message(
+            State(state.clone()),
+            auth("buyer1", "buyer"),
+            Path("buyer1".into()),
+            None,
+            Json(AdminMessageBody {
+                mode: "warning".into(),
+                subject: "COD refusal".into(),
+                body: "Please receive your parcel.".into(),
+                channels: vec!["in_app".into()],
+                record_strike: None,
+            }),
+        )
+        .await
+        .is_err());
+
+        // Warning + in-app: notification + strike (default on) + audit.
+        let Json(resp) = post_user_message(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("buyer1".into()),
+            None,
+            Json(AdminMessageBody {
+                mode: "warning".into(),
+                subject: "COD refusal".into(),
+                body: "Please receive your parcel.".into(),
+                channels: vec!["in_app".into()],
+                record_strike: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data["notification_created"], true);
+        assert_eq!(resp.data["strike_recorded"], true);
+        assert_eq!(resp.data["delivered"], true);
+        let (notifs, strikes, audits): (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM notifications WHERE user_id='buyer1'), \
+                    (SELECT COUNT(*) FROM account_strikes WHERE user_id='buyer1'), \
+                    (SELECT COUNT(*) FROM admin_audit_log \
+                      WHERE action='user.warning_mail' AND target_id='buyer1')",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!((notifs, strikes, audits), (1, 1, 1));
+
+        // Plain message to store owner: no strike by default.
+        let Json(resp) = post_store_message(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("store1".into()),
+            None,
+            Json(AdminMessageBody {
+                mode: "message".into(),
+                subject: "Hello seller".into(),
+                body: "Your store is doing well.".into(),
+                channels: vec!["in_app".into()],
+                record_strike: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp.data["strike_recorded"], false);
+        assert_eq!(resp.data["notification_created"], true);
+
+        // Email-only with no mailer configured: honest failure,
+        // no delivery, no strike. (Skipped if a mailer is
+        // configured in the test environment — never send real
+        // mail from a test.)
+        if crate::admin_otp::admin_otp_config().is_none() {
+            let Json(resp) = post_user_message(
+                State(state.clone()),
+                auth("admin1", "admin"),
+                Path("buyer1".into()),
+                None,
+                Json(AdminMessageBody {
+                    mode: "warning".into(),
+                    subject: "Second warning".into(),
+                    body: "This email cannot be sent.".into(),
+                    channels: vec!["email".into()],
+                    record_strike: None,
+                }),
+            )
+            .await
+            .unwrap();
+            assert_eq!(resp.data["email_sent"], false);
+            assert_eq!(resp.data["email_error"], "mail_not_configured");
+            assert_eq!(resp.data["delivered"], false);
+            assert_eq!(resp.data["strike_recorded"], false);
+        }
+
+        // HTML escaping: admin body cannot inject markup.
+        let html = admin_mail_html("warning", "<b>x</b>", "Hi <script>", "a & b");
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("a &amp; b"));
     }
 
     #[tokio::test]
