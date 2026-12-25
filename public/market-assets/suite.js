@@ -7648,7 +7648,7 @@ function supportPage(protection = false) {
         ],
         [
           "Returns & refunds",
-          "Eligible items can be returned within 15 days after delivery (90 days for non-receipt). Open a dispute from the order and choose Return request.",
+          "Eligible items get a 3-day easy return after delivery; Buyer Protection covers general issues for 15 days (90 days for non-receipt). Open a dispute from the order and choose Return request.",
         ],
         [
           "Payments & disputes",
@@ -8120,7 +8120,7 @@ async function paint({ bootRepaint = false } = {}) {
 function downloadGuide(entry, specsheet = false) {
   const lines = specsheet
     ? ["NOOK MARKET — PRODUCT SPECIFICATIONS", "", `Product: ${entry.name}`, `SKU: ${entry.id.toUpperCase()}`, `Category: ${categoryName(entry)}`, `Brand: ${entry.brand ?? "—"}`, `Price: ${cash(entry.price)}${entry.discount ? ` (was ${cash(entry.original)}, ${entry.discount}% off)` : ""}`, `Rating: ${ratingLabel(entry)}${ratingFor(entry) > 0 ? " / 5" : ""} · ${salesFor(entry)} sold`, `Variants: ${pdpVariantOptions(entry).map((o) => o.name).join(", ")}`, `Attributes: ${Object.entries(entry.attributes || {}).map(([k, v]) => `${k}: ${v}`).join("; ") || "—"}`, `Seller: ${storeFor(entry).name}${storeFor(entry).city ? ` (${storeFor(entry).city})` : ""}`, "", "Generated on this device from the listing. Not an official manufacturer sheet."]
-    : ["NOOK MARKET — USER MANUAL", "", `Product: ${entry.name}`, "", "1. Getting started", "   Check the package contents against the listing. Keep the packaging until you have tried the item.", "2. Everyday use", "   Follow the care notes for the material listed in the specifications. If anything feels wrong, stop using it and contact the seller.", "3. Cleaning & care", "   Wipe clean with a dry or slightly damp cloth unless the listing says otherwise.", "4. Returns", "   Eligible items can be returned within the 15-day Buyer Protection window (90 days for non-receipt) from Orders & returns.", "", "Generated on this device from the listing. Not an official manufacturer manual."];
+    : ["NOOK MARKET — USER MANUAL", "", `Product: ${entry.name}`, "", "1. Getting started", "   Check the package contents against the listing. Keep the packaging until you have tried the item.", "2. Everyday use", "   Follow the care notes for the material listed in the specifications. If anything feels wrong, stop using it and contact the seller.", "3. Cleaning & care", "   Wipe clean with a dry or slightly damp cloth unless the listing says otherwise.", "4. Returns", "   Eligible items get a 3-day easy return; Buyer Protection covers general issues for 15 days (90 days for non-receipt) from Orders & returns.", "", "Generated on this device from the listing. Not an official manufacturer manual."];
   const blob = new Blob([lines.join("\n")], { type: "text/plain" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
