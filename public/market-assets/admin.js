@@ -485,14 +485,14 @@ function sidebarHtml() {
     if (!g.children) {
       return `<div class="adm-nav-group"><a class="adm-nav-item ${state.route === g.id ? "is-active" : ""}" href="#/${g.id}" ${state.route === g.id ? 'aria-current="page"' : ""}>${icon(g.icon)}<span class="adm-nav-label">${esc(L(g.en, g.bn))}</span></a></div>`;
     }
-    const activeChild = g.children.some(([id]) => id === state.route);
+    const activeChild = g.children.some(([id]) => id === state.route || (id === "users/buyers" && state.route.startsWith("users/buyers/")));
     const open = state.openGroups.has(g.id) || activeChild;
     return `<div class="adm-nav-group ${open ? "is-open" : ""} ${activeChild ? "is-active" : ""}">
       <button type="button" class="adm-nav-item" data-group="${g.id}" aria-expanded="${open}" title="${esc(L(g.en, g.bn))}">
         ${icon(g.icon)}<span class="adm-nav-label">${esc(L(g.en, g.bn))}</span>
         <span class="adm-nav-chev">${icon("chev", 15)}</span></button>
       <div class="adm-nav-children">${g.children.map(([id, en, bn]) =>
-        `<a class="adm-nav-child ${state.route === id ? "is-active" : ""}" href="#/${id}" ${state.route === id ? 'aria-current="page"' : ""}><span class="adm-nav-label">${esc(L(en, bn))}</span></a>`).join("")}
+        `<a class="adm-nav-child ${state.route === id || (id === "users/buyers" && state.route.startsWith("users/buyers/")) ? "is-active" : ""}" href="#/${id}" ${state.route === id ? 'aria-current="page"' : ""}><span class="adm-nav-label">${esc(L(en, bn))}</span></a>`).join("")}
       </div></div>`;
   }).join("");
   return `<aside class="adm-sidebar" aria-label="${L("Admin navigation", "অ্যাডমিন নেভিগেশন")}">
@@ -509,7 +509,7 @@ function sidebarHtml() {
 
 function topbarHtml() {
   const u = state.user || {};
-  const r = ROUTE_LABEL[state.route];
+  const r = ROUTE_LABEL[state.route] || (state.route.startsWith("users/buyers/") ? ROUTE_LABEL["users/buyers"] : undefined);
   const title = state.route === "dashboard" ? L("Admin Dashboard", "অ্যাডমিন ড্যাশবোর্ড")
     : (r?.group ? L(r.group.en, r.group.bn) : routeLabel(state.route));
   const sub = state.route === "dashboard"
@@ -609,7 +609,11 @@ async function renderRoute() {
   refreshBell();
   const content = document.getElementById("adm-content");
   const seq = ++renderSeq;
-  const fn = registry.get(route);
+  let fn = registry.get(route);
+  if (!fn && route.startsWith("users/buyers/")) {
+    params.set("id", decodeURIComponent(route.slice("users/buyers/".length)));
+    fn = registry.get("users/buyers/detail");
+  }
   if (!fn) {
     content.innerHTML = `<div class="adm-page">${pageHeader({})}
       <div class="adm-panel"><div class="adm-empty">${icon("box", 34)}
@@ -1328,16 +1332,16 @@ function historyTable(title, head, rows, emptyMsg, striped) {
       <tbody>${rows.join("")}</tbody></table></div>`
     : `<p class="adm-muted adm-small" style="margin:0">${esc(emptyMsg)}</p>`}</section>`;
 }
-function buyerHistoryHtml(u) {
-  const orders = Array.isArray(u.recent_orders) ? u.recent_orders : [];
-  const byStatus = u.orders_by_status || {};
-  const act = u.activity || {};
+function buyerHeadHtml(u) {
   return `<div class="adm-buyer-head">${buyerAvatar(u, 52)}
       <div style="min-width:0"><div class="adm-cell-main" style="font-size:16px">${esc(u.name || "—")}</div>
       <div class="adm-cell-sub">${esc(u.email || "")}${u.phone ? ` · ${esc(u.phone)}` : ""}</div>
       <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${badge(u.status || "active")}${badge(u.role || "buyer")}
-      ${u.cod_advance_required ? `<span class="adm-chip">${L("COD advance required", "COD অগ্রিম আবশ্যক")}</span>` : ""}</div></div></div>
-    <div class="adm-buyer-stats" role="list" aria-label="${L("Buyer summary", "ক্রেতার সারসংক্ষেপ")}">
+      ${u.cod_advance_required ? `<span class="adm-chip">${L("COD advance required", "COD অগ্রিম আবশ্যক")}</span>` : ""}</div></div></div>`;
+}
+function buyerStatsHtml(u) {
+  const act = u.activity || {};
+  return `<div class="adm-buyer-stats" role="list" aria-label="${L("Buyer summary", "ক্রেতার সারসংক্ষেপ")}">
       ${[[L("Orders", "অর্ডার"), fmtNum(u.order_count || 0)],
          [L("Delivered", "ডেলিভারি"), fmtNum(u.delivered_count || 0)],
          [L("Cancelled", "বাতিল"), fmtNum(u.cancelled_count || 0)],
@@ -1347,8 +1351,12 @@ function buyerHistoryHtml(u) {
          [L("Disputes", "বিরোধ"), fmtNum(u.dispute_count || 0)],
          [L("Wishlist / Cart", "উইশলিস্ট / কার্ট"), `${fmtNum(act.wishlist_items || 0)} / ${fmtNum(act.cart_items || 0)}`]]
         .map(([k, v]) => `<div role="listitem"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}
-    </div>
-    ${kvHtml([
+    </div>`;
+}
+function buyerOverviewHtml(u) {
+  const byStatus = u.orders_by_status || {};
+  const act = u.activity || {};
+  return `${kvHtml([
       [L("User ID", "ব্যবহারকারী আইডি"), esc(maskId(u.id))],
       [L("Joined", "যোগ দিয়েছেন"), fmtDate(u.created_at)],
       [L("Last order", "শেষ অর্ডার"), u.last_order_at ? fmtDate(u.last_order_at) : "—"],
@@ -1362,27 +1370,6 @@ function buyerHistoryHtml(u) {
       [L("Status", "অবস্থা"), L("Count", "সংখ্যা"), L("Amount", "পরিমাণ")],
       Object.entries(byStatus).map(([st, v]) => `<tr><td>${badge(st)}</td><td class="adm-num">${fmtNum(v.count)}</td><td class="adm-num">${fmtTk(v.amount)}</td></tr>`),
       "", false) : ""}
-    ${historyTable(L("Order history", "অর্ডারের ইতিহাস"),
-      [L("Order", "অর্ডার"), L("Status", "অবস্থা"), L("Total", "মোট"), L("Date", "তারিখ")],
-      orders.map((o) => `<tr><td class="adm-cell-main">${esc(pick(o, ["order_number", "id"], "—"))}</td>
-        <td>${badge(o.status || "—")}</td><td class="adm-num">${fmtTk(o.total || 0)}</td>
-        <td class="adm-muted">${fmtDate(pick(o, ["placed_at", "created_at"]))}</td></tr>`),
-      L("No orders yet.", "এখনো কোনো অর্ডার নেই।"), true)}
-    <p style="margin:0"><a class="adm-panel-link" href="#/orders/all?q=${encodeURIComponent(u.email || u.id || "")}">${L("View all orders", "সব অর্ডার দেখুন")} ${icon("arrow", 14)}</a></p>
-    ${historyTable(L("Saved addresses", "সংরক্ষিত ঠিকানা"), null,
-      (u.addresses || []).map((a) => `<tr><td><span class="adm-cell-main">${esc(a.recipient)}</span>
-        <span class="adm-cell-sub" style="display:block">${esc(a.address_line)}, ${esc(a.city)}${a.phone ? ` · ${esc(a.phone)}` : ""}</span></td>
-        <td>${a.is_default ? badge("active") : ""}</td></tr>`),
-      L("No saved addresses.", "কোনো সংরক্ষিত ঠিকানা নেই।"), false)}
-    ${historyTable(L("Disputes / returns", "বিরোধ / ফেরত"),
-      [L("Order", "অর্ডার"), L("Type", "ধরন"), L("Status", "অবস্থা"), L("Date", "তারিখ")],
-      (u.disputes || []).map((d) => `<tr><td class="adm-cell-main">${esc(d.order_number || maskId(d.order_id))}</td>
-        <td>${esc(d.type)}</td><td>${badge(d.status)}</td><td class="adm-muted">${fmtDate(d.created_at)}</td></tr>`),
-      L("No disputes recorded.", "কোনো বিরোধ রেকর্ড হয়নি।"), true)}
-    ${historyTable(L("Strikes & chat strikes", "স্ট্রাইক ও চ্যাট স্ট্রাইক"), null,
-      [...(u.strikes || []).map((st) => `<tr><td>${badge(st.action)}</td><td>${esc(st.reason)}</td><td class="adm-muted">${fmtDate(st.created_at)}</td></tr>`),
-       ...(u.chat_strikes || []).map((st) => `<tr><td>${badge(st.status)}</td><td>${esc(st.category)}</td><td class="adm-muted">${fmtDate(st.issued_at)}</td></tr>`)],
-      L("No strikes recorded.", "কোনো স্ট্রাইক রেকর্ড হয়নি।"), false)}
     ${u.affiliate ? kvHtml([
       [L("Affiliate code", "অ্যাফিলিয়েট কোড"), esc(u.affiliate.code || "—")],
       [L("Affiliate status", "অ্যাফিলিয়েট অবস্থা"), badge(u.affiliate.status || "pending")],
@@ -1392,12 +1379,48 @@ function buyerHistoryHtml(u) {
       [L("Store", "স্টোর"), esc(u.store.name || "—")],
       [L("Store status", "স্টোরের অবস্থা"), badge(u.store.status || "pending")],
       ["KYC", badge(u.store.kyc_status || "pending")],
-    ]) : ""}
-    ${historyTable(L("Admin audit trail", "অ্যাডমিন অডিট ইতিহাস"), null,
+    ]) : ""}`;
+}
+function buyerOrdersHtml(u) {
+  const orders = Array.isArray(u.recent_orders) ? u.recent_orders : [];
+  return `${historyTable(L("Order history", "অর্ডারের ইতিহাস"),
+      [L("Order", "অর্ডার"), L("Status", "অবস্থা"), L("Total", "মোট"), L("Date", "তারিখ")],
+      orders.map((o) => `<tr><td class="adm-cell-main">${esc(pick(o, ["order_number", "id"], "—"))}</td>
+        <td>${badge(o.status || "—")}</td><td class="adm-num">${fmtTk(o.total || 0)}</td>
+        <td class="adm-muted">${fmtDate(pick(o, ["placed_at", "created_at"]))}</td></tr>`),
+      L("No orders yet.", "এখনো কোনো অর্ডার নেই।"), true)}
+    <p style="margin:0"><a class="adm-panel-link" href="#/orders/all?q=${encodeURIComponent(u.email || u.id || "")}">${L("View all orders", "সব অর্ডার দেখুন")} ${icon("arrow", 14)}</a></p>`;
+}
+function buyerAddressesHtml(u) {
+  return historyTable(L("Saved addresses", "সংরক্ষিত ঠিকানা"), null,
+      (u.addresses || []).map((a) => `<tr><td><span class="adm-cell-main">${esc(a.recipient)}</span>
+        <span class="adm-cell-sub" style="display:block">${esc(a.address_line)}, ${esc(a.city)}${a.phone ? ` · ${esc(a.phone)}` : ""}</span></td>
+        <td>${a.is_default ? badge("active") : ""}</td></tr>`),
+      L("No saved addresses.", "কোনো সংরক্ষিত ঠিকানা নেই।"), false);
+}
+function buyerDisputesHtml(u) {
+  return historyTable(L("Disputes / returns", "বিরোধ / ফেরত"),
+      [L("Order", "অর্ডার"), L("Type", "ধরন"), L("Status", "অবস্থা"), L("Date", "তারিখ")],
+      (u.disputes || []).map((d) => `<tr><td class="adm-cell-main">${esc(d.order_number || maskId(d.order_id))}</td>
+        <td>${esc(d.type)}</td><td>${badge(d.status)}</td><td class="adm-muted">${fmtDate(d.created_at)}</td></tr>`),
+      L("No disputes recorded.", "কোনো বিরোধ রেকর্ড হয়নি।"), true);
+}
+function buyerStrikesHtml(u) {
+  return historyTable(L("Strikes & chat strikes", "স্ট্রাইক ও চ্যাট স্ট্রাইক"), null,
+      [...(u.strikes || []).map((st) => `<tr><td>${badge(st.action)}</td><td>${esc(st.reason)}</td><td class="adm-muted">${fmtDate(st.created_at)}</td></tr>`),
+       ...(u.chat_strikes || []).map((st) => `<tr><td>${badge(st.status)}</td><td>${esc(st.category)}</td><td class="adm-muted">${fmtDate(st.issued_at)}</td></tr>`)],
+      L("No strikes recorded.", "কোনো স্ট্রাইক রেকর্ড হয়নি।"), false);
+}
+function buyerAuditHtml(u) {
+  return historyTable(L("Admin audit trail", "অ্যাডমিন অডিট ইতিহাস"), null,
       (u.audit_trail || []).map((a) => `<tr><td class="adm-cell-main">${esc(a.action)}</td>
         <td>${esc(a.reason || "")}<span class="adm-cell-sub" style="display:block">${esc(a.actor_email || "")}</span></td>
         <td class="adm-muted">${fmtDate(a.created_at)}</td></tr>`),
-      L("No admin actions recorded for this buyer.", "এই ক্রেতার জন্য কোনো অ্যাডমিন কাজ রেকর্ড হয়নি।"), true)}`;
+      L("No admin actions recorded for this buyer.", "এই ক্রেতার জন্য কোনো অ্যাডমিন কাজ রেকর্ড হয়নি।"), true);
+}
+function buyerHistoryHtml(u) {
+  return buyerHeadHtml(u) + buyerStatsHtml(u) + buyerOverviewHtml(u) + buyerOrdersHtml(u)
+    + buyerAddressesHtml(u) + buyerDisputesHtml(u) + buyerStrikesHtml(u) + buyerAuditHtml(u);
 }
 function buyerPowerPanel(u) {
   return `<div class="adm-buyer-power">
@@ -1457,14 +1480,94 @@ function wireBuyerPower(body, u, refresh) {
     }
   }));
 }
-async function openBuyerDrawer(u, refresh) {
-  const body = openDrawer(u.name || u.email || L("Buyer", "ক্রেতা"), skeleton());
-  let data = u;
-  try { data = { ...u, ...(await api(`/api/v1/admin/users/${encodeURIComponent(u.id)}`)) }; }
-  catch { /* row data still shown */ }
-  body.innerHTML = buyerHistoryHtml(data) + buyerPowerPanel(data) + suspensionPanel("users", data);
-  wireBuyerPower(body, data, refresh);
-  wireSuspension(body, "users", data, refresh);
+/* Buyer detail: dedicated PAGE with tabs (Mahin 2026-12-25:
+   "instead of the bar use page or tab" — no right-side drawer). */
+async function buyerDetailPage(container, params) {
+  const id = params.get("id") || "";
+  const TABS = [
+    ["overview", L("Overview", "সারসংক্ষেপ")],
+    ["orders", L("Orders", "অর্ডার")],
+    ["addresses", L("Addresses", "ঠিকানা")],
+    ["disputes", L("Disputes", "বিরোধ")],
+    ["strikes", L("Strikes", "স্ট্রাইক")],
+    ["audit", L("Audit", "অডিট")],
+    ["powers", L("Admin powers", "অ্যাডমিন ক্ষমতা")],
+  ];
+  let active = TABS.some(([k]) => k === params.get("tab")) ? params.get("tab") : "overview";
+  const backHtml = `<a class="adm-panel-link adm-buyer-back" href="#/users/buyers">← ${L("Back to Buyer Management", "ক্রেতা ব্যবস্থাপনায় ফিরুন")}</a>`;
+  container.innerHTML = `<div class="adm-page"><div class="adm-breadcrumb">
+    ${esc(L("User Management", "ব্যবহারকারী ব্যবস্থাপনা"))} / <a href="#/users/buyers">${esc(L("Buyer Management", "ক্রেতা ব্যবস্থাপনা"))}</a></div>
+    ${backHtml}<div class="adm-panel adm-buyers-card"><div class="adm-panel-body">${skeleton()}</div></div></div>`;
+  let u;
+  try { u = await api(`/api/v1/admin/users/${encodeURIComponent(id)}`); }
+  catch (err) {
+    container.innerHTML = `<div class="adm-page">${backHtml}
+      <div class="adm-panel"><div class="adm-panel-body" id="adm-buyer-err"></div></div></div>`;
+    container.querySelector("#adm-buyer-err").innerHTML =
+      errorState(err, () => buyerDetailPage(container, params));
+    return;
+  }
+  const paint = () => {
+    const panels = {
+      overview: buyerOverviewHtml(u),
+      orders: buyerOrdersHtml(u),
+      addresses: buyerAddressesHtml(u),
+      disputes: buyerDisputesHtml(u),
+      strikes: buyerStrikesHtml(u),
+      audit: buyerAuditHtml(u),
+      powers: buyerPowerPanel(u) + suspensionPanel("users", u),
+    };
+    container.innerHTML = `<div class="adm-page adm-buyer-page">
+      <nav class="adm-breadcrumb" aria-label="${L("Breadcrumb", "ব্রেডক্রাম্ব")}">
+        ${esc(L("User Management", "ব্যবহারকারী ব্যবস্থাপনা"))} /
+        <a href="#/users/buyers">${esc(L("Buyer Management", "ক্রেতা ব্যবস্থাপনা"))}</a> /
+        <span aria-current="page">${esc(u.name || u.email || L("Buyer", "ক্রেতা"))}</span></nav>
+      ${backHtml}
+      <div class="adm-panel adm-buyers-card"><div class="adm-panel-body adm-buyer-page-body">
+        ${buyerHeadHtml(u)}
+        ${buyerStatsHtml(u)}
+        <div class="adm-tabs adm-buyer-tabs" role="tablist" aria-label="${L("Buyer detail sections", "ক্রেতার বিস্তারিত বিভাগ")}">
+          ${TABS.map(([k, label]) => `<button type="button" role="tab" id="adm-buyer-tab-${k}"
+            aria-selected="${k === active}" aria-controls="adm-buyer-panel-${k}"
+            tabindex="${k === active ? "0" : "-1"}"
+            class="adm-tab ${k === active ? "is-active" : ""}" data-buyer-tab="${k}">${esc(label)}</button>`).join("")}
+        </div>
+        ${TABS.map(([k]) => `<section role="tabpanel" id="adm-buyer-panel-${k}"
+            aria-labelledby="adm-buyer-tab-${k}" tabindex="0"
+            class="adm-buyer-tabpanel" ${k === active ? "" : "hidden"}>${panels[k]}</section>`).join("")}
+      </div></div></div>`;
+    const refresh = async () => {
+      try { u = await api(`/api/v1/admin/users/${encodeURIComponent(id)}`); } catch { /* keep shown data */ }
+      paint();
+    };
+    wireBuyerPower(container, u, refresh);
+    wireSuspension(container, "users", u, refresh);
+    const tabBtns = [...container.querySelectorAll("[data-buyer-tab]")];
+    const select = (btn, focus) => {
+      active = btn.dataset.buyerTab;
+      tabBtns.forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", String(on));
+        b.tabIndex = on ? 0 : -1;
+        container.querySelector(`#adm-buyer-panel-${b.dataset.buyerTab}`).hidden = !on;
+      });
+      history.replaceState(null, "", `#/users/buyers/${encodeURIComponent(id)}?tab=${active}`);
+      if (focus) btn.focus();
+    };
+    tabBtns.forEach((btn, i) => {
+      btn.addEventListener("click", () => select(btn, false));
+      btn.addEventListener("keydown", (e) => {
+        let j = null;
+        if (e.key === "ArrowRight") j = (i + 1) % tabBtns.length;
+        else if (e.key === "ArrowLeft") j = (i - 1 + tabBtns.length) % tabBtns.length;
+        else if (e.key === "Home") j = 0;
+        else if (e.key === "End") j = tabBtns.length - 1;
+        if (j !== null) { e.preventDefault(); select(tabBtns[j], true); }
+      });
+    });
+  };
+  paint();
 }
 function buyersView(container, params) {
   let page = Math.max(1, Number(params.get("page")) || 1);
@@ -1474,8 +1577,6 @@ function buyersView(container, params) {
   let perPage = 20;
   const visible = new Set(BUYER_COLS.filter((c) => !c.hideDefault).map((c) => c.key));
   const selected = new Map();
-  const expanded = new Set();
-  const detailCache = new Map();
   const paint = async () => {
     container.innerHTML = `<div class="adm-page">${pageHeader({
       title: L("Buyer Management", "ক্রেতা ব্যবস্থাপনা"),
@@ -1546,7 +1647,6 @@ function buyersView(container, params) {
       <thead><tr>
         <th scope="col" class="adm-buyers-check"><input type="checkbox" id="adm-buyers-all" ${allSelected ? "checked" : ""}
           aria-label="${L("Select all buyers on this page", "এই পৃষ্ঠার সব ক্রেতা বেছে নিন")}"></th>
-        <th scope="col"><span class="adm-sr-only">${L("Expand", "প্রসারিত করুন")}</span></th>
         ${cols.map((c) => `<th scope="col" class="${c.num ? "adm-num" : ""}" ${c.sort && sort === c.sort ? `aria-sort="${dir === "asc" ? "ascending" : "descending"}"` : ""}>
           ${c.sort ? `<button type="button" class="adm-sort-btn" data-sort="${c.sort}"
             aria-label="${L(`Sort by ${c.label()}`, `${c.label()} অনুযায়ী সাজান`)}">${esc(c.label())}${sort === c.sort ? (dir === "asc" ? " ↑" : " ↓") : ""}</button>`
@@ -1557,14 +1657,10 @@ function buyersView(container, params) {
         <tr class="adm-row-link ${selected.has(u.id) ? "is-selected" : ""}" data-buyer="${esc(u.id)}">
           <td class="adm-buyers-check"><input type="checkbox" data-select="${esc(u.id)}" ${selected.has(u.id) ? "checked" : ""}
             aria-label="${L(`Select ${u.name || u.email}`, `${u.name || u.email} বেছে নিন`)}"></td>
-          <td><button type="button" class="adm-icon-btn plain adm-expand-btn" data-expand="${esc(u.id)}"
-            aria-expanded="${expanded.has(u.id)}" aria-label="${L(`Show history of ${u.name || u.email}`, `${u.name || u.email}-এর ইতিহাস দেখুন`)}">${icon("chevD", 16)}</button></td>
           ${cols.map((c) => `<td class="${c.num ? "adm-num" : ""}">${buyerCell(u, c.key)}</td>`).join("")}
           <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-open="${esc(u.id)}">${L("History", "ইতিহাস")}</button></td>
         </tr>
-        ${expanded.has(u.id) ? `<tr class="adm-expand-row"><td colspan="${cols.length + 3}">
-          <div class="adm-expand-body" data-expand-body="${esc(u.id)}">${detailCache.has(u.id) ? buyerHistoryHtml(detailCache.get(u.id)) : skeleton()}</div>
-        </td></tr>` : ""}`).join("")}
+`).join("")}
       </tbody></table></div>
       ${pagination({ page, perPage, total, onPage: (p) => { page = p; paint(); } })}`;
     const byId = new Map(items.map((u) => [u.id, u]));
@@ -1584,32 +1680,19 @@ function buyersView(container, params) {
     }));
     bodyEl.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", (e) => {
       e.stopPropagation();
-      openBuyerDrawer(byId.get(b.dataset.open), paint);
-    }));
-    bodyEl.querySelectorAll("[data-expand]").forEach((b) => b.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const id = b.dataset.expand;
-      if (expanded.has(id)) { expanded.delete(id); paint(); return; }
-      expanded.add(id);
-      paint();
-      if (!detailCache.has(id)) {
-        try {
-          const d = await api(`/api/v1/admin/users/${encodeURIComponent(id)}`);
-          detailCache.set(id, { ...byId.get(id), ...d });
-        } catch { detailCache.set(id, byId.get(id)); }
-        paint();
-      }
+      navigate(`users/buyers/${encodeURIComponent(b.dataset.open)}`);
     }));
     bodyEl.querySelectorAll("tr[data-buyer]").forEach((tr) => {
       tr.addEventListener("click", (e) => {
         if (e.target.closest("button,input,a,select")) return;
-        openBuyerDrawer(byId.get(tr.dataset.buyer), paint);
+        navigate(`users/buyers/${encodeURIComponent(tr.dataset.buyer)}`);
       });
     });
   };
   return paint();
 }
 registry.set("users/buyers", buyersView);
+registry.set("users/buyers/detail", buyerDetailPage);
 
 registry.set("users/sellers", listView({
   title: L("Seller Management", "বিক্রেতা ব্যবস্থাপনা"),

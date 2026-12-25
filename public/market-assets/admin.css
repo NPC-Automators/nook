@@ -484,3 +484,16 @@ table.adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min
 .adm-colmenu-list{position:absolute;right:0;top:calc(100% + 6px);z-index:40;background:#fff;border:1px solid #EDE3DA;border-radius:10px;box-shadow:0 16px 40px rgb(25 25 31/.14);padding:8px 14px;min-width:200px}
 .adm-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:640px){.adm-buyer-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.adm-table-ts1 td,.adm-table-ts1 th{padding:10px 12px}}
+
+/* Buyer detail PAGE + tabs (2026-12-25, replaces right-side drawer/bar) */
+.adm-buyer-page{display:grid;gap:12px;min-width:0}
+.adm-buyer-back{justify-self:start}
+.adm-breadcrumb a{color:inherit;text-decoration:none}
+.adm-breadcrumb a:hover{color:var(--red-text);text-decoration:underline}
+.adm-buyer-page-body{display:grid;gap:16px;min-width:0}
+.adm-buyer-tabs{overflow-x:auto;scrollbar-width:none}
+.adm-buyer-tabs .adm-tab:focus-visible{outline:2px solid #F45116;outline-offset:-2px;border-radius:6px 6px 0 0}
+.adm-buyer-tabpanel{display:grid;gap:14px;min-width:0}
+.adm-buyer-tabpanel:focus-visible{outline:2px solid #F45116;outline-offset:2px;border-radius:8px}
+.adm-buyer-tabpanel .adm-table-wrap{overflow-x:auto;max-width:100%}
+@media (max-width:640px){.adm-buyer-head{flex-wrap:wrap}.adm-buyer-tabs .adm-tab{padding:10px 10px}}
