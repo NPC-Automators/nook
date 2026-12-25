@@ -317,6 +317,31 @@ fn lock_limiter() -> std::sync::MutexGuard<'static, RateLimiter> {
     LIMITER.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Key for the process-global limiter.
+///
+/// Production: the caller's key unchanged.
+///
+/// Tests: namespaced by the running test's name (libtest names
+/// each test thread after its test, and `#[tokio::test]`'s
+/// current-thread runtime keeps handler calls on that thread).
+/// The limiter is process-global while test fixtures reuse the
+/// same user ids / IPs across tests, so without this the whole
+/// suite shares e.g. one 30/min checkout bucket for the seed
+/// buyer and unrelated tests 429 each other in parallel runs
+/// (CI failure 2026-12-25: orders checkout `TooManyRequests`).
+/// Within one test the bucket is still shared exactly as in
+/// production, so tests that assert a cap trips keep asserting
+/// the real limit; only cross-test bleed is removed.
+fn global_key(key: &str) -> String {
+    #[cfg(test)]
+    {
+        if let Some(test) = std::thread::current().name() {
+            return format!("{key}\u{1f}test:{test}");
+        }
+    }
+    key.to_string()
+}
+
 /// Shared-limiter check: `scope` names the endpoint family, `id` is the
 /// caller (user id). Limits are deliberately generous — normal use never
 /// hits them; only automated abuse does.
@@ -332,7 +357,7 @@ pub fn check_rate_window(
     limit: u32,
     window: Duration,
 ) -> Result<(), ApiError> {
-    lock_limiter().check(&format!("{scope}:{id}"), limit, window)
+    lock_limiter().check(&global_key(&format!("{scope}:{id}")), limit, window)
 }
 
 /// Counted variant of [`check_rate_window`] (Council Loop 17,
@@ -346,7 +371,7 @@ pub fn check_rate_window_n(
     window: Duration,
     n: u32,
 ) -> Result<(), ApiError> {
-    lock_limiter().check_n(&format!("{scope}:{id}"), limit, window, n)
+    lock_limiter().check_n(&global_key(&format!("{scope}:{id}")), limit, window, n)
 }
 
 /// [`check_rate_window_n`] returning the [`RateCheck`] for
@@ -359,7 +384,7 @@ pub fn check_rate_window_n_info(
     window: Duration,
     n: u32,
 ) -> Result<RateCheck, (ApiError, RateCheck)> {
-    lock_limiter().check_n_info(&format!("{scope}:{id}"), limit, window, n)
+    lock_limiter().check_n_info(&global_key(&format!("{scope}:{id}")), limit, window, n)
 }
 
 /// Write-churn cap (Loop 19, E8 §15): one shared per-user window
@@ -794,7 +819,7 @@ async fn coupon_validate_rate_limit(req: Request<Body>, next: Next, many: bool) 
     let mut check: Option<RateCheck> = None;
     if let Some(ip) = ip {
         let c = lock_limiter().check_info_n(
-            &format!("coupon-validate:ip:{ip}"),
+            &global_key(&format!("coupon-validate:ip:{ip}")),
             limits::COUPON_VALIDATE_IP_PER_MIN,
             window,
             weight,
@@ -807,7 +832,7 @@ async fn coupon_validate_rate_limit(req: Request<Body>, next: Next, many: bool) 
     if let Some(token) = token {
         limit = limits::COUPON_VALIDATE_PER_MIN;
         let c = lock_limiter().check_info_n(
-            &format!("coupon-validate:tok:{token:016x}"),
+            &global_key(&format!("coupon-validate:tok:{token:016x}")),
             limit,
             window,
             weight,
@@ -928,7 +953,7 @@ async fn auth_refresh_rate_limit(req: Request<Body>, next: Next) -> Response {
         };
         let limit = limits::AUTH_REFRESH_PER_MIN;
         let check = lock_limiter().check_info(
-            &format!("auth-refresh:ip:{ip}"),
+            &global_key(&format!("auth-refresh:ip:{ip}")),
             limit,
             Duration::from_secs(60),
         );
@@ -943,7 +968,7 @@ async fn auth_refresh_rate_limit(req: Request<Body>, next: Next) -> Response {
     // session bucket.
     if let Some(ip) = peer_ip(&req) {
         let ip_check = lock_limiter().check_info(
-            &format!("auth-refresh:ip-backstop:{ip}"),
+            &global_key(&format!("auth-refresh:ip-backstop:{ip}")),
             limits::AUTH_REFRESH_IP_PER_MIN,
             Duration::from_secs(60),
         );
@@ -953,7 +978,7 @@ async fn auth_refresh_rate_limit(req: Request<Body>, next: Next) -> Response {
     }
     let limit = limits::AUTH_REFRESH_PER_MIN;
     let check = lock_limiter().check_info(
-        &format!("auth-refresh:sess:{session:016x}"),
+        &global_key(&format!("auth-refresh:sess:{session:016x}")),
         limit,
         Duration::from_secs(60),
     );
@@ -999,7 +1024,7 @@ async fn auth_login_rate_limit(req: Request<Body>, next: Next) -> Response {
     };
     let limit = limits::AUTH_LOGIN_PER_MIN;
     let check = lock_limiter().check_info(
-        &format!("auth-login:ip:{ip}"),
+        &global_key(&format!("auth-login:ip:{ip}")),
         limit,
         Duration::from_secs(60),
     );
@@ -1027,8 +1052,11 @@ async fn auth_register_rate_limit(req: Request<Body>, next: Next) -> Response {
         return next.run(req).await;
     };
     let limit = limits::REGISTER_PER_HOUR;
-    let check =
-        lock_limiter().check_info(&format!("register:{ip}"), limit, Duration::from_secs(3600));
+    let check = lock_limiter().check_info(
+        &global_key(&format!("register:{ip}")),
+        limit,
+        Duration::from_secs(3600),
+    );
     if !check.allowed {
         return rate_limited_response(limit, &check);
     }
@@ -1051,8 +1079,11 @@ async fn contact_rate_headers(req: Request<Body>, next: Next) -> Response {
     let mut res = next.run(req).await;
     if let Some(ip) = ip {
         let limit = limits::CONTACT_PER_HOUR;
-        let check =
-            lock_limiter().peek_info(&format!("contact:{ip}"), limit, Duration::from_secs(3600));
+        let check = lock_limiter().peek_info(
+            &global_key(&format!("contact:{ip}")),
+            limit,
+            Duration::from_secs(3600),
+        );
         insert_rate_headers(&mut res, limit, &check);
     }
     res
@@ -1187,7 +1218,7 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
             if token.is_some() {
                 if let Some(ip) = ip {
                     let ip_check = lock_limiter().check_info(
-                        &format!("admin-write:ip:{ip}"),
+                        &global_key(&format!("admin-write:ip:{ip}")),
                         limits::ADMIN_WRITE_IP_PER_MIN,
                         Duration::from_secs(60),
                     );
@@ -1202,7 +1233,8 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
             };
             if let Some(key) = key {
                 let limit = limits::ADMIN_WRITE_PER_MIN;
-                let check = lock_limiter().check_info(&key, limit, Duration::from_secs(60));
+                let check =
+                    lock_limiter().check_info(&global_key(&key), limit, Duration::from_secs(60));
                 if !check.allowed {
                     return rate_limited_response(limit, &check);
                 }
@@ -1231,7 +1263,7 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
         .map(|m| Cow::Borrowed(m.as_str()))
         .unwrap_or_else(|| normalize_read_path(req.uri().path()));
     let check = lock_limiter().check_info(
-        &format!("read-get:{ip}:{template}"),
+        &global_key(&format!("read-get:{ip}:{template}")),
         limits::READ_GETS_PER_MIN,
         Duration::from_secs(60),
     );
@@ -1253,6 +1285,21 @@ pub async fn read_rate_limit(req: Request<Body>, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn global_key_namespaces_by_test_name() {
+        // Cross-test isolation for the process-global limiter:
+        // the same caller key in two tests must land in two
+        // buckets, while repeated calls inside one test share
+        // one bucket (cap assertions stay real).
+        let key = global_key("checkout:seed-buyer");
+        assert_eq!(key, global_key("checkout:seed-buyer"));
+        assert!(
+            key.ends_with("test:ratelimit::tests::global_key_namespaces_by_test_name"),
+            "key must carry the running test's name, got {key}"
+        );
+        assert_ne!(key, global_key("checkout:other-buyer"));
+    }
 
     #[test]
     fn window_allows_up_to_limit_then_blocks() {
