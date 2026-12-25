@@ -13,9 +13,10 @@
 //!   store coupons need an item from that store. (scan bug #3.)
 //! * Stacked discounts can never exceed the subtotal; totals never go
 //!   negative. (scan bug #2.)
-//! * Free shipping at subtotal ≥ ৳1,500 (Standard); Express is Standard +
-//!   ৳90 and is never free; Economy is ৳0 when Standard is free, else the
-//!   same as Standard. (scan bug #6.)
+//! * Free shipping OFF (Mahin lock 2026-12-24): Standard always
+//!   ৳60 Dhaka / ৳120 elsewhere; Express is Standard + ৳90; Economy
+//!   is the same as Standard. Seller-funded template/product free
+//!   shipping is handled in orders.rs, not here.
 //! * Qty is clamped to `min(99, max_per_shopper, stock)` everywhere.
 //!   (scan bug #7.)
 //! * Coins: 100 coins = ৳10 off, capped at the remaining total after
@@ -459,17 +460,20 @@ pub fn is_dhaka(city: &str) -> bool {
     city.trim().eq_ignore_ascii_case("dhaka")
 }
 
-/// Standard shipping fee: FREE at subtotal ≥ ৳1,500, else ৳60 Dhaka /
-/// ৳120 elsewhere.
+/// Standard shipping fee: always ৳60 Dhaka / ৳120 elsewhere
+/// (free shipping OFF, Mahin lock 2026-12-24).
 pub fn standard_shipping_fee(cart_subtotal: i64, city: &str) -> i64 {
     standard_shipping_fee_with_threshold(cart_subtotal, city, FREE_SHIPPING_THRESHOLD)
 }
 
-/// Same, with an admin-configured free-shipping threshold (039).
-pub fn standard_shipping_fee_with_threshold(cart_subtotal: i64, city: &str, threshold: i64) -> i64 {
-    if cart_subtotal >= threshold {
-        0
-    } else if is_dhaka(city) {
+/// Threshold kept for signature compatibility; ignored — free
+/// shipping is OFF, the fee always applies.
+pub fn standard_shipping_fee_with_threshold(
+    _cart_subtotal: i64,
+    city: &str,
+    _threshold: i64,
+) -> i64 {
+    if is_dhaka(city) {
         STANDARD_FEE_DHAKA
     } else {
         STANDARD_FEE_OTHER
@@ -478,9 +482,9 @@ pub fn standard_shipping_fee_with_threshold(cart_subtotal: i64, city: &str, thre
 
 /// Shipping fee for a method: `standard` | `express` | `economy`
 /// (anything else behaves as Standard).
-/// * Standard: free at ≥ ৳1,500, else ৳60/৳120.
-/// * Express: Standard + ৳90 — never free (free Standard still costs ৳90).
-/// * Economy: ৳0 when Standard is free, else the same as Standard.
+/// * Standard: always ৳60/৳120 (free shipping OFF).
+/// * Express: Standard + ৳90.
+/// * Economy: same as Standard.
 pub fn shipping_fee_for(cart_subtotal: i64, city: &str, method: &str) -> i64 {
     shipping_fee_for_with_threshold(cart_subtotal, city, method, FREE_SHIPPING_THRESHOLD)
 }
@@ -495,13 +499,7 @@ pub fn shipping_fee_for_with_threshold(
     let std = standard_shipping_fee_with_threshold(cart_subtotal, city, threshold);
     match method.trim().to_ascii_lowercase().as_str() {
         "express" => std + EXPRESS_UPCHARGE,
-        "economy" => {
-            if std == 0 {
-                0
-            } else {
-                std
-            }
-        }
+        "economy" => std,
         _ => std,
     }
 }
@@ -850,25 +848,24 @@ mod tests {
     // --- shipping ---
 
     #[test]
-    fn free_shipping_threshold_boundary() {
+    fn free_shipping_off_fee_always_charged() {
         assert_eq!(standard_shipping_fee(1_499, "Dhaka"), 60);
-        assert_eq!(standard_shipping_fee(1_500, "Dhaka"), 0);
-        assert_eq!(standard_shipping_fee(1_499, "Chattogram"), 120);
-        assert_eq!(standard_shipping_fee(1_500, "Chattogram"), 0);
-        assert_eq!(standard_shipping_fee(10_000, "Khulna"), 0);
+        assert_eq!(standard_shipping_fee(1_500, "Dhaka"), 60);
+        assert_eq!(standard_shipping_fee(1_500, "Chattogram"), 120);
+        assert_eq!(standard_shipping_fee(10_000, "Khulna"), 120);
     }
 
     #[test]
     fn express_is_standard_plus_90_never_free() {
         assert_eq!(shipping_fee_for(1_499, "Dhaka", "express"), 150);
-        assert_eq!(shipping_fee_for(1_500, "Dhaka", "express"), 90); // free Standard still +90
+        assert_eq!(shipping_fee_for(1_500, "Dhaka", "express"), 150);
         assert_eq!(shipping_fee_for(1_499, "Sylhet", "express"), 210);
-        assert_eq!(shipping_fee_for(5_000, "Sylhet", "express"), 90);
+        assert_eq!(shipping_fee_for(5_000, "Sylhet", "express"), 210);
     }
 
     #[test]
-    fn economy_free_when_standard_free_else_same_as_standard() {
-        assert_eq!(shipping_fee_for(1_500, "Dhaka", "economy"), 0);
+    fn economy_same_as_standard() {
+        assert_eq!(shipping_fee_for(1_500, "Dhaka", "economy"), 60);
         assert_eq!(shipping_fee_for(1_499, "Dhaka", "economy"), 60);
         assert_eq!(shipping_fee_for(1_499, "Barishal", "economy"), 120);
     }

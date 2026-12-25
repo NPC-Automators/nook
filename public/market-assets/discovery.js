@@ -541,7 +541,6 @@ export function filterChips(state, hrefFor) {
   if (state.freeship)
     /* L8-J1: the flag alone never ships an item free — free shipping
        is an order rule (over ৳1,500), so the chip states the rule. */
-    chips.push({ label: label("Free shipping over ৳1,500"), next: { ...state, freeship: false } });
   if (state.choice)
     chips.push({ label: label("Nook Choice"), next: { ...state, choice: false } });
   if (state.stock)
@@ -833,7 +832,7 @@ export function searchFilters(state, opts = {}) {
  <p class="facet-pending" data-facet-pending hidden>${t("Selection not applied yet — press Apply filters to update the results.", "নির্বাচন এখনো প্রয়োগ হয়নি — ফলাফল আপডেট করতে ফিল্টার প্রয়োগ করুন চাপুন।")}</p>
  <details class="facet-group" open><summary>${label("Deals & discounts")}</summary><div class="facet-options">
  <label class="facet-check"><input type="checkbox" name="deals" value="1" ${state.deal ? "checked" : ""}> ${label("Sale")}</label>
- <label class="facet-check"><input type="checkbox" name="freeship" value="1" ${state.freeship ? "checked" : ""}> ${label("Free shipping over ৳1,500")}</label>
+
  <label class="facet-check"><input type="checkbox" name="choice" value="1" ${state.choice ? "checked" : ""}> ${label("Nook Choice")}</label></div></details>
  <details class="facet-group" open><summary>${label("Quality & trust")}</summary><div class="facet-options">
  <label class="facet-radio"><input type="radio" name="rating" value="0" ${!state.rating ? "checked" : ""}> ${label("All")}</label>

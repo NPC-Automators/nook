@@ -1996,7 +1996,7 @@ function storeCardHTML(item) {
       <div class="product-bottom"><span class="money sale">${cash(item.price)}</span>${item.discount ? `<s class="old-price">${cash(item.original)}</s>` : ""}</div>
       <div class="card-notes">${save ? `<p class="save-line">${t(`Save ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? item.coupon.percent + "% off" : "Save " + cash(item.coupon.off)} with ${esc(item.coupon.code)}` : ""}`, `সাশ্রয় ${cash(save)}${item.coupon ? ` · ${item.coupon.percent ? displayNumber(item.coupon.percent) + "% ছাড়" : "সাশ্রয় " + cash(item.coupon.off)} ${esc(item.coupon.code)} সহ` : ""}`)}</p>` : ""}
       ${item.choice ? `<p class="coins-note">${label("Pay with coins at checkout")}</p>` : ""}
-      ${item.freeShipping ? `<p class="ship-note">${label("Free shipping on orders over ৳1,500")}</p>` : ""}</div>
+      </div>
     </div>
   </article>`;
 }
@@ -2530,7 +2530,6 @@ function storeAllItemsHTML(store, items, state) {
             return `<button type="button" data-store-sort="${key}" aria-pressed="${active}">${label(name)}${arrow}</button>`;
           }).join("")}
         </div>
-        ${chipBtn("freeship", label("Free shipping over ৳1,500"))}
         ${chipBtn("new", label("New Arrivals"))}
         ${chipBtn("topselling", label("Top Selling"))}
         ${chipBtn("blackfriday", label("Sale"))}

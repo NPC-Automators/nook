@@ -588,7 +588,7 @@
         ["seller_commission_percent", L("Seller commission (%)", "সেলার কমিশন (%)"), commission, "0.01",
           L("Percent of eligible sales kept by Nook on NEW calculations.", "নতুন হিসেবে যোগ্য বিক্রির যে শতাংশ Nook রাখবে।")],
         ["free_shipping_threshold", L("Free-shipping threshold (৳)", "বিনামূল্যে ডেলিভারির সীমা (৳)"), s.free_shipping_threshold, "1",
-          L("Order subtotal at or above which shipping is free.", "অর্ডার সাবটোটাল এই পরিমাণ বা বেশি হলে ডেলিভারি বিনামূল্যে।")],
+          L("Free shipping is OFF — this threshold is not applied at checkout.", "ফ্রি ডেলিভারি বন্ধ — এই সীমা চেকআউটে প্রযোজ্য নয়।")],
         ["buyer_protection_days", L("Buyer protection (days)", "ক্রেতা সুরক্ষা (দিন)"), s.buyer_protection_days, "1",
           L("How long buyer protection covers a delivered order.", "ডেলিভারি হওয়া অর্ডারে ক্রেতা সুরক্ষা কতদিন থাকবে।")],
         ["non_receipt_days", L("Non-receipt claim window (days)", "না-পাওয়ার দাবির সময়সীমা (দিন)"), s.non_receipt_days, "1",
@@ -609,7 +609,7 @@
               <span class="adm-muted"> — ${esc(L("Recorded with the change.", "পরিবর্তনের সাথে রেকর্ড হবে।"))}</span></span>
               <input class="adm-input" type="text" data-setting-reason maxlength="500" style="max-width:520px"></label>
             <div class="adm-banner" role="note"><p>${esc(L(
-              "Commission applies to new calculations only. The free-shipping threshold is read by checkout from these settings; storefront labels that still print the old ৳1,500 figure in code will lag until they are updated.",
+              "Commission applies to new calculations only. Free shipping is OFF — the threshold below is kept for record and is not applied at checkout.",
               "কমিশন শুধু নতুন হিসেবে প্রযোজ্য। চেকআউট বিনামূল্যে ডেলিভারির সীমা এই সেটিংস থেকে পড়ে; কোডে এখনো পুরনো ৳১,৫০০ লেখা স্টোরফ্রন্ট লেবেল হালনাগাদ না হওয়া পর্যন্ত পিছিয়ে থাকবে।"))}</p></div>
             <div class="adm-actions">
               <button type="button" class="adm-btn adm-btn-primary" data-save-settings>${esc(L("Save settings", "সেটিংস সংরক্ষণ করুন"))}</button>

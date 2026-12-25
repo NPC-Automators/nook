@@ -600,8 +600,10 @@ pub fn template_shipping_fee(
     method: &str,
     platform_threshold: i64,
 ) -> i64 {
-    let free_at = free_over.unwrap_or(platform_threshold);
-    let standard = if store_subtotal >= free_at {
+    // Free shipping OFF platform-wide (2026-12-24): only a seller-set
+    // template free_over is honoured; platform_threshold is ignored.
+    let _ = platform_threshold;
+    let standard = if free_over.is_some_and(|free_at| store_subtotal >= free_at) {
         0
     } else {
         let extra_kg = ((weight_g.max(0) - 1000).max(0) + 999) / 1000;
@@ -761,10 +763,10 @@ mod tests {
             template_shipping_fee(60, 20, None, 3500, 100, "standard", 1500),
             120
         );
-        // Platform threshold frees standard when template has no free_over.
+        // Platform threshold no longer frees standard (free shipping OFF).
         assert_eq!(
             template_shipping_fee(60, 20, None, 5000, 1500, "standard", 1500),
-            0
+            140
         );
         // Template free_over governs when set (even above platform threshold).
         assert_eq!(
@@ -778,7 +780,7 @@ mod tests {
         // Express = standard + 90, never free.
         assert_eq!(
             template_shipping_fee(60, 20, None, 500, 5000, "express", 1500),
-            90
+            150
         );
         assert_eq!(
             template_shipping_fee(60, 20, None, 500, 100, "economy", 1500),

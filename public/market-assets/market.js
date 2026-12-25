@@ -1013,9 +1013,9 @@ function bindHomeChrome() {
       const title = dlg.querySelector("#choice-dialog-title");
       if (title) title.textContent = t("Nook Commitment", "নুকের অঙ্গীকার");
       const strong = dlg.querySelector(".commitment-body strong");
-      if (strong) strong.textContent = local("Free shipping");
+      if (strong) strong.textContent = local("Cash on Delivery");
       const grey = dlg.querySelector(".commitment-grey");
-      if (grey) grey.textContent = local("Free shipping on orders over ৳1,500");
+      if (grey) grey.textContent = local("Delivery charge shown at checkout");
       const learn = dlg.querySelector(".commitment-learn");
       if (learn) learn.textContent = t("Learn more", "আরও জানুন");
     }
@@ -2263,7 +2263,7 @@ function showQuickView(id) {
     <h3 class="qv-home-name">${esc(item.name)}</h3>
     <p class="listing-rating">${item.seller && typeof item.rating !== "number" ? local("New listing") : `<span aria-hidden="true">${stars(ratingFor(item))}</span> ${ratingLabel(item)} · ${soldLabel(salesFor(item))}`}</p>
     <p class="qv-home-price"><span class="money${item.discount ? " sale" : ""}">${price(state.bulk ? bulkUnitPrice(item, 20) : item.price)}</span>${state.bulk ? ` <span class="product-bulk-label">${t("/ unit · MOQ 20", "/ পণ্য · ন্যূনতম ২০টি")}</span>` : item.discount ? ` <s class="old-price">${price(item.original)}</s>` : ""}</p>
-    ${item.freeShipping ? `<p class="ship-note">${local("Free shipping on orders over ৳1,500")}</p>` : ""}
+    
     <p class="listing-seller">${t("Sold by", "বিক্রেতা")} <a href="/commerce.html?view=store&id=${esc(store.id)}">${esc(store.name)}</a></p>
     ${state.bulk
       ? `<a class="solid qv-home-add" href="/commerce.html?view=product&id=${encodeURIComponent(item.id)}&mode=bulk">${local("See wholesale pricing")}</a>`

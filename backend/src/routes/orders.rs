@@ -4818,7 +4818,7 @@ mod tests {
         add_cart(&pool, "p1", 2).await;
 
         // Preview: NOOK10 = 10% of 1800 = 180; coins 1000 → ৳100 off;
-        // subtotal 1800 ≥ 1500 → Standard free. Total 1800−180−100 = 1520.
+        // Free shipping OFF: Standard 60. Total 1800−180−100+60 = 1580.
         let preview = checkout_preview(
             State(state.clone()),
             test_user(),
@@ -4838,8 +4838,8 @@ mod tests {
         assert_eq!(preview.data.discount_total, 180);
         assert_eq!(preview.data.coins_discount, 100);
         assert_eq!(preview.data.coins_spent, 1000);
-        assert_eq!(preview.data.shipping_fee, 0);
-        assert_eq!(preview.data.total, 1520);
+        assert_eq!(preview.data.shipping_fee, 60);
+        assert_eq!(preview.data.total, 1580);
 
         // Checkout.
         let placed = checkout(
@@ -4869,8 +4869,8 @@ mod tests {
         assert_eq!(order.discount_total, 180);
         assert_eq!(order.coins_used, 1000);
         assert_eq!(order.coins_discount, 100);
-        assert_eq!(order.shipping_fee, 0);
-        assert_eq!(order.total, 1520);
+        assert_eq!(order.shipping_fee, 60);
+        assert_eq!(order.total, 1580);
         assert_eq!(order.recipient.as_deref(), Some("Demo Buyer"));
         assert_eq!(order.city.as_deref(), Some("Dhaka"));
         assert_eq!(placed.data.orders[0].items.len(), 1);
@@ -5384,10 +5384,10 @@ mod tests {
         .unwrap();
         assert!(preview.data.placeable);
         assert_eq!(preview.data.discount_total, 500);
-        // Per-store shipping: urban 3600 ships free (≥1500), forma
-        // 500 pays the ৳60 Dhaka standard fee. 4100 − 500 + 60.
-        assert_eq!(preview.data.shipping_fee, 60);
-        assert_eq!(preview.data.total, 3660);
+        // Per-store shipping, free shipping OFF: urban 3600 and forma
+        // 500 each pay the ৳60 Dhaka standard fee. 4100 − 500 + 120.
+        assert_eq!(preview.data.shipping_fee, 120);
+        assert_eq!(preview.data.total, 3720);
 
         let placed = checkout(
             State(state.clone()),
@@ -5406,7 +5406,7 @@ mod tests {
             .sum();
         assert_eq!(discount_sum, 500);
         let grand: i64 = placed.data.orders.iter().map(|o| o.order.total).sum();
-        assert_eq!(grand, 3660);
+        assert_eq!(grand, 3720);
         // Exactly ONE redemption row for the coupon.
         let redemptions: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM coupons_redemptions WHERE coupon_id = 'coupon-test-flat500'",
@@ -7018,16 +7018,17 @@ mod tests {
         // the same pure math as `shipping_fee` — no totals change.
         let (pool, state, _dir) = test_pool().await;
         seed_shop(&pool).await;
-        // 2 × p1 at bundle 900 → 1800 ≥ 1500: Standard free.
+        // 2 × p1 at bundle 900 → 1800. Free shipping OFF (2026-12-24):
+        // Standard fee charged at any subtotal.
         add_cart(&pool, "p1", 2).await;
         let preview = checkout_preview(State(state.clone()), test_user(), preview_body("standard"))
             .await
             .unwrap();
-        assert_eq!(preview.data.shipping_fee, 0);
-        assert_eq!(preview.data.shipping_options.standard, 0);
-        assert_eq!(preview.data.shipping_options.express, 90);
-        assert_eq!(preview.data.shipping_options.economy, 0);
-        assert_eq!(preview.data.total, 1800);
+        assert_eq!(preview.data.shipping_fee, 60);
+        assert_eq!(preview.data.shipping_options.standard, 60);
+        assert_eq!(preview.data.shipping_options.express, 150);
+        assert_eq!(preview.data.shipping_options.economy, 60);
+        assert_eq!(preview.data.total, 1860);
         // Small cart (1 × p2 = 500, Dhaka): 60 / 150 / 60.
         sqlx::query("DELETE FROM carts WHERE user_id = '00000000-0000-4000-8000-000000000001'")
             .execute(&pool)

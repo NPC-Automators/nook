@@ -253,6 +253,7 @@ const labels = {
   "Start Selling": "বিক্রি শুরু করুন",
   "Ends in": "শেষ হতে বাকি",
   "Cash on Delivery": "ক্যাশ অন ডেলিভারি",
+  "Delivery charge shown at checkout": "ডেলিভারি চার্জ চেকআউটে দেখানো হবে",
   "Cash on Delivery available": "ক্যাশ অন ডেলিভারি সুবিধা আছে",
   "3-day easy return": "৩ দিনের সহজ রিটার্ন",
   "Hrs": "ঘণ্টা",
@@ -1733,7 +1734,7 @@ const labels = {
   "Discover Endless Shopping Surprises": "অফুরন্ত কেনাকাটার চমক আবিষ্কার করুন",
   "New deals land every day: SuperDeals with deep discounts, and seasonal sale events with coupon codes you can copy at checkout. Save the products you like and check back — prices and offers change as stores update their stock.": "প্রতিদিন নতুন অফার আসে: বড় ছাড়সহ সুপারডিলস, এবং মৌসুমি সেল ইভেন্ট যেখানে চেকআউটে ব্যবহারের জন্য কুপন কোড কপি করা যায়। পছন্দের পণ্য সংরক্ষণ করুন এবং আবার দেখে নিন — দোকান স্টক আপডেট করলে দাম ও অফার বদলায়।",
   "Your Source for Everything": "সবকিছুর জন্য আপনার ঠিকানা",
-  "From headphones and sneakers to home décor and beauty, Nook Market covers the everyday categories in one catalogue. Use search filters for price, brand, rating and free shipping, or browse by department when you are still deciding what you need.": "হেডফোন ও স্নিকার্স থেকে শুরু করে বাড়ির সাজসজ্জা ও সৌন্দর্য — নুক মার্কেট দৈনন্দিন সব বিভাগ এক ক্যাটালগে এনেছে। দাম, ব্র্যান্ড, রেটিং ও বিনামূল্যে ডেলিভারি দিয়ে খুঁজতে ফিল্টার ব্যবহার করুন, অথবা এখনও ঠিক করতে না পারলে বিভাগ ধরে ঘুরে দেখুন।",
+  "From headphones and sneakers to home décor and beauty, Nook Market covers the everyday categories in one catalogue. Use search filters for price, brand, rating and delivery options, or browse by department when you are still deciding what you need.": "হেডফোন ও স্নিকার্স থেকে শুরু করে বাড়ির সাজসজ্জা ও সৌন্দর্য — নুক মার্কেট দৈনন্দিন সব বিভাগ এক ক্যাটালগে এনেছে। দাম, ব্র্যান্ড, রেটিং ও বিনামূল্যে ডেলিভারি দিয়ে খুঁজতে ফিল্টার ব্যবহার করুন, অথবা এখনও ঠিক করতে না পারলে বিভাগ ধরে ঘুরে দেখুন।",
   "The Everyday Store for Bangladesh": "বাংলাদেশের দৈনন্দিন দোকান",
   "Nook Market is built for shoppers in Bangladesh: prices in taka, delivery estimates by district, and cash on delivery at checkout. There is no published app yet — the web store is the full experience for now.": "নুক মার্কেট বাংলাদেশের ক্রেতাদের জন্য তৈরি: টাকায় দাম, জেলা অনুযায়ী ডেলিভারির আনুমানিক সময়, এবং চেকআউটে ক্যাশ অন ডেলিভারি। এখনও কোনো প্রকাশিত অ্যাপ নেই — আপাতত ওয়েব স্টোরই পুরো অভিজ্ঞতা।",
   /* Loop 23 F2: Seller Center strings — the seller side was never
