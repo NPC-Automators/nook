@@ -182,6 +182,7 @@ pub fn router() -> Router<AppState> {
             patch(patch_user_suspension),
         )
         .route("/api/v1/admin/users/:id/strikes", get(list_user_strikes))
+        .route("/api/v1/admin/users/:id/power", patch(patch_user_power))
         .route("/api/v1/admin/stores", get(list_stores))
         .route("/api/v1/admin/stores/:id", get(get_store))
         .route(
@@ -513,6 +514,10 @@ struct ListQuery {
     from: Option<String>,
     #[serde(default)]
     to: Option<String>,
+    #[serde(default)]
+    sort: Option<String>,
+    #[serde(default)]
+    dir: Option<String>,
     // NOTE: explicit fields, not #[serde(flatten)] Pagination — flatten +
     // deserialize_with breaks serde_urlencoded (page/per_page -> 400).
     #[serde(default = "default_page")]
@@ -721,25 +726,55 @@ async fn overview(
 // ---------------------------------------------------------------------------
 
 const USER_COLS: &str = "u.id, u.email, u.name, u.phone, u.role, u.created_at, \
-    u.suspended_at, u.suspension_reason, \
+    u.avatar_url, u.suspended_at, u.suspension_reason, \
+    u.cod_advance_required, u.admin_note, \
     (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS order_count, \
     (SELECT COALESCE(SUM(o.total), 0) FROM orders o \
       WHERE o.user_id = u.id AND o.status <> 'cancelled') AS order_total, \
+    (SELECT COALESCE(SUM(o.total), 0) FROM orders o \
+      WHERE o.user_id = u.id \
+      AND o.status IN ('delivered', 'completed')) AS total_spent, \
+    (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id \
+      AND o.status IN ('delivered', 'completed')) AS delivered_count, \
+    (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id \
+      AND o.status = 'cancelled') AS cancelled_count, \
     (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id \
       AND o.status = 'cancelled' \
-      AND LOWER(COALESCE(o.payment_method, '')) = 'cod') AS cod_cancelled_orders";
+      AND LOWER(COALESCE(o.payment_method, '')) = 'cod') AS cod_cancelled_orders, \
+    (SELECT MAX(o.placed_at) FROM orders o WHERE o.user_id = u.id) \
+      AS last_order_at, \
+    (SELECT COUNT(*) FROM disputes d WHERE d.user_id = u.id) \
+      AS dispute_count, \
+    (SELECT COUNT(*) FROM account_strikes st WHERE st.user_id = u.id) \
+      AS strike_count, \
+    (SELECT COUNT(*) FROM chat_strikes cs WHERE cs.user_id = u.id \
+      AND cs.status = 'active') AS chat_strike_count";
 
 fn user_json(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
+    let delivered = i(r, "delivered_count")?;
+    let spent = i(r, "total_spent")?;
     Ok(json!({
         "id": s(r, "id")?, "email": s(r, "email")?, "name": os(r, "name")?,
         "phone": os(r, "phone")?, "role": s(r, "role")?,
+        "avatar_url": os(r, "avatar_url")?,
         "created_at": s(r, "created_at")?,
         "order_count": i(r, "order_count")?, "order_total": i(r, "order_total")?,
+        "total_spent": spent,
+        "avg_order_value": if delivered > 0 { spent / delivered } else { 0 },
+        "delivered_count": delivered,
+        "cancelled_count": i(r, "cancelled_count")?,
         "status": if os(r, "suspended_at")?.is_some() { "suspended" } else { "active" },
         "suspended_at": os(r, "suspended_at")?,
         "suspension_reason": os(r, "suspension_reason")?,
         "cod_cancelled_orders": i(r, "cod_cancelled_orders")?,
         "cod_refusals": i(r, "cod_cancelled_orders")?,
+        "cod_advance_required": i(r, "cod_advance_required")? != 0,
+        "admin_note": os(r, "admin_note")?,
+        "last_order_at": os(r, "last_order_at")?,
+        "last_active_at": os(r, "last_order_at")?,
+        "dispute_count": i(r, "dispute_count")?,
+        "strike_count": i(r, "strike_count")?,
+        "chat_strike_count": i(r, "chat_strike_count")?,
     }))
 }
 
@@ -771,9 +806,24 @@ async fn list_users(
         .bind(clean(&q.q))
         .fetch_one(&state.pool)
         .await?;
+    let sort_col = match q.sort.as_deref() {
+        Some("name") => "u.name",
+        Some("orders") => "order_count",
+        Some("spent") => "total_spent",
+        Some("delivered") => "delivered_count",
+        Some("cod_cancelled") => "cod_cancelled_orders",
+        Some("joined") => "u.created_at",
+        Some("last_order") => "last_order_at",
+        _ => "u.created_at",
+    };
+    let sort_dir = if q.dir.as_deref() == Some("asc") {
+        "ASC"
+    } else {
+        "DESC"
+    };
     let rows = sqlx::query(&format!(
         "SELECT {USER_COLS} FROM users u {where_sql} \
-         ORDER BY u.created_at DESC, u.rowid DESC LIMIT ? OFFSET ?"
+         ORDER BY {sort_col} {sort_dir}, u.rowid DESC LIMIT ? OFFSET ?"
     ))
     .bind(&role)
     .bind(&role)
@@ -859,6 +909,282 @@ async fn get_user(
         recent.push(order_json(r)?);
     }
     user["recent_orders"] = json!(recent);
+    user["orders"] = user["recent_orders"].clone();
+
+    // Full customer history capture (2026-12-25): every table that
+    // holds this buyer's real history, merged for the admin drawer.
+    let addr_rows = sqlx::query(
+        "SELECT id, label, recipient, phone, address_line, city, is_default \
+         FROM addresses WHERE user_id = ? ORDER BY is_default DESC, rowid",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut addresses = Vec::new();
+    for r in &addr_rows {
+        addresses.push(json!({
+            "id": s(r, "id")?, "label": os(r, "label")?,
+            "recipient": s(r, "recipient")?, "phone": os(r, "phone")?,
+            "address_line": s(r, "address_line")?, "city": s(r, "city")?,
+            "is_default": i(r, "is_default")? != 0,
+        }));
+    }
+    user["addresses"] = json!(addresses);
+
+    let dispute_rows = sqlx::query(
+        "SELECT d.id, d.order_id, d.type, d.status, d.reason, \
+                d.created_at, d.updated_at, \
+                (SELECT o.order_number FROM orders o WHERE o.id = d.order_id) \
+                  AS order_number \
+         FROM disputes d WHERE d.user_id = ? \
+         ORDER BY d.created_at DESC LIMIT 20",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut disputes = Vec::new();
+    for r in &dispute_rows {
+        disputes.push(json!({
+            "id": s(r, "id")?, "order_id": s(r, "order_id")?,
+            "order_number": os(r, "order_number")?,
+            "type": s(r, "type")?, "status": s(r, "status")?,
+            "reason": s(r, "reason")?,
+            "created_at": s(r, "created_at")?,
+            "updated_at": s(r, "updated_at")?,
+        }));
+    }
+    user["disputes"] = json!(disputes);
+
+    let strike_rows = sqlx::query(
+        "SELECT id, action, reason, actor_user_id, created_at \
+         FROM account_strikes WHERE user_id = ? \
+         ORDER BY created_at DESC LIMIT 20",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut strikes = Vec::new();
+    for r in &strike_rows {
+        strikes.push(json!({
+            "id": s(r, "id")?, "action": s(r, "action")?,
+            "reason": s(r, "reason")?,
+            "actor_user_id": s(r, "actor_user_id")?,
+            "created_at": s(r, "created_at")?,
+        }));
+    }
+    user["strikes"] = json!(strikes);
+
+    let chat_rows = sqlx::query(
+        "SELECT id, category, issued_at, expires_at, status \
+         FROM chat_strikes WHERE user_id = ? \
+         ORDER BY issued_at DESC LIMIT 20",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut chat_strikes = Vec::new();
+    for r in &chat_rows {
+        chat_strikes.push(json!({
+            "id": s(r, "id")?, "category": s(r, "category")?,
+            "issued_at": s(r, "issued_at")?,
+            "expires_at": s(r, "expires_at")?, "status": s(r, "status")?,
+        }));
+    }
+    user["chat_strikes"] = json!(chat_strikes);
+
+    let thread_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM chat_threads WHERE buyer_user_id = ?")
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+    let wishlist_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM wishlists WHERE user_id = ?")
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+    let cart_count: i64 =
+        sqlx::query_scalar("SELECT COALESCE(SUM(qty), 0) FROM carts WHERE user_id = ?")
+            .bind(&id)
+            .fetch_one(&state.pool)
+            .await?;
+    let review_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reviews WHERE user_id = ?")
+        .bind(&id)
+        .fetch_one(&state.pool)
+        .await?;
+    user["activity"] = json!({
+        "chat_threads": thread_count,
+        "wishlist_items": wishlist_count,
+        "cart_items": cart_count,
+        "reviews": review_count,
+    });
+
+    let audit_rows = sqlx::query(
+        "SELECT a.id, a.action, a.before_status, a.after_status, \
+                a.reason, a.created_at, \
+                (SELECT u.email FROM users u WHERE u.id = a.actor_user_id) \
+                  AS actor_email \
+         FROM admin_audit_log a \
+         WHERE a.target_type = 'user' AND a.target_id = ? \
+         ORDER BY a.created_at DESC LIMIT 20",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut audit_trail = Vec::new();
+    for r in &audit_rows {
+        audit_trail.push(json!({
+            "id": s(r, "id")?, "action": s(r, "action")?,
+            "before_status": os(r, "before_status")?,
+            "after_status": os(r, "after_status")?,
+            "reason": os(r, "reason")?,
+            "actor_email": os(r, "actor_email")?,
+            "created_at": s(r, "created_at")?,
+        }));
+    }
+    user["audit_trail"] = json!(audit_trail);
+
+    // Order-status breakdown for the history summary.
+    let status_rows = sqlx::query(
+        "SELECT status, COUNT(*) AS n, COALESCE(SUM(total), 0) AS amount \
+         FROM orders WHERE user_id = ? GROUP BY status",
+    )
+    .bind(&id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut by_status = serde_json::Map::new();
+    for r in &status_rows {
+        by_status.insert(
+            s(r, "status")?,
+            json!({ "count": i(r, "n")?, "amount": i(r, "amount")? }),
+        );
+    }
+    user["orders_by_status"] = Value::Object(by_status);
+
+    Ok(Json(ApiResponse::new(user)))
+}
+
+#[derive(Debug, Deserialize)]
+struct UserPowerBody {
+    action: String,
+    #[serde(default)]
+    reason: Option<String>,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    value: Option<bool>,
+}
+
+/// Admin buyer powers (2026-12-25): force logout (token_version bump,
+/// same mechanism suspension uses), COD advance-required flag, and
+/// private admin note. Every action is audit-logged in-transaction.
+/// Password reset stays on the existing buyer-initiated flow; admin
+/// cannot mint or see a reset token here.
+async fn patch_user_power(
+    State(state): State<AppState>,
+    auth: AuthUser,
+    Path(id): Path<String>,
+    ip: Option<ConnectInfo<SocketAddr>>,
+    Json(body): Json<UserPowerBody>,
+) -> Result<Json<ApiResponse<Value>>> {
+    admin(&auth)?;
+    let action = body.action.trim().to_ascii_lowercase();
+    if !matches!(
+        action.as_str(),
+        "force_logout" | "cod_advance" | "admin_note"
+    ) {
+        return Err(ApiError::BadRequest(
+            "action must be force_logout, cod_advance or admin_note".into(),
+        ));
+    }
+    if id == auth.user_id && action == "force_logout" {
+        return Err(ApiError::Forbidden(
+            "you cannot force-logout yourself".into(),
+        ));
+    }
+    let why = reason(&body.reason)?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let row = sqlx::query("SELECT role, cod_advance_required FROM users WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::NotFound("user not found".into()))?;
+    let role: String = row.try_get("role")?;
+    if role == "admin" && action == "force_logout" {
+        return Err(ApiError::Forbidden(
+            "an admin account cannot be force-logged-out here".into(),
+        ));
+    }
+    let (before, after): (String, String) = match action.as_str() {
+        "force_logout" => {
+            sqlx::query(
+                "UPDATE users SET token_version = token_version + 1 \
+                 WHERE id = ?",
+            )
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+            ("sessions_active".into(), "sessions_revoked".into())
+        }
+        "cod_advance" => {
+            let current: i64 = row.try_get("cod_advance_required")?;
+            let next = body.value.unwrap_or(current == 0);
+            sqlx::query("UPDATE users SET cod_advance_required = ? WHERE id = ?")
+                .bind(if next { 1 } else { 0 })
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+            (
+                if current != 0 {
+                    "advance_required"
+                } else {
+                    "advance_not_required"
+                }
+                .into(),
+                if next {
+                    "advance_required"
+                } else {
+                    "advance_not_required"
+                }
+                .into(),
+            )
+        }
+        _ => {
+            let note = body
+                .note
+                .as_deref()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(|n| n.chars().take(1000).collect::<String>());
+            sqlx::query("UPDATE users SET admin_note = ? WHERE id = ?")
+                .bind(&note)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+            (
+                "note".into(),
+                if note.is_some() {
+                    "note_set"
+                } else {
+                    "note_cleared"
+                }
+                .into(),
+            )
+        }
+    };
+    audit(
+        &mut tx,
+        &auth.user_id,
+        &format!("user.{action}"),
+        "user",
+        &id,
+        Some(&before),
+        Some(&after),
+        ip_of(&ip).as_deref(),
+        Some(&why),
+    )
+    .await?;
+    tx.commit().await?;
+    let user = fetch_user(&state.pool, &id).await?;
     Ok(Json(ApiResponse::new(user)))
 }
 
@@ -7489,6 +7815,95 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn buyer_power_and_history_capture() {
+        let (state, _dir) = test_state().await;
+        seed_user(&state.pool, "admin1", "admin").await;
+        seed_store_product_order(&state.pool).await;
+        sqlx::query("UPDATE orders SET status = 'delivered' WHERE id = 'order1'")
+            .execute(&state.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO addresses (id, user_id, recipient, address_line, city, is_default) \
+             VALUES ('addr1', 'buyer1', 'Buyer One', 'Road 1', 'Dhaka', 1)",
+        )
+        .execute(&state.pool)
+        .await
+        .unwrap();
+
+        // History capture: aggregates + merged tables.
+        let Json(resp) = get_user(
+            State(state.clone()),
+            auth("admin1", "admin"),
+            Path("buyer1".into()),
+        )
+        .await
+        .unwrap();
+        let u = &resp.data;
+        assert_eq!(u["delivered_count"], 1);
+        assert_eq!(u["total_spent"], 1060);
+        assert_eq!(u["addresses"].as_array().unwrap().len(), 1);
+        assert_eq!(u["orders_by_status"]["delivered"]["count"], 1);
+        assert!(u["activity"]["wishlist_items"].is_number());
+
+        // COD advance flag + admin note + force logout, all audited.
+        for (action, value, note) in [
+            ("cod_advance", Some(true), None),
+            ("admin_note", None, Some("watch COD".to_string())),
+            ("force_logout", None, None),
+        ] {
+            patch_user_power(
+                State(state.clone()),
+                auth("admin1", "admin"),
+                Path("buyer1".into()),
+                None,
+                Json(UserPowerBody {
+                    action: action.into(),
+                    reason: Some("test".into()),
+                    note,
+                    value,
+                }),
+            )
+            .await
+            .unwrap();
+        }
+        let (advance, note, token_version): (i64, Option<String>, i64) = sqlx::query_as(
+            "SELECT cod_advance_required, admin_note, token_version \
+                 FROM users WHERE id = 'buyer1'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(advance, 1);
+        assert_eq!(note.as_deref(), Some("watch COD"));
+        assert_eq!(token_version, 1);
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM admin_audit_log \
+             WHERE target_type = 'user' AND target_id = 'buyer1'",
+        )
+        .fetch_one(&state.pool)
+        .await
+        .unwrap();
+        assert_eq!(audits, 3);
+
+        // Non-admin refused; self force-logout refused.
+        assert!(patch_user_power(
+            State(state.clone()),
+            auth("buyer1", "buyer"),
+            Path("buyer1".into()),
+            None,
+            Json(UserPowerBody {
+                action: "force_logout".into(),
+                reason: Some("x".into()),
+                note: None,
+                value: None,
+            }),
+        )
+        .await
+        .is_err());
+    }
+
+    #[tokio::test]
     async fn patch_dispute_refund_restores_stock_and_coins_once() {
         // Shared-helper wiring: an admin refund of half the goods
         // total restores 1 of 2 units, decrements `sold`, returns
@@ -8032,6 +8447,8 @@ mod tests {
                     tier: None,
                     from: None,
                     to: None,
+                    sort: None,
+                    dir: None,
                     page: 1,
                     per_page: 20,
                 }),
@@ -8391,6 +8808,8 @@ mod tests {
                 tier: None,
                 from: None,
                 to: None,
+                sort: None,
+                dir: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -8414,6 +8833,8 @@ mod tests {
                 tier: None,
                 from: None,
                 to: None,
+                sort: None,
+                dir: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -8533,6 +8954,8 @@ mod tests {
                 tier: None,
                 from: None,
                 to: None,
+                sort: None,
+                dir: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -9020,6 +9443,8 @@ mod tests {
                 tier: None,
                 from: None,
                 to: None,
+                sort: None,
+                dir: None,
                 page: 1,
                 per_page: 20,
             }),
@@ -9260,6 +9685,8 @@ mod tests {
             tier: None,
             from: None,
             to: None,
+            sort: None,
+            dir: None,
             page: 1,
             per_page: 20,
         };
@@ -9585,6 +10012,8 @@ mod tests {
                 tier: None,
                 from: None,
                 to: None,
+                sort: None,
+                dir: None,
                 page: 1,
                 per_page: 20,
             }),
