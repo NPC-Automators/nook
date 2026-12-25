@@ -12,10 +12,14 @@ sqlx = { version = "0.8", features = ["sqlite", "runtime-tokio", "migrate", "uui
 # Pinned to 10.x for now: 11+/12 make from_secret fallible,
 # which needs mechanical changes in auth.rs / routes/auth.rs
 # (owned by another batch) — follow-up, see batch C report.
-# rust_crypto feature is REQUIRED in 10.x: without a crypto
-# provider every JWT encode/decode panics at runtime (Batch A
-# test run caught this after the 10.4 bump).
-jsonwebtoken = { version = "10.4", features = ["rust_crypto"] }
+# A crypto provider feature is REQUIRED in 10.x: without one
+# every JWT encode/decode panics at runtime (Batch A test run
+# caught this after the 10.4 bump). aws_lc_rs, not rust_crypto:
+# rust_crypto pulls p256/p384/ed25519-dalek for ES/EdDSA algos
+# Nook never uses (HS256 only), and their crypto-bigint /
+# curve25519-dalek transitives carry RUSTSEC-2026-0387 /
+# RUSTSEC-2026-0620, which failed CI cargo audit 2026-12-25.
+jsonwebtoken = { version = "10.4", features = ["aws_lc_rs"] }
 argon2 = "0.5"
 password-hash = "0.5"
 tower-http = { version = "0.5", features = ["cors"] }
