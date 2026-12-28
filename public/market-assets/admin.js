@@ -1802,7 +1802,7 @@ function buyersView(container, params) {
       <tbody>${items.map((u) => `
         <tr class="adm-row-link ${selected.has(u.id) ? "is-selected" : ""}" data-buyer="${esc(u.id)}">
           <td class="adm-buyers-check"><input type="checkbox" data-select="${esc(u.id)}" ${selected.has(u.id) ? "checked" : ""}
-            aria-label="${L(`Select ${u.name || u.email}`, `${u.name || u.email} বেছে নিন`)}"></td>
+            aria-label="${esc(L(`Select ${u.name || u.email}`, `${u.name || u.email} বেছে নিন`))}"></td>
           ${cols.map((c) => `<td class="${c.num ? "adm-num" : ""}">${buyerCell(u, c.key)}</td>`).join("")}
           <td><button type="button" class="adm-btn adm-btn-secondary adm-btn-sm" data-open="${esc(u.id)}">${L("History", "ইতিহাস")}</button></td>
         </tr>
