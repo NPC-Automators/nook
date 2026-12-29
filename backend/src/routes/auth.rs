@@ -4132,6 +4132,41 @@ where
     ensure_otp_schema(state, kind).await?;
     let table = otp_table(kind);
     let now = chrono::Utc::now().timestamp();
+    // Seller attack-test 2026-12-29: Argon2 hash ran BEFORE the
+    // cooldown/cap checks, so looping otp/request burned the shared
+    // Argon2 semaphore and starved login platform-wide even though
+    // every request 429'd. Cheap pre-check first; the tx below
+    // re-checks authoritatively.
+    {
+        let failures: i64 = sqlx::query_scalar(&format!(
+            "SELECT COALESCE(SUM(failed_attempts),0) FROM {table} WHERE user_id=? AND created_at>?"
+        ))
+        .bind(&user.id)
+        .bind(now - OTP_CUMULATIVE_WINDOW_SECS)
+        .fetch_one(&state.pool)
+        .await?;
+        if failures >= OTP_CUMULATIVE_MAX_FAILURES {
+            return Err(ApiError::TooManyRequests(
+                "otp locked after too many failed attempts".into(),
+                OTP_CUMULATIVE_WINDOW_SECS as u64,
+            ));
+        }
+        let last: Option<i64> = sqlx::query_scalar(&format!(
+            "SELECT MAX(created_at) FROM {table} WHERE user_id=?"
+        ))
+        .bind(&user.id)
+        .fetch_one(&state.pool)
+        .await?;
+        if let Some(last) = last {
+            let wait = OTP_RESEND_COOLDOWN_SECS - (now - last);
+            if wait > 0 {
+                return Err(ApiError::TooManyRequests(
+                    "otp resend cooldown".into(),
+                    wait as u64,
+                ));
+            }
+        }
+    }
     let code = generate_otp_code();
     let hash = hash_password_async(code.clone()).await?;
     let id = Uuid::new_v4().to_string();

@@ -3872,6 +3872,21 @@ async fn create_product_qa(
     }
     let product = product_row_or_404(&state.pool, &product_id).await?;
     let product_id = product.id.clone(); // canonical case (Loop 39 B3)
+                                         // Seller attack-test 2026-12-29: Q&A had no own-product check
+                                         // and no contact-leakage detection (chat blocks phone/WhatsApp,
+                                         // Q&A was a public billboard for it).
+    if let Ok(Some(owner)) = store_owner_id(&state.pool, &product.store_id).await {
+        if owner == auth.user_id {
+            return Err(ApiError::Forbidden(
+                "you cannot ask a question on your own product".into(),
+            ));
+        }
+    }
+    if crate::chat_detect::analyze(&question, &[]).score >= 60 {
+        return Err(ApiError::BadRequest(
+            "questions cannot contain phone numbers or contact links".into(),
+        ));
+    }
     let id = Uuid::new_v4().to_string();
     sqlx::query(
         "INSERT INTO product_qa (id, product_id, user_id, question, answer) \

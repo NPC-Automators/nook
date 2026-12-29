@@ -1675,7 +1675,8 @@ async fn checkout(
             let item_id = Uuid::new_v4().to_string();
             sqlx::query(
                 "INSERT INTO order_items (id, order_id, product_id, name, variant_name,
-                     variant_id, unit_price, qty, line_total) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     variant_id, unit_price, qty, line_total, category_snapshot)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&item_id)
             .bind(&order_id)
@@ -1686,6 +1687,7 @@ async fn checkout(
             .bind(line.unit_price())
             .bind(line.qty)
             .bind(line.line_total())
+            .bind(&line.category)
             .execute(&mut *tx)
             .await?;
             items.push(OrderItem {
