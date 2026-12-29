@@ -656,14 +656,28 @@ pub(crate) async fn send_email_verification(
         Ok(None) => return false, // cooldown: a fresh email is already out
         Err(_) => return false,
     };
-    let text = if purpose == "claim" {
-        format!(
-            "Someone tried to create a Nook account with this email, but an              unverified account already uses it.\n\n             If this email is yours, confirm with this token: {token}\n\n             Enter the password you registered with to verify and keep              your account and store. Entering a different password claims              the account instead: it removes any Facebook sign-in, store              and password set before verification. The token              expires in 24 hours and can be used once. If you did not do              this, ignore this email.\n"
-        )
+    let content = if purpose == "claim" {
+        crate::admin_otp::MailContent {
+            heading: "Confirm this email is yours",
+            paragraphs: &[
+                "Someone tried to create a Nook account with this email, but an unverified account already uses it.",
+                "Enter the password you registered with to verify and keep your account and store. Entering a different password claims the account instead: it removes any Facebook sign-in, store and password set before verification.",
+            ],
+            code: Some(("Verification token", &token)),
+            expiry: Some("This token expires in 24 hours and can be used once."),
+            ignore_line: Some("Didn't do this? Ignore this email."),
+        }
     } else {
-        format!(
-            "Verify your email for your Nook account with this token: {token}\n\n             It expires in 24 hours and can be used once. Confirm with              the password you registered with to verify and keep your              account and store; entering a different password claims the              account and removes any sign-in and store set before              verification. Seller, affiliate and money-benefit              features need a verified email. If you did not create a              Nook account, ignore this email.\n"
-        )
+        crate::admin_otp::MailContent {
+            heading: "Verify your email",
+            paragraphs: &[
+                "Confirm this email for your Nook account with the token below. Seller, affiliate and money-benefit features need a verified email.",
+                "Enter the password you registered with to verify and keep your account and store. Entering a different password claims the account and removes any sign-in and store set before verification.",
+            ],
+            code: Some(("Verification token", &token)),
+            expiry: Some("This token expires in 24 hours and can be used once."),
+            ignore_line: Some("Didn't create a Nook account? Ignore this email."),
+        }
     };
     // Batch A mail budget (non-admin: stops at 80/day total).
     if reserve_mail_budget(pool, "verify", Some(email))
@@ -673,7 +687,7 @@ pub(crate) async fn send_email_verification(
         eprintln!("email_verification send skipped category=mail_budget");
         return false;
     }
-    match crate::admin_otp::send_email(email, "Verify your Nook email", &text).await {
+    match crate::admin_otp::send_templated_email(email, "Verify your Nook email", &content).await {
         Ok(()) => true,
         Err(category) => {
             eprintln!("email_verification send failed category={category}");
@@ -1510,8 +1524,8 @@ pub async fn request_password_reset(
     ip: Option<ConnectInfo<SocketAddr>>,
     Json(req): Json<PasswordResetRequest>,
 ) -> Result<Json<ApiResponse<PasswordResetResponse>>> {
-    request_password_reset_core(&state, ip, req, |to, text| async move {
-        crate::admin_otp::send_email(&to, "Nook password reset", &text).await
+    request_password_reset_core(&state, ip, req, |to, text, html| async move {
+        crate::admin_otp::send_email_html(&to, "Nook password reset", &text, &html).await
     })
     .await
 }
@@ -1524,7 +1538,7 @@ async fn request_password_reset_core<F, Fut>(
     send: F,
 ) -> Result<Json<ApiResponse<PasswordResetResponse>>>
 where
-    F: FnOnce(String, String) -> Fut + Send + 'static,
+    F: FnOnce(String, String, String) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
 {
     let ip_str = ip.as_ref().map(|c| c.0.ip().to_string());
@@ -1603,14 +1617,21 @@ where
     // the account exists / the mailer accepted it — neither the
     // body nor mailer latency may reveal account existence.
     if may_send {
-        let text = format!(
-            "Someone requested a password reset for your Nook account.\n\n\
-             Your reset token is: {token}\n\n\
-             It expires in 1 hour and can be used once. If you did not \
-             request this, ignore this email — your password is unchanged.\n"
-        );
+        let content = crate::admin_otp::MailContent {
+            heading: "Reset your password",
+            paragraphs: &[
+                "Someone requested a password reset for your Nook account. Use the token below to set a new password.",
+            ],
+            code: Some(("Reset token", &token)),
+            expiry: Some("This token expires in 1 hour and can be used once."),
+            ignore_line: Some(
+                "Didn't request this? Ignore this email — your password is unchanged.",
+            ),
+        };
+        let text = crate::admin_otp::render_mail_text(&content);
+        let html = crate::admin_otp::render_mail_html(&content);
         tokio::spawn(async move {
-            if let Err(category) = send(email, text).await {
+            if let Err(category) = send(email, text, html).await {
                 eprintln!("password_reset send failed category={category}");
             }
         });
@@ -3955,6 +3976,9 @@ async fn admin_otp_verify_core(
     // Single-use: this pending token can never verify or resend again.
     let claims = verify_admin_otp_pending(state, pending_token, now)?;
     spend_otp_pending(&claims.jti, claims.exp as i64, now);
+    // P1-5 (2026-12-29): audit every admin OTP verification;
+    // the down-alert hook watches this marker and tells Mahin.
+    eprintln!("admin_otp_verified user_id={}", user.id);
     let token = encode_token_scoped(
         &user.id,
         &user.email,
@@ -4122,11 +4146,13 @@ async fn issue_email_otp_core<F, Fut>(
     hourly_cap: i64,
     daily_cap: i64,
     subject: &str,
-    body_template: &str, // contains {code}
+    heading: &str,
+    intro: &str,
+    ignore_line: &str,
     send: F,
 ) -> Result<()>
 where
-    F: FnOnce(String, String, String) -> Fut + Send + 'static,
+    F: FnOnce(String, String, String, String) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
 {
     ensure_otp_schema(state, kind).await?;
@@ -4242,8 +4268,16 @@ where
             .await;
         return Err(e);
     }
-    let text = body_template.replace("{code}", &code);
-    if send(user.email.clone(), subject.to_string(), text)
+    let content = crate::admin_otp::MailContent {
+        heading,
+        paragraphs: &[intro],
+        code: Some(("Login code", &code)),
+        expiry: Some("This code expires in 5 minutes and can be used once."),
+        ignore_line: Some(ignore_line),
+    };
+    let text = crate::admin_otp::render_mail_text(&content);
+    let html = crate::admin_otp::render_mail_html(&content);
+    if send(user.email.clone(), subject.to_string(), text, html)
         .await
         .is_err()
     {
@@ -4365,7 +4399,7 @@ async fn seller_otp_request_core<F, Fut>(
     send: F,
 ) -> Result<Json<ApiResponse<AdminOtpResendResponse>>>
 where
-    F: FnOnce(String, String, String) -> Fut + Send + 'static,
+    F: FnOnce(String, String, String, String) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
 {
     let user = seller_otp_user(state, auth).await?;
@@ -4377,7 +4411,9 @@ where
         SELLER_OTP_MAX_ISSUES_PER_HOUR,
         SELLER_OTP_MAX_ISSUES_PER_DAY,
         "Nook Seller Center code",
-        "Your Nook Seller Center code is {code}.\n\nIt expires in 5 minutes. If you did not try to open Seller Center, ignore this email and change your password.\n",
+        "Your Seller Center code",
+        "Use this code to open your Nook Seller Center. Never share it with anyone.",
+        "Didn't try to open Seller Center? Ignore this email and change your password.",
         send,
     )
     .await?;
@@ -4394,8 +4430,8 @@ pub async fn seller_otp_request(
     if admin_otp_config().is_none() {
         return Err(ApiError::Internal("otp not configured".into()));
     }
-    seller_otp_request_core(&auth, &state, |to, subject, text| async move {
-        crate::admin_otp::send_email(&to, &subject, &text).await
+    seller_otp_request_core(&auth, &state, |to, subject, text, html| async move {
+        crate::admin_otp::send_email_html(&to, &subject, &text, &html).await
     })
     .await
 }
@@ -4412,8 +4448,8 @@ pub async fn account_otp_request(
     if admin_otp_config().is_none() {
         return Err(ApiError::Internal("otp not configured".into()));
     }
-    account_otp_request_core(&auth, &state, |to, subject, text| async move {
-        crate::admin_otp::send_email(&to, &subject, &text).await
+    account_otp_request_core(&auth, &state, |to, subject, text, html| async move {
+        crate::admin_otp::send_email_html(&to, &subject, &text, &html).await
     })
     .await
 }
@@ -4424,7 +4460,7 @@ async fn account_otp_request_core<F, Fut>(
     send: F,
 ) -> Result<Json<ApiResponse<AdminOtpResendResponse>>>
 where
-    F: FnOnce(String, String, String) -> Fut + Send + 'static,
+    F: FnOnce(String, String, String, String) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = std::result::Result<(), &'static str>> + Send + 'static,
 {
     let user = fetch_user_by_id(&state.pool, &auth.user_id).await?;
@@ -4436,7 +4472,9 @@ where
         ACCOUNT_OTP_MAX_ISSUES_PER_HOUR,
         ACCOUNT_OTP_MAX_ISSUES_PER_DAY,
         "Nook account confirmation code",
-        "Your Nook account confirmation code is {code}.\n\nIt expires in 5 minutes. It confirms a password or account-deletion change. If you did not request this, ignore this email and sign out everywhere.\n",
+        "Confirm it's you",
+        "Use this code to confirm a password or account-deletion change on your Nook account. Never share it with anyone.",
+        "Didn't request this? Ignore this email and sign out everywhere.",
         send,
     )
     .await?;
@@ -7480,7 +7518,7 @@ mod tests {
             PasswordResetRequest {
                 email: "mailreset@nook.test".into(),
             },
-            move |to, text| {
+            move |to, text, _html| {
                 let cap = cap.clone();
                 async move {
                     cap.lock().unwrap().push((to, text));
@@ -7504,7 +7542,7 @@ mod tests {
         assert_eq!(sent[0].0, "mailreset@nook.test");
         let token = sent[0]
             .1
-            .split("reset token is: ")
+            .split("Reset token: ")
             .nth(1)
             .unwrap()
             .split_whitespace()
@@ -7531,7 +7569,7 @@ mod tests {
             PasswordResetRequest {
                 email: "nobody-reset@nook.test".into(),
             },
-            |_, _| async { panic!("must not send for unknown email") },
+            |_, _, _| async { panic!("must not send for unknown email") },
         )
         .await
         .unwrap();
@@ -7544,7 +7582,7 @@ mod tests {
             PasswordResetRequest {
                 email: "mailreset@nook.test".into(),
             },
-            |_, _| async { Err("mail_send_failed") },
+            |_, _, _| async { Err("mail_send_failed") },
         )
         .await
         .unwrap();
@@ -8757,7 +8795,7 @@ mod tests {
                 PasswordResetRequest {
                     email: "batcha-reset@nook.test".into(),
                 },
-                move |_to, text| {
+                move |_to, text, _html| {
                     let s = sent2.clone();
                     async move {
                         s.lock().unwrap().push(text);
@@ -8784,7 +8822,7 @@ mod tests {
         let texts = sent.lock().unwrap().clone();
         assert_eq!(texts.len(), 2, "both reset emails captured");
         let extract = |t: &str| {
-            t.split("reset token is: ")
+            t.split("Reset token: ")
                 .nth(1)
                 .unwrap()
                 .split_whitespace()
@@ -8844,7 +8882,7 @@ mod tests {
         for _ in 0..20 {
             let (st, au, sent2) = (state.clone(), auth.clone(), sent.clone());
             handles.push(tokio::spawn(async move {
-                seller_otp_request_core(&au, &st, move |_to, _subj, _text| {
+                seller_otp_request_core(&au, &st, move |_to, _subj, _text, _html| {
                     let s = sent2.clone();
                     async move {
                         s.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -8885,7 +8923,7 @@ mod tests {
                 .bind(format!("h{i}")).bind(&created.user.id).bind("x").bind(now+300).bind(now-120).bind(now-120)
                 .execute(&state.pool).await.unwrap();
         }
-        let err = seller_otp_request_core(&auth, &state, |_t, _s, _x| async { Ok(()) })
+        let err = seller_otp_request_core(&auth, &state, |_t, _s, _x, _h| async { Ok(()) })
             .await
             .unwrap_err();
         assert!(
@@ -8903,7 +8941,7 @@ mod tests {
                 .bind(format!("d{i}")).bind(&created.user.id).bind("x").bind(now+300).bind(now-7200).bind(now-7200)
                 .execute(&state.pool).await.unwrap();
         }
-        let err = seller_otp_request_core(&auth, &state, |_t, _s, _x| async { Ok(()) })
+        let err = seller_otp_request_core(&auth, &state, |_t, _s, _x, _h| async { Ok(()) })
             .await
             .unwrap_err();
         assert!(
@@ -9080,7 +9118,7 @@ mod tests {
         // Capture a real account OTP via the request core.
         let sent = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
         let sent2 = sent.clone();
-        account_otp_request_core(&auth, &state, move |_to, _subj, text| {
+        account_otp_request_core(&auth, &state, move |_to, _subj, text, _html| {
             let s = sent2.clone();
             async move {
                 s.lock().unwrap().push(text);
@@ -9091,13 +9129,12 @@ mod tests {
         .unwrap();
         let text = sent.lock().unwrap()[0].clone();
         let code = text
-            .split("code is ")
+            .split("Login code: ")
             .nth(1)
             .unwrap()
-            .split('.')
+            .split_whitespace()
             .next()
             .unwrap()
-            .trim()
             .to_string();
         // Wrong code refused, right code sets the password.
         let wrong = if code == "000000" { "111111" } else { "000000" };
@@ -9139,7 +9176,7 @@ mod tests {
             PasswordResetRequest {
                 email: "batcha-confirm@nook.test".into(),
             },
-            move |_to, text| {
+            move |_to, text, _html| {
                 let s = sent2.clone();
                 async move {
                     s.lock().unwrap().push(text);
@@ -9157,7 +9194,7 @@ mod tests {
         }
         let text = sent.lock().unwrap()[0].clone();
         let token = text
-            .split("reset token is: ")
+            .split("Reset token: ")
             .nth(1)
             .unwrap()
             .split_whitespace()

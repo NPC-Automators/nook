@@ -66,7 +66,14 @@ document.addEventListener("click", (event) => {
         window.addEventListener("DOMContentLoaded", () => {
           const toast = document.getElementById("toast") ?? document.getElementById("suite-toast");
           if (!toast) return;
-          toast.textContent = local("Social login failed. Please try again.") + (savedError && savedError !== "1" ? ` (${savedError})` : "");
+          const plain = {
+            token_exchange_failed: "Google/Facebook sign-in failed: our server could not reach the provider. The admin has been notified — please try again in a few minutes.",
+            profile_fetch_failed: "Social sign-in failed: we could not read your profile. Please try again.",
+            access_denied: "Social sign-in was cancelled. Try again and allow access to continue.",
+            email_already_registered: "This email already has a Nook account. Sign in with your password, or verify the email first.",
+            account_suspended: "This account is suspended. Contact Nook Support.",
+          }[savedError];
+          toast.textContent = local(plain || "Social login failed. Please try again.");
           toast.classList.add("visible");
           setTimeout(() => toast.classList.remove("visible"), 3200);
         });

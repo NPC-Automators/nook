@@ -136,6 +136,132 @@ impl AdminOtpConfig {
     }
 }
 
+/// Dynamic transactional-mail template (Mahin order 2026-12-29:
+/// plain-text code mail "looks idiotic"). One Nook orange-white
+/// design for every mail type — admin/seller/account OTP, email
+/// verification, password reset — driven by variables, never
+/// one-off HTML per sender. Table-based + inline CSS for Gmail;
+/// logo is styled text "nook." (no external images to break);
+/// plain-text alternative always sent alongside.
+pub struct MailContent<'a> {
+    pub heading: &'a str,
+    /// Intro paragraphs (plain text, escaped on render).
+    pub paragraphs: &'a [&'a str],
+    /// Big code/token block: (label, value).
+    pub code: Option<(&'a str, &'a str)>,
+    /// e.g. "This code expires in 5 minutes."
+    pub expiry: Option<&'a str>,
+    /// "Didn't request this?" line.
+    pub ignore_line: Option<&'a str>,
+}
+
+fn esc_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+pub fn render_mail_html(c: &MailContent) -> String {
+    let paras: String = c
+        .paragraphs
+        .iter()
+        .map(|p| {
+            format!(
+                "<p style=\"margin:0 0 14px;font-size:15px;line-height:1.65;color:#3D3D47\">{}</p>",
+                esc_html(p)
+            )
+        })
+        .collect();
+    let code_block = match c.code {
+        Some((label, value)) => format!(
+            "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:6px 0 18px\">\
+             <tr><td align=\"center\" style=\"background:#FFF4EC;border:1px dashed #F5B98F;border-radius:14px;padding:20px 16px\">\
+             <div style=\"font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#C2410C;margin-bottom:8px\">{}</div>\
+             <div style=\"font-size:34px;font-weight:800;letter-spacing:8px;color:#19191F;font-family:'Courier New',Courier,monospace\">{}</div>\
+             </td></tr></table>",
+            esc_html(label),
+            esc_html(value)
+        ),
+        None => String::new(),
+    };
+    let expiry = match c.expiry {
+        Some(e) => format!(
+            "<p style=\"margin:0 0 14px;font-size:14px;line-height:1.6;color:#5B5B66\">⏱ {}</p>",
+            esc_html(e)
+        ),
+        None => String::new(),
+    };
+    let ignore = match c.ignore_line {
+        Some(i) => format!(
+            "<p style=\"margin:0;font-size:13px;line-height:1.6;color:#8A8A94\">{}</p>",
+            esc_html(i)
+        ),
+        None => String::new(),
+    };
+    format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>\
+         <body style=\"margin:0;padding:0;background:#FBF6F1;font-family:Arial,Helvetica,sans-serif\">\
+         <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#FBF6F1\">\
+         <tr><td align=\"center\" style=\"padding:36px 16px\">\
+         <table role=\"presentation\" width=\"560\" cellpadding=\"0\" cellspacing=\"0\" align=\"center\" style=\"max-width:560px;width:100%;margin:0 auto\">\
+         <tr><td style=\"padding:0 4px 18px\">\
+         <span style=\"font-size:30px;font-weight:800;letter-spacing:-1px;color:#19191F\">nook<span style=\"color:#F45116\">.</span></span>\
+         <span style=\"font-size:13px;color:#8A8A94;margin-left:10px\">Bangladesh's marketplace</span>\
+         </td></tr>\
+         <tr><td style=\"background:#FFFFFF;border:1px solid #EDE3DA;border-radius:18px;padding:32px 30px\">\
+         <h1 style=\"margin:0 0 14px;font-size:21px;line-height:1.35;color:#19191F\">{}</h1>\
+         {paras}{code_block}{expiry}\
+         <hr style=\"border:none;border-top:1px solid #EDE3DA;margin:20px 0 16px\">\
+         {ignore}\
+         </td></tr>\
+         <tr><td align=\"center\" style=\"padding:20px 8px 0;font-size:12px;line-height:1.7;color:#8A8A94\">\
+         <strong style=\"color:#5B5B66\">Nook Market</strong> · \
+         <a href=\"https://nook.npcautomators.com\" style=\"color:#F45116;text-decoration:none\">nook.npcautomators.com</a><br>\
+         এই ইমেইলটি Nook থেকে স্বয়ংক্রিয়ভাবে পাঠানো হয়েছে — উত্তর দেওয়ার প্রয়োজন নেই।\
+         </td></tr>\
+         </table></td></tr></table></body></html>",
+        esc_html(c.heading)
+    )
+}
+
+pub fn render_mail_text(c: &MailContent) -> String {
+    let mut out = format!("{}\n\n", c.heading);
+    for p in c.paragraphs {
+        out.push_str(p);
+        out.push_str("\n\n");
+    }
+    if let Some((label, value)) = c.code {
+        out.push_str(&format!("{label}: {value}\n\n"));
+    }
+    if let Some(e) = c.expiry {
+        out.push_str(e);
+        out.push_str("\n\n");
+    }
+    if let Some(i) = c.ignore_line {
+        out.push_str(i);
+        out.push('\n');
+    }
+    out.push_str("\n— Nook Market · https://nook.npcautomators.com\n");
+    out
+}
+
+/// Send a templated mail (HTML + plain-text alternative).
+pub async fn send_templated_email(
+    recipient: &str,
+    subject: &str,
+    content: &MailContent<'_>,
+) -> Result<(), &'static str> {
+    send_email_html(
+        recipient,
+        subject,
+        &render_mail_text(content),
+        &render_mail_html(content),
+    )
+    .await
+}
+
 fn otp_email_text(code: &str) -> String {
     format!(
         "Your Nook admin login code is {code}.\n\n\
@@ -147,13 +273,32 @@ fn otp_email_text(code: &str) -> String {
 /// Resend `POST /emails` body. `recipient` is always the
 /// logging-in admin's own verified email (enforced by the
 /// caller), never request input.
+fn admin_otp_content(code: &str) -> MailContent<'_> {
+    MailContent {
+        heading: "Your admin login code",
+        paragraphs: &[
+            "Use this code to finish signing in to the Nook Admin Dashboard. \
+             Never share it with anyone — Nook will never ask for it.",
+        ],
+        code: Some(("Login code", code)),
+        expiry: Some("This code expires in 5 minutes and can be used once."),
+        ignore_line: Some(
+            "Didn't try to sign in? Ignore this email — and if this keeps \
+             happening, change your Google password.",
+        ),
+    }
+}
+
 fn resend_payload(from: &str, recipient: &str, code: &str) -> serde_json::Value {
-    resend_payload_text(
+    let content = admin_otp_content(code);
+    let mut payload = resend_payload_text(
         from,
         recipient,
         "Nook admin login code",
         &otp_email_text(code),
-    )
+    );
+    payload["html"] = serde_json::Value::String(render_mail_html(&content));
+    payload
 }
 
 fn resend_payload_text(
@@ -307,6 +452,7 @@ impl OtpMailer for SmtpOtpMailer {
         if self.config.uses_resend_https() {
             return send_via_resend_https(&self.config, recipient, code).await;
         }
+        use lettre::message::{header::ContentType, MultiPart, SinglePart};
         use lettre::transport::smtp::authentication::Credentials;
         use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
@@ -319,7 +465,19 @@ impl OtpMailer for SmtpOtpMailer {
             )
             .to(recipient.parse().map_err(|_| "otp_mail_config")?)
             .subject("Nook admin login code")
-            .body(otp_email_text(code))
+            .multipart(
+                MultiPart::alternative()
+                    .singlepart(
+                        SinglePart::builder()
+                            .header(ContentType::TEXT_PLAIN)
+                            .body(otp_email_text(code)),
+                    )
+                    .singlepart(
+                        SinglePart::builder()
+                            .header(ContentType::TEXT_HTML)
+                            .body(render_mail_html(&admin_otp_content(code))),
+                    ),
+            )
             .map_err(|_| "otp_mail_config")?;
 
         let builder = if self.config.smtp_port == 465 {
@@ -429,6 +587,29 @@ mod tests {
         assert!(!admin_otp_config_from(getter(full()))
             .unwrap()
             .uses_resend_https());
+    }
+
+    #[test]
+    fn mail_template_renders_code_and_escapes() {
+        let html = render_mail_html(&admin_otp_content("123456"));
+        assert!(html.contains("123456"));
+        assert!(html.contains("nook<span"));
+        assert!(html.contains("expires in 5 minutes"));
+        assert!(html.contains("Didn't try to sign in?"));
+        let payload = resend_payload("nook@npcautomators.com", "a@example.com", "123456");
+        assert!(payload["html"].as_str().unwrap().contains("123456"));
+        assert!(payload["text"].as_str().unwrap().contains("123456"));
+        // User-controlled text is escaped, never raw HTML.
+        let evil = MailContent {
+            heading: "<script>alert(1)</script>",
+            paragraphs: &["<b>x</b>"],
+            code: None,
+            expiry: None,
+            ignore_line: None,
+        };
+        let html = render_mail_html(&evil);
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;"));
     }
 
     #[test]

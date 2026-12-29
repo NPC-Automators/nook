@@ -379,6 +379,99 @@ pub fn dev_mode() -> bool {
     env::var("NOOK_DEV").map(|v| v == "1").unwrap_or(false)
 }
 
+/// Production-hardening P0-2 (2026-12-29): startup config self-check.
+/// The admin Google login loop that day was a missing egress env that
+/// nothing reported until a human hit it. This validates presence
+/// (never values) of every env the live features depend on, so
+/// `/health` can report `config: ok|degraded` + failed check NAMES
+/// and startup logs one loud line per failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigHealth {
+    pub failed: Vec<&'static str>,
+    pub admin_allowlist_count: usize,
+}
+
+impl ConfigHealth {
+    pub fn ok(&self) -> bool {
+        self.failed.is_empty()
+    }
+}
+
+/// Env vars that must be present and non-empty for live features:
+/// Google/Facebook OAuth, SMTP/OTP mail, admin allowlist.
+const REQUIRED_ENV: &[&str] = &[
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "FACEBOOK_APP_ID",
+    "FACEBOOK_APP_SECRET",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USER",
+    "SMTP_PASS",
+    "SMTP_FROM",
+    "ADMIN_GOOGLE_EMAIL",
+];
+
+/// Egress CA bundle path on hosts whose only internet path is the
+/// egress proxy. When this file exists, the proxy env MUST be set or
+/// every outbound call (OAuth token exchange, SMTP) silently fails.
+pub const EGRESS_CA_PATH: &str = "/run/hatch/egress-tls/ca-bundle.pem";
+
+pub fn config_health_from(
+    get: impl Fn(&str) -> Option<String>,
+    egress_ca_exists: bool,
+    ssl_cert_readable: impl Fn(&str) -> bool,
+) -> ConfigHealth {
+    let non_empty = |k: &str| get(k).map(|v| !v.trim().is_empty()).unwrap_or(false);
+    let mut failed: Vec<&'static str> = REQUIRED_ENV
+        .iter()
+        .copied()
+        .filter(|k| !non_empty(k))
+        .collect();
+    // JWT: startup already hard-fails without it (unless NOOK_DEV),
+    // but report it here too so /health tells the whole story.
+    let jwt_ok = get("JWT_SECRET")
+        .map(|v| v.chars().count() >= JWT_MIN_SECRET_LEN)
+        .unwrap_or(false)
+        || get("NOOK_DEV").map(|v| v == "1").unwrap_or(false);
+    if !jwt_ok {
+        failed.push("JWT_SECRET");
+    }
+    if egress_ca_exists {
+        if !non_empty("https_proxy") && !non_empty("HTTPS_PROXY") {
+            failed.push("https_proxy");
+        }
+        match get("SSL_CERT_FILE") {
+            Some(p) if !p.trim().is_empty() && ssl_cert_readable(p.trim()) => {}
+            _ => failed.push("SSL_CERT_FILE"),
+        }
+    } else if let Some(p) = get("SSL_CERT_FILE") {
+        if !p.trim().is_empty() && !ssl_cert_readable(p.trim()) {
+            failed.push("SSL_CERT_FILE");
+        }
+    }
+    let admin_allowlist_count = get("ADMIN_GOOGLE_EMAIL")
+        .map(|v| {
+            v.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .count()
+        })
+        .unwrap_or(0);
+    ConfigHealth {
+        failed,
+        admin_allowlist_count,
+    }
+}
+
+pub fn config_health() -> ConfigHealth {
+    config_health_from(
+        |k| env::var(k).ok(),
+        std::path::Path::new(EGRESS_CA_PATH).exists(),
+        |p| std::fs::File::open(p).is_ok(),
+    )
+}
+
 /// CORS origins from `NOOK_ALLOWED_ORIGINS` (comma-separated); default is
 /// the local frontend only.
 pub fn cors_origins_from_env() -> Vec<String> {
@@ -454,6 +547,39 @@ pub fn validate_jwt_secret(secret: Option<&str>, dev: bool) -> Result<String, St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn config_health_flags_missing_egress_and_oauth() {
+        // 2026-12-29 regression: egress CA exists but proxy/CA env
+        // missing + no Google creds → degraded with those names.
+        let get = |k: &str| match k {
+            "JWT_SECRET" => Some("a".repeat(32)),
+            "ADMIN_GOOGLE_EMAIL" => Some("a@example.com, b@example.com".to_string()),
+            _ => None,
+        };
+        let h = config_health_from(get, true, |_| false);
+        assert!(!h.ok());
+        for name in [
+            "GOOGLE_CLIENT_ID",
+            "https_proxy",
+            "SSL_CERT_FILE",
+            "SMTP_HOST",
+        ] {
+            assert!(h.failed.contains(&name), "missing {name}: {:?}", h.failed);
+        }
+        assert_eq!(h.admin_allowlist_count, 2);
+        // Complete env on an egress host → ok.
+        let full = |k: &str| match k {
+            "JWT_SECRET" => Some("a".repeat(32)),
+            "ADMIN_GOOGLE_EMAIL" => Some("a@example.com".to_string()),
+            "https_proxy" => Some("http://proxy:3128".to_string()),
+            "SSL_CERT_FILE" => Some("/ca.pem".to_string()),
+            _ => Some("x".to_string()),
+        };
+        let h = config_health_from(full, true, |_| true);
+        assert!(h.ok(), "failed: {:?}", h.failed);
+        assert_eq!(h.admin_allowlist_count, 1);
+    }
 
     #[test]
     fn trusted_proxy_matches_only_configured_peers() {

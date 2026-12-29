@@ -4978,7 +4978,14 @@ async fn patch_contact_message(
     let (email_sent, email_note) = match &admin_reply {
         Some(reply) => {
             let subject = format!("Re: your Nook message ({topic})");
-            match crate::admin_otp::send_email(&contact_email, &subject, reply).await {
+            let content = crate::admin_otp::MailContent {
+                heading: "Reply from Nook Support",
+                paragraphs: &[reply.as_str()],
+                code: None,
+                expiry: None,
+                ignore_line: Some("You received this because you contacted Nook Support."),
+            };
+            match crate::admin_otp::send_templated_email(&contact_email, &subject, &content).await {
                 Ok(()) => (true, Value::Null),
                 Err(category) => (
                     false,

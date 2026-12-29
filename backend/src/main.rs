@@ -629,12 +629,30 @@ async fn db_ok(pool: &sqlx::SqlitePool) -> bool {
 /// answers 503 `{"status": "error", "db": "error"}` instead of
 /// reporting healthy.
 async fn health(State(state): State<AppState>) -> Response {
+    // P0-2 (2026-12-29): config posture rides along (names only, no
+    // values) so smoke tests/monitors catch a broken launch env —
+    // e.g. missing egress proxy — without a human hitting login.
+    // Still 200 when the DB answers: degraded config must alert,
+    // not trigger restart loops.
+    let cfg = nook_backend::config::config_health();
     if db_ok(&state.pool).await {
-        Json(json!({ "status": "ok" })).into_response()
+        Json(json!({
+            "status": "ok",
+            "config": if cfg.ok() { "ok" } else { "degraded" },
+            "config_failed": cfg.failed,
+            "admin_allowlist": cfg.admin_allowlist_count,
+        }))
+        .into_response()
     } else {
         (
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "status": "error", "db": "error" })),
+            Json(json!({
+                "status": "error",
+                "db": "error",
+                "config": if cfg.ok() { "ok" } else { "degraded" },
+                "config_failed": cfg.failed,
+                "admin_allowlist": cfg.admin_allowlist_count,
+            })),
         )
             .into_response()
     }
@@ -2105,6 +2123,24 @@ async fn main() -> anyhow::Result<()> {
     // Admin OTP posture, visible every startup: enforced only when
     // the SMTP_* sender set is configured (see admin_otp). Each
     // code goes to the logging-in admin's own verified email.
+    // P0-2 (2026-12-29): config self-check, loud at every startup.
+    // A missing egress/OAuth/SMTP env must be visible here and in
+    // /health, not discovered by a failed admin login.
+    let cfg_health = nook_backend::config::config_health();
+    if cfg_health.ok() {
+        tracing::info!(
+            "config self-check: OK (admin allowlist: {} entries)",
+            cfg_health.admin_allowlist_count
+        );
+    } else {
+        for name in &cfg_health.failed {
+            tracing::error!("config self-check: MISSING/INVALID env {name}");
+        }
+        tracing::error!(
+            "config self-check: DEGRADED — {} check(s) failed; OAuth/OTP may be broken",
+            cfg_health.failed.len()
+        );
+    }
     if nook_backend::admin_otp::admin_otp_enforced() {
         tracing::info!("admin login OTP: ENFORCED (code emailed to admin's own email)");
     } else {

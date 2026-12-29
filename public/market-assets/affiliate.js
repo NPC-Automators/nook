@@ -39,6 +39,7 @@ import { t, storeLanguage, updateLanguage, displayNumber, bnDigits } from "./aff
    before boot so the dashboard renders signed-in; errors surface in
    the auth card. */
 let socialAuthError = false;
+let socialAuthErrorCode = "";
 /* Fix-wave 2: a fragment token is unverified until /auth/me confirms
    it (like auth.js). boot() awaits this promise, so the dashboard
    never renders or calls the API with a planted/garbage token; ANY
@@ -75,7 +76,7 @@ document.addEventListener("click", (event) => {
   if (!tokenMatch && !errorMatch) return;
   try { history.replaceState(null, "", window.location.pathname + window.location.search); } catch {}
   if (!consumeOAuthFlow()) { socialAuthError = true; return; }
-  if (!tokenMatch) { socialAuthError = true; return; }
+  if (!tokenMatch) { socialAuthError = true; try { socialAuthErrorCode = decodeURIComponent(errorMatch[1]); } catch {} return; }
   let token = "";
   try { token = decodeURIComponent(tokenMatch[1]); } catch {}
   if (!token) { socialAuthError = true; return; }
@@ -522,7 +523,11 @@ function bindAuthGate() {
   };
   if (socialAuthError) {
     const err = document.getElementById("afa-si-error");
-    err.textContent = t("Social login failed. Please try again.", "সোশ্যাল লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।");
+    err.textContent = socialAuthErrorCode === "token_exchange_failed"
+      ? t("Social sign-in failed: our server could not reach the provider. The admin has been notified — please try again in a few minutes.", "সোশ্যাল সাইন-ইন ব্যর্থ: সার্ভার provider-এর সাথে যোগাযোগ করতে পারেনি। অ্যাডমিনকে জানানো হয়েছে — কয়েক মিনিট পর আবার চেষ্টা করুন।")
+      : socialAuthErrorCode === "account_suspended"
+        ? t("This account is suspended. Contact Nook Support.", "এই অ্যাকাউন্ট suspend করা আছে। Nook Support-এ যোগাযোগ করুন।")
+        : t("Social login failed. Please try again.", "সোশ্যাল লগইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।");
     err.hidden = false;
     socialAuthError = false;
   }

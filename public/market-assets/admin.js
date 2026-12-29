@@ -659,6 +659,26 @@ async function refreshBell() {
 }
 
 /* ---------------- auth gate ---------------- */
+/* P1-4 (2026-12-29): plain-language sign-in failure. The backend
+   redirects back with #auth_error=<code>; show WHY instead of
+   silently looping to the same gate (Mahin hit exactly that). */
+function authErrorBanner() {
+  const m = (window.location.hash || "").match(/[#&]auth_error=([^&]+)/);
+  if (!m) return "";
+  let code = "";
+  try { code = decodeURIComponent(m[1]); } catch { code = m[1]; }
+  const msgs = {
+    token_exchange_failed: L("Google sign-in failed: our server could not reach Google. The admin has been notified — please try again in a few minutes.", "Google সাইন-ইন ব্যর্থ: সার্ভার Google-এর সাথে যোগাযোগ করতে পারেনি। অ্যাডমিনকে জানানো হয়েছে — কয়েক মিনিট পর আবার চেষ্টা করুন।"),
+    profile_fetch_failed: L("Google sign-in failed: we could not read your Google profile. Please try again.", "Google সাইন-ইন ব্যর্থ: আপনার Google প্রোফাইল পড়া যায়নি। আবার চেষ্টা করুন।"),
+    otp_send_failed: L("Your login code email could not be sent. The admin has been notified — please try again in a few minutes.", "লগইন কোডের ইমেইল পাঠানো যায়নি। অ্যাডমিনকে জানানো হয়েছে — কয়েক মিনিট পর আবার চেষ্টা করুন।"),
+    otp_not_configured: L("Admin login codes are not set up on the server right now. The admin has been notified.", "সার্ভারে অ্যাডমিন লগইন কোড এখন সেট আপ নেই। অ্যাডমিনকে জানানো হয়েছে।"),
+    admin_login_requires_google: L("Admin sign-in needs a verified Google account. Facebook/password cannot open the Admin Dashboard.", "অ্যাডমিন সাইন-ইনে verified Google অ্যাকাউন্ট লাগবে। Facebook/পাসওয়ার্ড দিয়ে অ্যাডমিন ড্যাশবোর্ড খোলা যায় না।"),
+    access_denied: L("Google sign-in was cancelled. Try again and allow access to continue.", "Google সাইন-ইন বাতিল করা হয়েছে। আবার চেষ্টা করে access allow করুন।"),
+    account_suspended: L("This account is suspended. Contact Nook Support.", "এই অ্যাকাউন্ট suspend করা আছে। Nook Support-এ যোগাযোগ করুন।"),
+  };
+  const msg = msgs[code] || L("Sign-in failed. Please try again.", "সাইন-ইন ব্যর্থ হয়েছে। আবার চেষ্টা করুন।");
+  return `<div role="alert" style="background:#FDECEC;border:1px solid #F3C2C2;color:#7A1F1A;border-radius:10px;padding:12px 14px;margin:0 0 16px;font-size:14px;line-height:1.55;text-align:left">${msg}</div>`;
+}
 function gateHtml(kind) {
   const back = encodeURIComponent("/admin.html");
   if (kind === "denied") {
@@ -675,6 +695,7 @@ function gateHtml(kind) {
     <span class="adm-gate-mark">nook<span class="adm-dot">.</span></span>
     <span class="adm-gate-icon">${icon("shield", 27)}</span>
     <h1>${L("Admin sign-in required", "অ্যাডমিন সাইন-ইন প্রয়োজন")}</h1>
+    ${authErrorBanner()}
     <p>${L("Sign in with the admin Gmail account to open the Nook Admin Dashboard.", "Nook অ্যাডমিন ড্যাশবোর্ড খুলতে অ্যাডমিন Gmail অ্যাকাউন্ট দিয়ে সাইন ইন করুন।")}</p>
     <a class="adm-btn adm-btn-primary adm-btn-block" href="/api/v1/auth/google?next=admin">${L("Continue with Google", "Google দিয়ে চালিয়ে যান")}${icon("arrow", 16)}</a>
     <a class="adm-btn adm-btn-ghost" href="/commerce.html?view=account&next=${back}">${L("Sign in", "সাইন ইন")}</a>
@@ -1877,7 +1898,7 @@ registry.set("users/sellers", listView({
       [L("Suspension reason", "স্থগিতের কারণ"), pick(d, ["suspension_reason"]) ? esc(d.suspension_reason) : undefined],
     ])}
     <div class="adm-actions-row">
-      <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/users/kyc">${L("Review KYC", "KYC রিভিউ")}</a>
+      <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/users/kyc?status=${encodeURIComponent(["pending", "under_review", "approved", "rejected"].includes(pick(d, ["kyc_status"], d.kyc?.status)) ? pick(d, ["kyc_status"], d.kyc?.status) : "pending")}&store=${encodeURIComponent(d.id || s.id || "")}">${L("Review KYC", "KYC রিভিউ")}</a>
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/orders/seller-wise?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Seller orders", "বিক্রেতার অর্ডার")}</a>
       <a class="adm-btn adm-btn-secondary adm-btn-sm" href="#/products/all?q=${encodeURIComponent(pick(d, ["name", "store_name"], ""))}">${L("Products", "পণ্য")}</a>
     </div>${adminMessagePanel("stores", { ...s, ...d })}${suspensionPanel("stores", { ...s, ...d })}`);
@@ -1943,6 +1964,10 @@ async function viewKycDocument(docId, btn) {
 registry.set("users/kyc", async (container, params) => {
   let page = Math.max(1, Number(params.get("page")) || 1);
   let status = params.get("status") || "pending";
+  // Deep-link (2026-12-29): Review KYC from a store lands on that
+  // store's status tab with its review panel open — never on the
+  // Pending tab showing some other store.
+  let focusStore = params.get("store") || "";
   const perPage = 20;
   const paint = async () => {
     container.innerHTML = `<div class="adm-page">${pageHeader({
@@ -1980,7 +2005,7 @@ registry.set("users/kyc", async (container, params) => {
       <thead><tr><th>${L("Store", "স্টোর")}</th><th>${L("Owner email", "মালিকের ইমেইল")}</th>
       <th class="adm-num">${L("Documents", "নথি")}</th><th>${L("Status", "অবস্থা")}</th>
       <th>${L("Submitted", "জমা দেওয়া হয়েছে")}</th><th></th></tr></thead>
-      <tbody>${items.map((r, i) => `<tr>
+      <tbody>${items.map((r, i) => `<tr${focusStore && r.store_id === focusStore ? ' style="background:#FFF4EC;outline:2px solid #F45116;outline-offset:-2px"' : ""}>
         <td>${personCell(r.store_name, r.store_slug)}</td>
         <td>${esc(r.owner_email || "—")}</td>
         <td class="adm-num">${fmtNum((r.documents || []).length)}</td>
@@ -1991,6 +2016,13 @@ registry.set("users/kyc", async (container, params) => {
       ${pagination({ page, perPage, total, onPage: (p) => { page = p; paint(); } })}`;
     bodyEl.querySelectorAll("[data-kyc-open]").forEach((btn) => btn.addEventListener("click", () =>
       openKycDetail(items[Number(btn.dataset.kycOpen)], paint)));
+    if (focusStore) {
+      const target = items.find((r) => r.store_id === focusStore);
+      const storeId = focusStore;
+      focusStore = ""; // open once, not on every repaint
+      // In-page row, or fetch directly if it is on another page.
+      openKycDetail(target || { store_id: storeId }, paint);
+    }
   };
   await paint();
 });

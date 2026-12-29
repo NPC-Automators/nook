@@ -197,6 +197,12 @@ const departmentsBn = [
 export const departmentLabel = (english, index) => t(english, departmentsBn[index] ?? english);
 
 const labels = {
+  /* P1-4 (2026-12-29): plain-language social sign-in failures. */
+  "Google/Facebook sign-in failed: our server could not reach the provider. The admin has been notified — please try again in a few minutes.": "Google/Facebook সাইন-ইন ব্যর্থ: সার্ভার provider-এর সাথে যোগাযোগ করতে পারেনি। অ্যাডমিনকে জানানো হয়েছে — কয়েক মিনিট পর আবার চেষ্টা করুন।",
+  "Social sign-in failed: we could not read your profile. Please try again.": "সোশ্যাল সাইন-ইন ব্যর্থ: আপনার প্রোফাইল পড়া যায়নি। আবার চেষ্টা করুন।",
+  "Social sign-in was cancelled. Try again and allow access to continue.": "সোশ্যাল সাইন-ইন বাতিল করা হয়েছে। আবার চেষ্টা করে access allow করুন।",
+  "This email already has a Nook account. Sign in with your password, or verify the email first.": "এই ইমেইলে আগেই Nook অ্যাকাউন্ট আছে। পাসওয়ার্ড দিয়ে সাইন ইন করুন, অথবা আগে ইমেইল verify করুন।",
+  "This account is suspended. Contact Nook Support.": "এই অ্যাকাউন্ট suspend করা আছে। Nook Support-এ যোগাযোগ করুন।",
   /* Wave 2 Seller Center (orders/products): new shared labels. */
   "Select all": "সব নির্বাচন করুন",
   "Retry": "আবার চেষ্টা করুন",
