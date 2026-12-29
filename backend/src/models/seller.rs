@@ -1172,6 +1172,16 @@ pub fn validate_product(req: &CreateProductRequest) -> Result<(), ApiError> {
                  adult, counterfeit and illegal items cannot be published on Nook"
             )));
         }
+        // Seller attack-test 2026-12-29: chat blocks phone/WhatsApp/
+        // bKash-advance leakage, but listing text never passed the
+        // detector — a permanent public leakage billboard.
+        if crate::chat_detect::analyze(&haystack, &[]).score >= 60 {
+            return Err(ApiError::BadRequest(
+                "listing cannot contain phone numbers or contact links; \
+                 buyers must order through Nook"
+                    .into(),
+            ));
+        }
     }
     // 2026-11-29 audit: description/brand/images/attributes were
     // unbounded and image URLs were any string — a seller could store

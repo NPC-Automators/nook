@@ -335,10 +335,27 @@ impl FromRequestParts<AppState> for AuthUser {
                     && claims.scope.as_deref() == Some(crate::admin_otp::SELLER_OTP_VERIFIED_SCOPE)
                 {
                     let method = parts.method.as_str();
+                    // Seller attack-test 2026-12-29: a stolen 2h
+                    // seller token kept money/destructive powers
+                    // past the 15-min fresh window. Cover dispute
+                    // money decisions, KYC evidence swap, withdrawal
+                    // cancel, bulk price/stock rewrite and delivery
+                    // COD/handover actions too.
                     let sensitive = (method == "POST"
                         && path == "/api/v1/seller/finances/withdraw")
                         || (method == "PATCH" && path == "/api/v1/seller/store")
-                        || (method == "DELETE" && path.starts_with("/api/v1/seller/products/"));
+                        || (method == "DELETE" && path.starts_with("/api/v1/seller/products/"))
+                        || (method == "DELETE"
+                            && path.starts_with("/api/v1/seller/finances/withdrawals/"))
+                        || (method == "POST"
+                            && (path.starts_with("/api/v1/seller/disputes/")
+                                && (path.ends_with("/resolve")
+                                    || path.ends_with("/counter-offer"))))
+                        || (method == "POST"
+                            && (path == "/api/v1/seller/kyc/documents"
+                                || path == "/api/v1/seller/kyc/resubmit"
+                                || path == "/api/v1/seller/products/bulk-update"))
+                        || (method != "GET" && path.starts_with("/api/v1/seller/deliveries/"));
                     if sensitive
                         && Utc::now().timestamp() - claims.iat as i64
                             > crate::admin_otp::SELLER_SENSITIVE_FRESH_SECS

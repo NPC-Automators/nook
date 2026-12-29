@@ -813,6 +813,23 @@ fn validate_template_body(body: &ShippingTemplateBody) -> Result<()> {
             }
         }
     }
+    // Seller attack-test 2026-12-29: base_fee=0 / free_over=0 made
+    // shipping ৳0 while seller net excludes shipping entirely —
+    // platform/courier bore it, silently defeating free-shipping
+    // OFF. Floor the base fee at the platform Dhaka charge and
+    // require a real free_over threshold (null = no free shipping).
+    if let Some(v) = body.base_fee {
+        if v < 60 {
+            return Err(ApiError::BadRequest(
+                "base_fee must be at least 60 (platform delivery charge)".into(),
+            ));
+        }
+    }
+    if body.free_over == Some(0) {
+        return Err(ApiError::BadRequest(
+            "free_over must be a positive amount, or empty for no free shipping".into(),
+        ));
+    }
     for (value, label) in [
         (body.eta_days_min, "eta_days_min"),
         (body.eta_days_max, "eta_days_max"),
