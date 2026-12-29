@@ -4056,8 +4056,9 @@ export const joinedProductsLabel = (n) => t(`Joined (${n} products)`, `\u09af\u0
 
 export const itemsLabel = (n) => t(`${n} item${n === 1 ? "" : "s"}`, `${bnDigits(n)}টি পণ্য`);
 export const departmentsLabel = (n) => t(`${n} department${n === 1 ? "" : "s"}`, `${bnDigits(n)}টি বিভাগ`);
+const escHtmlLabel = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 export const availableForLabel = (stock, name) =>
-  t(`${stock} available for ${name}`, `${bnDigits(stock)}টি উপলব্ধ — ${label(name)} এর জন্য`);
+  t(`${stock} available for ${escHtmlLabel(name)}`, `${bnDigits(stock)}টি উপলব্ধ — ${escHtmlLabel(label(name))} এর জন্য`);
 export const followersLabel = (n) =>
   t(n === 1 ? "1 follower" : `${n} followers`, n === 1 ? "১ জন ফলোয়ার" : `${bnDigits(n)} জন ফলোয়ার`);
 /* Loop 17 S1: static-HTML footers (commerce.html / index.html) carry

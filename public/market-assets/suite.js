@@ -7499,7 +7499,7 @@ function accountPage() {
           const store = stores.find((s) => s.id === id)
             ?? read("seller-registered-stores", []).find((s) => s.id === id || s.slug === id);
           if (!store) return "";
-          return `<article class="surface supplier-card">${storeAvatarHTML(store)}<h2>${esc(displayStoreName(store.name))}</h2><p>${[store.focus ? local(store.focus) : "", store.city ? local(cityOnly(store.city)) : ""].filter(Boolean).join(" · ")}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
+          return `<article class="surface supplier-card">${storeAvatarHTML(store)}<h2>${esc(displayStoreName(store.name))}</h2><p>${[store.focus ? local(store.focus) : "", store.city ? local(cityOnly(store.city)) : ""].filter(Boolean).map((v) => esc(v)).join(" · ")}</p><p class="muted">${esc(storeRatingText(store))}</p>${actionLink("Visit storefront", url("store", { id: store.id }))} ${button("Unfollow", "follow-store", store.id)}</article>`;
         }).join("")}</div>`;
     })();
   else
