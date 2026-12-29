@@ -247,6 +247,10 @@ function repaintSeller(force = false) {
      must never repaint over typed input. Explicit navigation and
      the edit-detail load pass force=true. */
   if (!force && document.querySelector('form[data-form="seller-product"]')) return;
+  /* KYC upload in progress (step 6 / verification): a background repaint
+     replaces the file inputs and makes the just-picked file look deleted.
+     Never repaint while a KYC upload is running or a file is selected. */
+  if (!force && (Object.values(kycUploadState).some((v) => v?.state === "uploading") || [...document.querySelectorAll('input[type="file"][data-kyc-kind]')].some((i) => i.files?.length))) return;
   const params = new URLSearchParams(location.search);
   const view = params.get("view");
   try {
@@ -3315,7 +3319,7 @@ function storeProfilePage() {
   const listings12 = sellerListings().slice(0, 12);
   const kyc = cachedKyc();
   const preview = `<section class="surface pad seller-ops-card">${w3Head(t("Storefront preview", "স্টোরফ্রন্ট প্রিভিউ"), "", `<a class="quiet" href="${url("store", { id: store.id })}">${storeLabel("Preview storefront ↗")}</a>`)}
-  ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner seller-w3-banner" src="${extras.banner}" alt="${storeLabel("Store banner preview")}">` : `<div class="seller-banner seller-w3-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
+  ${extras.banner && extras.banner.startsWith("data:") ? `<img class="seller-banner seller-w3-banner" src="${esc(extras.banner)}" alt="${storeLabel("Store banner preview")}">` : `<div class="seller-banner seller-w3-banner seller-banner-${extras.banner || "black"}">${esc(store.name)}</div>`}
   <div class="seller-w3-store-id"><span class="nk-avatar nk-avatar-lg"><span class="seller-avatar seller-w3-store-avatar" ${extras.logo ? `style="background-image:url('${esc(extras.logo)}');background-size:cover;color:transparent"` : ""}>${esc(store.initial ?? storeInitials(store.name))}</span>${kycApproved() ? `<span class="nk-av-badge nk-av-verified" title="Verified seller"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg></span>` : ""}</span><div><strong>${esc(store.name)}</strong><small class="muted">${esc(store.slug ?? store.id)} · <span class="stars">${liveRating != null ? stars(liveRating) : ""}</span> ${rating} · ${followersLabel(followers)}</small></div></div>
   <p class="seller-w3-note"><span>${storeLabel("Verification")}: ${kyc ? `${badge(kycStatusChip(kyc).label, w3Tone(kycStatusChip(kyc).status))} ${esc(storeLabel(kycStatusChip(kyc).hint))}` : `<strong>${esc(modalLabel(kycLoadError ? "Status unavailable" : "Loading…"))}</strong>`}</span><a class="quiet" href="${route("verification")}">${storeLabel("Verification (KYC)")} <svg class="nk-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></p></section>`;
   /* One form, same field names — split into server-saved vs

@@ -108,7 +108,7 @@ document.addEventListener("click", (event) => {
 })();
 
 /* ---------------- helpers ---------------- */
-export const esc = (v) => String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const lang = () => (storeLanguage() === "bn" ? "bn" : "en");
 const L = (en, bn) => (lang() === "bn" ? bn : en);
 const fmtNum = (v) => new Intl.NumberFormat(lang() === "bn" ? "bn-BD" : "en-BD").format(Number(v) || 0);

@@ -2028,7 +2028,7 @@ function bannerHTML(store) {
   const extras = storeExtras();
   if (!extras.banner) return "";
   if (String(extras.banner).startsWith("data:image/"))
-    return `<div style="margin-bottom:14px;"><img src="${extras.banner}" alt="${esc(store.name)} banner" style="width:100%;border-radius:10px;display:block;"></div>`;
+    return `<div style="margin-bottom:14px;"><img src="${esc(extras.banner)}" alt="${esc(store.name)} banner" style="width:100%;border-radius:10px;display:block;"></div>`;
   const colors = { black: "#19191F", red: "#F45116", grey: "#66666F" };
   return `<div style="background:${colors[extras.banner] ?? "#19191F"};color:#fff;border-radius:10px;padding:28px 20px;margin-bottom:14px;font-size:22px;font-weight:800;">${esc(store.name)}</div>`;
 }
