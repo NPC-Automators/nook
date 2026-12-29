@@ -599,6 +599,43 @@ struct InventoryFilter {
 // Registration (public) + drafts (public, keyed by e-mail)
 // ---------------------------------------------------------------------------
 
+/// Seller attack-test 2026-12-29: store NAME had no uniqueness —
+/// anyone could register/rename to exactly "AZ Shop" with a
+/// lookalike slug. Normalized (lowercase, alphanumerics only)
+/// duplicate names are rejected; `exclude_owner` lets a seller
+/// keep/re-save their own name on rename.
+async fn check_store_name_available(
+    pool: &SqlitePool,
+    name: &str,
+    exclude_owner: Option<&str>,
+) -> Result<()> {
+    let norm = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(|c| c.to_lowercase())
+            .collect()
+    };
+    let wanted = norm(name);
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT name, owner_user_id FROM stores")
+            .fetch_all(pool)
+            .await?;
+    for (existing, owner) in rows {
+        if exclude_owner.is_some() && owner.as_deref() == exclude_owner {
+            continue;
+        }
+        if norm(&existing) == wanted {
+            return Err(ApiError::Conflict(
+                "a store with this name already exists; choose a distinct store name".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 async fn register(
     State(state): State<AppState>,
     ip: Option<ConnectInfo<SocketAddr>>,
@@ -727,6 +764,7 @@ async fn register(
             "an account with those details already exists".into(),
         ));
     }
+    check_store_name_available(&state.pool, req.store.name.trim(), None).await?;
     let user_id = upgrade_user_id
         .clone()
         .unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -934,22 +972,30 @@ const DRAFT_TTL_SQL: &str = "datetime('now', '-30 days')";
 /// a password. Deny-list (case-insensitive): `password` (any key
 /// containing it), `pass`, `pwd`, `account_password`.
 fn scrub_draft_data(data: &serde_json::Value) -> serde_json::Value {
-    let serde_json::Value::Object(map) = data else {
-        return data.clone();
-    };
-    let mut out = serde_json::Map::new();
-    for (k, v) in map {
-        let lower = k.to_lowercase();
-        if lower.contains("password")
-            || lower == "pass"
-            || lower == "pwd"
-            || lower == "account_password"
-        {
-            continue;
+    // Seller attack-test 2026-12-29: recursive — nested objects/arrays
+    // ({"account":{"password":…}}, {"steps":[{"otp":…}]}) previously
+    // persisted verbatim for the draft TTL.
+    match data {
+        serde_json::Value::Object(map) => {
+            let mut out = serde_json::Map::new();
+            for (k, v) in map {
+                let lower = k.to_lowercase();
+                if lower.contains("password")
+                    || lower.contains("passwd")
+                    || lower.contains("secret")
+                    || matches!(lower.as_str(), "pass" | "pwd" | "pin" | "otp" | "code")
+                {
+                    continue;
+                }
+                out.insert(k.clone(), scrub_draft_data(v));
+            }
+            serde_json::Value::Object(out)
         }
-        out.insert(k.clone(), v.clone());
+        serde_json::Value::Array(rows) => {
+            serde_json::Value::Array(rows.iter().map(scrub_draft_data).collect())
+        }
+        other => other.clone(),
     }
-    serde_json::Value::Object(out)
 }
 
 /// Loop 16 (BE-3, E8 P2): draft-save abuse windows. The wizard
@@ -1010,7 +1056,9 @@ async fn save_draft(
     // wrong/missing token → 404 (never 403, so the response does not
     // confirm a draft exists). No rows yet → mint a fresh token here
     // and return it, so the browser can keep presenting it.
-    // 2026-12-08: a draft untouched for 24h+ whose token this browser
+    // 2026-12-08: a draft untouched for 7d+ (was 24h; seller
+    // attack-test 2026-12-29 — anyone knowing the email could
+    // destroy a day-old draft unauthenticated) whose token this browser
     // no longer holds (cleared storage / another device / lost save
     // response) used to 404 forever, stranding the seller in a sync
     // error loop. Such a stale draft is reset instead: old rows are
@@ -1031,7 +1079,7 @@ async fn save_draft(
             // compare against a 24h-ago cutoff computed in SQL below
             // would need a second query — parse instead, fail closed.
             chrono::NaiveDateTime::parse_from_str(updated, "%Y-%m-%d %H:%M:%S")
-                .map(|ts| ts < chrono::Utc::now().naive_utc() - chrono::Duration::hours(24))
+                .map(|ts| ts < chrono::Utc::now().naive_utc() - chrono::Duration::days(7))
                 .unwrap_or(false)
         })
         .unwrap_or(false);
@@ -1246,6 +1294,7 @@ async fn update_store(
                 "store name must be 3–40 characters".into(),
             ));
         }
+        check_store_name_available(&state.pool, name.trim(), Some(&auth.user_id)).await?;
     }
     if let Some(phone) = &req.phone {
         if !phone.is_empty() && !valid_bd_phone(phone) {
@@ -3373,6 +3422,15 @@ async fn insert_product(
     }
     if let Some(images) = &req.images {
         check_image_urls_owned(&mut tx, store_id, images).await?;
+    }
+    // Seller attack-test 2026-12-29: variant image_path skipped the
+    // foreign-image ownership check product images get.
+    if let Some(variants) = &req.variants {
+        let urls: Vec<String> = variants
+            .iter()
+            .filter_map(|v| clean_opt(v.image_path.as_deref()))
+            .collect();
+        check_image_urls_owned(&mut tx, store_id, &urls).await?;
     }
     sqlx::query(
         "INSERT INTO products
@@ -5615,6 +5673,13 @@ async fn update_product(
     if let Some(images) = &req.images {
         check_image_urls_owned(&mut tx, &s, images).await?;
     }
+    if let Some(variants) = &req.variants {
+        let urls: Vec<String> = variants
+            .iter()
+            .filter_map(|v| clean_opt(v.image_path.as_deref()))
+            .collect();
+        check_image_urls_owned(&mut tx, &s, &urls).await?;
+    }
     if price != current.row.price || original != current.row.original {
         sqlx::query(
             "INSERT INTO product_price_history (id, product_id, price, original, status) \
@@ -7171,6 +7236,14 @@ async fn resolve_dispute(
     if current.status == "resolved" || current.status == "closed" {
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
+    // Seller attack-test 2026-12-29: an escalated (mediation)
+    // dispute is admin's to decide — the seller could previously
+    // reject/counter it himself with no admin involved.
+    if current.status == "escalated" && !is_admin(&auth) {
+        return Err(ApiError::Conflict(
+            "dispute is escalated to Nook mediation".into(),
+        ));
+    }
     // Loop 13 (BE-3): everything that decides money/stock/coins now
     // runs INSIDE a BEGIN IMMEDIATE transaction (the cart.rs Loop 11
     // pattern). Before, the resolved/cancelled checks and the refund
@@ -7192,6 +7265,11 @@ async fn resolve_dispute(
         .await?;
     if status_now == "resolved" || status_now == "closed" {
         return Err(ApiError::Conflict("dispute is already resolved".into()));
+    }
+    if status_now == "escalated" && !is_admin(&auth) {
+        return Err(ApiError::Conflict(
+            "dispute is escalated to Nook mediation".into(),
+        ));
     }
     let order = sqlx::query(
         "SELECT order_number, status,
@@ -7466,6 +7544,14 @@ async fn counter_offer_dispute(
     if current.status == "resolved" || current.status == "closed" {
         return Err(ApiError::Conflict("dispute is already resolved".into()));
     }
+    // Seller attack-test 2026-12-29: an escalated (mediation)
+    // dispute is admin's to decide — the seller could previously
+    // reject/counter it himself with no admin involved.
+    if current.status == "escalated" && !is_admin(&auth) {
+        return Err(ApiError::Conflict(
+            "dispute is escalated to Nook mediation".into(),
+        ));
+    }
     if req.amount <= 0 {
         return Err(ApiError::BadRequest(
             "counter-offer amount must be greater than 0".into(),
@@ -7582,7 +7668,7 @@ fn commission_canonical_sql(bp: i64) -> String {
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
                 AND r.status = 'active'), \
             (SELECT r.rate_bp FROM seller_commission_rules r \
-              WHERE r.scope = 'category' AND r.scope_id = p.category \
+              WHERE r.scope = 'category' AND r.scope_id = COALESCE(oi.category_snapshot, p.category) \
                 AND r.status = 'active'), {bp}), 0), 5000)) \
             / (10000.0 * MAX(o.subtotal, 1))) AS INTEGER), 0) \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
@@ -7643,7 +7729,7 @@ fn commission_blended_bp_sql(bp: i64) -> String {
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
                 AND r.status = 'active'), \
             (SELECT r.rate_bp FROM seller_commission_rules r \
-              WHERE r.scope = 'category' AND r.scope_id = p.category \
+              WHERE r.scope = 'category' AND r.scope_id = COALESCE(oi.category_snapshot, p.category) \
                 AND r.status = 'active'), {bp}), 0), 5000)) \
             + MAX(o.subtotal, 1) - 1) / MAX(o.subtotal, 1) AS INTEGER) \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
@@ -7773,13 +7859,22 @@ fn combine_finances(
 /// Credit-eligible completed orders (wash guard): completed, with
 /// a recorded delivery, bought by someone other than the store
 /// owner. Shared verbatim by both compute variants so they agree.
-fn completed_finances_sql(bp: i64) -> String {
+fn completed_finances_sql(bp: i64, protection_days: i64) -> String {
+    // Seller attack-test 2026-12-29: balance was withdrawable the
+    // minute an (alt-buyer) order completed, then refundable via
+    // dispute for 15 days — withdraw-then-refund double-pay with
+    // no clawback. Hold net until the buyer-protection window
+    // after delivery ends (same window disputes can open in).
+    let protection_days = protection_days.clamp(1, 365);
     format!(
         "SELECT o.id, o.order_number, \
                 MAX(o.subtotal - o.discount_total - o.coins_discount, 0) AS goods, \
                 o.refund_total, {} AS fee, o.status, \
-                EXISTS(SELECT 1 FROM disputes d WHERE d.order_id = o.id \
+                (EXISTS(SELECT 1 FROM disputes d WHERE d.order_id = o.id \
                        AND d.status IN ('open', 'waiting_seller', 'escalated')) \
+                 OR EXISTS(SELECT 1 FROM order_status_history h \
+                      WHERE h.order_id = o.id AND h.status = 'delivered' \
+                        AND h.created_at > datetime('now', '-{protection_days} days'))) \
                     AS dispute_open \
          FROM orders o JOIN stores s ON s.id = o.store_id \
          WHERE o.store_id = ? AND o.status = 'completed' \
@@ -7834,7 +7929,8 @@ fn pending_rows(rows: &[sqlx::sqlite::SqliteRow]) -> Result<Vec<(i64, i64, i64)>
 
 async fn compute_finances(pool: &SqlitePool, store_id: &str) -> Result<FinanceTotals> {
     let bp = crate::settings::commission_bp(pool).await;
-    let completed = sqlx::query(&completed_finances_sql(bp))
+    let protection_days = crate::settings::buyer_protection_days(pool).await;
+    let completed = sqlx::query(&completed_finances_sql(bp, protection_days))
         .bind(store_id)
         .fetch_all(pool)
         .await?;
@@ -7890,7 +7986,16 @@ async fn compute_finances_in_tx(
     .filter(|v| v.is_finite())
     .map(|v| (v.clamp(0.0, 50.0) * 100.0).round() as i64)
     .unwrap_or(500);
-    let completed = sqlx::query(&completed_finances_sql(bp))
+    let protection_days: i64 = sqlx::query_scalar(
+        "SELECT value FROM platform_settings WHERE key = 'buyer_protection_days'",
+    )
+    .fetch_optional(&mut **tx)
+    .await
+    .ok()
+    .flatten()
+    .and_then(|v: String| v.parse::<i64>().ok())
+    .unwrap_or(15);
+    let completed = sqlx::query(&completed_finances_sql(bp, protection_days))
         .bind(store_id)
         .fetch_all(&mut **tx)
         .await?;

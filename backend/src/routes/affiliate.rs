@@ -3002,11 +3002,15 @@ async fn attribute_order(
     // CEO self-purchase rule is unchanged for THIRD-PARTY stores
     // (affiliate buys from someone else's store: still earns).
     let store_owner: Option<String> = order.try_get("store_owner_user_id")?;
-    let own_store_purchase = store_owner.as_deref() == Some(buyer_user_id);
+    // Seller attack-test 2026-12-29: affiliate == store owner was
+    // never checked — seller as own affiliate + alt buyer extracted
+    // seller net AND affiliate commission (platform-negative).
+    let own_store_purchase = store_owner.as_deref() == Some(buyer_user_id)
+        || store_owner.as_deref() == Some(affiliate_user.as_str());
 
     let items = sqlx::query(
         "SELECT oi.id, oi.product_id, oi.name, oi.line_total, \
-                p.category AS category_id \
+                COALESCE(oi.category_snapshot, p.category) AS category_id \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
          WHERE oi.order_id = ? ORDER BY oi.rowid",
     )
@@ -3585,8 +3589,9 @@ pub(crate) async fn sync_lifecycle(
         // Wash trade: buyer bought from their own store. No
         // delivered/payment-confirmed events, no maturation, and
         // any commission planned before this rule reverses.
-        let own_store_purchase =
-            buyer_user_id.is_some() && buyer_user_id.as_deref() == store_owner.as_deref();
+        let own_store_purchase = (buyer_user_id.is_some()
+            && buyer_user_id.as_deref() == store_owner.as_deref())
+            || store_owner.as_deref() == Some(affiliate_user_id.as_str());
         // Checked before the tx opens: the helper may touch its
         // schema table, which must not contend with this tx's lock.
         let email_ok = crate::auth::email_is_verified(pool, &affiliate_user_id)

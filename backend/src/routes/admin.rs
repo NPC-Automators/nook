@@ -98,7 +98,7 @@ fn commission_canonical_expr(bp: i64) -> String {
               WHERE r.scope = 'seller' AND r.scope_id = o.store_id \
                 AND r.status = 'active'), \
             (SELECT r.rate_bp FROM seller_commission_rules r \
-              WHERE r.scope = 'category' AND r.scope_id = p.category \
+              WHERE r.scope = 'category' AND r.scope_id = COALESCE(oi.category_snapshot, p.category) \
                 AND r.status = 'active'), {bp}), 0), 5000)) \
             / (10000.0 * MAX(o.subtotal, 1))) AS INTEGER), 0) \
          FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id \
